@@ -404,6 +404,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         )
         return {
             "state": "PASS",
+            "source_commit": os.environ.get("GITHUB_SHA"),
             "python": sys.version,
             "platform": sys.platform,
             "product_version": version,

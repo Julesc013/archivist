@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import os
 
 from .util import hash_file, no_links, require
 
@@ -81,6 +82,9 @@ def create(folder, artifact, manifest, relative_folder, percent, progress):
             "Unexpected PAR2 output file",
             path=str(path),
         )
+        with path.open("r+b") as stream:
+            stream.flush()
+            os.fsync(stream.fileno())
         sidecars.append(
             {
                 "path": relative_folder + "/" + path.name,

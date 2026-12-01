@@ -78,6 +78,12 @@ def _record(
             )
             if verify:
                 recovery.verify_package(root, ref, progress=progress.recovery_callback())
+            else:
+                require(
+                    receipt.get("verification") == "DECODE_VERIFIED",
+                    "MEASUREMENT_BUILD",
+                    "Fresh build receipt is not decode verified",
+                )
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
                 continue
@@ -130,6 +136,8 @@ def _record(
         "already_recorded": reused,
         "ignored_metadata_or_empty": ignored,
         "payload_verified": True,
+        **recovery.selection_evidence(index, refs),
+        "verified_package_ids": [ref["package_id"] for ref in refs],
         "basis": "Measured encoded/decoded TAR lengths, exact codec/level and recorded data class",
         "plan_changed": False,
     }
@@ -169,7 +177,20 @@ def _record_verified_build(
         "MEASUREMENT_BUILD",
         "Completed build catalogue identity changed",
     )
-    return _record(store, root, index, refs, p, verify=False)
+    selected = result.get("verified_package_ids")
+    require(
+        isinstance(selected, list)
+        and selected
+        and all(isinstance(item, str) for item in selected)
+        and len(selected) == len(set(selected))
+        and set(selected) <= {ref["package_id"] for ref in refs},
+        "MEASUREMENT_BUILD",
+        "Fresh build result must identify exactly the packages verified by this invocation",
+    )
+    verified = set(selected)
+    return _record(
+        store, root, index, [ref for ref in refs if ref["package_id"] in verified], p, verify=False
+    )
 
 
 def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
@@ -425,6 +446,7 @@ def duplicates(
                     "members_omitted": row["copies"] - len(members),
                 }
             )
+        p.check()
         return {
             "format": "ArchivistDuplicates/1",
             "plan_id": plan_id,

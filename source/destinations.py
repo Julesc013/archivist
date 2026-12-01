@@ -8,9 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
-from . import archive_html, capacity, recovery
+from . import archive_html, capacity, ltfs_publication, recovery
 from .artifacts import recovery_progress
 from .util import (
     CHUNK,
@@ -31,6 +32,173 @@ from .util import (
 
 MARKER = ".ap20-destination.json"
 DATA = "AP20-archives"
+
+
+def selected_index(index, refs, kit, *, exclusive=False, approval=None):
+    """Negotiate publication for this destination, including copies of copies."""
+    value = {
+        **index,
+        "packages": refs,
+        "scope": "COMPLETE_PLAN" if len(refs) == index["planned_packages"] else "PARTIAL_PLAN",
+    }
+    features = [item for item in index.get("required_features", []) if item != "exclusive-copy-v1"]
+    value.pop("publication", None)
+    value.pop("copy_approval", None)
+    if exclusive:
+        require(
+            "exclusive-copy-v1" in index.get("helper_capabilities", []),
+            "LTFS_READER_CAPABILITY",
+            "This sealed recovery helper predates the LTFS commit protocol. Rebuild with the current helper before copying to LTFS; disk copies remain supported.",
+        )
+        value.update(publication="exclusive-copy-v1", copy_approval=approval)
+        features.append("exclusive-copy-v1")
+    if features:
+        value["format"] = "AP20Archive/2"
+        value["required_features"] = sorted(features)
+    else:
+        value["format"] = "AP20Archive/1"
+        value.pop("required_features", None)
+    if "ARCHIVE.html" in kit["files"]:
+        value["human_manifest"] = "ARCHIVE.html"
+    return value
+
+
+def readme_bytes(source, expected_sha, scope):
+    data = source.read_bytes()
+    require(
+        hashlib.sha256(data).hexdigest() == expected_sha,
+        "COPY_KIT_CHANGED",
+        "Recovery documentation changed after preflight",
+    )
+    return (
+        data.decode("utf-8")
+        .replace("\r\n", "\n")
+        .replace("Scope: COMPLETE_PLAN.", "Scope: " + scope + ".")
+        .encode("utf-8")
+    )
+
+
+def prepare_exclusive_kit(root, index, refs, kit, folder):
+    """Generate bounded controls on staging disk; never rename on LTFS."""
+    (folder / "README.txt").write_bytes(
+        readme_bytes(no_links(root / "README.txt"), kit["files"]["README.txt"], index["scope"])
+    )
+    (folder / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
+    paths = {"RESTORE.py": no_links(root / "RESTORE.py")}
+    names = ["README.txt", "ARCHIVE.json"]
+    if index.get("human_manifest") == "ARCHIVE.html":
+        archive_html.write_catalogue(root, index, output_root=folder)
+        names.append("ARCHIVE.html")
+    paths.update({name: folder / name for name in names})
+    hashes = {name: hash_file(path) for name, path in paths.items()}
+    require(
+        hashes["RESTORE.py"] == kit["files"]["RESTORE.py"],
+        "COPY_KIT_CHANGED",
+        "Sealed recovery helper changed after preflight",
+    )
+    hashes.update({ref["receipt"]: ref["receipt_sha256"] for ref in refs})
+    (folder / "SHA256SUMS").write_bytes(
+        "".join(hashes[name] + "  " + name + "\n" for name in sorted(hashes)).encode("utf-8")
+    )
+    paths["SHA256SUMS"] = folder / "SHA256SUMS"
+    return {
+        name: {"source": path, "size": path.stat().st_size, "sha256": hash_file(path)}
+        for name, path in paths.items()
+    }
+
+
+def exclusive_replica(index, context, destination):
+    """Deterministic receipt bytes; written only after successful content readback."""
+    return {
+        "format": "AP20Replica/1",
+        "id": context.owner["replica_id"],
+        "build_id": index["build_id"],
+        "destination_id": destination,
+        "approval": index["copy_approval"],
+        "created": context.owner["created"],
+        "state": "COPY_READBACK",
+        "verification": {
+            "state": "CONTENTS_VERIFIED",
+            "packages": len(index["packages"]),
+            "catalogue_sha256": hashlib.sha256(canonical(index) + b"\n").hexdigest(),
+            "publication_state": "INCOMPLETE",
+            "method": "Full encoded checksums, decoded TAR members and preservation metadata checked before commit",
+        },
+        "finalization": "Exclusive objects closed and fsynced; COMMIT.json binds readback. Safely unmount/remount and independently verify before relying on a cartridge.",
+    }
+
+
+def exclusive_commit(index, context, root, replica_sha256=None):
+    return {
+        "format": "AP20Commit/1",
+        "state": "COMMITTED",
+        "approval": index["copy_approval"],
+        "catalogue_sha256": hash_file(root / "ARCHIVE.json"),
+        "seal_sha256": hash_file(root / "SHA256SUMS"),
+        "copy_sha256": context.marker_sha256,
+        "replica_sha256": replica_sha256 or hash_file(root / "REPLICA.json"),
+    }
+
+
+def exclusive_copy_credit(store, root, final, files, index, kit, approval, dest, progress):
+    context = ltfs_publication.load(final, approval, dest["id"], max_file=dest["max_file"])
+    if context is None:
+        return {"package_bytes": 0, "metadata_bytes": 0}
+    package_bytes = sum(
+        ltfs_publication.checked_prefix(
+            no_links(root.joinpath(*name.split("/"))),
+            final.joinpath(*name.split("/")),
+            expected,
+            progress,
+            context,
+        )
+        for name, expected in files.items()
+    )
+    metadata_bytes = ltfs_publication.metadata_bytes(context)
+    with tempfile.TemporaryDirectory(prefix=".ltfs-review-", dir=store.root) as temporary:
+        folder = Path(temporary)
+        controls = prepare_exclusive_kit(root, index, index["packages"], kit, folder)
+        for name, expected in controls.items():
+            metadata_bytes += ltfs_publication.checked_prefix(
+                expected["source"], final / name, expected, progress, context
+            )
+        receipt_path = no_links(final / "REPLICA.json", missing_ok=True)
+        if receipt_path.exists():
+            receipt_data = canonical(exclusive_replica(index, context, dest["id"])) + b"\n"
+            # Credit only a sealed kit and an owned, hash-bound receipt. Copy
+            # still repeats full readback and compares the generated receipt.
+            recovery.validate_kit(
+                final,
+                index,
+                _pending_copy={
+                    "root": str(final),
+                    "approval": approval,
+                    "catalogue_sha256": controls["ARCHIVE.json"]["sha256"],
+                    "copy_sha256": context.marker_sha256,
+                },
+            )
+            for name, data in (
+                ("REPLICA.json", receipt_data),
+                (
+                    "COMMIT.json",
+                    canonical(
+                        exclusive_commit(
+                            index, context, final, hashlib.sha256(receipt_data).hexdigest()
+                        )
+                    )
+                    + b"\n",
+                ),
+            ):
+                source = folder / name
+                source.write_bytes(data)
+                metadata_bytes += ltfs_publication.checked_prefix(
+                    source,
+                    final / name,
+                    {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()},
+                    progress,
+                    context,
+                )
+    return {"package_bytes": package_bytes, "metadata_bytes": metadata_bytes}
 
 
 def mount_identity(path, kind):
@@ -356,20 +524,26 @@ def copy_recipe(store, bundle, destination, packages, progress):
     final = path / DATA / ("replica-" + key[:20])
     partial = final.with_name("." + final.name + ".partial")
     bytes_total = sum(f["size"] for f in files.values())
-    expected_index = {
-        **index,
-        "packages": refs,
-        "scope": "COMPLETE_PLAN" if len(refs) == index["planned_packages"] else "PARTIAL_PLAN",
-    }
-    if "ARCHIVE.html" in kit["files"]:
-        expected_index["human_manifest"] = "ARCHIVE.html"
-    credit = partial_copy_credit(partial, files, expected_index, kit, key, destination, progress)
+    exclusive = dest["kind"] == "ltfs"
+    if exclusive:
+        ltfs_publication.require_available()
+    expected_index = selected_index(index, refs, kit, exclusive=exclusive, approval=key)
+    protocol_bytes = ltfs_publication.metadata_budget(len(files) + 7) if exclusive else 0
+    credit = (
+        exclusive_copy_credit(store, root, final, files, expected_index, kit, key, dest, progress)
+        if exclusive
+        else partial_copy_credit(partial, files, expected_index, kit, key, destination, progress)
+    )
     remaining = bytes_total - credit["package_bytes"]
     capacity_breakdown = capacity.copy_requirement(
-        remaining, recovery_kit_bytes=kit_footprint["recovery_kit_bytes"]
+        remaining,
+        recovery_kit_bytes=kit_footprint["recovery_kit_bytes"],
+        protocol_metadata_bytes=protocol_bytes,
     )
     metadata_budget = (
-        capacity_breakdown["recovery_kit_bytes"] + capacity_breakdown["set_allowance_bytes"]
+        capacity_breakdown["recovery_kit_bytes"]
+        + capacity_breakdown["set_allowance_bytes"]
+        + protocol_bytes
     )
     metadata_credit = min(credit["metadata_bytes"], metadata_budget)
     capacity_breakdown.update(
@@ -385,7 +559,7 @@ def copy_recipe(store, bundle, destination, packages, progress):
         if dest["capacity"] is None
         else dest["capacity"] - dest["reserve"] - tree_size(path / DATA)
     )
-    if not final.exists():
+    if not final.exists() or exclusive:
         require(
             free >= required,
             "DEST_SPACE",
@@ -415,6 +589,7 @@ def copy_recipe(store, bundle, destination, packages, progress):
         "configured_remaining_bytes": capacity_left,
         "capacity_breakdown": capacity_breakdown,
         "target": str(final),
+        "publication": "exclusive-copy-v1" if exclusive else "atomic-no-replace",
         "approval": digest(selection),
         "verification": "Logical readback; does not claim an independent offline/remount or second-drive test",
         **capacity.metadata_plan_selection(
@@ -536,18 +711,7 @@ def reconcile_replica(store, receipt, final, build_id, destination, approval):
 
 def write_copy_readme(source, target, expected_sha, scope):
     """Derive a selected set's README only from verified source bytes."""
-    data = source.read_bytes()
-    require(
-        hashlib.sha256(data).hexdigest() == expected_sha,
-        "COPY_KIT_CHANGED",
-        "Recovery documentation changed after preflight",
-    )
-    text = (
-        data.decode("utf-8")
-        .replace("\r\n", "\n")
-        .replace("Scope: COMPLETE_PLAN.", "Scope: " + scope + ".")
-    )
-    derived = text.encode("utf-8")
+    derived = readme_bytes(source, expected_sha, scope)
     if target.exists():
         old = hash_file(no_links(target))
         require(
@@ -566,7 +730,7 @@ def write_copy_readme(source, target, expected_sha, scope):
     fsync_dir(target.parent)
 
 
-def check_copy_metadata(partial, dest, review, replacements=None):
+def check_copy_metadata(partial, dest, review, replacements=None, context=None):
     """Reconcile the actual generated kit against its budget before commit."""
     names = (
         "ARCHIVE.json",
@@ -576,6 +740,7 @@ def check_copy_metadata(partial, dest, review, replacements=None):
         "ARCHIVE.html",
         "REPLICA.json",
         "COPY.json",
+        "COMMIT.json",
     )
     total = 0
     replacements = replacements or {}
@@ -595,9 +760,12 @@ def check_copy_metadata(partial, dest, review, replacements=None):
             bytes=size,
         )
         total += size
+    if context is not None:
+        total += ltfs_publication.metadata_bytes(context) - (partial / "COPY.json").stat().st_size
     budget = (
         review["capacity_breakdown"]["recovery_kit_bytes"]
         + review["capacity_breakdown"]["set_allowance_bytes"]
+        + review["capacity_breakdown"].get("protocol_metadata_bytes", 0)
     )
     require(
         total <= budget,
@@ -621,6 +789,10 @@ def copy(store, bundle, destination, progress, approval, packages=None):
     dest, path = check_destination(store, destination)
     with locked(path / ".ap20-write.lock"):
         check_destination(store, destination)
+        if dest["kind"] == "ltfs":
+            return copy_exclusive(
+                store, root, index, refs, files, kit, dest, final, review, progress, approval
+            )
         if final.exists():
             receipt = json_read(no_links(final / "REPLICA.json"))
             require(
@@ -679,11 +851,7 @@ def copy(store, bundle, destination, progress, approval, packages=None):
             )
         progress.set_overall(len(refs), len(refs), "copied packages")
         progress.set_package(None)
-        new_index = {
-            **index,
-            "packages": refs,
-            "scope": "COMPLETE_PLAN" if len(refs) == index["planned_packages"] else "PARTIAL_PLAN",
-        }
+        new_index = selected_index(index, refs, kit)
         # Never execute supplied helpers or bless changed helper bytes. Preserve
         # the sealed reader, including a valid legacy reader, byte-for-byte.
         helper = no_links(root / "RESTORE.py")
@@ -757,3 +925,102 @@ def copy(store, bundle, destination, progress, approval, packages=None):
             "reused": False,
             "verification": result,
         }
+
+
+def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, progress, approval):
+    """Publish on LTFS without overwrite, hard links, or rename extensions.
+
+    The directory and every object are exclusively reserved. A partial object
+    can only be appended after checking its owned prefix against staging bytes.
+    COMMIT.json is written last and binds the content readback and sealed kit.
+    Callers hold the destination lock for this entire operation.
+    """
+    final.parent.mkdir(exist_ok=True)
+    no_links(final.parent)
+    context = ltfs_publication.reserve(final, approval, dest["id"], max_file=dest["max_file"])
+    commit_path = no_links(final / "COMMIT.json", missing_ok=True)
+    if commit_path.is_file():
+        try:
+            committed = json_read(commit_path).get("state") == "COMMITTED"
+        except (ValueError, UnicodeError):
+            committed = False  # An owned truncated prefix is checked on resume.
+        if committed:
+            result = recovery.run(final, progress=recovery_progress(progress))
+            receipt = json_read(no_links(final / "REPLICA.json"))
+            check_destination(store, dest["id"])
+            reconciled = reconcile_replica(
+                store, receipt, final, index["build_id"], dest["id"], approval
+            )
+            return {
+                "state": "COPY_READBACK",
+                "path": str(final),
+                "replica_id": receipt["id"],
+                "reused": True,
+                "catalogue_reconciled": reconciled,
+                "verification": result,
+                "publication": "exclusive-copy-v1",
+            }
+    new_index = selected_index(index, refs, kit, exclusive=True, approval=approval)
+    progress.set_overall(0, len(refs), "copied packages")
+    positions = {ref["package_id"]: position for position, ref in enumerate(refs, 1)}
+    active = None
+    for name, expected in files.items():
+        ident = expected["package_id"]
+        if ident != active:
+            if active is not None:
+                progress.set_overall(positions[active], len(refs), "copied packages")
+            progress.set_package(ident, positions[ident], len(refs))
+            active = ident
+        check_destination(store, dest["id"])
+        ltfs_publication.copy_object(
+            no_links(root.joinpath(*name.split("/"))),
+            final.joinpath(*name.split("/")),
+            expected,
+            progress,
+            context,
+        )
+    progress.set_overall(len(refs), len(refs), "copied packages")
+    progress.set_package(None)
+    with tempfile.TemporaryDirectory(prefix=".ltfs-kit-", dir=store.root) as temporary:
+        controls = prepare_exclusive_kit(root, new_index, refs, kit, Path(temporary))
+        for name, expected in controls.items():
+            check_destination(store, dest["id"])
+            ltfs_publication.copy_object(
+                expected["source"], final / name, expected, progress, context
+            )
+        pending = {
+            "root": str(final),
+            "approval": approval,
+            "catalogue_sha256": controls["ARCHIVE.json"]["sha256"],
+            "copy_sha256": context.marker_sha256,
+        }
+    check_copy_metadata(final, dest, review, context=context)
+    progress.event("INFO", "READBACK_BEGIN", destination=dest["id"])
+    progress.set_overall(0, None, "verified packages")
+    result = recovery.run(final, progress=recovery_progress(progress), _pending_copy=pending)
+    progress.set_overall(len(refs), len(refs), "verified packages")
+    check_destination(store, dest["id"])
+    receipt = exclusive_replica(new_index, context, dest["id"])
+    receipt_data = canonical(receipt) + b"\n"
+    check_copy_metadata(
+        final, dest, review, {"REPLICA.json": len(receipt_data), "COMMIT.json": 1024}, context
+    )
+    ltfs_publication.write_control(final / "REPLICA.json", receipt_data, progress, context)
+    commit_data = canonical(exclusive_commit(new_index, context, final)) + b"\n"
+    check_copy_metadata(final, dest, review, {"COMMIT.json": len(commit_data)}, context)
+    progress.check()
+    check_destination(store, dest["id"])
+    ltfs_publication.write_control(final / "COMMIT.json", commit_data, progress, context)
+    fsync_dir(final)
+    fsync_dir(final.parent)
+    recovery.validate_kit(final, new_index, progress=recovery_progress(progress))
+    check_destination(store, dest["id"])
+    reconcile_replica(store, receipt, final, index["build_id"], dest["id"], approval)
+    return {
+        "state": "COPY_READBACK",
+        "path": str(final),
+        "replica_id": receipt["id"],
+        "reused": False,
+        "verification": {**result, "publication_state": "COMMITTED"},
+        "publication": "exclusive-copy-v1",
+    }

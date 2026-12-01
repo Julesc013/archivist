@@ -164,15 +164,25 @@ def recovery_kit_footprint(root: str | Path) -> dict:
     }
 
 
-def copy_requirement(remaining_package_bytes: int, *, recovery_kit_bytes: int = 0) -> dict:
+def copy_requirement(
+    remaining_package_bytes: int,
+    *,
+    recovery_kit_bytes: int = 0,
+    protocol_metadata_bytes: int = 0,
+) -> dict:
     """Shared replica budget, charged once per used destination allocation."""
     remaining_package_bytes = _bytes(remaining_package_bytes)
     recovery_kit_bytes = _bytes(recovery_kit_bytes)
+    protocol_metadata_bytes = _bytes(protocol_metadata_bytes)
     return {
         "package_bytes": remaining_package_bytes,
         "recovery_kit_bytes": recovery_kit_bytes,
         "set_allowance_bytes": COPY_SET_ALLOWANCE_BYTES,
-        "required_bytes": remaining_package_bytes + recovery_kit_bytes + COPY_SET_ALLOWANCE_BYTES,
+        "protocol_metadata_bytes": protocol_metadata_bytes,
+        "required_bytes": remaining_package_bytes
+        + recovery_kit_bytes
+        + COPY_SET_ALLOWANCE_BYTES
+        + protocol_metadata_bytes,
         "basis": "Package objects plus recovery kit and bounded metadata headroom; destination reserve is separate",
     }
 

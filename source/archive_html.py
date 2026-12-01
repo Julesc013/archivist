@@ -39,6 +39,13 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
             + esc(index.get("planned_packages", "unknown"))
             + " planned.</p>"
         )
+        if index.get("publication") == "exclusive-copy-v1":
+            out.write(
+                '<p class="scope"><strong>LTFS publication requires a valid COMMIT.json.</strong> '
+                "This static page cannot determine whether copying finished. Run RESTORE.py to check "
+                "the commit, ownership, replica receipt, catalogue and payloads before relying on this set. "
+                "Keep COPY.json, REPLICA.json and COMMIT.json with the recovery kit.</p>"
+            )
         out.write(
             "<p><strong>Plan:</strong> <code>"
             + esc(index.get("plan_id", "unknown"))
@@ -71,8 +78,12 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
         out.write(
             "</ul><h2>Packages</h2><table><thead><tr><th>Package</th><th>Payload / logical bytes</th><th>Encoded SHA-256</th></tr></thead><tbody>"
         )
+        profiles = set()
+        parity = False
         for ref in index["packages"]:
             receipt = recovery.read_json(recovery.located(root, ref["receipt"]))
+            profiles.add(receipt.get("preservation", "logical-files-v1"))
+            parity = parity or bool(receipt.get("sidecars"))
             out.write(
                 "<tr><td><code>"
                 + esc(ref["package_id"])
@@ -91,7 +102,26 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
             )
             out.write("<td><code>" + esc(receipt["artifact_sha256"]) + "</code></td></tr>")
         out.write(
-            "</tbody></table><h2>Preservation boundary</h2><p>Ordinary files, recorded paths, empty directories, modification times and ordinary modes. ACLs, alternate data streams, EFS, link relationships, sparse allocation and complete filesystem images are outside this profile. Live reads are checked per file; they are not a point-in-time filesystem snapshot.</p>"
+            "</tbody></table><h2>Preservation boundary</h2><p>Ordinary files, recorded paths, empty directories, modification times and ordinary modes. ACLs, alternate data streams, EFS, link relationships, sparse allocation and complete filesystem images are outside the supported profiles.</p>"
+        )
+        out.write(
+            "<p>Preservation profiles: <code>" + esc(", ".join(sorted(profiles))) + "</code>.</p>"
+        )
+        if "posix-user-xattrs-v1" in profiles:
+            out.write(
+                "<p>Selected packages preserve bounded user.* extended attributes in PAX headers and manifests. "
+                "Restoration requires a filesystem with compatible xattr support, or an explicit "
+                "--discard-xattrs decision that reports metadata loss. Excluded namespaces are recorded.</p>"
+            )
+        if parity:
+            out.write(
+                "<p>PAR2 sidecars provide optional repair data for payloads and manifests. Keep every declared "
+                "sidecar, run par2 verify before repair, and repeat RESTORE.py verification after any repair.</p>"
+            )
+        out.write(
+            "<p>Source consistency is recorded in ARCHIVE.json. Live reads are checked per file; only sources "
+            "explicitly bound to a verified filesystem snapshot have snapshot evidence. Filesystem snapshots "
+            "do not by themselves establish application consistency.</p>"
         )
         out.write(
             '<p class="small">ARCHIVE.json is the machine-readable catalogue. Compressed JSONL manifests list individual members. This HTML page is a convenience view of the same selected set.</p></main></html>\n'

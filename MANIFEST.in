@@ -3,7 +3,7 @@ include CONTRIBUTING.md SECURITY.md pyproject.toml
 include requirements-dev.txt requirements-browser.txt package.json package-lock.json .gitattributes .gitignore
 recursive-include source *.py *.html *.css *.js
 recursive-include launchers *.sh *.command *.cmd *.desktop
-recursive-include scripts *.py *.js *.cjs
+recursive-include scripts *.py *.js *.cjs *.json
 recursive-include .github *.yml *.md
 recursive-include docs *.md *.json *.txt
 recursive-include docs *SHA256SUMS

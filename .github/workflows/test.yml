@@ -45,7 +45,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes zstd
+          sudo apt-get install --yes zstd par2
+      - name: Install pinned native parity tool
+        if: runner.os != 'Linux'
+        run: |
+          python scripts/fetch_qualification_tools.py --tool par2 --output .qualification-tools
+          python -c 'import os; from pathlib import Path; p=Path(".qualification-tools").resolve(); open(os.environ["GITHUB_PATH"],"a",encoding="utf-8").write(str(p)+"\n")'
       - run: python scripts/run_tests.py --quiet --json-out native-validation.json
       - name: Check Windows 3.12 file identity stability
         if: runner.os == 'Windows' && matrix.python == '3.12'
@@ -80,6 +85,7 @@ jobs:
       - run: npm run check:syntax
       - run: ruff check source scripts tests archivist.py
       - run: ruff format --check source scripts tests archivist.py
+      - run: python -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
       - run: python scripts/build_release.py --output dist
       - run: python scripts/build_release.py --output repeat-dist
       - name: Compare independent portable builds
@@ -138,8 +144,108 @@ jobs:
           path: browser-validation/
           if-no-files-found: error
 
+  everything:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python scripts/fetch_qualification_tools.py --tool everything --tool es --output .qualification-tools
+      - run: python scripts/qualify_everything.py --tools .qualification-tools --output extension-validation/everything.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-everything
+          path: |
+            extension-validation/
+            .qualification-tools/*-download.json
+          if-no-files-found: error
+
+  btrfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install --yes btrfs-progs
+      - name: Qualify an owned native Btrfs filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          owned_btrfs="$(mktemp -d "$RUNNER_TEMP/archivist-btrfs.XXXXXX")"
+          mkdir "$owned_btrfs/mount"
+          cleanup_btrfs() {
+            if mountpoint -q "$owned_btrfs/mount"; then
+              sudo umount "$owned_btrfs/mount" || return 1
+            fi
+            rm -f -- "$owned_btrfs/image"
+            rmdir -- "$owned_btrfs/mount" "$owned_btrfs"
+          }
+          trap cleanup_btrfs EXIT
+          truncate -s 512M "$owned_btrfs/image"
+          mkfs.btrfs "$owned_btrfs/image"
+          sudo mount -o loop "$owned_btrfs/image" "$owned_btrfs/mount"
+          python_path="$(command -v python)"
+          sudo env GITHUB_SHA="$GITHUB_SHA" "$python_path" scripts/qualify_extensions.py --btrfs-root "$owned_btrfs/mount" --output extension-validation/btrfs.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-btrfs
+          path: extension-validation/
+          if-no-files-found: error
+
+  ltfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Build pinned upstream LTFS with its file backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes build-essential automake autoconf libtool pkg-config libfuse-dev fuse uuid-dev libxml2-dev libicu-dev
+          git clone --depth 1 --branch v2.4.9.1-10524 https://github.com/LinearTapeFileSystem/ltfs.git "$RUNNER_TEMP/archivist-ltfs-source"
+          test "$(git -C "$RUNNER_TEMP/archivist-ltfs-source" rev-parse HEAD)" = ac2db528faad7109e03c6cee772f224fd99ea1f7
+          cd "$RUNNER_TEMP/archivist-ltfs-source"
+          ./autogen.sh
+          ./configure --prefix="$RUNNER_TEMP/archivist-ltfs" --disable-snmp
+          make -j2
+          make install
+      - name: Qualify real LTFS FUSE unmount and remount
+        run: python scripts/qualify_ltfs.py --prefix "$RUNNER_TEMP/archivist-ltfs" --temporary-parent "$RUNNER_TEMP" --output extension-validation/ltfs.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-ltfs
+          path: extension-validation/
+          if-no-files-found: error
+
+  scaling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python scripts/benchmark_v2.py --million-only --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scaling.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-scaling
+          path: extension-validation/
+          if-no-files-found: error
+
   release:
-    needs: [core, quality-and-build, python-floor-build, browser]
+    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, scaling]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -128,6 +128,35 @@ class AnalyticsTests(Fixture):
                 analytics._record_verified_build(store, {**built, "catalogue_sha256": "0" * 64})
             self.assertEqual(caught.exception.code, "MEASUREMENT_BUILD")
 
+    def test_resumed_build_calibrates_only_its_freshly_verified_selection(self):
+        self.file("A/file.txt", b"same text" * 2000)
+        self.file("B/file.txt", b"more text" * 2000)
+        plan = self.plan(codec="gzip", level=6)
+        packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+        a, b = [package["id"] for package in packages if package["kind"] == "data"]
+        built = self.build(plan, packages=[a])
+        root, _, refs = recovery.inspect(built["path"])
+        receipt, payload, _ = recovery.validate_receipt(
+            root, next(ref for ref in refs if ref["package_id"] == a)
+        )
+        data = payload.read_bytes()
+        payload.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM measurements WHERE package_id=?", (a,))
+            store.commit()
+        resumed = self.build(plan, packages=[b])
+        measured = resumed["compression_measurements"]
+        self.assertNotIn(a, measured["verified_package_ids"])
+        self.assertIn(b, measured["verified_package_ids"])
+        self.assertEqual(measured["verification_selection_scope"], "SELECTED_PACKAGES")
+        with Store(self.workspace) as store:
+            self.assertEqual(
+                store.db.execute(
+                    "SELECT COUNT(*) FROM measurements WHERE package_id=?", (a,)
+                ).fetchone()[0],
+                0,
+            )
+
     def test_malformed_history_is_not_silently_used_or_discarded(self):
         self.file("x.txt", b"x")
         plan = self.plan()

@@ -103,8 +103,12 @@ def verify(archive: Path) -> dict:
                 raise RuntimeError(shell.stdout + shell.stderr)
         return {
             "archive": archive.name,
+            "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            "bytes": archive.stat().st_size,
             "sealed_files": count,
             "version": doctor["version"],
+            "product_version": doctor["version"],
+            "source_commit": os.environ.get("GITHUB_SHA"),
             "isolated_launcher": "PASS",
             "unix_launcher": "PASS" if os.name != "nt" else "not run",
             "native_windows_macos_ltfs_qualification": False,

@@ -52,6 +52,7 @@ def qualify(mount):
         "physical_tape_qualified": False,
         "checks": [],
         "success": False,
+        "state": "FAIL",
     }
 
     def passed(name, **details):
@@ -248,6 +249,7 @@ def qualify(mount):
             )
         run_root.rmdir()
         report["success"] = True
+        report["state"] = "PASS"
         report["cleanup_complete"] = True
     except BaseException as exc:
         report["error"] = (
@@ -271,8 +273,11 @@ def main():
         report = {
             "format": "ArchivistBtrfsQualification/1",
             "created_utc": now(),
+            "product_version": __version__,
             "source_commit": os.environ.get("GITHUB_SHA"),
             "success": False,
+            "state": "FAIL",
+            "cleanup_complete": False,
             "error": exc.record()
             if isinstance(exc, Problem)
             else {"type": type(exc).__name__, "message": str(exc)},

@@ -128,7 +128,13 @@ def run_tool(
                 process.terminate()
             except OSError:
                 if process.poll() is None:
-                    raise
+                    # A failed graceful signal must not skip the final attempt
+                    # to stop this exact owned child.
+                    try:
+                        process.kill()
+                    except OSError:
+                        if process.poll() is None:
+                            raise
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -162,7 +168,7 @@ def run_tool(
             if failure is None:
                 failure = exc
             elif isinstance(failure, Problem):
-                failure.detail["tool_cleanup_error"] = str(exc)
+                failure.detail["tool_cleanup_error"] = str(exc)[:500]
         for reader in readers:
             reader.join(timeout=2)
         # FileIO is unbuffered, so closing it does not wait for a Python read lock.

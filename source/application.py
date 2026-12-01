@@ -18,7 +18,9 @@ from . import (
     evidence,
     health,
     inventory,
+    ltfs_publication,
     planning,
+    preservation,
     recovery,
     replicas,
     review as reviews,
@@ -125,6 +127,12 @@ def diagnose_runtime(workspace=None):
         except (OSError, subprocess.TimeoutExpired):
             pass
     es = shutil.which("es.exe") if os.name == "nt" else None
+    snapshot_support = snapshots.capabilities()
+    health_tools = health.capabilities()
+    par2 = shutil.which("par2")
+    xattrs = os.name == "posix" and all(
+        hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr")
+    )
     checks = [
         {
             "id": "python",
@@ -171,6 +179,42 @@ def diagnose_runtime(workspace=None):
             "detail": "Experimental Linux adapter; no physical hardware qualification in this release",
             "action": "Use the documented mount, flush, reload and readback procedure before relying on a cartridge.",
         },
+        {
+            "id": "par2",
+            "label": "PAR2 repair sidecars (optional)",
+            "state": "unverified" if par2 else "missing",
+            "detail": par2 or "par2 is not on PATH",
+            "action": "Install par2cmdline to create repair sidecars. Archive verification and restore work without it; repair is explicit.",
+        },
+        {
+            "id": "snapshots",
+            "label": "Btrfs snapshots (optional)",
+            "state": "unverified"
+            if snapshot_support["platform_supported"] and all(snapshot_support["tools"].values())
+            else "unavailable",
+            "detail": snapshot_support["scope"],
+            "action": "The first adapter requires Linux, btrfs and findmnt, a native subvolume, and suitable permissions. Each operation checks the actual filesystem and ownership.",
+        },
+        {
+            "id": "xattrs",
+            "label": "User extended attributes (optional)",
+            "state": "unverified" if xattrs else "unavailable",
+            "detail": "POSIX xattr APIs present; filesystem support checked during use"
+            if xattrs
+            else "Required xattr APIs unavailable",
+            "action": "Choose posix-user-xattrs-v1 explicitly. Unsupported metadata is reported; no silent downgrade occurs.",
+        },
+        {
+            "id": "health",
+            "label": "Drive health observation (optional)",
+            "state": "ready"
+            if any(item["status"] == "AVAILABLE" for item in health_tools.values())
+            else "unavailable",
+            "detail": "; ".join(
+                name + ": " + item["status"] for name, item in health_tools.items()
+            ),
+            "action": "Name a device explicitly to query smartctl 7.3+ or sg_logs. Diagnostics never probe devices or clear TapeAlert flags.",
+        },
     ]
     selected_workspace = None
     workspace_error = None
@@ -210,6 +254,7 @@ def diagnose_runtime(workspace=None):
         "runtime": runtime,
         "zstd": {"path": exe, "version": version},
         "everything_cli": es,
+        "optional_tools": {"par2": par2, "health": health_tools},
         "checks": checks,
         "capabilities": {
             "pax_tar": True,
@@ -217,6 +262,11 @@ def diagnose_runtime(workspace=None):
             "zstd": bool(version),
             "disk": True,
             "ltfs_linux": "experimental, mounted only",
+            "ltfs_publication": ltfs_publication.capabilities(),
+            "filesystem_snapshots": snapshot_support,
+            "preservation_profiles": list(preservation.PROFILES),
+            "user_xattrs_api": xattrs,
+            "par2": bool(par2),
             "raw_tape": False,
             "optical_burning": False,
             "full_filesystem_image": False,
@@ -665,8 +715,11 @@ class Application:
             except Exception as exc:
                 # A verified artifact remains completed if optional calibration
                 # persistence fails. The helper rolls back its own savepoint.
-                result["compression_measurements"] = {"state": "UNAVAILABLE", "reason": str(exc)}
-                p.event("WARN", "CALIBRATION_UNAVAILABLE", reason=str(exc))
+                warning = {"state": "UNAVAILABLE", "reason": str(exc)}
+                if hasattr(exc, "calibration_cleanup_error"):
+                    warning["cleanup_error"] = str(exc.calibration_cleanup_error)
+                result["compression_measurements"] = warning
+                p.event("WARN", "CALIBRATION_UNAVAILABLE", **warning)
             return result
         if action == "copy":
             return destinations.copy(s, progress=p, **a)

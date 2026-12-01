@@ -855,6 +855,7 @@ def build(
             "path": str(output),
             "state": state["state"],
             "packages": len(refs),
+            "verified_package_ids": list(review["packages"]),
             "catalogue_sha256": hash_file(output / "ARCHIVE.json"),
         }
     except BaseException as exc:
@@ -922,6 +923,17 @@ def publish_bundle(
     }
     if features:
         index.update(required_features=features, parity_percent=parity_percent)
+    helper_path = output / "RESTORE.py"
+    if not helper_path.exists() or hash_file(helper_path) == hash_file(Path(recovery.__file__)):
+        index["helper_capabilities"] = ["exclusive-copy-v1"]
+    elif (output / "ARCHIVE.json").is_file():
+        previous = recovery.validate_kit(
+            output, progress=recovery_progress(progress) if progress else None
+        )["index"]
+        # Preserve only previously sealed promises when retaining an old helper.
+        # Updating the application does not silently upgrade that helper's bytes.
+        if previous.get("helper_capabilities"):
+            index["helper_capabilities"] = list(previous["helper_capabilities"])
     readme = (
         "ARCHIVIST — PORTABLE ARCHIVE SET\n\n"
         "1. Keep ARCHIVE.json, package receipts, manifests and payloads together.\n"

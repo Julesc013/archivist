@@ -61,7 +61,7 @@ def _tools():
 
 def _query(argv, progress=None, timeout=30):
     result = run_tool(
-        argv, timeout=timeout, progress=progress, env={"LC_ALL": "C"}, output_limit=1048576
+        argv, timeout=timeout, progress=progress, env={"LC_ALL": "C"}, output_limit=65536
     )
     require(
         result.returncode == 0,
@@ -159,7 +159,7 @@ def _record_path(store, snapshot_id):
 
 
 def _load(store, snapshot_id):
-    record = json_read(_record_path(store, snapshot_id), limit=65536)
+    record = json_read(_record_path(store, snapshot_id), limit=1048576)
     require(
         isinstance(record, dict)
         and record.get("format") == FORMAT
@@ -201,6 +201,11 @@ def _save(store, record):
     record["updated_at"] = now()
     record["record_sha256"] = digest(
         {key: value for key, value in record.items() if key != "record_sha256"}
+    )
+    require(
+        len(canonical(record)) <= 1048576,
+        "SNAPSHOT_RECORD",
+        "Snapshot evidence exceeds its one-MiB record limit",
     )
     atomic_json(path, record)
 

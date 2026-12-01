@@ -9,6 +9,7 @@ single samples on a shared host, not a physical-file or tape performance guarant
 from __future__ import annotations
 
 import argparse
+import ast
 import csv
 import datetime as dt
 import hashlib
@@ -125,6 +126,15 @@ def snapshot_implementation(directory):
     raise RuntimeError("Implementation changed repeatedly while freezing benchmark inputs")
 
 
+def product_version(implementation):
+    for node in ast.parse((implementation / "source/__init__.py").read_text()).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise RuntimeError("Product version is absent from frozen implementation")
+
+
 def fixture(spec, directory):
     """Create deterministic synthetic input outside the timed application phases."""
     started = time.perf_counter()
@@ -211,8 +221,10 @@ def query_timing(app, action, arguments):
     started = time.perf_counter()
     answer = app.call(action, arguments)
     duration = time.perf_counter() - started
-    if isinstance(answer, dict) and ("packages" in answer or "rows" in answer):
-        count = len(answer.get("packages", answer.get("rows", [])))
+    if isinstance(answer, dict) and (
+        "packages" in answer or "rows" in answer or "groups" in answer
+    ):
+        count = len(answer.get("packages", answer.get("rows", answer.get("groups", []))))
         response_kind = "page"
     elif isinstance(answer, dict):
         count = None
@@ -220,7 +232,24 @@ def query_timing(app, action, arguments):
     else:
         count = len(answer)
         response_kind = "list"
-    return {"seconds": duration, "rows_returned": count, "response_kind": response_kind}, answer
+    trace = {"seconds": duration, "rows_returned": count, "response_kind": response_kind}
+    if isinstance(answer, dict):
+        trace["result"] = {
+            key: answer[key]
+            for key in (
+                "total",
+                "offset",
+                "limit",
+                "coverage",
+                "payload_verified",
+                "membership_changed",
+                "execution_approved",
+            )
+            if key in answer
+        }
+    if response_kind == "page" and count > arguments.get("limit", 100):
+        raise AssertionError("Query returned more rows than its requested page")
+    return trace, answer
 
 
 def application_worker(spec):
@@ -250,27 +279,36 @@ def application_worker(spec):
         app, "packages", {"plan_id": plan["id"], "limit": 100}
     )
     last_offset = ((first["total"] - 1) // 100) * 100 if first["total"] else 0
-    queries["last_package_page"], _ = query_timing(
+    queries["last_package_page"], last = query_timing(
         app, "packages", {"plan_id": plan["id"], "limit": 100, "offset": last_offset}
     )
     if first["packages"]:
         package = first["packages"][0]["id"]
-        queries["package_detail"], _ = query_timing(
+        queries["package_detail"], detail = query_timing(
             app, "package", {"plan_id": plan["id"], "package_id": package}
         )
         queries["first_member_page"], _ = query_timing(
             app, "members", {"plan_id": plan["id"], "package_id": package, "limit": 100}
         )
+        if detail["id"] != package:
+            raise AssertionError("Package detail disagrees with package page")
     if spec.get("extended_queries"):
-        queries["review_page"], _ = query_timing(
+        queries["review_page"], review = query_timing(
             app, "plan_review", {"plan_id": plan["id"], "limit": 100}
         )
-        queries["estimate_page"], _ = query_timing(
+        queries["estimate_page"], estimates = query_timing(
             app, "estimates", {"plan_id": plan["id"], "limit": 100}
         )
-        queries["duplicate_coverage"], _ = query_timing(
+        queries["duplicate_coverage"], duplicates = query_timing(
             app, "duplicates", {"plan_id": plan["id"], "limit": 100}
         )
+        if review["total"] != first["total"] or estimates["total"] != first["total"]:
+            raise AssertionError("Review/estimate totals disagree with plan package count")
+        if (
+            duplicates["coverage"]["files"] != spec["expected_files"]
+            or duplicates["coverage"]["hashed_files"] != 0
+        ):
+            raise AssertionError("Duplicate coverage invented hashes or missed fixture files")
     memory["after_queries"] = rss()
     with Store(workspace, create=False) as store:
         actual = store.one(
@@ -288,14 +326,28 @@ def application_worker(spec):
         "directories": spec["expected_directories"],
         "logical_bytes": spec["expected_bytes"],
     }
-    if actual != expected:
-        raise AssertionError({"expected": expected, "actual": actual})
+    invariants = {
+        "counts_match_fixture": actual == expected,
+        "membership_covers_each_file_and_directory": included
+        == expected["files"] + expected["directories"],
+        "exact_once_reported": plan["counts"]["exact_once"] is True,
+        "package_query_totals_match_plan": first["total"]
+        == last["total"]
+        == plan["counts"]["packages"],
+        "expected_last_page_count": len(last["packages"])
+        == min(100, max(0, first["total"] - last_offset)),
+        "acquisition_complete": state == "COMPLETE",
+        "plan_ready": plan["state"] == "READY",
+    }
+    if not all(invariants.values()):
+        raise AssertionError({"expected": expected, "actual": actual, "invariants": invariants})
     result = {
         "acquisition_seconds": acquired - start,
         "plan_seconds": planned - acquired,
         "acquisition_state": state,
         "counts": actual,
         "counts_match_fixture": True,
+        "invariants": invariants,
         "plan_state": plan["state"],
         "packages": plan["counts"]["packages"],
         "recorded_members": included,
@@ -367,6 +419,11 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "docs/validation/scaling-v2.json")
     parser.add_argument("--max-seconds", type=int, default=1200)
     parser.add_argument(
+        "--temporary-parent",
+        type=Path,
+        help="Existing filesystem directory for owned fixtures; choose target storage instead of tmpfs",
+    )
+    parser.add_argument(
         "--million-only",
         action="store_true",
         help="Exactly 1,000,000 synthetic EFU file entries; no physical source payloads",
@@ -415,77 +472,101 @@ def main():
         "runs": [],
         "max_seconds": args.max_seconds,
         "million_only": args.million_only,
+        "source_commit": os.environ.get("GITHUB_SHA"),
     }
-    with tempfile.TemporaryDirectory(prefix="archivist-scaling-") as temporary:
-        base = Path(temporary)
-        available = shutil.disk_usage(base).free
-        if available < 2 * 1024**3:
-            raise RuntimeError("Benchmark requires 2 GiB available for bounded owned fixtures")
-        implementation = base / "implementation"
-        report["tested_source_sha256"] = snapshot_implementation(implementation)
-        report["implementation_frozen"] = True
-        report["environment"] = environment(base)
-        for case in cases:
-            directory = base / case["name"]
-            directory.mkdir()
-            spec = fixture(case, directory)
-            spec["workspace"] = str(directory / "workspace")
-            spec["implementation_root"] = str(implementation)
-            spec_file = directory / "case.json"
-            spec_file.write_text(json.dumps(spec))
-            remaining = args.max_seconds - (time.monotonic() - started)
-            if remaining < 1:
-                report["runs"].append({"name": case["name"], "status": "NOT_RUN_TIME_BUDGET"})
-                break
-            try:
-                measurement = execute_worker(
-                    "application", spec_file, min(900 if args.million_only else 90, remaining)
-                )
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="archivist-scaling-", dir=args.temporary_parent
+        ) as temporary:
+            base = Path(temporary)
+            report["temporary_root_removed_after_run"] = str(base)
+            available = shutil.disk_usage(base).free
+            if available < 2 * 1024**3:
+                raise RuntimeError("Benchmark requires 2 GiB available for bounded owned fixtures")
+            implementation = base / "implementation"
+            report["tested_source_sha256"] = snapshot_implementation(implementation)
+            report["product_version"] = product_version(implementation)
+            report["implementation_frozen"] = True
+            report["environment"] = environment(base)
+            for case in cases:
+                directory = base / case["name"]
+                directory.mkdir()
+                spec = fixture(case, directory)
+                spec["workspace"] = str(directory / "workspace")
+                spec["implementation_root"] = str(implementation)
+                spec_file = directory / "case.json"
+                spec_file.write_text(json.dumps(spec))
                 remaining = args.max_seconds - (time.monotonic() - started)
                 if remaining < 1:
-                    raise TimeoutError("Time budget expired before cache diagnostic")
-                cache = execute_worker("cache", spec_file, min(45, remaining))
-                run = {
-                    "name": case["name"],
-                    "status": "COMPLETE",
-                    "fixture": spec,
-                    "measurement": measurement,
-                    "directory_cache_probe": cache,
-                }
-            except (subprocess.TimeoutExpired, RuntimeError, TimeoutError) as exc:
-                run = {
-                    "name": case["name"],
-                    "status": "INCOMPLETE",
-                    "fixture": spec,
-                    "error": str(exc),
-                }
-            report["runs"].append(run)
-            print(
-                json.dumps(
-                    {
-                        "case": run["name"],
-                        "status": run["status"],
-                        "measurement": run.get("measurement"),
+                    report["runs"].append({"name": case["name"], "status": "NOT_RUN_TIME_BUDGET"})
+                    break
+                try:
+                    measurement = execute_worker(
+                        "application", spec_file, min(900 if args.million_only else 90, remaining)
+                    )
+                    remaining = args.max_seconds - (time.monotonic() - started)
+                    if remaining < 1:
+                        raise TimeoutError("Time budget expired before cache diagnostic")
+                    cache = execute_worker("cache", spec_file, min(45, remaining))
+                    run = {
+                        "name": case["name"],
+                        "status": "COMPLETE",
+                        "fixture": spec,
+                        "measurement": measurement,
+                        "directory_cache_probe": cache,
                     }
-                ),
-                flush=True,
+                except (subprocess.TimeoutExpired, RuntimeError, TimeoutError) as exc:
+                    run = {
+                        "name": case["name"],
+                        "status": "INCOMPLETE",
+                        "fixture": spec,
+                        "error": str(exc),
+                    }
+                report["runs"].append(run)
+                print(
+                    json.dumps(
+                        {
+                            "case": run["name"],
+                            "status": run["status"],
+                            "measurement": run.get("measurement"),
+                        }
+                    ),
+                    flush=True,
+                )
+            report["temporary_root_removed_after_run"] = str(base)
+            report["source_unchanged_during_run"] = all(
+                file_hash(implementation / path) == value
+                for path, value in report["tested_source_sha256"].items()
             )
-        report["temporary_root_removed_after_run"] = str(base)
-        report["source_unchanged_during_run"] = all(
-            file_hash(implementation / path) == value
-            for path, value in report["tested_source_sha256"].items()
-        )
-    report["temporary_root_exists_after_cleanup"] = Path(
-        report["temporary_root_removed_after_run"]
-    ).exists()
+    except (Exception, KeyboardInterrupt) as exc:
+        report["setup_or_cleanup_error"] = {"type": type(exc).__name__, "message": str(exc)}
+        report["interrupted"] = isinstance(exc, KeyboardInterrupt)
+    removed = report.get("temporary_root_removed_after_run")
+    report["temporary_root_exists_after_cleanup"] = bool(removed and Path(removed).exists())
     report["elapsed_total_seconds"] = time.monotonic() - started
     report["working_tree_still_matches_tested_snapshot"] = all(
         (ROOT / path).is_file() and file_hash(ROOT / path) == value
-        for path, value in report["tested_source_sha256"].items()
+        for path, value in report.get("tested_source_sha256", {}).items()
+    )
+    report["state"] = (
+        "PASS"
+        if (
+            len(report["runs"]) == len(cases)
+            and all(
+                run["status"] == "COMPLETE" and all(run["measurement"]["invariants"].values())
+                for run in report["runs"]
+            )
+            and report.get("source_unchanged_during_run", False)
+            and not report["temporary_root_exists_after_cleanup"]
+            and "setup_or_cleanup_error" not in report
+        )
+        else "FAIL"
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print("REPORT=" + str(args.output))
+    if report["state"] != "PASS":
+        raise SystemExit(130 if report.get("interrupted") else 1)
 
 
 if __name__ == "__main__":

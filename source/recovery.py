@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AP20Archive/1 independent recovery. Python 3.8+; optional zstd.
+"""AP20Archive/1 and /2 independent recovery. Python 3.8+; optional zstd.
 
 This file is copied, unmodified, into every archive set as RESTORE.py. It does not
 import Archivist, open its workspace, trust executable metadata, or use
@@ -47,6 +47,7 @@ ROOT_CONTROL_FILES = frozenset(
         "BUILD.json",
         "COPY.json",
         "REPLICA.json",
+        "COMMIT.json",
     )
 )
 
@@ -106,6 +107,32 @@ def format_features(document, kind):
         expected.add(XATTR_PROFILE)
     if percent:
         expected.add("par2-sidecars-v1")
+    publication = document.get("publication")
+    if publication is not None:
+        check(
+            kind == "Archive" and publication == "exclusive-copy-v1",
+            "Unsupported publication protocol",
+        )
+        check(sha_text(document.get("copy_approval")), "Invalid exclusive-copy approval identity")
+        expected.add("exclusive-copy-v1")
+    else:
+        check("copy_approval" not in document, "Undeclared copy publication identity")
+    capabilities = document.get("helper_capabilities", [])
+    check(
+        isinstance(capabilities, list)
+        and len(capabilities) <= 16
+        and all(
+            isinstance(item, str) and re.fullmatch(r"[a-z0-9-]{1,80}", item) is not None
+            for item in capabilities
+        )
+        and len(capabilities) == len(set(capabilities)),
+        "Invalid helper capability declaration",
+    )
+    if publication:
+        check(
+            "exclusive-copy-v1" in capabilities,
+            "The sealed helper does not declare exclusive-copy support",
+        )
     features = document.get("required_features", [])
     check(
         isinstance(features, list)
@@ -537,10 +564,10 @@ def catalogue_references(index):
     return refs
 
 
-def validate_kit(root, index=None, progress=None, *, control_root=None):
+def validate_kit(root, index=None, progress=None, *, control_root=None, _pending_copy=None):
     """Verify the complete recovery kit without executing any supplied code.
 
-    AP20Archive/1 seals its catalogue, documentation, reader and each package
+    Supported archive formats seal their catalogue, documentation, reader and each package
     receipt in SHA256SUMS. Payloads and member manifests are sealed by receipts.
     Hashes establish consistency with the supplied seals, not authenticity.
     A valid older reader may be preserved; its bytes are never silently resealed.
@@ -551,8 +578,13 @@ def validate_kit(root, index=None, progress=None, *, control_root=None):
     # standalone recovery always reads both from the same root.
     controls = root if control_root is None else no_links(Path(control_root))
     index_path = located(controls, "ARCHIVE.json")
-    if index is None:
-        index = read_json(index_path)
+    stored_index = read_json(index_path)
+    if index is not None:
+        check(
+            canonical(index) == canonical(stored_index),
+            "Supplied catalogue differs from its sealed file",
+        )
+    index = stored_index
     refs = catalogue_references(index)
     expected = {"ARCHIVE.json", "README.txt", "RESTORE.py"} | {r["receipt"] for r in refs}
     check(
@@ -611,13 +643,105 @@ def validate_kit(root, index=None, progress=None, *, control_root=None):
             and receipt.get("parity_percent", 0) == index.get("parity_percent", 0),
             "Catalogue and package extension contracts differ",
         )
+    publication_state = validate_copy_commit(
+        root,
+        index,
+        seals["ARCHIVE.json"],
+        seal_hash.hexdigest(),
+        progress,
+        _pending_copy=_pending_copy,
+    )
     return {
         "state": "KIT_VERIFIED",
         "catalogue_sha256": seals["ARCHIVE.json"],
         "seal_sha256": seal_hash.hexdigest(),
         "files": seals,
         "index": index,
+        "publication_state": publication_state,
     }
+
+
+def validate_copy_commit(
+    root, index, catalogue_sha256, seal_sha256, progress=None, *, _pending_copy=None
+):
+    """A final pathname is not publication until its immutable commit is valid.
+
+    The private pending-copy input is solely for the application's owned writer
+    to read back an exact candidate before committing it. It binds the absolute
+    output root, approval, COPY bytes and sealed catalogue; CLI recovery never
+    supplies it. A pending read cannot report a committed publication.
+    """
+    if index.get("publication") is None:
+        check(_pending_copy is None, "Pending-copy verification requires its negotiated protocol")
+        return "NOT_REQUIRED"
+    approval = index["copy_approval"]
+    marker_path = located(root, "COPY.json")
+    marker = read_json(marker_path, limit=16384)
+    check(
+        isinstance(marker, dict)
+        and marker.get("format") == "AP20Copy/1"
+        and marker.get("approval") == approval
+        and marker.get("state") == "INCOMPLETE",
+        "Exclusive-copy ownership marker differs from the catalogue",
+    )
+    marker_sha = file_hash(marker_path, progress, "Check copy ownership")
+    if _pending_copy is not None:
+        check(
+            _pending_copy
+            == {
+                "root": str(root),
+                "approval": approval,
+                "catalogue_sha256": catalogue_sha256,
+                "copy_sha256": marker_sha,
+            },
+            "Pending-copy verification is not bound to this exact owned candidate",
+        )
+        return "INCOMPLETE"
+    check(
+        (root / "COMMIT.json").is_file(),
+        "Incomplete exclusive-copy publication: COMMIT.json is missing",
+    )
+    commit = read_json(located(root, "COMMIT.json"), limit=16384)
+    expected_keys = {
+        "format",
+        "state",
+        "approval",
+        "catalogue_sha256",
+        "seal_sha256",
+        "copy_sha256",
+        "replica_sha256",
+    }
+    check(
+        isinstance(commit, dict) and set(commit) == expected_keys,
+        "Invalid exclusive-copy commit record",
+    )
+    check(
+        commit["format"] == "AP20Commit/1"
+        and commit["state"] == "COMMITTED"
+        and commit["approval"] == approval
+        and commit["catalogue_sha256"] == catalogue_sha256
+        and commit["seal_sha256"] == seal_sha256
+        and commit["copy_sha256"] == marker_sha
+        and sha_text(commit["replica_sha256"]),
+        "Exclusive-copy commit does not match the sealed catalogue and ownership marker",
+    )
+    replica_path = located(root, "REPLICA.json")
+    check(
+        file_hash(replica_path, progress, "Check replica commit") == commit["replica_sha256"],
+        "Replica receipt differs from the committed digest",
+    )
+    replica = read_json(replica_path)
+    check(
+        isinstance(replica, dict)
+        and replica.get("format") == "AP20Replica/1"
+        and replica.get("approval") == approval
+        and replica.get("build_id") == index.get("build_id")
+        and replica.get("state") == "COPY_READBACK"
+        and isinstance(replica.get("id"), str)
+        and re.fullmatch(r"replica-[0-9a-f]{16}", replica["id"]) is not None,
+        "Committed replica identity differs from the archive set",
+    )
+    return "COMMITTED"
 
 
 def validate_receipt(root, reference, progress=None, hash_payload=True):
@@ -777,9 +901,9 @@ def sidecar_status(root, receipt, progress=None, required=False):
     }
 
 
-def inspect(root, packages=None, progress=None):
+def inspect(root, packages=None, progress=None, *, _pending_copy=None):
     root = no_links(Path(root))
-    index = validate_kit(root, progress=progress)["index"]
+    index = validate_kit(root, progress=progress, _pending_copy=_pending_copy)["index"]
     refs = index["packages"]
     check(
         packages is None
@@ -1007,8 +1131,21 @@ def verify_package(
     }
 
 
-def run(root, output=None, packages=None, progress=None, permissions=False, discard_xattrs=False):
-    root, index, refs = inspect(root, packages, progress)
+def run(
+    root,
+    output=None,
+    packages=None,
+    progress=None,
+    permissions=False,
+    discard_xattrs=False,
+    *,
+    _pending_copy=None,
+):
+    check(
+        _pending_copy is None or output is None,
+        "Pending-copy verification cannot restore unpublished output",
+    )
+    root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
     output = no_links(Path(output), missing=True) if output is not None else None
     if output:
         check(not output.exists(), "Restore destination must not already exist")
@@ -1089,6 +1226,11 @@ def run(root, output=None, packages=None, progress=None, permissions=False, disc
                 "logical_bytes": total,
                 **selection_evidence(index, refs),
                 "recovery_kit": "KIT_VERIFIED",
+                "publication_state": "INCOMPLETE"
+                if _pending_copy is not None
+                else "COMMITTED"
+                if index.get("publication")
+                else "NOT_REQUIRED",
                 "catalogue_sha256": file_hash(root / "ARCHIVE.json"),
                 "results": results,
                 "metadata_loss": bool(

@@ -45,7 +45,7 @@ ROOT_FILES = (
     "package.json",
     "package-lock.json",
 )
-DEFAULT_EPOCH = 1794873600  # 2026-11-17 00:00:00 UTC; fixed for the 2.0.0 release.
+DEFAULT_EPOCH = 1796169600  # 2026-12-02 00:00:00 UTC; fixed for the 2.1.0 release.
 
 
 def inputs() -> list[Path]:
@@ -116,6 +116,8 @@ def build(output: Path, epoch: int) -> dict:
                     tar.addfile(info, io.BytesIO(data))
     result = {
         "version": __version__,
+        "product_version": __version__,
+        "source_commit": os.environ.get("GITHUB_SHA"),
         "source_date_epoch": epoch,
         "source_files": len(source),
         "input_sha256": hashlib.sha256(seal).hexdigest(),

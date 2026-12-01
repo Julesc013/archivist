@@ -23,4 +23,6 @@ python-distribution-check/
 browser-validation/
 repeat-dist/
 release-notes.md
+.qualification-tools/
+extension-validation/
 

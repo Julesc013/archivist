@@ -142,6 +142,16 @@ class SnapshotTests(Fixture):
             snapshots.preflight_remove(store, frozen["id"])
         self.assertEqual(caught.exception.code, "SNAPSHOT_OWNER")
 
+    def test_record_corruption_cannot_redirect_the_scan_path(self):
+        frozen = self.create()
+        record_path = self.workspace / snapshots.RECORDS / (frozen["id"] + ".json")
+        record = json.loads(record_path.read_text())
+        record["path"] = str(self.source)
+        record_path.write_text(json.dumps(record))
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.inspect(store, frozen["id"])
+        self.assertEqual(caught.exception.code, "SNAPSHOT_RECORD")
+
     def test_failed_command_retains_owned_partial_and_allows_explicit_cleanup(self):
         self.command.side_effect = Problem("SNAPSHOT_TOOL_FAILED", "fixture failure")
         with Store(self.workspace) as store:
