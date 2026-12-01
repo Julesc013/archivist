@@ -28,7 +28,7 @@ jobs:
           - {os: windows-2022, python: '3.10'}
           - {os: windows-2022, python: '3.11'}
           - {os: windows-2022, python: '3.13'}
-          - {os: macos-26, python: '3.12', extra_python: '3.14'}
+          - {os: macos-15, python: '3.12', extra_python: '3.14'}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.extra_python && 30 || 15 }}
     steps:

@@ -17,13 +17,14 @@ from the published release's final qualification.
 | Linux x64, Ubuntu 24.04 | 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 |
 | Windows x64, Server 2022 | 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 |
 | macOS Intel, 15 | 3.8, 3.12, 3.14 |
-| macOS Apple silicon, 26 | 3.12, 3.14 |
+| macOS Apple silicon, 15 | 3.12, 3.14 |
 
-The two macOS 26 interpreters run sequentially on the same Apple silicon runner,
+The two macOS 15 interpreters run sequentially on the same Apple silicon runner,
 with actual interpreter setup and separate test reports/artifacts for each.
-This avoids depending on a second runner allocation after an earlier queued
-runner was cancelled without executing a step; both interpreter reports remain
-mandatory.
+Both reports remain mandatory. GitHub's [runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+identifies `macos-15` as arm64 and `macos-15-intel` as Intel. Earlier queued
+macOS 26 attempts produced no runner execution evidence, so 2.1 makes no native
+macOS 26 qualification claim; the historical 2.0 record remains unchanged.
 
 These 19 native combinations run the Python implementation suite and shipped
 JavaScript handler/capability checks. Skips identify actual platform/capability

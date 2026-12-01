@@ -27,7 +27,7 @@ REQUIRED_NATIVE_JOBS = frozenset(
     + ["tests-ubuntu-24.04-3." + str(minor) for minor in range(9, 15)]
     + ["tests-windows-2022-3." + str(minor) for minor in range(8, 15)]
     + ["tests-macos-15-intel-" + version for version in ("3.8", "3.12", "3.14")]
-    + ["tests-macos-26-" + version for version in ("3.12", "3.14")]
+    + ["tests-macos-15-" + version for version in ("3.12", "3.14")]
 )
 
 # These are completed native observations emitted by check_gui.py, not API-only
