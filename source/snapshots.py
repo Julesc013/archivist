@@ -14,6 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from . import snapshot_ioctl
 from .tooling import run_tool
 from .util import (
     Problem,
@@ -48,6 +49,7 @@ def capabilities() -> dict:
         "tools": {name: shutil.which(name) for name in ("btrfs", "findmnt")},
         "scope": "one native subvolume; nested subvolumes and mounts are refused",
         "application_consistent": False,
+        "safe_cleanup": snapshot_ioctl.capabilities(),
     }
 
 
@@ -301,6 +303,7 @@ def _owned(store, record, tools, progress=None):
 
 def preflight_create(store, source, output, progress=None):
     tools = _tools()
+    snapshot_ioctl.require_available()
     source = no_links(Path(source))
     container = no_links(Path(output), missing_ok=True)
     require(
@@ -477,6 +480,7 @@ def preflight_remove(store, snapshot_id, progress=None):
             "already_removed": True,
         }
     else:
+        snapshot_ioctl.require_available()
         container, root, snapshot = _owned(store, record, _tools(), progress)
         review = {
             "operation": "filesystem_snapshot_remove",
@@ -508,11 +512,18 @@ def remove(store, snapshot_id, progress, approval):
     if review["snapshot_identity"] is not None:
         # No recursive delete, no cleanup inferred from a name, no source delete.
         _owned(store, record, _tools(), progress)
-        record["removal_evidence"] = _query(
-            [_tools()["btrfs"], "subvolume", "delete", "--", str(root)], progress, timeout=300
-        ).record()
+        record["snapshot_identity"] = review["snapshot_identity"]
+        _save(store, record)
+        record["removal_evidence"] = snapshot_ioctl.remove(record, progress).record()
         require(not root.exists(), "SNAPSHOT_REMOVE", "Snapshot remains present after deletion")
+    elif container.exists():
+        # A crash can occur after the unlink ioctl but before filesystem sync.
+        # Complete that sync before discarding the ownership marker on retry.
+        record["removal_evidence"] = snapshot_ioctl.remove(
+            record, progress, sync_only=True
+        ).record()
     if container.exists():
+        _owned(store, record, _tools(), progress)
         marker = no_links(container / MARKER, missing_ok=True)
         if marker.exists():
             require(

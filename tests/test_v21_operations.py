@@ -17,7 +17,7 @@ from archivist.web import Tasks
 class V21OperationsTests(Fixture):
     def test_explicit_media_identity_remains_visible_while_medium_is_offline(self):
         path = self.base / "disk"
-        self.app.call(
+        registered = self.app.call(
             "destination", {"path": str(path), "label": "Offsite", "media_id": "OFFSITE-001"}
         )
         path.rename(self.base / "unplugged")
@@ -28,7 +28,7 @@ class V21OperationsTests(Fixture):
         ):
             result = self.app.call("destinations")
         self.assertEqual(result[0]["media_id"], "OFFSITE-001")
-        self.assertEqual(result[0]["path"], str(path.resolve()))
+        self.assertEqual(result[0]["path"], registered["path"])
 
     def test_heavy_read_runs_as_cancellable_task_without_journalling_a_write(self):
         self.file("one.txt", b"equal")
@@ -48,6 +48,26 @@ class V21OperationsTests(Fixture):
         finally:
             tasks.close()
         self.assertEqual(len(self.app.call("history")), before)
+
+    def test_offline_source_cannot_be_recreated_as_a_destination(self):
+        self.file("important.bin", b"preserve")
+        self.scan()
+        self.source.rename(self.base / "unplugged-source")
+        with self.assertRaises(Problem) as caught:
+            self.app.call("destination", {"path": str(self.source), "label": "Unsafe reuse"})
+        self.assertEqual(caught.exception.code, "DEST_SOURCE")
+        self.assertFalse(self.source.exists())
+
+    def test_copy_rechecks_sources_added_after_destination_registration(self):
+        self.file("important.bin", b"preserve")
+        built = self.build()
+        medium_path = self.base / "disk"
+        medium = self.app.call("destination", {"path": str(medium_path), "label": "Disk"})
+        self.app.call("scan", {"root": str(medium_path), "backend": "filesystem"})
+        with self.assertRaises(Problem) as caught:
+            self.app.call("preflight_copy", {"bundle": built["path"], "destination": medium["id"]})
+        self.assertEqual(caught.exception.code, "DEST_SOURCE")
+        self.assertFalse((medium_path / destinations.DATA).exists())
 
     def test_optional_diagnostics_never_query_a_device_or_create_workspace(self):
         absent = self.base / "uncreated"
@@ -85,6 +105,36 @@ class V21OperationsTests(Fixture):
                 ]
             )
         self.assertEqual(json.loads(target.read_text())["plan"]["id"], plan["id"])
+
+    def test_unbuilt_extended_allocation_charges_pax_and_manifest_limits_without_sources(self):
+        self.file("project/one.bin", b"x")
+        plan = self.plan()
+        self.source.rename(self.base / "offline-source")
+        args = {"plan_id": plan["id"], "media": [{"id": "disk", "capacity": 100000000}]}
+        base = self.app.call("allocate", args)
+        extended = self.app.call("allocate", {**args, "preservation": "posix-user-xattrs-v1"})
+        extra = sum(row["extended_total_allowance_bytes"] for row in extended["package_footprints"])
+        self.assertGreater(extra, 0)
+        self.assertEqual(extended["media"][0]["used"] - base["media"][0]["used"], extra)
+        review = self.app.call("plan_review", {**args, "preservation": "posix-user-xattrs-v1"})
+        self.assertEqual(review["media"][0]["used"], extended["media"][0]["used"])
+
+    def test_extended_allocation_never_uses_a_baseline_build_as_a_measured_forecast(self):
+        self.file("one.bin", b"x")
+        plan = self.plan()
+        built = self.build(plan)
+        args = {
+            "plan_id": plan["id"],
+            "media": [{"id": "disk", "capacity": 100000000}],
+            "preservation": "posix-user-xattrs-v1",
+        }
+        result = self.app.call("allocate", args)
+        self.assertEqual(result["measurement"]["basis"], "estimated")
+        self.assertTrue(result["measurement"]["ignored_profile_mismatch_packages"])
+        self.assertTrue(all(row["basis"] == "estimated" for row in result["package_footprints"]))
+        with self.assertRaises(Problem) as caught:
+            self.app.call("allocate", {**args, "bundle": built["path"]})
+        self.assertEqual(caught.exception.code, "ALLOCATION_PROFILE")
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "LTFS writer uses Linux capabilities")
     def test_measured_ltfs_allocation_and_copy_preflight_charge_same_protocol_bytes(self):

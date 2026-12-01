@@ -20,6 +20,40 @@ from .util import canonical, digest, hash_file, now, require
 
 MEASUREMENT_FORMAT = "ArchivistCompressionMeasurement/1"
 HISTORY_LIMIT = 4096
+XATTR_TAR_ALLOWANCE_PER_MEMBER = 128 * 1024
+
+
+def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, Any]:
+    """Conservative profile allowances from recorded counts; never read sources.
+
+    One valid member has at most 64 KiB of raw xattr values and 64 names of
+    at most 255 UTF-8 bytes. PAX keys, decimal framing, hdrcharset and block
+    padding fit comfortably within another 64 KiB. The manifest's existing
+    128 KiB line limit supplies a separate doubled allowance for gzip framing
+    and expansion. These worst-case bounds are deliberately not measurements.
+    """
+    require(
+        preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE),
+        "PRESERVATION",
+        "Unknown preservation profile",
+    )
+    members = package["file_count"] + package["dir_count"]
+    extended = preservation == recovery.XATTR_PROFILE
+    tar_allowance = members * XATTR_TAR_ALLOWANCE_PER_MEMBER if extended else 0
+    manifest_allowance = members * recovery.MAX_LINE * 2 if extended else 0
+    return {
+        "base_tar_estimate_bytes": package["estimated_bytes"],
+        "extended_metadata_allowance_bytes": tar_allowance,
+        "extended_manifest_allowance_bytes": manifest_allowance,
+        "extended_total_allowance_bytes": tar_allowance + manifest_allowance,
+        "extended_metadata_allowance_basis": (
+            "Profile limits, not source reads: 128 KiB extra PAX allowance per file/directory; "
+            "a separate 256 KiB per-member manifest allowance is used for staging/media"
+            if extended
+            else "Baseline profile; no user-xattr allowance requested"
+        ),
+        "conservative_tar_bytes": package["estimated_bytes"] + tar_allowance,
+    }
 
 
 def data_basis(store: Store, plan_id: str, package_id: str) -> dict[str, Any]:
@@ -262,14 +296,15 @@ def estimates(
             for item in candidates
             if item.logical_bytes // 16 <= package["logical_bytes"] <= item.logical_bytes * 16
         ]
-        upper = package["estimated_bytes"]
+        bound = tar_estimate_bound(package, profile)
+        upper = bound["conservative_tar_bytes"]
         value: dict[str, Any] = {
             "package_id": package["id"],
             "codec": package["codec"],
             "level": package["level"],
             "preservation": profile,
             "data_basis": basis,
-            "conservative_tar_bytes": upper,
+            **bound,
             "forecast_encoded_bytes": upper,
             "basis": "HEURISTIC",
             "sample_count": len(measured),

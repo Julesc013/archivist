@@ -1140,16 +1140,39 @@ def run(
     discard_xattrs=False,
     *,
     _pending_copy=None,
+    _output_parent_identity=None,
 ):
     check(
         _pending_copy is None or output is None,
         "Pending-copy verification cannot restore unpublished output",
     )
-    root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
     output = no_links(Path(output), missing=True) if output is not None else None
+    parent_identity = None
+
+    def destination_identity(path):
+        current = no_links(path).stat()
+        return {
+            "device": str(current.st_dev),
+            "inode": str(current.st_ino),
+            "platform": sys.platform,
+        }
+
+    def check_parent():
+        check(
+            destination_identity(output.parent) == parent_identity,
+            "Restore destination parent changed; retained partial output must be reviewed",
+        )
+
     if output:
         check(not output.exists(), "Restore destination must not already exist")
         check(output.parent.is_dir(), "Restore parent directory must exist")
+        parent_identity = destination_identity(output.parent)
+        check(
+            _output_parent_identity is None or parent_identity == _output_parent_identity,
+            "Restore destination parent differs from the approved identity",
+        )
+    root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
+    if output:
         check(
             root != output and output not in root.parents and root not in output.parents,
             "Restore destination overlaps archive set",
@@ -1160,14 +1183,22 @@ def run(
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
             if output:
+                check_parent()
                 check(
                     shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
                     "Insufficient restore space for expanded logical bytes",
                 )
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)
+                partial_identity = destination_identity(partial)
             results = []
             for reference in refs:
+                if output:
+                    check_parent()
+                    check(
+                        destination_identity(partial) == partial_identity,
+                        "Restore partial directory changed",
+                    )
                 results.append(
                     verify_package(
                         root,
@@ -1179,6 +1210,11 @@ def run(
                     )
                 )
             if partial:
+                check_parent()
+                check(
+                    destination_identity(partial) == partial_identity,
+                    "Restore partial directory changed",
+                )
                 for path, mtime, mode, explicit in db.execute(
                     "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC"
                 ):
@@ -1210,6 +1246,11 @@ def run(
                 check(
                     not output.exists(),
                     "Restore destination appeared while restoring; refusing overwrite",
+                )
+                check_parent()
+                check(
+                    destination_identity(partial) == partial_identity,
+                    "Restore partial directory changed",
                 )
                 publish_new(partial, output)
                 if os.name != "nt":

@@ -20,6 +20,50 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
+from scripts import prepare_ltfs_fixture
+
+REQUIRED_NATIVE_JOBS = frozenset(
+    ["tests-ubuntu-22.04-3.8"]
+    + ["tests-ubuntu-24.04-3." + str(minor) for minor in range(9, 15)]
+    + ["tests-windows-2022-3." + str(minor) for minor in range(8, 15)]
+    + ["tests-macos-15-intel-" + version for version in ("3.8", "3.12", "3.14")]
+    + ["tests-macos-26-" + version for version in ("3.12", "3.14")]
+)
+
+# These are completed native observations emitted by check_gui.py, not API-only
+# unit-test claims. Updating the required user flows requires a deliberate gate edit.
+REQUIRED_BROWSER_CHECKS = frozenset(
+    (
+        "Native localhost navigation and capability bootstrap under the server CSP",
+        "Snapshot controls expose the native boundary and list actual workspace records",
+        "Filesystem scan via GUI calls the actual acquisition code",
+        "Directory-first plan created and package table populated",
+        "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
+        "Package inspector retrieves actual recorded file members",
+        "One dark/light appearance setting; no theme framework",
+        "Codec edit saves a separate plan revision",
+        "Capacity allocation reconciled through the same planner boundary",
+        "Allocation adapter selection charges LTFS publication overhead separately from native capacity",
+        "Build preflight, explicit confirmation and real TAR/gzip verification",
+        "Explicit GUI calibration decodes the existing build and reports reused measurements",
+        "Destination registration, identity review, copy and decoded readback",
+        "Reviewed replica readback records declared context and a separate paginated history event",
+        "Explicit nonexistent-device health query reports absence/error without inventing a health pass",
+        "Filtered queued manifest search proposes explicit whole-package recovery selection",
+        "Filter-only recovery search shows matched and whole-package extraction totals",
+        "Recovery from copied artifacts through GUI; no original DB required by reader",
+        "Independent comparison: original file paths/bytes and empty directory restored",
+        "Narrow screen stacks panels without page-level horizontal overflow",
+        "Unified File export produces a real portable workspace bundle",
+        "No JavaScript runtime errors observed in tested workflow",
+        "CSP rejects a deliberately injected inline script",
+        "JavaScript-disabled page shows readable recovery and CLI guidance",
+        "Missing browser capability blocks the app before API submission",
+        "GUI selected PAR2 creation and sealed the actual generated sidecars",
+        "GUI preservation and restoration retain actual binary user xattrs",
+        "Missing real parity sidecar stays visible in replica completion and history",
+    )
+)
 
 
 def read(path):
@@ -55,10 +99,53 @@ def provenance(row, commit, label):
     require(row.get("product_version") == __version__, label + " evidence version mismatch")
 
 
+def browser_evidence(row, engine, *, fallback=False):
+    require(
+        row.get("status") == "PASS"
+        and row.get("browser") == engine
+        and row.get("forced_dialog_fallback") is fallback
+        and row.get("failure") is None
+        and row.get("javascript_errors") == [],
+        "Native browser qualification is incomplete or failed",
+    )
+    require(
+        isinstance(row.get("browser_version"), str)
+        and re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]+)+", row["browser_version"])
+        and isinstance(row.get("playwright_version"), str)
+        and re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]+)+", row["playwright_version"]),
+        "Native browser evidence must record actual engine/tool versions",
+    )
+    require(
+        row.get("parity_percent") == 5 and row.get("user_xattrs_requested") is True,
+        "Native browser extension flows were not exercised",
+    )
+    checks = row.get("checks")
+    require(
+        isinstance(checks, list) and row.get("count") == len(checks),
+        "Native browser completed-check count is inconsistent",
+    )
+    names = []
+    for check in checks:
+        require(
+            isinstance(check, dict)
+            and check.get("result") == "PASS"
+            and isinstance(check.get("check"), str),
+            "Native browser has an incomplete check",
+        )
+        names.append(check["check"])
+    dialog = "Modal keyboard focus cycle, Escape dismissal and focus return using " + (
+        "fallback dialog" if fallback else "native dialog"
+    )
+    require(
+        len(names) == len(set(names)) and REQUIRED_BROWSER_CHECKS | {dialog} <= set(names),
+        "Native browser check coverage is incomplete",
+    )
+
+
 def extension_evidence(inputs, commit):
     """Require native integrations, not fixture tests presented as hardware evidence."""
     result = {}
-    for name, minimum_checks in (("everything", 5), ("btrfs", 10), ("ltfs", 9), ("scaling", 0)):
+    for name, minimum_checks in (("everything", 5), ("btrfs", 12), ("ltfs", 9), ("scaling", 0)):
         paths = list((inputs / ("extension-" + name)).rglob(name + ".json"))
         require(len(paths) == 1, "Expected exactly one " + name + " extension report")
         row = read(paths[0])
@@ -103,6 +190,42 @@ def extension_evidence(inputs, commit):
                 and row.get("dummy_io") is False
                 and row.get("physical_tape_qualification") == "NOT_PERFORMED",
                 "LTFS file-backend evidence must not claim physical tape qualification",
+            )
+            require(
+                row.get("success") is True
+                and row.get("cleanup_complete") is True
+                and row.get("cleanup_errors") == []
+                and not row.get("retain_fixture")
+                and not row.get("retained_fixture"),
+                "LTFS native qualification or owned-fixture cleanup is incomplete",
+            )
+            require(
+                type(row.get("uid")) is int
+                and row["uid"] > 0
+                and type(row.get("effective_uid")) is int
+                and row["effective_uid"] > 0,
+                "LTFS native fixture must run as an ordinary user",
+            )
+            fixture = row.get("fixture_build", {})
+            patches = fixture.get("patches", [])
+            expected_patch = {
+                "url": "https://github.com/LinearTapeFileSystem/ltfs/pull/612",
+                "commit": prepare_ltfs_fixture.PATCH_COMMIT,
+                "path": prepare_ltfs_fixture.HEADER,
+                "before_sha256": prepare_ltfs_fixture.BEFORE,
+                "after_sha256": prepare_ltfs_fixture.AFTER,
+            }
+            require(
+                fixture.get("format") == "ArchivistLTFSFixtureBuild/1"
+                and fixture.get("upstream_repository")
+                == "https://github.com/LinearTapeFileSystem/ltfs"
+                and fixture.get("upstream_commit") == prepare_ltfs_fixture.UPSTREAM_COMMIT
+                and fixture.get("pristine_upstream") is False
+                and isinstance(patches, list)
+                and len(patches) == 1
+                and isinstance(patches[0], dict)
+                and all(patches[0].get(key) == value for key, value in expected_patch.items()),
+                "LTFS fixture dependency provenance differs from the pinned upstream and permission fix",
             )
         else:
             runs = row.get("runs", [])
@@ -196,13 +319,33 @@ def prepare(inputs, output, commit, run_url):
     require(not output.exists(), "Release output must be new")
     qualified = inputs / "qualified-distributions"
     native = sorted(inputs.glob("tests-*/native-validation.json"))
-    require(bool(native), "Native qualification evidence is missing")
+    jobs = {path.parent.name for path in native}
+    require(
+        jobs == REQUIRED_NATIVE_JOBS and len(native) == len(REQUIRED_NATIVE_JOBS),
+        "Native qualification matrix is incomplete or unexpected: missing="
+        + ",".join(sorted(REQUIRED_NATIVE_JOBS - jobs))
+        + "; unexpected="
+        + ",".join(sorted(jobs - REQUIRED_NATIVE_JOBS)),
+    )
     native_results = []
     for path in native:
         row = read(path)
         provenance(row, commit, "Native")
         require(
-            row.get("run", 0) > 0 and row.get("failed") == 0 and row.get("errors") == 0,
+            all(
+                type(row.get(key)) is int and row[key] >= 0
+                for key in ("run", "passed", "failed", "errors", "skipped")
+            )
+            and row["run"] > 0
+            and row["failed"] == 0
+            and row["errors"] == 0
+            and row["passed"] + row["skipped"] == row["run"]
+            and isinstance(row.get("tests"), list)
+            and len(row["tests"]) == row["run"]
+            and all(test.get("status") in ("PASS", "SKIP") for test in row["tests"])
+            and sum(test["status"] == "PASS" for test in row["tests"]) == row["passed"]
+            and isinstance(row.get("python"), str)
+            and row["python"].startswith(path.parent.name.rsplit("-", 1)[1] + "."),
             "Native qualification is incomplete or failed",
         )
         native_results.append(
@@ -228,17 +371,11 @@ def prepare(inputs, output, commit, run_url):
         path = inputs / ("browser-" + engine) / "native" / "gui-validation.json"
         row = read(path)
         provenance(row, commit, "Browser " + engine)
-        require(
-            row.get("status") == "PASS" and row.get("browser") == engine,
-            "Native browser qualification is incomplete or failed",
-        )
+        browser_evidence(row, engine)
         browser.append(row)
     fallback = read(inputs / "browser-chromium" / "fallback" / "gui-validation.json")
     provenance(fallback, commit, "Dialog fallback")
-    require(
-        fallback.get("status") == "PASS" and fallback.get("forced_dialog_fallback"),
-        "Dialog fallback qualification is incomplete or failed",
-    )
+    browser_evidence(fallback, "chromium", fallback=True)
     package = read(qualified / "python-distribution-check" / "qualification.json")
     floor = read(inputs / "python38-distribution-proof" / "qualification.json")
     for row in (package, floor):

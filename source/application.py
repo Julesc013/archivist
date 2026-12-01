@@ -193,10 +193,12 @@ def diagnose_runtime(workspace=None):
             "id": "snapshots",
             "label": "Btrfs snapshots (optional)",
             "state": "unverified"
-            if snapshot_support["platform_supported"] and all(snapshot_support["tools"].values())
+            if snapshot_support["platform_supported"]
+            and snapshot_support["safe_cleanup"]["available"]
+            and all(snapshot_support["tools"].values())
             else "unavailable",
-            "detail": snapshot_support["scope"],
-            "action": "The first adapter requires Linux, btrfs and findmnt, a native subvolume, and suitable permissions. Each operation checks the actual filesystem and ownership.",
+            "detail": snapshot_support["safe_cleanup"].get("reason") or snapshot_support["scope"],
+            "action": "The first adapter requires Linux x86-64 with kernel 5.7+, btrfs and findmnt, a native subvolume, and suitable permissions. Each operation checks the actual filesystem and ownership.",
         },
         {
             "id": "xattrs",
@@ -546,10 +548,17 @@ class Application:
         if action == "preflight_copy":
             return destinations.preflight_copy(s, progress=p, **a)
         if action == "preflight_restore":
-            return self.restore_review(**a)
+            review = self.restore_review(progress=p, **a)
+            self.restore_boundaries(s, Path(review["output"]))
+            return review
         if action == "allocate":
             return planning.allocate_plan(
-                s, a["plan_id"], a["media"], bundle=a.get("bundle"), progress=p
+                s,
+                a["plan_id"],
+                a["media"],
+                bundle=a.get("bundle"),
+                preservation=a.get("preservation"),
+                progress=p,
             )
         if action == "preferences":
             return s.settings()
@@ -750,8 +759,9 @@ class Application:
                 a["bundle"],
                 a["output"],
                 a.get("packages"),
-                bool(a.get("permissions")),
-                bool(a.get("discard_xattrs")),
+                a.get("permissions", False),
+                a.get("discard_xattrs", False),
+                progress=p,
             )
             require(
                 a.get("approval") == review["approval"],
@@ -759,13 +769,7 @@ class Application:
                 "Restore requires current destination confirmation",
                 required=review["approval"],
             )
-            for src in s.rows("SELECT root FROM sources"):
-                if Path(src["root"]).is_dir():
-                    require(
-                        disjoint(Path(src["root"]), Path(a["output"])),
-                        "RESTORE_SOURCE",
-                        "Restore must not overlap a source",
-                    )
+            self.restore_boundaries(s, Path(review["output"]))
             return recovery.run(
                 a["bundle"],
                 a["output"],
@@ -773,6 +777,7 @@ class Application:
                 artifacts.recovery_progress(p),
                 bool(a.get("permissions")),
                 discard_xattrs=bool(a.get("discard_xattrs")),
+                _output_parent_identity=review["output_parent_identity"],
             )
         if action == "export":
             return evidence.export_workspace(s, a["output"], p)
@@ -809,8 +814,32 @@ class Application:
         raise Problem("ACTION", "Unknown write operation")
 
     @staticmethod
-    def restore_review(bundle, output, packages=None, permissions=False, discard_xattrs=False):
-        root, index, refs = recovery.inspect(bundle, packages)
+    def restore_boundaries(store, output):
+        require(
+            disjoint(store.root, output),
+            "RESTORE_WORKSPACE",
+            "Restore output must be separate from the evidence workspace",
+        )
+        for source in store.rows("SELECT root FROM sources"):
+            require(
+                disjoint(Path(source["root"]), output),
+                "RESTORE_SOURCE",
+                "Restore output must not overlap a recorded source, including an offline source",
+            )
+
+    @staticmethod
+    def restore_review(
+        bundle, output, packages=None, permissions=False, discard_xattrs=False, *, progress=None
+    ):
+        progress = progress or Progress()
+        progress.check()
+        require(
+            type(permissions) is bool and type(discard_xattrs) is bool,
+            "RESTORE_OPTIONS",
+            "Restore permission and metadata-loss choices must be booleans",
+        )
+        callback = artifacts.recovery_progress(progress)
+        root, index, refs = recovery.inspect(bundle, packages, callback)
         if index.get("preservation") == "posix-user-xattrs-v1" and not discard_xattrs:
             require(
                 os.name == "posix"
@@ -834,7 +863,8 @@ class Application:
         )
         total = members = 0
         for ref in refs:
-            receipt, _, _ = recovery.validate_receipt(root, ref, hash_payload=False)
+            progress.check()
+            receipt, _, _ = recovery.validate_receipt(root, ref, callback, hash_payload=False)
             total += receipt["logical_bytes"]
             members += receipt["member_count"]
         require(
@@ -845,8 +875,9 @@ class Application:
         value = {
             "operation": "restore",
             "archive_set": str(root),
-            "catalogue_sha256": hash_file(root / "ARCHIVE.json"),
+            "catalogue_sha256": hash_file(root / "ARCHIVE.json", progress),
             "output": str(output),
+            "output_parent_identity": root_identity(output.parent),
             "packages": [r["package_id"] for r in refs],
             "logical_bytes": total,
             "members": members,
@@ -855,5 +886,6 @@ class Application:
             "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
         }
+        progress.check()
         value["approval"] = digest(value)
         return value

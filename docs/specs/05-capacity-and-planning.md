@@ -4,7 +4,8 @@
 and observed availability are separate integer quantities with evidence bases.
 Decimal GB/TB differ from binary GiB/TiB.
 
-**CAP-02.** A package footprint is payload + compressed manifest + receipt. Each
+**CAP-02.** A package footprint is payload + compressed manifest + receipt + any
+declared PAR2 sidecars. Each
 used destination additionally budgets the recovery kit and headroom. Measured
 allocation uses validated actual object lengths. Available corrupt evidence fails
 visibly; unavailable builds fall back to explicitly labelled estimates.
@@ -64,3 +65,46 @@ bounded by entry count. An oversized entry is not cached. Eviction never deletes
 SQLite evidence, changes identities or weakens cycle detection. These cache
 limits are not a whole-process memory guarantee.
 
+
+**CAP-06.** A media entry's `kind` is `disk` by default or explicitly `ltfs`.
+Mounted-LTFS placement includes `protocol_metadata_bytes` for its ownership
+ledger and commit records, in addition to the recovery kit and package objects.
+Do not export that protocol cost as free space or omit it from reviewed placement.
+Actual copy preflight still checks the observed mount and every written object.
+
+**EST-01.** Historical compression feedback is advisory. Match codec, level,
+preservation profile, data class and a bounded comparable-size range. Report
+sample count, observed byte basis, range and bounded-history truncation. An
+observed range is not a statistical confidence interval or future capacity
+promise. An unmatched package falls back to a labelled conservative estimate.
+A forecast never rewrites immutable grouping or authorizes predicted copy savings.
+
+**EST-02.** Only freshly content-verified build receipts or an explicitly
+re-verified set can create compression measurements. Failure to persist optional
+measurements after a completed build is a separate warning; it must not corrupt
+the archive or manufacture an unsuccessful copy. Identical evidence is counted
+once. Invalid available measurements fail visibly rather than silently becoming
+credible historical data.
+
+**REVIEW-01.** Reviews and duplicate reports state their limits, offsets, totals,
+source availability and verification basis. Review reads catalogue/manifest
+metadata, not source or archive payloads. Duplicate groups use recorded size and
+SHA-256 evidence and disclose how many files lack usable hashes; they do not
+change membership, delete bytes or create dependencies between packages.
+Truncated media-package selections do not produce an executable whole-selection
+command. Exported HTML escapes user-controlled text and requires no JavaScript.
+
+**EST-03.** Extended-profile no-source-read estimates add a PAX allowance of
+128 KiB per file/directory, covering the bounded raw values, names and framing.
+Staging/media also add 256 KiB/member for the bounded compressed manifest.
+Expose both components and their combined profile-limit allowance; do not label
+baseline-only bytes sufficient for the extended profile. Measured completed
+artifacts and current metadata-aware build preflight remain tighter evidence.
+
+**CAP-07.** An unspecified allocation profile can use a compatible saved build's
+measured profile. An explicit incompatible profile cannot borrow those artifact
+lengths; an explicitly supplied contradictory bundle fails. Unbuilt PAR2 is
+excluded from ordinary allocation because it is a build option, not a stored plan
+property. Requested build preflight budgets it and completed-bundle allocation
+counts measured sidecars. State this boundary before treating an estimated fit
+as a media plan for a parity-enabled archive.

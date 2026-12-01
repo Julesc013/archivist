@@ -1,6 +1,10 @@
 """Real child-process boundaries for optional native integrations."""
 
+import io
+import os
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -113,3 +117,47 @@ class ToolingTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "fixture reader resource exhaustion"):
                 tooling.run_tool([sys.executable, "-c", "import time;time.sleep(60)"])
         self.assertIsNotNone(children[0].poll())
+
+    @unittest.skipUnless(os.name == "posix", "Explicit inherited descriptors are a POSIX boundary")
+    def test_only_explicitly_allowed_descriptor_is_inherited(self):
+        with tempfile.TemporaryFile() as included, tempfile.TemporaryFile() as excluded:
+            included.write(b"owned descriptor")
+            included.seek(0)
+            result = tooling.run_tool(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-c",
+                    "import os,sys\nprint(os.read(int(sys.argv[1]),64).decode())\n"
+                    "try: os.fstat(int(sys.argv[2]))\n"
+                    "except OSError: print('other descriptor closed')\n"
+                    "else: raise RuntimeError('unexpected inherited descriptor')",
+                    str(included.fileno()),
+                    str(excluded.fileno()),
+                ],
+                pass_fds=(included.fileno(),),
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(), ["owned descriptor", "other descriptor closed"]
+        )
+
+    def test_unresponsive_killed_child_has_bounded_cleanup_and_preserves_cancel(self):
+        process = mock.Mock()
+        process.poll.return_value = None
+        process.wait.side_effect = subprocess.TimeoutExpired("fixture", 0)
+        process.pid = 12345
+        process.returncode = None
+        process.stdout, process.stderr = io.BytesIO(), io.BytesIO()
+        progress = mock.Mock()
+        progress.check.side_effect = [None, Problem("CANCELLED", "fixture cancellation")]
+        with mock.patch.object(tooling.subprocess, "Popen", return_value=process):
+            with self.assertRaises(Problem) as caught:
+                tooling.run_tool(["fixture-tool"], progress=progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertIn("has not exited", caught.exception.detail["tool_cleanup_error"])
+        self.assertTrue(process.kill.called)
+        self.assertTrue(
+            all(call.kwargs.get("timeout") is not None for call in process.wait.call_args_list)
+        )

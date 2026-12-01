@@ -483,7 +483,7 @@ async function planReport(action, offset = 0) {
     const out = clear($('plan-report'));
     if (action === 'plan_review') {
         out.append(el('h2', 'Plan review'), el('p', `${result.plan.label} · ${result.plan.id} · ${result.plan.state}`), el('p', `${result.packages.length} of ${result.total} packages shown; ${result.packages_omitted} omitted from this page. ${result.sources.length} of ${result.source_count} sources shown.`, 'muted'));
-        out.append(reportTable(['Package', 'Directory / decision', 'Encoding', 'Logical bytes', 'Recorded bound'], result.packages.map(p => [p.id, (p.anchor || '(root)') + ' · ' + reasonText(p.reason), p.codec, size(p.logical_bytes), size(p.estimated_bytes)])));
+        out.append(reportTable(['Package', 'Directory / decision', 'Encoding', 'Logical bytes', 'TAR budget including profile'], result.packages.map(p => [p.id, (p.anchor || '(root)') + ' · ' + reasonText(p.reason), p.codec, size(p.logical_bytes), size(p.estimate ? p.estimate.conservative_tar_bytes : p.estimated_bytes)])));
         if (result.staging) out.append(el('p', result.staging_scope, 'muted'));
         for (const medium of result.media || []) {
             const section = el('section', undefined, 'space-review');
@@ -494,7 +494,8 @@ async function planReport(action, offset = 0) {
         out.append(el('p', result.basis, 'muted'));
     } else if (action === 'estimates') {
         out.append(el('h2', 'Compression estimates'), el('p', `${result.history_samples} measured history samples${result.history_truncated ? ' (history window truncated)' : ''}. Matching: ${result.sample_match}.`, 'muted'));
-        out.append(reportTable(['Package', 'Evidence basis', 'Forecast encoded size', 'Conservative TAR bound', 'Matching samples'], result.rows.map(row => [row.package_id, row.basis === 'CALIBRATED' ? 'Forecast from measured history' : 'Heuristic / no matching history', size(row.forecast_encoded_bytes), size(row.conservative_tar_bytes), row.sample_count])));
+        out.append(reportTable(['Package', 'Evidence basis', 'Forecast encoded size', 'Conservative TAR bound', 'Extra PAX allowance', 'Matching samples'], result.rows.map(row => [row.package_id, row.basis === 'CALIBRATED' ? 'Forecast from measured history' : 'Heuristic / no matching history', size(row.forecast_encoded_bytes), size(row.conservative_tar_bytes), size(row.extended_metadata_allowance_bytes), row.sample_count])));
+        for (const basis of new Set(result.rows.filter(row => row.extended_metadata_allowance_bytes).map(row => row.extended_metadata_allowance_basis))) if (basis) out.append(el('p', basis, 'muted'));
         out.append(el('p', result.uncertainty, 'muted'), el('p', result.allocation_policy, 'muted'));
     } else {
         const coverage = result.coverage;
@@ -527,7 +528,7 @@ $('export-review').onclick = safe(() => {
     });
 });
 $('fit-media').onclick = safe(async () => { if (!S.plan)
-    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim(); if (bundle) args.bundle = bundle; const r = await work('allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results')); for (const m of r.media) {
+    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, args = { plan_id: planId, media: mediaSettings(), preservation: $('report-preservation').value || 'logical-files-v1' }, bundle = $('report-bundle').value.trim(); if (bundle) args.bundle = bundle; const r = await work('allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results')); for (const m of r.media) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
     title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${m.packages.length} packages`));
     const bar = el('div', undefined, 'fit-bar');
@@ -545,7 +546,7 @@ $('fit-media').onclick = safe(async () => { if (!S.plan)
     if (m.replicated_metadata_package_ids && m.replicated_metadata_package_ids.length) panel.append(el('p', 'Metadata also present on other media: ' + m.replicated_metadata_package_ids.join(', ') + '. Each physical copy is charged.', 'muted'));
     if (m.missing_metadata_package_ids && m.missing_metadata_package_ids.length) panel.append(el('p', `Directory metadata also needed: ${m.missing_metadata_package_ids.join(', ')}. This medium does not yet have a complete recovery selection.`, 'error'));
     out.append(panel);
-} if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
+} if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note')); if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
 function buildDialog() {
     if (!S.plan) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
     const planId = S.plan, output = field('Staging output directory', '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
@@ -617,7 +618,8 @@ $('calibrate-set').onclick = () => calibrateDialog();
 function replicaVerifyDialog(replica) {
     const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · operator declared'], ['independent_readback', 'Independent readback · operator declared']], 'readback'), note = field('Verification note (optional)');
     dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'After remount means that you have unmounted and remounted or reloaded the medium. The program validates the medium marker and copy receipt but cannot infer a physical reload. This operation records a separate readback event and never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
-        showRecovery(result.verification); notice('Replica verified · ' + result.kind.replace(/_/g, ' ') + ' · separate event recorded.');
+        const verification = result.verification, degraded = verification.parity_state === 'DEGRADED';
+        showRecovery(verification); notice('Replica contents verified · ' + result.kind.replace(/_/g, ' ') + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
         return replicaHistory(replica.id);
     }));
 }
@@ -628,7 +630,11 @@ async function replicaHistory(replicaId, offset = 0) {
     if (!currentRead('replica-history', ticket) || version !== dialogVersion || !dialogOpen()) return;
     const body = el('div'), pages = el('div', undefined, 'pager');
     body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. An after-remount or independent context is the operator’s declaration; it does not establish physical tape qualification.', 'muted'));
-    body.append(reportTable(['Recorded', 'State', 'Context', 'Operator note'], result.rows.map(row => [row.created, row.state, String((row.arguments || {}).kind || 'readback').replace(/_/g, ' '), (row.arguments || {}).note || (row.error && row.error.message) || ''])));
+    if (result.rows.some(row => row.result && row.result.verification && row.result.verification.parity_state === 'DEGRADED')) body.append(el('p', 'A listed readback found degraded PAR2 protection. Its payload contents passed, but missing or corrupt repair sidecars still need attention.', 'error'));
+    body.append(reportTable(['Recorded', 'Operation state', 'Context', 'Preservation / repair evidence', 'Operator note'], result.rows.map(row => {
+        const verification = row.result && row.result.verification, evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
+        return [row.created, row.state, String((row.arguments || {}).kind || 'readback').replace(/_/g, ' '), evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
+    })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n)); body.append(pages, exactRecord(result));
     dialog('Replica verification history', body, '', null);
@@ -693,7 +699,7 @@ for (const id of ['recover-query', 'recover-match', 'recover-kind', 'recover-min
 function recoverySearchArgs() {
     const bundle = $('recover-source').value, query = $('recover-query').value.trim(), args = { bundle, query, mode: $('recover-match').value || 'substring' };
     if (!bundle) throw new Error('Enter the archive-set directory first.');
-    if (!query) throw new Error('Enter a path or filename to find.');
+    if (!query && args.mode === 'subtree') throw new Error('Subtree matching requires an explicit archive path. Use contains matching for a filter-only search.');
     if ($('recover-kind').value) args.kind = $('recover-kind').value;
     const min = optionalBytes($('recover-min').value, 'Minimum'), max = optionalBytes($('recover-max').value, 'Maximum');
     if (min !== null) args.min_bytes = min;
@@ -701,6 +707,7 @@ function recoverySearchArgs() {
     if (min !== null && max !== null && min > max) throw new Error('Minimum bytes cannot exceed maximum bytes.');
     const ids = packageIds($('recover-packages').value);
     if (ids.length) args.package_ids = ids;
+    if (!query && !args.kind && min === null && max === null && !ids.length) throw new Error('Enter a path/name or choose a member-kind, size or package filter.');
     return args;
 }
 $('clear-recovery-selection').onclick = clearRecoverySelection;
@@ -708,6 +715,14 @@ function recoveryMetadataText(result) {
     if (result.metadata_completeness === 'complete') return 'Required directory metadata is available.';
     if (result.metadata_completeness === 'missing') return `Directory metadata is incomplete; missing packages: ${(result.missing_metadata_package_ids || []).join(', ') || 'not identified'}. Empty directories or their metadata may be absent.`;
     return 'Original directory metadata completeness is unknown for this archive set. Full directory recovery is not established by this search.';
+}
+function recoverySelectionText(result) {
+    const summary = result.selection_summary;
+    if (!summary) return '';
+    let text = `Matches: ${summary.matched_members} members (${size(summary.matched_logical_bytes)}). Whole-package extraction: ${summary.whole_package_members} members (${size(summary.whole_package_logical_bytes)}), including ${summary.additional_members} additional members.`;
+    if (summary.required_tools && summary.required_tools.length) text += ' Required decoder: ' + summary.required_tools.join(', ') + '.';
+    if (summary.missing_tools && summary.missing_tools.length) text += ' Missing decoder tools: ' + summary.missing_tools.join(', ') + '.';
+    return text;
 }
 async function findRecovery(offset = 0) {
     const args = recoverySearchArgs(), identity = JSON.stringify(args), ticket = beginRead('recovery');
@@ -719,7 +734,7 @@ async function findRecovery(offset = 0) {
     S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity }); S.recoveryOffset = offset;
     const rows = clear($('recovery-matches'));
     for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.kind || 'file'), el('td', m.package_id), el('td', size(m.size))); rows.append(row); }
-    $('recovery-search-summary').textContent = `${r.total.toLocaleString()} matching entries. ${r.package_ids.length} available packages in this lookup. ${recoveryMetadataText(r)} Payload contents have not been verified by this search.`;
+    $('recovery-search-summary').textContent = `${r.total.toLocaleString()} matching entries. ${r.package_ids.length} available packages in this lookup. ${recoveryMetadataText(r)} ${recoverySelectionText(r)} Payload contents have not been verified by this search.`;
     $('use-recovery-matches').disabled = !r.package_ids.length;
     pager($('recovery-pages'), r.total, offset, PAGE_SIZE, findRecovery);
     notice('Manifest search complete. Choose matching packages or keep the full archive set selected.');
@@ -731,7 +746,7 @@ $('use-recovery-matches').onclick = safe(() => {
     if (!result || result.identity !== JSON.stringify(recoverySearchArgs())) throw new Error('Run the search again before choosing its packages.');
     if (!result.package_ids.length) throw new Error('No matching packages.');
     S.recoveryPackages = { bundle: result.bundle, ids: [...result.package_ids] };
-    $('recovery-selection').textContent = `${result.package_ids.length} complete packages selected. ${recoveryMetadataText(result)} Other members in those packages will also be restored.`;
+    $('recovery-selection').textContent = `${result.package_ids.length} complete packages selected. ${recoveryMetadataText(result)} Other members in those packages will also be restored. ${recoverySelectionText(result)}`;
     $('clear-recovery-selection').hidden = false;
 });
 function recoveryArgs() {

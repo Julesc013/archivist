@@ -33,8 +33,12 @@ an existing valid set; a newer application does not silently replace it.
 
 ## Filesystem behavior
 
-No-replace publication requires the platform's exclusive native rename primitive
-and a supporting filesystem. Unsupported environments fail closed. Normal file
+Disk no-replace publication requires the platform's exclusive native rename
+primitive and a supporting filesystem. Unsupported environments fail closed.
+The explicitly experimental Linux mounted-LTFS adapter instead negotiates its
+exclusive-creation/commit-last protocol; it does not use an unsafe overwriting
+rename fallback. Old sealed helpers without that capability cannot participate
+in this copy mode. Normal file
 lengths and successful flushes are not universal physical-allocation or durability
 proofs; network filesystems and unusual mounts require their own qualification.
 
@@ -101,4 +105,9 @@ results and their exact environments are recorded in [validation](../validation/
 Ordinary disk directories are the baseline destination. The Linux mounted-LTFS
 adapter is experimental until the documented physical mount/finalization/remount
 procedure succeeds for the specific driver, drive and cartridge. Raw tape,
-filemark spanning, library robotics, snapshots and encryption are outside 2.0.0.
+filemark spanning, library robotics and encryption are design-only in 2.1.
+The first managed snapshot adapter is Linux x86-64 little-endian, kernel 5.7+,
+Btrfs with required native permissions; other snapshot APIs/architectures remain
+unsupported. The optional extended profile needs actual POSIX user-xattr support.
+PAR2 needs its external executable; neither extension is a baseline dependency.
+See [extensions](extensions.md) and [native qualification](qualification.md).

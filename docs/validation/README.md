@@ -1,19 +1,17 @@
-# Archivist 2.0.0 qualification
+# Archivist 2.1 qualification
 
-The authoritative evidence for a published version is attached to its
-[GitHub release](https://github.com/Julesc013/archivist/releases/tag/v2.0.0):
-`release-receipt.json` identifies the exact source commit, workflow and native
-results; `qualification-evidence.zip` contains the detailed test reports and
-browser screenshots. `SHA256SUMS` covers the distributions and evidence assets.
-The receipt is produced only after all required jobs succeed for that commit.
+The authoritative evidence for a published Archivist 2.1 release is its
+`release-receipt.json` and `qualification-evidence.zip` attached to
+[GitHub Releases](https://github.com/Julesc013/archivist/releases), with distribution
+and evidence digests in `SHA256SUMS`. The receipt identifies the exact source
+commit, workflow and completed native results. Preparation refuses incomplete or
+stale evidence; a historical candidate pass cannot qualify subsequently changed
+source. The candidate history below records development observations separately
+from the published release's final qualification.
 
-A workflow definition is a test plan. Only its completed results establish
-qualification. The [workflow history](https://github.com/Julesc013/archivist/actions)
-also retains failed investigations rather than replacing them with later passes.
+## Required release gates
 
-## Release gate
-
-| Environment | Python versions in the native gate |
+| Environment | Configured native Python versions |
 |---|---|
 | Linux x64, Ubuntu 22.04 | 3.8 |
 | Linux x64, Ubuntu 24.04 | 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 |
@@ -21,101 +19,113 @@ also retains failed investigations rather than replacing them with later passes.
 | macOS Intel, 15 | 3.8, 3.12, 3.14 |
 | macOS Apple silicon, 26 | 3.12, 3.14 |
 
-These are 19 native Python/OS combinations. Each runs the implementation suite
-and the shipped JavaScript handler/capability checks. The Windows 3.12 job also
-repeats the identity regression 20 times as a targeted stability check after the
-observed timestamp failure. Platform/capability skips remain explicit in each
-report; a skipped fixture is never counted as a pass.
+These 19 native combinations run the Python implementation suite and shipped
+JavaScript handler/capability checks. Skips identify actual platform/capability
+boundaries and are not passes. The Windows 3.12 identity regression is also
+repeated 20 times. Browser gates run actual Chromium, Firefox and WebKit against
+the local service, with Chromium's optional-dialog fallback separately exercised.
+Reports retain exact versions, completed checks, errors and screenshots.
 
-Three Playwright engines run on Ubuntu 22.04: Chromium, Firefox and WebKit.
-The harness navigates the actual localhost service and exercises scan, plan,
-encoding revision, media fit, build, copy, restore, keyboard focus, CSP, narrow
-layout, disabled JavaScript and missing capabilities. Chromium additionally
-runs without native dialog support. The reports record the actual engine
-versions and completed checks, with screenshots and JavaScript errors.
+| Additional gate | Required evidence |
+|---|---|
+| Portable distributions | Complete source seals, isolated launcher behavior, two byte-identical same-toolchain builds and qualified artifact hashes |
+| Wheel/sdist | Actual installed operation on Python 3.8 and 3.12, static assets, source-distribution rebuild and clean-room standalone restore |
+| Code/tooling | Ruff syntax/format checks, ES5 bootstrap/ES2017 application parse checks and strict mypy for `source/contracts.py` only |
+| Everything | Live isolated named instance plus ES folder-index export on native Windows; exact paths/counts and independent restore |
+| Btrfs | Real Linux kernel snapshots on an owned loop filesystem, native-header ABI oracle, generation/ownership/cleanup checks and independent restore |
+| LTFS | Upstream file backend on actual Linux FUSE, idempotent copy, unmount/read-only remount, replica event and independent restore |
+| Scaling | Exactly one million synthetic EFU file entries, frozen source, invariant/query/RSS/cache evidence and complete owned-fixture cleanup |
 
-Both portable archives must pass complete-seal and isolated-launch checks. Two
-independent portable builds must be byte-identical with the same inputs, epoch
-and toolchain. Wheel/sdist checks run on Python 3.8 and 3.12, including installation
-from an unrelated directory, all static assets, source-distribution rebuild
-contents and standalone restoration after removing source, workspace and the
-installed application environment. Ruff checks formatting and code; Acorn checks
-ES5 bootstrap and ES2017 application syntax.
+All reports consumed by preparation identify the same commit and product version.
+The helper rejects missing/stale/failed or incomplete native-extension evidence,
+portable hash mismatch and missing current changelog before asset assembly.
+Preparation requires exactly all 19 declared native artifact identities and
+reconciles their completed test records, and requires the completed named browser
+flows including PAR2 and user attributes. The workflow also requires each job to
+succeed and downloads its same-run artifacts. A main-branch commit marked `[release]` intentionally requests
+publication only after those gates succeed. Tags/assets are not overwritten;
+there is no implicit PyPI upload or cryptographic signature.
 
-A main-branch push intentionally marked `[release]` publishes only after every
-required job succeeds. `prepare_release.py` checks the evidence and qualified
-artifact hashes, then assembles four distributions and the evidence assets.
-Complete matrix coverage and common-commit provenance also depend on the
-workflow's required jobs and its same-run artifact download; the helper alone
-is not a complete matrix runner. Existing release tags are never replaced.
-No PyPI publication is performed. SHA-256 checksums are integrity evidence,
-not a cryptographic author signature.
+## First 2.1 native candidate: 2026-12-02
 
-## Pre-release investigation, 2026-11-17
+[Workflow 46756867438](https://github.com/Julesc013/archivist/actions/runs/46756867438)
+ran candidate `cde0f075e8e7d1d9a4b3a9b9629e3cd4b0b6d8f7`.
+These observations are retained as development evidence; subsequent fixes require
+a new run.
 
-[Initial imported snapshot, run 44057635313](https://github.com/Julesc013/archivist/actions/runs/44057635313)
-passed the Linux jobs and exposed macOS system-alias and Windows cached
-file-identity failures. The implementation now narrowly normalizes verified
-macOS system aliases and reads complete Windows identity through `os.stat`.
+- **Everything passed:** Windows Server 2022 build 20348, CPython 3.12.10,
+  Everything reporting 1.5.0.1424 and the pinned ES tool. Five actual checks
+  covered the named folder index, exact Unicode/zero-length export, live
+  scan/build, absent-instance refusal and restore after source/DB/index removal.
+  No NTFS service or administrator indexing configuration was implied.
+- **Btrfs passed the original ten checks:** Linux 7.0.0-1020-azure x64,
+  CPython 3.12.16 and btrfs-progs 6.6.3 on an owned loopback filesystem. Cleanup
+  completed and standalone restore reproduced the frozen bytes after original
+  source, snapshot and workspace removal. Later generation and pinned-identity
+  deletion/ABI changes need their own native rerun; this pass is not evidence
+  for those subsequent changes.
+- **Scaling passed:** the exact million-entry workload below ran on ext4 with
+  frozen source matching the checkout, all recorded invariants true and no
+  temporary fixture remaining.
+- Core Linux/Windows and all three browser engines passed for that candidate.
+  Native macOS Intel exposed a test expectation that compared a noncanonical
+  `/var` spelling with the accepted `/private/var` result. The expectation was
+  corrected to the shared canonical path guard without weakening the guard.
+- The first LTFS build failed because the upstream source submodule was absent.
+  Its build recipe was corrected to initialize pinned submodules. A build
+  failure is retained as a failure, not counted as native LTFS qualification.
 
-[First stable candidate, run 44061552172](https://github.com/Julesc013/archivist/actions/runs/44061552172)
-passed all seven Linux runtimes and both distribution builds. Native results
-exposed a case-sensitive test-fixture assumption and asymmetric Windows
-workspace-path normalization. The case-collision guard now has an unconditional
-controlled-export regression plus a capability-specific physical fixture. Both
-workspace/source containment operands are resolved before comparison, while the
-original input still passes through strict link/reparse checks.
+### Observed million-entry result
 
-[Corrected candidate, run 44062528783](https://github.com/Julesc013/archivist/actions/runs/44062528783)
-passed all three browser engines, the dialog fallback, packaging, all Linux/macOS
-jobs and six Windows jobs. Its Windows 3.12 failure led to the independent discovery
-of a real mixed-API timestamp comparison: Windows path `stat` and descriptor
-`fstat` can report different ctime semantics, documented in
-[CPython issue 157671](https://github.com/python/cpython/issues/157671). The scanner
-now compares the same descriptor's pre/post-read metadata, retaining ctime as a
-change guard; shared identity/size/mtime and POSIX pre-open ctime checks remain.
-Deterministic tests cover unchanged differing-semantics values, a real mutation
-with restored mtime, and POSIX pre-open ctime drift.
+Single sample on Linux 7.0.0-1018-aws x64, CPython 3.12.16, SQLite 3.45.1,
+Intel Xeon 6975P-C with four visible CPUs and ext4. Host contention and cold-cache
+state were not controlled. Values describe this workload, not performance limits.
 
-Local final-candidate Linux checks ran 197 tests on CPython 3.8.20 and 3.12.14:
-195 passed, two Windows-specific skips, zero failures/errors on each. The local
-installed-distribution check also passed on both Python versions. These are
-pre-release observations; the release receipt, generated by the final gated run,
-is authoritative for the published commit.
+| Measure | Observed value |
+|---|---|
+| Synthetic file / directory entries | 1,000,000 / 1,126 |
+| Plan packages / exact-once members | 1,001 / 1,001,126 |
+| Represented logical payload sizes | 49,903,240,500,000 bytes; payloads were not created or read |
+| EFU acquisition | 91.871 seconds |
+| Planning | 23.251 seconds |
+| End-to-end harness | 120.082 seconds |
+| Worker cumulative peak RSS | 48,656,384 bytes |
+| Workspace regular-file logical lengths | 487,514,114 bytes |
+| First / last package page | 0.00118 / 0.00067 seconds |
+| First member page | 0.00335 seconds |
+| 100-row review / estimate pages | 0.1535 / 0.1492 seconds |
+| Recorded-hash coverage query | 1.4363 seconds; fixture had no source hashes |
+| Cache retained scalar bytes / configured limit | 113,094 / 8,388,608 bytes |
+| Cache entry limit | 8,192 |
 
-The local execution environment could not start sandboxed Chromium because of
-socket restrictions. No bypass was used. Native browser evidence instead comes
-from the actual GitHub runner. The corrected browser run recorded Chromium
-159.0.8154.6, Firefox 159.0 and WebKit 27.2 with Playwright 1.65.2: 18 completed
-checks per run, including the extra Chromium fallback run, and no JavaScript
-errors. A screenshot review also found and corrected a zero-member completion
-counter; the final planning regression checks the actual coverage count.
+The report distinguishes measurement-worker RSS from the separate cache probe,
+records bounded query response counts and checks all fixture/plan invariants.
+This establishes synthetic catalogue/planning behavior. It does not establish a
+million-file filesystem scan, sustained multi-terabyte disk reads, zstd throughput
+or tape streaming. Reproduction is in [qualification](../guides/qualification.md).
 
-## Limits of qualification
+## Support boundaries that remain open
 
-A named CI operating system does not establish support for every older consumer
-OS, filesystem, driver or browser. Windows Server tests do not stand in for live
-Everything IPC on Windows 10/11. Linux WebKit is not a claim about every Safari
-installation. Syntax checks and capability simulations do not qualify historical
-browser versions or assistive technologies. Python 3.8 compatibility does not
-restore upstream security maintenance.
+The real LTFS file backend is software/FUSE integration, not a tape drive. No
+physical cartridge, HBA, firmware, cleaning/health, unload/reload, independent
+drive or retention qualification is implied. Mounted LTFS stays experimental
+until the [physical worksheet](../guides/ltfs-qualification.md) succeeds for a named
+setup. Device-observation fixtures do not establish physical drive health.
 
-The Windows suite includes an actual owned junction fixture: both path guards
-must reject the junction root, the scanner must exclude the descendant link,
-and removing the junction must leave its external target untouched. The test
-reports a capability skip only when the volume reports no reparse support;
-unexpected creation failure on a capable filesystem fails the gate.
+The first snapshot adapter is Linux x86-64 little-endian, kernel 5.7+, one Btrfs
+subvolume, no nested subvolumes or mounts. It does not establish application or
+multi-source transaction consistency. The extended profile preserves only
+bounded POSIX `user.*` xattrs; ACLs, ADS, EFS and filesystem images are outside it.
+Raw tape/library control and encryption are design-only in 2.1.
 
-Live Everything 1.5 IPC, physical LTO/LTFS finalization and unload/reload readback,
-drive cleaning/health, library robotics and real multi-terabyte throughput remain
-unqualified. Mounted LTFS is experimental. Filesystem readback may hit caches and
-is distinct from offline media readability. Snapshot consistency, extended
-metadata, raw tape and encryption are outside the 2.0 preservation profile.
-Standalone recovery uses standard-library SQLite for a temporary path index,
-but never needs the Archivist workspace/catalogue database.
+Windows Server qualification does not certify every Windows 10/11 configuration.
+Linux WebKit does not qualify every Safari release. Browser feature probes and
+keyboard fixtures do not certify every historical browser or assistive technology.
+Python 3.8 compatibility does not restore upstream security maintenance.
 
 ## Historical evidence
 
-[alpha1/](alpha1/README.md) retains the original development snapshot's logs and
-checksums unchanged. Its version, test counts, timings and browser limitations
-are historical evidence, not qualification for the stable release.
+The [2.0.0 qualification record](v2.0.0.md) preserves its release/investigation
+history. [alpha1/](alpha1/README.md) retains the earlier supplied development
+snapshot and its checksums unchanged. Their counts, timings and environments
+are historical evidence, not 2.1 qualification.

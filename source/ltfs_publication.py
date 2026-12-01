@@ -235,7 +235,10 @@ def _write_all(descriptor, data, progress=None):
 
 def _exclusive_bytes(directory, name, data):
     descriptor = os.open(
-        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
+        name,
+        os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=directory,
     )
     try:
         _regular(descriptor)

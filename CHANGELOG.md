@@ -4,6 +4,123 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.1.0] — 2026-12-02
+
+Consolidates the bounded capabilities previously scheduled across 2.1–2.6.
+The exact published commit and completed native gates belong to the release
+receipt; a feature description is not a physical-hardware qualification claim.
+
+### Added
+
+- Bounded plan/media review with JSON and escaped offline HTML export, explicit
+  page/truncation fields, selected package IDs and recovery command arguments.
+  Truncated media selections do not produce apparently complete copy commands.
+- Recovery search filters for file/directory kind, minimum/maximum logical size
+  and selected packages. Reviews distinguish matching rows from the complete
+  packages that extraction will restore, including extra members, directory
+  metadata dependencies and missing decoders.
+- Recorded compression measurements from freshly content-verified builds,
+  without another source read. Explicit `calibrate` re-verifies an existing set.
+  Future forecast pages use matching codec, level, profile, size range and data
+  class; sample coverage and advisory ranges remain visible. Conservative
+  placement and actual copy preflight do not spend predicted compression savings.
+- Content-duplicate reporting from recorded scan SHA-256 values or sealed build
+  manifests, with explicit missing-hash coverage and bounded group/member pages.
+  No source deletion, plan mutation or cross-package recovery dependency is added.
+- Separate replica-verification events with mounted-path relocation, medium
+  marker identity, verification kind and operator context. Events do not rewrite
+  the original copy receipt or infer a physical unload/reload from a label.
+- Optional explicit device observations through `smartctl` and `sg_logs` with
+  bounded output, timeouts, version/capability checks and raw evidence. TapeAlert
+  reads, device discovery, self-tests and configuration changes are excluded.
+- Owned read-only Linux Btrfs subvolume snapshots, preflight approval, recorded
+  filesystem/subvolume identities, acquisition provenance and guarded removal.
+  The first lifecycle ABI is Linux x86-64 little-endian on kernel 5.7+.
+  Nested subvolumes, foreign container contents and changed read-only state
+  refuse the operation. Separate snapshots do not claim a common transaction time.
+- Opt-in `posix-user-xattrs-v1` preservation of bounded binary `user.*` attributes
+  in manifest records and standard PAX headers, with source-change checks and
+  exact post-restore comparison. Other namespaces are reported as excluded;
+  incompatible recovery hosts require explicit acceptance of attribute loss.
+- Optional standard PAR2 index/recovery sidecars for each encoded payload and
+  member manifest. Receipts bind sidecar sizes/hashes; allocation and copying
+  account for them. Ordinary intact payload recovery can report degraded parity;
+  copying a declared parity set requires its intact sidecars. Repair stays an
+  explicit operation on a disposable copy followed by normal verification.
+- `AP20Archive/2` and `AP20Package/2` feature negotiation for extension-bearing
+  sets. Baseline sets remain format 1 and old valid helpers remain sealed.
+- Mounted-LTFS `exclusive-copy-v1`: immutable ownership marker, exclusive object
+  creation, checked append-only partial retry, and a final `COMMIT.json` binding
+  catalogue, seal, copy marker and replica receipt. Independent readers reject
+  incomplete publication. Unsupported disk rename semantics still fail closed.
+- Typed page/measurement boundary records and an actual strict mypy gate for
+  `source/contracts.py`; no claim of universal strict typing is made.
+- Digest-pinned qualification tool acquisition, native Everything folder-index
+  qualification, disposable native Btrfs qualification, upstream LTFS file-backend
+  FUSE qualification and an exact million-entry EFU benchmark with frozen source,
+  RSS/cache/query evidence and fixture cleanup. Current passing status requires
+  the exact release commit's reports, not these scripts' existence.
+- Substantial raw-tape/library and encryption design contracts, including state,
+  interruption, custody and independent-recovery acceptance criteria. These are
+  design deliverables; their write/encrypt adapters are not implemented in 2.1.
+
+### Fixed and hardened
+
+- Failed/cancelled browser task records now reach their waiting operation and
+  display the original error. A task result containing an `error` field is no
+  longer mistaken for a transport failure that reconnects indefinitely. An
+  unsupported snapshot preflight does not submit snapshot creation.
+- Snapshot checks bind native last-change generation as well as identity and
+  read-only state; making a snapshot writable, editing it and refreezing it cannot
+  masquerade as the unchanged snapshot.
+- Extended-profile forecasts account for bounded PAX attribute and manifest
+  growth without reading sources. Baseline TAR estimates are no longer labelled
+  sufficient for extended metadata; review discloses the pessimistic allowance.
+- Restore cancellation reaches the reader; offline registered source paths remain
+  forbidden output locations; parent-directory identity is rechecked before
+  final publication. Independent regressions cover each boundary.
+
+- Auto-calibration accepts only package IDs freshly verified by the successful
+  build. Retained older package references cannot acquire fresh verification
+  status merely because another package finished. Measurement persistence
+  failure is a visible warning after an otherwise completed verified build.
+- Review and duplicate reports preserve bounded results, stale-source and
+  unverified-payload distinctions, missing-hash coverage and cancellation.
+  Exports reject source/workspace overlap and refuse replacement of an existing
+  report; owned partial output remains available after a failure.
+- External tool execution uses argument lists, bounded stdout/stderr, explicit
+  timeouts and cancellation of owned children. Cleanup evidence does not erase
+  the original failed operation.
+- LTFS retry checks both object ownership and the exact existing prefix before
+  appending; changed/unclaimed objects are not silently adopted or overwritten.
+  Incomplete copies cannot appear readable through a missing or contradictory
+  final commit record.
+- Release preparation binds native, browser, portable, Python-package and all
+  four extension reports to the release commit/version. Missing, stale, failed,
+  incomplete or contradictory evidence refuses assembly. Portable launcher
+  reports identify the exact qualified bytes, and missing changelog entries
+  fail before release assets are created.
+
+### Compatibility and qualification limits
+
+- Python 3.8+, linked application SQLite 3.31+, ES5 compatibility bootstrap and
+  ES2017 interactive application floors are retained. Optional extensions check
+  their own OS, filesystem and executable capabilities; core operation needs no
+  new mandatory Python package or cloud service.
+- Existing format-1 archives remain readable. An older reader cannot consume
+  required format-2 features; use the valid helper sealed with the extended set.
+  No database schema bump is required for the additive recorded evidence.
+- Native file-backed LTFS is a real FUSE/software integration exercise, not an
+  LTO cartridge, drive firmware, SCSI streaming or physical-durability test.
+  Mounted LTFS therefore remains explicitly experimental pending the hardware
+  worksheet. Device health does not establish future media reliability.
+- Snapshot scope is one Linux Btrfs subvolume; Windows VSS, APFS, LVM and ZFS
+  adapters are absent. ACLs, ADS, EFS and full filesystem images are absent.
+  Raw tape, library robotics and encryption remain design-only.
+- The million-entry fixture represents synthetic inventory metadata, not one
+  million physical files or multi-terabyte tape throughput. Its report records
+  the actual filesystem, workload and source bytes.
+
 ## [2.0.0] — 2026-11-17
 
 First stable Archivist release line, published from

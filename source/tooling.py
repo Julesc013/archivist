@@ -45,6 +45,7 @@ def run_tool(
     output_limit: int = 262144,
     env: Optional[Mapping[str, str]] = None,
     cwd=None,
+    pass_fds: Sequence[int] = (),
 ) -> ToolResult:
     """Run explicit arguments and retain at most output_limit bytes in total.
 
@@ -54,6 +55,8 @@ def run_tool(
     env is a set of overrides on the current environment. Cancellation, timeout
     and excess output terminate and reap only this owned process. Native tools
     used here must not delegate work to detached background processes.
+    pass_fds is an explicit POSIX-only allowlist used by owned native adapters;
+    no other descriptors are inherited.
     """
     require(
         not isinstance(argv, (str, bytes))
@@ -72,6 +75,15 @@ def run_tool(
         "TOOL_OUTPUT_LIMIT",
         "Native-tool output limit must be between 1 KiB and 16 MiB",
     )
+    require(
+        isinstance(pass_fds, (tuple, list))
+        and len(pass_fds) <= 16
+        and all(type(descriptor) is int and descriptor >= 3 for descriptor in pass_fds)
+        and len(set(pass_fds)) == len(pass_fds)
+        and (not pass_fds or os.name == "posix"),
+        "TOOL_DESCRIPTORS",
+        "Native descriptor inheritance requires a bounded POSIX allowlist",
+    )
     if progress:
         progress.check()
     environment = os.environ.copy()
@@ -87,6 +99,7 @@ def run_tool(
             bufsize=0,
             cwd=cwd,
             env=environment,
+            **({"pass_fds": tuple(pass_fds)} if pass_fds else {}),
         )
     except OSError as exc:
         raise Problem(

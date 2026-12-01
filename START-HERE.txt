@@ -1,4 +1,4 @@
-ARCHIVIST 2.0.0
+ARCHIVIST 2.1.0
 
 Repository: https://github.com/Julesc013/archivist
 Read README.md before archiving valuable data.
@@ -24,3 +24,7 @@ Use File > Quit service to stop it. Closing a tab does not cancel a running job.
 Current qualification: docs/validation/README.md
 The mounted-LTFS adapter remains experimental; disk tests are not tape tests.
 The complete source, specifications, tests and build scripts are included.
+
+Optional snapshots, user attributes and PAR2: docs/guides/extensions.md
+Plan review and measured advice: docs/guides/review-and-calibration.md
+Reproduce native software gates: docs/guides/qualification.md

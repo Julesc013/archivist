@@ -195,8 +195,10 @@ async function check(name, fn) {
     });
     await check('Mounted LTFS allocation keeps adapter separate from native capacity and counts publication overhead', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-adapter').value = 'ltfs'; h.node('media-count').value = '1'; h.node('media-capacity').value = '12000'; h.node('media-reserve').value = '5';
-        h.respond(url => { const args = readArgs(url); assert.equal(args.media[0].kind, 'ltfs'); assert.equal(args.media[0].capacity, 12000000000000); return { media: [{ ...args.media[0], used: 12000, packages: ['P000001'], protocol_metadata_bytes: 4096 }], unallocated: [], basis: 'Conservative object and publication budget' }; });
+        h.node('report-preservation').value = 'posix-user-xattrs-v1';
+        h.respond(url => { const args = readArgs(url); assert.equal(args.media[0].kind, 'ltfs'); assert.equal(args.media[0].capacity, 12000000000000); assert.equal(args.preservation, 'posix-user-xattrs-v1'); return { media: [{ ...args.media[0], used: 12000, packages: ['P000001'], protocol_metadata_bytes: 4096 }], unallocated: [], basis: 'Conservative object and publication budget', measurement: { unbuilt_parity: 'Build PAR2 sidecars to measure their allocation cost.' } }; });
         await h.node('fit-media').onclick(); assert(h.node('allocation-results').textContent.includes('LTFS publication and object-ownership metadata budget'));
+        assert(h.node('allocation-results').textContent.includes('Build PAR2 sidecars to measure their allocation cost.'));
         assert.equal(posted(h, 'allocate')[0].args.media[0].kind, 'ltfs');
     });
     await check('Diagnostics show actionable checks before optional exact details', async () => {
@@ -357,9 +359,9 @@ async function check(name, fn) {
     });
     await check('Calibrated forecasts keep uncertainty and conservative capacity limits visible', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
-        h.respondWork(() => ({ history_samples: 3, history_truncated: true, sample_match: 'Exact codec and profile', rows: [{ package_id: 'P000001', basis: 'CALIBRATED', forecast_encoded_bytes: 100, conservative_tar_bytes: 200, sample_count: 3 }], total: 1, uncertainty: 'Ranges are not confidence intervals', allocation_policy: 'Never allocate using forecast savings' }));
+        h.respondWork(() => ({ history_samples: 3, history_truncated: true, sample_match: 'Exact codec and profile', rows: [{ package_id: 'P000001', basis: 'CALIBRATED', forecast_encoded_bytes: 100, conservative_tar_bytes: 200, sample_count: 3, extended_metadata_allowance_bytes: 131072, extended_metadata_allowance_basis: 'Fixed profile bound; no source reads' }], total: 1, uncertainty: 'Ranges are not confidence intervals', allocation_policy: 'Never allocate using forecast savings' }));
         await h.api.planReport('estimates'); const text = h.node('plan-report').textContent;
-        assert(text.includes('Forecast from measured history')); assert(text.includes('history window truncated')); assert(text.includes('Never allocate')); assert(text.includes('not confidence intervals'));
+        assert(text.includes('Forecast from measured history')); assert(text.includes('history window truncated')); assert(text.includes('Never allocate')); assert(text.includes('not confidence intervals')); assert(text.includes('Extra PAX allowance')); assert(text.includes('Fixed profile bound; no source reads'));
     });
     await check('A late report cannot overwrite a new plan selection', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); let release;
@@ -404,6 +406,23 @@ async function check(name, fn) {
         await h.node('restore-set').onclick(); assert(h.node('dialog-body').textContent.includes('accepts metadata loss')); await submit(h);
         assert.equal(posted(h, 'restore')[0].args.discard_xattrs, true); assert(h.node('recovery-result').textContent.includes('Metadata loss accepted')); assert(h.node('recovery-result').textContent.includes('PAR2 protection is degraded'));
         assert(h.node('notice').textContent.includes('degraded PAR2 protection')); assert.equal(h.node('notice').className, 'error');
+    });
+    await check('Filter-only recovery is usable and shows matched versus extracted totals', async () => {
+        const h = harness(); h.node('recover-source').value = '/archive'; h.node('recover-query').value = ''; h.node('recover-kind').value = 'file';
+        h.respond(() => ({ total: 1, rows: [{ path: 'ns/file', kind: 'file', size: 12, package_id: 'P000001' }], package_ids: ['P000001', 'P000002'], metadata_completeness: 'complete', selection_summary: { matched_members: 1, matched_logical_bytes: 12, whole_package_members: 4, whole_package_logical_bytes: 1000, additional_members: 3, required_tools: ['zstd'], missing_tools: ['zstd'] } }));
+        await h.api.findRecovery(); assert.equal(posted(h, 'recovery_find')[0].args.query, '');
+        assert(h.node('recovery-search-summary').textContent.includes('Whole-package extraction: 4 members')); assert(h.node('recovery-search-summary').textContent.includes('3 additional members')); assert(h.node('recovery-search-summary').textContent.includes('Missing decoder tools: zstd'));
+        await h.node('use-recovery-matches').onclick(); assert(h.node('recovery-selection').textContent.includes('Whole-package extraction: 4 members'));
+        h.node('recover-match').value = 'subtree'; assert.throws(() => h.api.recoverySearchArgs(), /explicit archive path/);
+        h.node('recover-match').value = 'substring'; h.node('recover-kind').value = ''; assert.throws(() => h.api.recoverySearchArgs(), /choose a member-kind/);
+    });
+    await check('Replica completion and history retain degraded PAR2 warnings', async () => {
+        const h = harness(), verification = { state: 'CONTENTS_VERIFIED', packages: 1, members: 1, logical_bytes: 12, parity_state: 'DEGRADED' };
+        h.respond(url => readAction(url) === 'replica_history' ? { replica_id: 'replica-one', rows: [{ created: 'today', state: 'COMPLETE', arguments: { kind: 'readback' }, result: { verification } }], total: 1 } : baseRead(url));
+        h.respondWork((action, args) => action === 'preflight_replica_verify' ? { ...args, approval: 'replica-review', packages: ['P000001'] } : { kind: args.kind, verification });
+        h.api.replicaVerifyDialog({ id: 'replica-one', path: '/replica' }); await submit(h); await submit(h);
+        assert(h.node('notice').textContent.includes('PAR2 protection is degraded')); assert.equal(h.node('notice').className, 'error');
+        assert(h.node('dialog-body').textContent.includes('Degraded PAR2 protection')); assert(h.node('dialog-body').textContent.includes('repair sidecars still need attention'));
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

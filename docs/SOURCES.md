@@ -33,3 +33,27 @@ claim that all alternatives fail.
 
 The chosen identity is recorded in [NAMING.md](NAMING.md). Earlier naming sources
 and negative-search limits remain in the linked historical research.
+
+## 2.1 implementation and design references
+
+Reviewed for the 2026-12-02 work. Project source/tests and exact-commit workflow
+reports establish implementation outcomes; these upstream references define
+external semantics only.
+
+| Topic | Primary reference |
+|---|---|
+| Btrfs subvolumes, read-only state and nonrecursive snapshots | https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html |
+| Btrfs ioctl interface | https://btrfs.readthedocs.io/en/latest/btrfs-ioctl.html |
+| Native Btrfs UAPI layout | https://github.com/torvalds/linux/blob/master/include/uapi/linux/btrfs.h |
+| Smartctl device/TapeAlert semantics | https://github.com/smartmontools/smartmontools/blob/master/smartmontools/smartctl.8.in |
+| Smartmontools 7.3 change history | https://github.com/smartmontools/smartmontools/blob/master/smartmontools/NEWS |
+| PAR2 implementation and release | https://github.com/Parchive/par2cmdline/releases/tag/v2.0.0 |
+| Upstream LTFS file backend | https://github.com/LinearTapeFileSystem/ltfs/tree/ac2db528faad7109e03c6cee772f224fd99ea1f7 |
+| Everything pinned download checksums | https://www.voidtools.com/Everything-1.5.0.1424b.sha256 |
+| ES official interface | https://www.voidtools.com/support/everything/command_line_interface/ |
+| Linux tape blocks, filemarks and device state | https://docs.kernel.org/scsi/st.html |
+| External age format, design reference only | https://c2sp.org/age |
+
+Exact binary URLs/digests and their provenance basis are centralized in
+[`scripts/qualification-tools.json`](../scripts/qualification-tools.json).
+SHA-256 pins are not represented as cryptographic publisher signatures.

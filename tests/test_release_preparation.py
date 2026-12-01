@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from archivist import __version__
-from scripts import prepare_release
+from scripts import prepare_ltfs_fixture, prepare_release
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -23,31 +23,50 @@ class ReleasePreparationTests(unittest.TestCase):
                 value = {"source_commit": commit, "product_version": __version__, **value}
             path.write_text(json.dumps(value), encoding="utf-8")
 
-        write(
-            "tests-linux/native-validation.json",
-            {
-                "source_commit": commit,
-                "product_version": __version__,
-                "run": 1,
-                "failed": 0,
-                "errors": 0,
-            },
-        )
+        # Synthetic gate inputs use actual emitter schemas and declared check
+        # names. They are never saved or advertised as native qualification.
+        for job in prepare_release.REQUIRED_NATIVE_JOBS:
+            write(
+                job + "/native-validation.json",
+                {
+                    "run": 1,
+                    "passed": 1,
+                    "skipped": 0,
+                    "failed": 0,
+                    "errors": 0,
+                    "python": job.rsplit("-", 1)[1] + ".0 synthetic fixture",
+                    "platform": "Synthetic gate fixture",
+                    "tests": [{"test": "synthetic.release_gate_fixture", "status": "PASS"}],
+                },
+            )
+
+        def browser(engine, fallback=False):
+            names = sorted(prepare_release.REQUIRED_BROWSER_CHECKS) + [
+                "Modal keyboard focus cycle, Escape dismissal and focus return using "
+                + ("fallback dialog" if fallback else "native dialog")
+            ]
+            return {
+                "status": "PASS",
+                "browser": engine,
+                "browser_version": "100.0.0",
+                "playwright_version": "1.65.2",
+                "forced_dialog_fallback": fallback,
+                "parity_percent": 5,
+                "user_xattrs_requested": True,
+                "failure": None,
+                "javascript_errors": [],
+                "count": len(names),
+                "checks": [{"check": name, "result": "PASS"} for name in names],
+            }
+
         for engine in ("chromium", "firefox", "webkit"):
             write(
                 "browser-" + engine + "/native/gui-validation.json",
-                {
-                    "status": "PASS",
-                    "browser": engine,
-                    "browser_version": "fixture",
-                },
+                browser(engine),
             )
         write(
             "browser-chromium/fallback/gui-validation.json",
-            {
-                "status": "PASS",
-                "forced_dialog_fallback": True,
-            },
+            browser("chromium", fallback=True),
         )
         qualified = inputs / "qualified-distributions"
         artifacts = []
@@ -116,7 +135,7 @@ class ReleasePreparationTests(unittest.TestCase):
                 "success": True,
                 "cleanup_complete": True,
                 "checks": [
-                    {"name": "native fixture check " + str(i), "status": "PASS"} for i in range(10)
+                    {"name": "native fixture check " + str(i), "status": "PASS"} for i in range(12)
                 ],
             },
         )
@@ -127,6 +146,26 @@ class ReleasePreparationTests(unittest.TestCase):
                 "qualification": "native-ltfs-file-backend",
                 "dummy_io": False,
                 "physical_tape_qualification": "NOT_PERFORMED",
+                "success": True,
+                "cleanup_complete": True,
+                "cleanup_errors": [],
+                "uid": 1000,
+                "effective_uid": 1000,
+                "fixture_build": {
+                    "format": "ArchivistLTFSFixtureBuild/1",
+                    "upstream_repository": "https://github.com/LinearTapeFileSystem/ltfs",
+                    "upstream_commit": prepare_ltfs_fixture.UPSTREAM_COMMIT,
+                    "pristine_upstream": False,
+                    "patches": [
+                        {
+                            "url": "https://github.com/LinearTapeFileSystem/ltfs/pull/612",
+                            "commit": prepare_ltfs_fixture.PATCH_COMMIT,
+                            "path": prepare_ltfs_fixture.HEADER,
+                            "before_sha256": prepare_ltfs_fixture.BEFORE,
+                            "after_sha256": prepare_ltfs_fixture.AFTER,
+                        }
+                    ],
+                },
                 "checks": ["native fixture check " + str(i) for i in range(9)],
             },
         )
@@ -223,6 +262,81 @@ class ReleasePreparationTests(unittest.TestCase):
                     )
                 self.assertFalse((root / "out").exists())
 
+    def test_each_declared_native_job_is_required(self):
+        for job in prepare_release.REQUIRED_NATIVE_JOBS:
+            with self.subTest(job=job), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                (inputs / job / "native-validation.json").unlink()
+                with self.assertRaisesRegex(ValueError, "matrix is incomplete"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_browser_extension_flow_cannot_be_omitted_from_a_pass_report(self):
+        report = "browser-chromium/native/gui-validation.json"
+        for field, value, error in (
+            ("parity_percent", 0, "extension flows"),
+            ("user_xattrs_requested", False, "extension flows"),
+            ("browser_version", "unknown", "actual engine/tool versions"),
+            ("count", 0, "check count"),
+            ("javascript_errors", ["ReferenceError: broken fixture"], "incomplete or failed"),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / report
+                row = json.loads(path.read_text())
+                row[field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, error):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_browser_requires_completed_extension_and_fallback_observations(self):
+        for report, missing in (
+            (
+                "browser-firefox/native/gui-validation.json",
+                "GUI selected PAR2 creation and sealed the actual generated sidecars",
+            ),
+            (
+                "browser-webkit/native/gui-validation.json",
+                "GUI preservation and restoration retain actual binary user xattrs",
+            ),
+            (
+                "browser-chromium/fallback/gui-validation.json",
+                "Modal keyboard focus cycle, Escape dismissal and focus return using fallback dialog",
+            ),
+        ):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / report
+                row = json.loads(path.read_text())
+                row["checks"] = [check for check in row["checks"] if check["check"] != missing]
+                row["count"] = len(row["checks"])
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "check coverage"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_native_summary_must_reconcile_with_completed_test_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            path = inputs / "tests-ubuntu-22.04-3.8/native-validation.json"
+            row = json.loads(path.read_text())
+            row["tests"] = []
+            path.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "Native qualification is incomplete"):
+                prepare_release.prepare(inputs, root / "out", commit, "https://example.invalid/run")
+            self.assertFalse((root / "out").exists())
+
     def test_all_evidence_classes_are_bound_to_commit_and_product_version(self):
         reports = (
             "browser-chromium/native/gui-validation.json",
@@ -302,6 +416,52 @@ class ReleasePreparationTests(unittest.TestCase):
                 row["runs"][0]["measurement"][field] = value
                 path.write_text(json.dumps(row))
                 with self.assertRaisesRegex(ValueError, "invariants are incomplete"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_ltfs_pass_requires_ordinary_user_and_complete_cleanup(self):
+        for field, value, error in (
+            ("success", False, "cleanup is incomplete"),
+            ("cleanup_complete", False, "cleanup is incomplete"),
+            ("cleanup_errors", ["mount remains"], "cleanup is incomplete"),
+            ("retain_fixture", True, "cleanup is incomplete"),
+            ("retained_fixture", "/owned/fixture", "cleanup is incomplete"),
+            ("uid", 0, "ordinary user"),
+            ("effective_uid", 0, "ordinary user"),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-ltfs/ltfs.json"
+                row = json.loads(path.read_text())
+                row[field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, error):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_ltfs_dependency_fix_must_be_explicit_and_exact(self):
+        for field, value, patch in (
+            ("pristine_upstream", True, False),
+            ("upstream_commit", "0" * 40, False),
+            ("patches", [], False),
+            ("commit", "1" * 40, True),
+            ("before_sha256", "2" * 64, True),
+            ("after_sha256", "3" * 64, True),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-ltfs/ltfs.json"
+                row = json.loads(path.read_text())
+                target = row["fixture_build"]["patches"][0] if patch else row["fixture_build"]
+                target[field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "dependency provenance"):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )

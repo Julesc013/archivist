@@ -11,6 +11,15 @@ payload format. SQLite application ID `0x41503230`, user_version 1 remain in use
 Compatibility means accepting valid supported data, not continuing to accept
 contradictory or malformed data that an earlier validator missed.
 
+Archivist 2.1 additionally reads/writes `AP20Archive/2` and `AP20Package/2` when
+required features change the reader's obligations. `required_features` is a
+unique list exactly matching the declared profile/parity/publication options:
+`posix-user-xattrs-v1`, `par2-sidecars-v1` and, for a mounted-LTFS archive copy,
+`exclusive-copy-v1`. Unknown, omitted or contradictory requirements fail closed.
+Default sets without these requirements keep format 1. Existing workspace,
+replica and transfer identifiers do not change because an archive opts into an
+extension. A package can remain format 1 inside a format-2 publication envelope.
+
 ## Archive set
 
 **FMT-01.** A set includes ARCHIVE.json, README.txt, RESTORE.py, SHA256SUMS and
@@ -29,6 +38,11 @@ entries. The catalogue, README, helper and every referenced receipt MUST match.
 Receipts seal manifest and encoded payload bytes; manifest rows seal file contents.
 Changing a helper MUST be reported before copying or resuming, not blessed by a
 fresh checksum list. The helper is never executed by kit validation.
+
+An extended receipt also seals required PAR2 sidecars. Extended manifests carry
+bounded canonical user-attribute records and their excluded-name ledger. The
+format-2 reader validates the declared PAX interpretation, including exact raw
+attribute bytes; ignoring an unknown PAX key cannot satisfy a required profile.
 
 **FMT-03.** Catalogue package IDs and receipt paths are unique. Every reference
 must identify the same package as its receipt. `planned_packages` is a positive
@@ -77,6 +91,16 @@ set MUST be preserved rather than silently replaced with a newer one.
 **REC-03.** Recovery creates a new output directory and publishes it without
 replacement after validation. On failure after partial creation, preserve the owned partial
 directory and report it. The reader does not merge into existing trees.
+
+## Mounted-LTFS publication envelope
+
+**FMT-07.** A mounted-LTFS copy declares `publication: "exclusive-copy-v1"`, its
+copy approval identity and a sealed helper advertising that capability. The
+immutable `COPY.json` marker starts at `INCOMPLETE`. `COMMIT.json` is written last
+and binds the exact catalogue, seal, copy-marker and replica-receipt digests.
+Ordinary independent reads reject missing or inconsistent commit evidence. The
+copy worker's internal pending verification is bound to its exact candidate and
+is not a public option to bypass the commit requirement. See spec 08 for retries.
 
 ## Workspace transfer
 

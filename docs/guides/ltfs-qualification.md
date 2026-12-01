@@ -1,9 +1,43 @@
 # Mounted LTFS qualification worksheet
 
-Status: **not performed for this release**. This is an operator-run qualification
+Physical status: **not performed for this release**. This is an operator-run qualification
 procedure for the experimental Linux mounted-LTFS adapter, not an instruction to
 format or erase media. Use an explicitly designated test cartridge with an
 independent copy of any needed data.
+
+## Software qualification and practical mounted copy
+
+Archivist 2.1 has a distinct native FUSE/file-backend qualification harness using
+pinned upstream LTFS and an owned virtual cartridge. Its current outcome is
+recorded in [validation](../validation/README.md). That exercise can establish
+actual LTFS mount/index/unmount/remount behavior without a drive; it cannot close
+this physical worksheet or qualify SCSI/firmware/cartridge performance.
+
+For an already mounted, explicitly selected Linux LTFS destination:
+
+```sh
+python3 archivist.py --workspace ./evidence dest /media/tape --kind ltfs --experimental --label "Archive copy A" --media-id BARCODE
+python3 archivist.py --workspace ./evidence copy ./staging/archive-set --destination DESTINATION_ID
+```
+
+Registration does not format or erase a cartridge. Read the returned mount,
+capacity/reserve and file-limit review. In planning media JSON, use `"kind":"ltfs"`
+so ownership and commit protocol bytes are included. After building, allocate
+against the actual archive bundle, including any measured PAR2 sidecars.
+
+The adapter uses exclusive file creation, durable ownership claims and checked
+append-only retries. `COMMIT.json` is written last and binds the copied catalogue,
+seal, marker and replica receipt; an independent reader refuses an incomplete
+copy. A failure between empty-object creation and its ownership claim deliberately
+requires operator resolution. Do not delete markers, truncate objects or edit
+seals to force a retry. The sealed helper must advertise protocol support;
+Archivist does not silently replace an older helper.
+
+After the vendor's finalization/unmount/reload procedure, `verify-replica` can
+record a separate readback event with media identity and operator context.
+Its `after_remount` label is not independent proof of a physical reload.
+
+## Physical evidence to record
 
 Record OS/kernel, filesystem/driver/vendor version, drive model/firmware/interface,
 cartridge type and barcode/serial, library path if relevant, and mount options.

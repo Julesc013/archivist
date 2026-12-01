@@ -95,7 +95,9 @@ def plan_review(
     placements = []
     allocation_summary = None
     if media is not None:
-        allocation = planning.allocate_plan(store, plan_id, media, bundle=bundle, progress=p)
+        allocation = planning.allocate_plan(
+            store, plan_id, media, bundle=bundle, preservation=preservation, progress=p
+        )
         for medium in allocation["media"]:
             ids = medium["packages"]
             shown = ids[page.offset : page.offset + page.limit]
@@ -148,6 +150,18 @@ def plan_review(
     required = {row["id"] for row in metadata[:1000] if row["snapshot_id"] in source_ids}
     selected = sorted(visible | required)
     selection_complete = metadata_complete and len(selected) <= 1000
+    staging = capacity.staging_requirement(
+        packages,
+        preservation=preservation,
+        extended_metadata_by_package={
+            package["id"]: package["estimate"]["extended_total_allowance_bytes"]
+            for package in packages
+        },
+    )
+    if preservation == recovery.XATTR_PROFILE:
+        staging["extended_metadata_allowance_basis"] = (
+            "No source reads: 128 KiB PAX plus 256 KiB compressed-manifest allowance per member"
+        )
     result = {
         "format": "ArchivistPlanReview/1",
         "created": now(),
@@ -185,7 +199,7 @@ def plan_review(
                 "allocation_policy",
             )
         },
-        "staging": capacity.staging_requirement(packages),
+        "staging": staging,
         "staging_scope": "Shown package rows only, excluding additional dependency packages; completed builds retain all selected packages",
         "payload_verified": False,
         "source_currently_verified": False,
@@ -220,6 +234,7 @@ def render_html(report: dict[str, Any]) -> str:
                     package["codec"],
                     package["logical_bytes"],
                     estimate["forecast_encoded_bytes"],
+                    estimate["extended_metadata_allowance_bytes"],
                     estimate["basis"],
                 )
             )
@@ -270,7 +285,7 @@ def render_html(report: dict[str, Any]) -> str:
         + str(report["packages_omitted"])
         + ".</p>"
         '<div class="scroll"><table><thead><tr><th>Package</th><th>Folder</th><th>Reason</th><th>Codec</th>'
-        "<th>Logical bytes</th><th>Forecast bytes</th><th>Basis</th></tr></thead><tbody>"
+        "<th>Logical bytes</th><th>Forecast bytes</th><th>Extra PAX allowance</th><th>Basis</th></tr></thead><tbody>"
         + "".join(package_rows)
         + '</tbody></table></div><h2>Media selections</h2><div class="scroll"><table><thead><tr><th>Medium</th>'
         "<th>Kind</th><th>Used bytes</th><th>Usable bytes</th><th>Protocol bytes</th><th>Packages</th><th>Shown selection</th><th>Omitted</th></tr></thead><tbody>"

@@ -135,3 +135,24 @@ identifies the actual filesystem; the default system temporary directory may be
 RAM-backed. This is metadata scaling evidence, not one million physical-file
 reads, source payload throughput, tape throughput or a whole-system RAM limit.
 Timeouts and setup failures produce failed evidence rather than a passing claim.
+
+## Extended-profile estimate allowance
+
+`--preservation posix-user-xattrs-v1` does not read source attributes during a
+review. Each package therefore adds a pessimistic 128 KiB PAX allowance per
+file/directory to its stored baseline TAR estimate. A separate 256 KiB/member
+allowance covers a valid bounded manifest line plus gzip framing/expansion for
+staging/media. Reports expose the TAR, manifest and combined allowance fields
+and their profile-limit basis; these are not measured attribute sizes. Actual
+build preflight reads current metadata and can produce a tighter review.
+
+Historical compression ratios are applied to the explicitly adjusted TAR input,
+not a baseline-only number presented as an extended bound. Large empty-attribute
+trees can consequently have loose worst-case forecasts. The conservative
+fallback and no-source-read boundary take precedence over an attractive estimate.
+
+For a review of an extended-profile build, select the matching `--preservation`
+value. An explicitly incompatible profile and `--bundle` fail rather than
+borrowing misleading measured sizes. Unbuilt PAR2 sizes are excluded because
+parity is a build option, not plan membership; build preflight budgets the chosen
+percentage, and a completed bundle supplies measured sidecar lengths for allocation.

@@ -1,6 +1,6 @@
 # Archivist
 
-**2.0.0 — directory-first archives with independent recovery.**
+**2.1.0 — directory-first archives with independent recovery.**
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -15,6 +15,29 @@ interpreters, operating systems, browsers and artifacts. A successful disk test
 does not qualify tape hardware. Mounted LTFS is explicitly experimental; raw tape,
 robotics and optical burning are outside this release.
 
+## What 2.1 adds
+
+The previously separate 2.1–2.6 work is consolidated into this release. Each
+extension has a specific scope; the [qualification record](docs/validation/README.md)
+separates implementation tests from completed native and hardware exercises.
+
+| Capability | Available behavior | Boundary |
+|---|---|---|
+| Plan review | Bounded JSON/offline HTML export, media selections and recovery command arguments | No source-payload read; page and truncation are explicit |
+| Compression forecasts | Verified build history matched by codec, level, preservation profile and data basis | Advisory range; conservative capacity checks remain authoritative |
+| Duplicate report | SHA-256 groups from scan hashes or sealed manifests, with hash-coverage counts | No deletion, changed membership or cross-package dependency |
+| Recovery search | Subtree, type, size and package filters, selected-package totals and codec checks | Extraction still selects whole packages |
+| Replica history | Reverification events tied to replica, medium marker and current mounted path | An operator's remount note does not itself prove cartridge reload |
+| Device observations | Explicit bounded `smartctl`/`sg_logs` queries with raw evidence | No automatic discovery or TapeAlert reads; no reliability prediction |
+| Frozen sources | Owned read-only Linux Btrfs subvolume snapshots | Linux x86-64, kernel 5.7+; one subvolume, nested subvolumes rejected |
+| Extended metadata | Opt-in bounded POSIX `user.*` xattrs, checked during build and restore | ACLs, ADS, ownership and other xattr namespaces remain outside the profile |
+| Parity | Optional PAR2 sidecars protecting each encoded payload and member manifest | Consumes space; separate copies and content verification still matter |
+| Mounted LTFS | Exclusive creation, checked retry prefixes and a final bound commit record | Linux, explicit experimental opt-in; physical qualification remains separate |
+
+See [review and calibration](docs/guides/review-and-calibration.md),
+[snapshots, metadata and parity](docs/guides/extensions.md), and
+[replica verification and device observations](docs/guides/replicas-and-health.md).
+
 ## Start from an extracted release or checkout
 
 Keep `archivist.py`, `source/` and `launchers/` together. No editable installation
@@ -26,6 +49,7 @@ or third-party Python runtime package is required.
 | SQLite 3.31.0 or newer linked to the application's Python | Working evidence, verified safety settings, backup and UPSERT |
 | A capable browser | Optional local GUI; the CLI works independently |
 | `zstd` executable | Only for Zstandard encoding/decoding; plain TAR and gzip use Python |
+| Optional `par2`, Btrfs tools, `smartctl` or `sg_logs` | Only for the explicitly selected extension |
 
 Choose a maintained Python release when available. Compatibility with an older
 interpreter does not renew its upstream security support; see the
@@ -81,6 +105,7 @@ commands; they are literal placeholders below.
 python3 archivist.py --workspace ./evidence scan ./data --backend filesystem --hash-files
 python3 archivist.py --workspace ./evidence plan SNAPSHOT_ID --codec gzip
 python3 archivist.py --workspace ./evidence packages PLAN_ID
+python3 archivist.py --workspace ./evidence review PLAN_ID --output ./plan-review.html --format html
 python3 archivist.py --workspace ./evidence build PLAN_ID --output ./staging/archive-set
 python3 archivist.py --workspace ./evidence dest ./replica-disk --label "Copy A"
 python3 archivist.py --workspace ./evidence copy ./staging/archive-set --destination DESTINATION_ID
@@ -111,7 +136,9 @@ physical copy. A group that cannot fit remains unallocated. Every medium's
 This is a heuristic, with no claim of global packing optimality.
 
 Measured planning counts payloads, manifests, receipts, the recovery kit and
-metadata headroom. Unbuilt packages use labelled estimates. Predicted software
+metadata headroom. Unbuilt packages use labelled estimates; unbuilt PAR2 is excluded because parity
+is a separate build option. Its build preflight budgets the requested redundancy,
+and measured post-build allocation includes actual sidecars. Predicted software
 or hardware compression does not authorize a copy. Copy preflight rechecks
 actual free space, reserve, configured capacity and individual file limits.
 Checked bytes from an interrupted copy receive appropriate retry credit;
@@ -150,9 +177,12 @@ files that matched the search.
 
 The baseline preserves ordinary file bytes, source-namespaced paths, empty
 directories, recorded modification times and ordinary modes where supported.
-Modes are applied only with `--permissions`. It does not preserve ACLs, xattrs,
-ADS, EFS, hard-link relationships, sparse allocation or a complete filesystem
-image. Live reads are checked per file; they are not a cross-file snapshot.
+Modes are applied only with `--permissions`. The baseline does not preserve
+xattrs. The optional `posix-user-xattrs-v1` profile adds `user.*` xattrs; restore
+requires the relevant host capability or explicit `--discard-xattrs` acceptance.
+Neither profile preserves ACLs, ADS, EFS, hard-link relationships, sparse
+allocation or a complete filesystem image. Ordinary live reads are checked per
+file; point-in-time source consistency requires an explicitly managed snapshot.
 Checksums establish consistency with the supplied catalogue, not authenticity
 against coordinated replacement of the catalogue and seals.
 
@@ -169,10 +199,13 @@ is preserved rather than silently upgraded and resealed.
 - [Security](SECURITY.md): threat model, safe failure and reporting.
 - [TODO](TODO.md) and [roadmap](ROADMAP.md): delivered code, remaining qualification and small future releases.
 
-Archivist 2.0.0 descends from the supplied `ArchivePlanner_v20.0.0-eval.1.zip`.
+Archivist descends from the supplied `ArchivePlanner_v20.0.0-eval.1.zip`.
 Its original name, checksum and baseline evidence are retained in the
 [transition record](docs/architecture/v20-transition.md). Existing `AP20*/1`
-identifiers, `.ap20` evidence bundles and schema 1 remain recognizable.
+identifiers, `.ap20` evidence bundles and schema 1 remain recognizable. Default
+archive sets retain format 1. Sets requiring xattrs, parity or the mounted-LTFS
+commit protocol declare format 2 and exact required features; readers fail closed
+when those features are unavailable. Software and on-media versions are distinct.
 [Import into a new workspace](docs/guides/migration.md); imported sources need
 explicit binding and imported destinations start disabled. The original MIT
 copyright notice remains intact.

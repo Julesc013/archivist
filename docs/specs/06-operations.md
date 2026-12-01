@@ -15,16 +15,38 @@ different capacity, packing or recovery semantics.
 | recovery_find | bundle, query | Bounded manifest matches and whole-package selection; payload_verified=false |
 | preflight_build/copy/restore | Operation paths/IDs | Read-only review and bound approval digest |
 | build/copy/restore | Same plus approval | Validated execution or structured failure and retained partial |
+| plan_review | plan_id; optional media, bundle, preservation, limit, offset | Bounded decisions, advisory estimates, media cost and exact displayed selection; payload_verified=false |
+| export_review | Same plus new output, format=json/html | No-replace export; source/workspace/bundle separation; owned partial retained on failure |
+| estimates | plan_id; optional preservation, limit, offset | Matching measurement basis, advisory range and conservative fallback |
+| duplicates | plan_id; optional bundle, limit, offset, member_limit | Recorded-hash groups and missing-hash coverage; no membership mutation |
+| calibrate | bundle | Re-verify archive contents and record deduplicated measurements |
+| preflight_replica_verify / replica_verify | replica_id; optional path, kind, note; approval for execution | Bind marker/receipt/catalogue and record a separate verification event |
+| replica_history | replica_id, optional limit/offset | Paged operation evidence; original copy receipt unchanged |
+| drive_health | device; optional tool, tape, device_type, timeout | Explicit bounded observation; absent/unsupported/error states and raw evidence |
+| preflight_snapshot_create / snapshot_create | source, new output; approval for execution | Owned read-only Btrfs snapshot with identity/provenance |
+| filesystem_snapshots | optional limit/offset | Recorded snapshot states; current availability not assumed |
+| preflight_snapshot_remove / snapshot_remove | snapshot_id; approval for execution | Delete only the validated owned snapshot/container |
 | doctor | optional workspace | Runtime and optional-tool capabilities without creating or opening a workspace |
 
-Default page 100, maximum 1,000. Recovery search supports Unicode-casefold substring
+Build/preflight additionally accept `preservation` and `parity_percent`; their
+defaults preserve format-1 behavior. Restore/preflight accept `discard_xattrs`,
+which is explicit acceptance of the extended profile's attribute loss. Source
+scan accepts `filesystem_snapshot_id` for a validated owned snapshot.
+
+Default page 100, maximum 1,000. Recovery search also accepts `kind`, `min_bytes`,
+`max_bytes` and `package_ids` as search filters. These are distinct from the
+execution argument `packages`. Recovery search supports Unicode-casefold substring
 or exact-case subtree matching; `Photos` does not match `Photos-old` in subtree
 mode. It streams manifests to calculate total, retaining only a result page.
 `matched_package_ids` identify hits; `package_ids` includes available required
 directory metadata. Missing/unknown metadata must remain visible. Search is not
-payload verification or individual-member extraction.
+payload verification or individual-member extraction. `selection_summary`
+distinguishes matching rows/bytes from full selected-package members/bytes and
+reports the additional members that extraction will include, with decoder needs.
 
-CLI aliases are `diff`, `revert`, `find`, `allocate`, and `list replicas`.
+CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
+`duplicates`, `calibrate`, `verify-replica`, `replica-history`, `health`,
+`snapshot-create`, `snapshot-list`, `snapshot-remove` and `list replicas`.
 `--json` writes escaped JSON to stdout; structured errors use stderr. Success
 exits 0, operational errors exit 2, keyboard interruption exits 130. Help/version
 and `doctor` must not create a workspace. A remembered offline workspace is

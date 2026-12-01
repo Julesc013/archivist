@@ -170,6 +170,7 @@ def exclusive_copy_credit(store, root, final, files, index, kit, approval, dest,
             recovery.validate_kit(
                 final,
                 index,
+                progress=recovery_progress(progress),
                 _pending_copy={
                     "root": str(final),
                     "approval": approval,
@@ -239,6 +240,22 @@ def mount_identity(path, kind):
     return value
 
 
+def destination_boundaries(store, path):
+    """A missing/offline source retains its path reservation for write safety."""
+    require(
+        disjoint(path, store.root),
+        "DEST_WORKSPACE",
+        "Destination must be separate from the workspace",
+    )
+    for source in store.rows("SELECT root FROM sources"):
+        require(
+            disjoint(path, Path(source["root"])),
+            "DEST_SOURCE",
+            "Destination must not overlap a recorded source directory, including an offline source",
+            source=source["root"],
+        )
+
+
 def register(
     store,
     path,
@@ -281,19 +298,7 @@ def register(
         capacity is None or reserve < capacity, "CAPACITY", "Reserve must be smaller than capacity"
     )
     path = no_links(Path(path), missing_ok=(kind == "disk"))
-    require(
-        disjoint(path, store.root),
-        "DEST_WORKSPACE",
-        "Destination must be separate from the workspace",
-    )
-    for src in store.rows("SELECT root FROM sources"):
-        if Path(src["root"]).is_dir():
-            require(
-                disjoint(path, Path(src["root"])),
-                "DEST_SOURCE",
-                "Destination must not overlap a source directory",
-                source=src["root"],
-            )
+    destination_boundaries(store, path)
     path.mkdir(parents=True, exist_ok=True)
     identity = mount_identity(path, kind)
     marker = no_links(path / MARKER, missing_ok=True)
@@ -315,7 +320,12 @@ def register(
         record = {"format": "AP20Destination/1", "id": ident, "label": label, "created": now()}
         if media_id is not None:
             record["media_id"] = media_id
-        with marker.open("xb") as out:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if kind == "ltfs":
+            # LTFS also uses append intent to prevent internal overwrite mode.
+            flags |= os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(str(marker), flags, 0o600)
+        with os.fdopen(descriptor, "wb") as out:
             out.write(canonical(record) + b"\n")
             out.flush()
             os.fsync(out.fileno())
@@ -476,11 +486,14 @@ def copy_recipe(store, bundle, destination, packages, progress):
     kit = recovery.validate_kit(root, index, progress=recovery_progress(progress))
     kit_footprint = capacity.recovery_kit_footprint(root)
     dest, path = check_destination(store, destination)
+    destination_boundaries(store, path)
     require(disjoint(root, path), "COPY_OVERLAP", "Archive set and destination must be separate")
     files = {}
     receipts = []
     for ref in refs:
-        r, artifact, manifest = recovery.validate_receipt(root, ref, hash_payload=False)
+        r, artifact, manifest = recovery.validate_receipt(
+            root, ref, recovery_progress(progress), hash_payload=False
+        )
         require(
             dest["max_file"] is None or r["artifact_bytes"] <= dest["max_file"],
             "DEST_FILE_LIMIT",

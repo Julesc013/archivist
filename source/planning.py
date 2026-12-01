@@ -817,16 +817,23 @@ def allocate(
     }
 
 
-def allocation_packages(store, plan_id, bundle=None, progress=None):
+def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservation=None):
     """Return stored-object footprints, using a validated saved build when available.
 
     Missing build media is explicitly reported as estimates. A present but invalid
     build never silently falls back: integrity failures must remain visible.
     """
     from . import recovery
+    from .analytics import tar_estimate_bound
 
     progress = progress or Progress()
     progress.check()
+    require(
+        preservation is None or preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE),
+        "PRESERVATION",
+        "Unknown preservation profile",
+    )
+    selected_profile = preservation or recovery.BASE_PROFILE
     plan = store.need("plans", plan_id)
     packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
     measurement = {"basis": "estimated", "reason": "No completed build is available"}
@@ -844,8 +851,17 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
                 "bundle": str(bundle),
             }
     receipts = {}
+    mismatched_profiles = []
     if bundle is not None and (explicit or (Path(bundle) / "ARCHIVE.json").is_file()):
         root, index, refs = recovery.inspect(bundle, progress=progress.recovery_callback())
+        built_profile = index.get("preservation", recovery.BASE_PROFILE)
+        if preservation is None:
+            selected_profile = built_profile
+        require(
+            not explicit or selected_profile == built_profile,
+            "ALLOCATION_PROFILE",
+            "The selected build uses a different preservation profile; select its profile or omit --preservation to allocate its actual objects",
+        )
         require(
             index.get("plan_id") == plan_id
             and index.get("plan_fingerprint") == plan["fingerprint"],
@@ -867,6 +883,9 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
                 "ALLOCATION_PACKAGE",
                 "Measured artifact does not match the saved package",
             )
+            if receipt.get("preservation", recovery.BASE_PROFILE) != selected_profile:
+                mismatched_profiles.append(package["id"])
+                continue
             receipt_path = recovery.located(root, ref["receipt"])
             sidecar_sizes = []
             for item in recovery.package_objects(receipt):
@@ -888,15 +907,39 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
             )
             package["stored_object_count"] = 3 + len(sidecar_sizes)
         measurement = {
-            "basis": "measured" if len(receipts) == len(packages) else "mixed",
+            "basis": "measured"
+            if len(receipts) == len(packages)
+            else "mixed"
+            if receipts
+            else "estimated",
             "bundle": str(root),
             "measured_packages": len(receipts),
             "estimated_packages": len(packages) - len(receipts),
             "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",
             "recovery_kit": capacity.recovery_kit_footprint(root),
         }
+        if mismatched_profiles:
+            measurement["ignored_profile_mismatch_packages"] = mismatched_profiles
+            measurement["reason"] = (
+                "Saved artifacts with another preservation profile were excluded from measured sizes"
+            )
+    measurement["preservation"] = selected_profile
+    measurement["unbuilt_parity"] = (
+        "Unbuilt estimates exclude optional PAR2 sidecars; build preflight budgets requested parity, and completed builds use actual sidecar lengths"
+    )
     for package in packages:
-        footprint = receipts.get(package["id"]) or capacity.estimated_footprint(package)
+        footprint = receipts.get(package["id"])
+        if footprint is None:
+            base = capacity.estimated_footprint(package)
+            bound = tar_estimate_bound(package, selected_profile)
+            footprint = capacity.package_footprint(
+                bound["conservative_tar_bytes"],
+                base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"],
+                base["receipt_bytes"],
+                basis="estimated",
+            )
+            footprint.update(bound)
+            footprint["preservation"] = selected_profile
         package["footprint"] = footprint
         package.setdefault("stored_object_count", 3)
         package["allocation_bytes"] = footprint["package_bytes"]
@@ -912,11 +955,13 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
     return packages, measurement
 
 
-def allocate_plan(store, plan_id, media, *, bundle=None, progress=None):
+def allocate_plan(store, plan_id, media, *, bundle=None, preservation=None, progress=None):
     from .analytics import estimates
 
     progress = progress or Progress()
-    packages, measurement = allocation_packages(store, plan_id, bundle, progress)
+    packages, measurement = allocation_packages(
+        store, plan_id, bundle, progress, preservation=preservation
+    )
     kit = measurement.get("recovery_kit", {})
     dependencies, metadata_ids = capacity.package_metadata_dependencies(packages)
     result = allocate(
@@ -947,6 +992,10 @@ def allocate_plan(store, plan_id, media, *, bundle=None, progress=None):
         " Repeated physical metadata copies are included in used bytes and the replication report."
     )
     result["compression_forecast"] = estimates(
-        store, plan_id, limit=min(1000, max(1, len(packages))), progress=progress
+        store,
+        plan_id,
+        limit=min(1000, max(1, len(packages))),
+        preservation=measurement["preservation"],
+        progress=progress,
     )
     return result

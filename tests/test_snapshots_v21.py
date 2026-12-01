@@ -43,6 +43,7 @@ class SnapshotTests(Fixture):
                 snapshots, "_filesystem", return_value={"uuid": FS_UUID, "read_only": False}
             )
         )
+        self.stack.enter_context(mock.patch.object(snapshots.snapshot_ioctl, "require_available"))
         self.nested = self.stack.enter_context(mock.patch.object(snapshots, "_no_nested"))
         self.read_only = True
         self.snapshot_uuid = SNAP_UUID
@@ -74,6 +75,15 @@ class SnapshotTests(Fixture):
 
         self.command = self.stack.enter_context(
             mock.patch.object(snapshots, "_query", side_effect=execute)
+        )
+
+        def remove_owned(record, progress=None, sync_only=False):
+            if not sync_only:
+                shutil.rmtree(Path(record["path"]))
+            return response("native cleanup simulated")
+
+        self.native_remove = self.stack.enter_context(
+            mock.patch.object(snapshots.snapshot_ioctl, "remove", side_effect=remove_owned)
         )
 
     def create(self):
@@ -146,6 +156,42 @@ class SnapshotTests(Fixture):
             )
         self.assertEqual(result["state"], "READY")
         self.assertEqual(result["snapshot_identity"]["generation"], self.snapshot_generation)
+
+    def test_unsupported_cleanup_prevents_creating_a_snapshot(self):
+        with mock.patch.object(
+            snapshots.snapshot_ioctl,
+            "require_available",
+            side_effect=Problem("SNAPSHOT_CLEANUP_UNSUPPORTED", "fixture unsupported"),
+        ):
+            with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+                snapshots.preflight_create(store, self.source, self.frozen)
+        self.assertEqual(caught.exception.code, "SNAPSHOT_CLEANUP_UNSUPPORTED")
+        self.assertFalse(self.frozen.exists())
+        self.command.assert_not_called()
+
+    def test_interruption_after_native_delete_retries_durability_before_marker_cleanup(self):
+        frozen = self.create()
+        native = self.native_remove.side_effect
+        calls = []
+
+        def interrupted(record, progress=None, sync_only=False):
+            calls.append(sync_only)
+            result = native(record, progress, sync_only=sync_only)
+            if not sync_only:
+                raise Problem("SNAPSHOT_REMOVE", "fixture interruption before sync")
+            return result
+
+        self.native_remove.side_effect = interrupted
+        with Store(self.workspace) as store:
+            review = snapshots.preflight_remove(store, frozen["id"])
+            with self.assertRaises(Problem):
+                snapshots.remove(store, frozen["id"], Progress(), review["approval"])
+            self.assertTrue((self.frozen / snapshots.MARKER).exists())
+            retry = snapshots.preflight_remove(store, frozen["id"])
+            result = snapshots.remove(store, frozen["id"], Progress(), retry["approval"])
+        self.assertEqual(result["state"], "REMOVED")
+        self.assertEqual(calls, [False, True])
+        self.assertFalse(self.frozen.exists())
 
     def test_unowned_container_file_prevents_cleanup(self):
         frozen = self.create()

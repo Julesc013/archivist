@@ -28,6 +28,8 @@ From the repository root:
 ```sh
 python3 scripts/run_tests.py --json-out /path/to/local-test-results.json
 node tests/gui_state.test.cjs
+node tests/browser_capabilities.test.cjs
+python3 -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
 python3 -m compileall -q source scripts tests
 ```
 
@@ -42,6 +44,8 @@ Development requirements are pinned in `requirements-dev.txt`, with interpreter
 markers where tool support differs. Setuptools/wheel build Python distributions;
 Ruff checks source; Playwright and its browser binaries exercise the actual UI.
 These are development dependencies, not mandatory application dependencies.
+The strict typing gate applies to the isolated page/measurement contract module,
+not the entire historical tree.
 Feature probes and JavaScript syntax checks do not replace real browser tests.
 
 ## Build and distribution checks
@@ -50,7 +54,7 @@ Use a new output directory for each invocation:
 
 ```sh
 python3 scripts/build_release.py --output /path/to/new/portable-dist
-python3 scripts/check_release.py /path/to/new/portable-dist/archivist-2.0.0.zip /path/to/new/portable-dist/archivist-2.0.0.tar.gz
+python3 scripts/check_release.py /path/to/new/portable-dist/archivist-2.1.0.zip /path/to/new/portable-dist/archivist-2.1.0.tar.gz
 python3 scripts/check_python_distribution.py --build --output /path/to/new/python-distribution-check
 ```
 
@@ -68,14 +72,19 @@ An sdist must retain the portable launcher and rebuild the same package inventor
 ## CI and release
 
 `.github/workflows/test.yml` defines native Python/OS tests, actual browser engines
-and fallback modes, portable distribution checks and Python distribution checks.
+and fallback modes, portable distribution checks, Python distribution checks and
+native Everything/Btrfs/LTFS/scaling extensions. The browser gate exercises actual
+PAR2 and binary user attributes. [Qualification instructions](docs/guides/qualification.md)
+document optional digest-pinned downloads and exact native fixture boundaries.
 The [validation record](docs/validation/README.md) records the environments and
 outcomes that actually ran. Workflow definitions are not evidence of success.
 
 The release job requires its prerequisite jobs to succeed and an explicitly
 marked `[release]` push to `main`. It publishes qualified GitHub release assets
 and evidence; it does not publish to PyPI. `scripts/prepare_release.py` assembles
-release material and does not itself publish. Do not bypass a failing gate or
+release material and does not itself publish. It requires all 19 native report
+identities, complete named browser flows, same-commit/version provenance and
+passing extension reports before assembling assets. Do not bypass a failing gate or
 remove an honest skip solely to obtain a green badge.
 
 `source/__init__.py` owns the product version. Keep the matching bracketed

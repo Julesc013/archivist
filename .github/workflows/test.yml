@@ -219,6 +219,7 @@ jobs:
           sudo apt-get install --yes build-essential automake autoconf libtool pkg-config libfuse-dev fuse uuid-dev libxml2-dev libicu-dev
           git clone --depth 1 --branch v2.4.9.1-10524 https://github.com/LinearTapeFileSystem/ltfs.git "$RUNNER_TEMP/archivist-ltfs-source"
           test "$(git -C "$RUNNER_TEMP/archivist-ltfs-source" rev-parse HEAD)" = ac2db528faad7109e03c6cee772f224fd99ea1f7
+          python scripts/prepare_ltfs_fixture.py --source "$RUNNER_TEMP/archivist-ltfs-source" --output extension-validation/ltfs-build.json
           cd "$RUNNER_TEMP/archivist-ltfs-source"
           git submodule update --init --recursive --depth 1
           ./autogen.sh
@@ -226,7 +227,7 @@ jobs:
           make -j2
           make install
       - name: Qualify real LTFS FUSE unmount and remount
-        run: python scripts/qualify_ltfs.py --prefix "$RUNNER_TEMP/archivist-ltfs" --temporary-parent "$RUNNER_TEMP" --output extension-validation/ltfs.json
+        run: python scripts/qualify_ltfs.py --prefix "$RUNNER_TEMP/archivist-ltfs" --temporary-parent "$RUNNER_TEMP" --build-evidence extension-validation/ltfs-build.json --output extension-validation/ltfs.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

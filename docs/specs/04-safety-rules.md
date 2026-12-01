@@ -10,8 +10,10 @@ availability of its required source observations; unrelated offline sources MUST
 not block it. The global non-overlap invariant still applies to unselected source
 paths. A directory's absence does not make its path a valid output location.
 
-**EXEC-03.** New package/replica/restore publication uses the platform's atomic
-no-replace primitive or fails closed. An exists() check followed by ordinary
+**EXEC-03.** New disk package/replica/restore publication uses the platform's atomic
+no-replace primitive or fails closed. Mounted LTFS uses the explicitly negotiated
+exclusive-creation/commit-last protocol in spec 08; it does not fall back to an
+overwriting rename. An exists() check followed by ordinary
 overwriting rename is insufficient. Existing matching output may be verified and
 reused; mismatching output MUST not be overwritten.
 
@@ -74,3 +76,17 @@ DirEntry supplies zero device/inode/link-count fields.
 deduplication dependence, encryption/key custody, raw tape, robotics or mandatory
 cloud account. Add such capabilities only through separate explicit contracts.
 
+
+**EXT-01.** Optional tools receive explicit argument lists, never a shell command
+assembled from user input. Bound output, set an operation-specific timeout,
+observe cancellation, terminate/reap only owned children and retain primary
+failure evidence when cleanup also fails. Tool absence or an unsupported version
+must be a visible capability result; no runtime download or automatic elevation
+is performed.
+
+**EXT-02.** Snapshot creation/removal requires current review and a bound owned
+container identity. Removal deletes only the recorded snapshot and ownership
+metadata; never infer authority from a familiar pathname. Device observations
+require a specifically named device and a narrow read command set. Read-like
+operations that consume device state are not automatically harmless: TapeAlert
+fetches are deliberately excluded from the 2.1 adapter.

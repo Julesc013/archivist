@@ -1,0 +1,166 @@
+# Reproducing the software qualification
+
+The release workflow is the executable plan in
+[`.github/workflows/test.yml`](../../.github/workflows/test.yml). A workflow
+configuration is not a pass. Reports identify product version, exact commit,
+interpreter/platform, checks, failures and capability skips. Final release
+preparation requires current evidence from the same workflow, not an earlier
+candidate's successful report.
+
+## Core and distribution checks
+
+From a disposable checkout, with optional development tools installed:
+
+```sh
+python scripts/run_tests.py --quiet --json-out native-validation.json
+python -m ruff check source scripts tests archivist.py
+python -m ruff format --check source scripts tests archivist.py
+python -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check:syntax
+npm test
+python scripts/build_release.py --output dist
+python scripts/build_release.py --output repeat-dist
+python scripts/check_release.py dist/*.zip dist/*.tar.gz --json-out packaging-validation.json
+python scripts/check_python_distribution.py --build --output python-distribution-check
+```
+
+Use new output directories; no release build should replace an earlier artifact.
+The workflow compares all portable output bytes from the two builds. Repeated
+builds are conditional on identical inputs, epoch and toolchain; a check is not a
+promise of identical output from different compression/build-library versions.
+`mypy==1.14.1` checks only the isolated `source/contracts.py` boundary. Other
+modules retain runtime invariants and tests; they are not claimed strictly typed.
+
+The browser harness uses actual Playwright engines against the local service,
+not screenshots of a mock page. Its pinned requirement is in
+[requirements-browser.txt](../../requirements-browser.txt). Run each named
+engine with its installed test browser; the workflow also exercises Chromium's
+optional native-dialog fallback. Console errors, completed steps and screenshots
+are retained in the evidence artifact. Browser binaries are qualification tools,
+not shipped runtime assets.
+
+## Pinned native tool acquisition
+
+[`qualification-tools.json`](../../scripts/qualification-tools.json) is the
+single authoritative manifest for portable tool URLs, versions, platform
+variants, SHA-256 digests, maximum download lengths and expected executable
+members. The downloader verifies bytes before extracting one bounded regular
+file and refuses existing outputs, archive links or ambiguous members.
+
+| Tool | Version pinned in the manifest | Qualification use |
+|---|---|---|
+| Everything | 1.5.0.1424b, Windows x64 | Actual isolated named instance and explicit folder index |
+| ES | 1.1.1.40, Windows x64 | Actual live EFU export and unavailable-instance behavior |
+| par2cmdline | 2.0.0, Linux x64, macOS x64/arm64, Windows x64 | Native parity generation, corruption and repair fixtures |
+
+Explicit examples, with a new owned download directory:
+
+```sh
+python scripts/fetch_qualification_tools.py --tool par2 --output .qualification-tools
+python scripts/fetch_qualification_tools.py --tool everything --tool es --output .qualification-tools
+```
+
+The second example is Windows-specific. Add that directory to the current
+qualification process's PATH when required, or pass the Everything tools path
+explicitly. Keep the emitted `*-download.json` receipts. These downloads never
+run on normal Archivist startup. Their pinned hashes establish repeatable bytes,
+not a maintainer signature. The ES digest is recorded as an observed HTTPS
+download; an independently supplied publisher checksum was unavailable. Do not
+rewrite that distinction as publisher authentication.
+
+Current Linux workflow package-manager installs provide system dependencies
+such as zstd, Btrfs/FUSE build tools and par2 where configured. Those package
+resolutions are not the same claim as the portable digest pins. Toolchain and
+host details belong to the workflow logs; a source hash alone cannot freeze an
+entire host OS. No downloaded binary is included in Archivist's source release.
+
+## Live Everything
+
+On native Windows, after the explicit tool download:
+
+```sh
+python scripts/qualify_everything.py --tools .qualification-tools --output extension-validation/everything.json
+```
+
+The harness creates an isolated named Everything instance and indexes only its
+owned fixture folder. It checks exact exported paths/counts, Unicode, zero-length
+files, live scan/build, explicit failure for an absent instance, and standalone
+restore after the source, workspace and live index are removed. It stops its
+owned instance. This qualifies that acquisition path; it does not establish all
+NTFS service configurations, user-installed instances or Windows 10/11 hosts from
+a Server 2022 runner.
+
+## Native Btrfs
+
+The workflow creates one disposable 512 MiB loopback filesystem image under the
+runner's temporary directory. It formats/mounts only that image, runs
+`scripts/qualify_extensions.py --btrfs-root OWNED_MOUNT --output
+extension-validation/btrfs.json`, then unmounts and removes it. Follow the exact
+owned-image setup in the workflow; do not substitute an existing source device.
+The application itself never formats storage or elevates permissions.
+
+The first snapshot lifecycle adapter is limited to Linux x86-64 little-endian
+with kernel 5.7+ and required native permissions. A compiled native-header oracle
+checks the ioctl constants/sizes/offsets used by identity-bound cleanup. Actual
+kernel tests cover read-only creation, mutation isolation, provenance, reused
+creation time, changed/refrozen generation, nested-subvolume rejection, foreign
+container refusal, deletion and independent restore. Passing state also requires
+owned-fixture cleanup. Other architectures and snapshot APIs remain unsupported.
+
+## Native LTFS file backend
+
+The workflow builds upstream LTFS tag `v2.4.9.1-10524` at exact commit
+`ac2db528faad7109e03c6cee772f224fd99ea1f7`, including its pinned git submodule
+contents, with SNMP disabled. Dependencies and build commands are recorded in
+the workflow. The qualifier is:
+
+```sh
+python scripts/qualify_ltfs.py --prefix /path/to/owned-ltfs-install --temporary-parent /path/to/owned-scratch --output extension-validation/ltfs.json
+```
+
+It formats an owned virtual cartridge through upstream's file backend, mounts
+real FUSE LTFS, copies/verifies an ordinary disk-built set, retries idempotently,
+unmounts, remounts read-only, verifies a separate event and restores without the
+source/workspace. It refuses recursive cleanup while a mount remains active.
+The report states `dummy_io: false` and `physical_tape_qualification:
+"NOT_PERFORMED"`. No `/dev` cartridge or library is formatted by this harness.
+Physical evidence uses the [separate worksheet](ltfs-qualification.md).
+
+## Exactly one million inventory entries
+
+```sh
+python scripts/benchmark_v2.py --million-only --temporary-parent /path/to/existing-scratch --max-seconds 1200 --output extension-validation/scaling.json
+```
+
+The fixture contains exactly 1,000,000 synthetic EFU file records and its
+explicit directory topology. It does not create a million physical files or
+read 49.9 TB of source payload. It freezes the implementation bytes, imports and
+plans in a fresh process, checks exact-once membership/counts and bounded result
+pages, measures acquisition/planning/query phases and records worker RSS, cache
+budgets, SQLite/interpreter and filesystem. Cache traversal uses a separate
+fresh worker. Allow at least 2 GiB free for its owned temporary fixture; all
+owned temporary files are removed, with cleanup state retained.
+
+Use an actual disk-backed temporary parent for the release run and inspect the
+reported filesystem. No cold-cache flush or exclusive-host benchmark is claimed.
+A timeout, setup/cleanup failure, changed source snapshot or failed invariant
+produces a failed report and nonzero exit. Small fixtures, old-source reports
+and a PASS label without the required evidence cannot substitute for this gate.
+
+## Sealing a release
+
+`prepare_release.py` consumes same-run downloaded artifacts. It requires exact
+commit/version matches for the native tests, browsers, fallback, portable and
+Python package checks, and all four extension reports. It verifies native check
+coverage, Btrfs cleanup, LTFS scope, million-entry counts/query/RSS/cache/frozen
+source evidence, actual distribution hashes and current changelog presence.
+Missing/stale/failed evidence blocks asset assembly. The helper requires all 19 native artifact identities and complete named browser
+flows, including actual PAR2/user-attribute behavior and the modal fallback. It
+reconciles native test records and versions; the workflow additionally requires
+every prerequisite job to succeed and supplies same-run artifacts.
+
+Publication is a separate intentional main-branch `[release]` action. The final
+receipt and evidence ZIP are attached with portable ZIP/TAR.GZ, wheel, sdist and
+checksums; no PyPI upload or cryptographic signing is implied. See the current
+[validation record](../validation/README.md) for actual outcomes.

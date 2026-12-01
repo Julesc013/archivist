@@ -30,10 +30,10 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 | AP-013 | P1 | Implemented | Revisions retain lineage; diff/revert use shared operations without mutating history |
 | AP-015 | P1 | Implemented | Overall/package/step progress are distinct; completion freezes timing and unknown totals are not percentages |
 | AP-016 | P0 | Implemented | Flat physical source layout installs only the unique `archivist` namespace |
-| AP-023 | P1 | Implemented / further scale open | Finite path caches and measured synthetic fixtures; no million-entry or whole-process bound inferred |
+| AP-023 | P1 | Implemented | Finite path caches; AP-049 adds exact million-entry synthetic qualification without a whole-process memory guarantee |
 | AP-024 | P1 | Implemented boundary | Retained staging is budgeted; rolling eviction is absent and never promised |
 | AP-026 | P1 | Implemented | Escaped offline `ARCHIVE.html` is sealed and regenerated for selected replicas |
-| AP-029 | P2 | Implemented / lifecycle open | Replica listing/reconciliation exist; offline verification history remains future work |
+| AP-029 | P2 | Implemented | Replica listing/reconciliation and AP-042 verification-event history; present availability is checked separately |
 | AP-031 | P0 | Implemented | Journalled kit updates recover known generations after process termination; unknown changes remain errors |
 | AP-032 | P0 | Implemented | Portable release checks reject empty/incomplete/duplicate seals before executing a launcher |
 | AP-034 | P0 | Implemented | Python/SQLite capability checks fail before workspace creation; older APIs retain safety semantics |
@@ -59,36 +59,75 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 
 Native fixes and simulated regressions do not close a native gate on their own.
 The current validation record records rerun outcomes. Physical LTFS qualification
-is excluded from the 2.0 production-support claim rather than marked complete.
+is excluded from the 2.1 production-support claim rather than marked complete.
 A workflow file, skipped test or future test plan is not evidence of a successful run.
 
-## Consolidated 2.1 work and continuing qualification
+## Consolidated 2.1 implementation and designs
 
-| ID | Priority | Target | Concrete next acceptance condition |
+The implementation column describes code and regressions in this release. The
+qualification column remains a separate assertion. Current-commit native results
+must satisfy the release gate even when an earlier candidate passed.
+
+| ID | Priority | 2.1 deliverable | Status and remaining boundary |
 |---|---|---|---|
-| AP-039 | P1 | 2.1 | Export a bounded review of plan revision, media selections and recovery commands without reading payloads |
-| AP-040 | P1 | 2.1 | Improve recovery search/filter review while preserving explicit whole-package extraction and missing-dependency diagnostics |
-| AP-033 | P1 | 2.1 | Introduce checked type contracts at one critical module boundary at a time, with no fictional strict-typing claim |
-| AP-028 | P2 | 2.1 | Calibrate future estimates from measured build ratios; report sample basis, codec and uncertainty, with conservative fallback |
-| AP-041 | P2 | 2.1 | Report content duplicates without altering membership, deleting data or creating cross-package restore dependencies |
-| AP-042 | P1 | 2.1 | Record offline/remount verification as a separate event bound to replica and media identity |
-| AP-043 | P2 | 2.1 | Read-only drive/media health adapters report unsupported tools and preserve their raw evidence |
-| AP-044 | P2 | 2.1 | Qualify one explicit snapshot adapter with creation/cleanup ownership and source-consistency semantics |
-| AP-045 | P2 | 2.1 | Define and independently restore one extended metadata profile, including explicit loss/error reporting |
-| AP-046 | P2 | 2.1 | Optional parity sidecars have measured capacity cost, independent repair instructions and corrupt-fixture recovery tests |
-| AP-030 | P2 | Each extension | Snapshot/metadata/parity format and failure contracts reviewed before implementation |
-| AP-047 | P2 | Separate design | Raw tape, spanning and robotics get hardware state models and interruption/restore evidence before support claims |
-| AP-048 | P2 | Separate design | Encryption gets an external format, key custody and tested independent recovery before release |
-| AP-049 | P1 | Ongoing | Measure million-entry and target-storage workloads with explicit RSS, cache, query and phase reports |
+| AP-039 | P1 | Bounded plan/media JSON and offline HTML review, selection/command scope, no-replace export | Implemented; payloads are not read and truncation is explicit |
+| AP-040 | P1 | Recovery kind/size/package/subtree filters and matched-versus-extracted review | Implemented; extraction remains exact whole-package selection |
+| AP-033 | P1 | Typed page/measurement boundary records with strict checking | Implemented; mypy covers `source/contracts.py`, not the whole historical tree |
+| AP-028 | P2 | Verified compression history informs future advisory estimates | Implemented; codec/level/profile/data basis and uncertainty remain visible; capacity fallback conservative |
+| AP-041 | P2 | Recorded-hash content duplicate report | Implemented; missing hash coverage explicit, membership untouched |
+| AP-042 | P1 | Separate replica readback/remount/independent verification events | Implemented; marker identity and evidence retained; operator context is not hardware proof |
+| AP-043 | P2 | Bounded optional device observations | Implemented; no TapeAlert reads, mode changes, self-tests or inferred reliability; physical devices unqualified |
+| AP-044 | P2 | Owned Linux Btrfs read-only subvolume snapshots | Implemented; intermediate native candidate passed; exact published-commit evidence required; no nested subvolumes or cross-root atomicity |
+| AP-045 | P2 | Opt-in bounded POSIX `user.*` xattrs, source-change checks and independent restore | Implemented; native GNU TAR oracle is part of applicable platform tests; ACLs/ADS/other namespaces unsupported |
+| AP-046 | P2 | PAR2 sidecars, measured capacity and corrupt-copy repair exercises | Implemented; requires external `par2`; repair is explicit on a disposable copy |
+| AP-030 | P2 | Extension feature negotiation, safety and failure contracts | Implemented in specs 02–08; required features fail closed |
+| AP-047 | P2 | Raw-tape/spanning/library state and recovery design | Design completed in spec 09; device writer, spanning reader and robotics are not implemented |
+| AP-048 | P2 | Encryption format/custody/recovery design | Design completed in spec 10; no encryption or key-management operation is implemented |
+| AP-049 | P1 | Exact million-entry EFU benchmark with frozen source, RSS/cache/phase/query evidence | Implemented; native development sample completed; exact published-commit CI report required; physical million-file and tape throughput unmeasured |
+
+## Release gates applied to every 2.1 publication
+
+- Run the full required workflow on the final commit: native OS/Python matrix,
+  three browser engines plus fallback, syntax/lint/narrow typing, portable and
+  Python package checks, and Everything/Btrfs/LTFS/scaling extension jobs.
+- Inspect failures and capability skips. A native integration report must identify
+  the exact commit/product version and complete its owned-fixture cleanup.
+- Re-run `prepare_release.py` against same-run artifacts. It rejects absent,
+  stale or incomplete extension evidence, mismatched distribution bytes and a
+  missing current changelog entry before assembling assets.
+- Review final release notes and support statements against those reports.
+  Main-branch publication remains gated; development evidence cannot qualify
+  subsequently changed source.
+
+The [validation record](docs/validation/README.md) tracks candidate results and
+links the authoritative release receipt when published. First-candidate
+Everything/Btrfs passes are real native evidence for that candidate; final
+publication remains a separate gate. Physical LTFS qualification (AP-022), actual
+drive-health observations, target-media throughput, broad assistive-technology
+usability and untested historical hosts remain open support boundaries.
+
+## Follow-up work after the consolidated release
+
+These are additional scope or maintenance, not deferred versions of completed
+2.1 deliverables. Each needs a concrete issue, compatibility decision and test
+plan before an implementation claim.
+
+- Reproduce and repair reported correctness, cancellation, platform or UI faults
+  in 2.1.x; rerun the affected native and independent-recovery gates.
+- Extend checked boundary types only where they clarify an actual interface.
+- Qualify additional snapshot adapters (VSS/APFS/LVM/ZFS) separately, including
+  privilege, ownership, nested storage and consistency semantics.
+- Define additional preservation profiles for ACLs/ADS or other metadata using
+  explicit required features; do not silently widen the baseline profile.
+- Execute the physical LTFS worksheet on named drives, drivers and cartridges,
+  then retain reload/independent-drive readback evidence before changing status.
+- Implement the accepted raw-tape/library and encryption designs only after their
+  independent-reader and hardware/key-custody gates can actually be exercised.
 
 ## Definition of done
 
-A correctness change needs a small synthetic reproducer that fails for the
-original reason, the shared-operation fix, a meaningful regression and a stated
-boundary. A qualification claim needs actual environment versions, commands,
-outcomes and retained evidence. Do not weaken a guard, erase a meaningful skip
-or substitute a simulated device merely to make a status green.
-
-Issue IDs remain stable when tickets move between releases. Small compatible
-features may ship earlier once their own gate is met; unrelated open work need
-not hold them together. Hardware-dependent dates are not promised without access.
+A correctness change needs a reproducer for the original failure, the shared
+operation fix, a meaningful regression and an explicit boundary. Qualification
+needs observed versions, commands, outcomes and retained evidence. Do not weaken
+checks, erase meaningful skips, treat fixtures as physical devices, or label an
+estimate as measured to close a ticket. Stable issue IDs survive rescheduling.

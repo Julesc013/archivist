@@ -1,9 +1,11 @@
 """Measured advice must retain its evidence basis and independent package copies."""
 
 from dataclasses import asdict
+import base64
 import json
 from pathlib import Path
 import sqlite3
+import tarfile
 from unittest import mock
 
 from test_core import Fixture
@@ -14,6 +16,40 @@ from archivist.util import Problem, digest, no_links, now
 
 
 class AnalyticsTests(Fixture):
+    def test_extended_allowance_bounds_maximum_valid_binary_pax_values(self):
+        names = ["user." + str(i).zfill(2) + "n" * 248 for i in range(recovery.MAX_XATTRS)]
+        value = b"\xff" * (recovery.MAX_XATTR_BYTES // len(names))
+        values = {name: base64.b64encode(value).decode("ascii") for name in names}
+        entry = tarfile.TarInfo("file")
+        baseline = len(entry.tobuf(format=tarfile.PAX_FORMAT))
+        entry.pax_headers.update(recovery.xattr_pax(values))
+        extended = len(entry.tobuf(format=tarfile.PAX_FORMAT))
+        bound = analytics.tar_estimate_bound(
+            {"estimated_bytes": 13312, "file_count": 1, "dir_count": 0},
+            recovery.XATTR_PROFILE,
+        )
+        self.assertGreater(extended - baseline, recovery.MAX_XATTR_BYTES)
+        self.assertGreaterEqual(bound["extended_metadata_allowance_bytes"], extended - baseline)
+
+    def test_extended_offline_review_counts_file_and_directory_metadata(self):
+        self.file("Project/data", b"x")
+        plan = self.plan()
+        self.source.rename(self.base / "offline-source")
+        with Store(self.workspace) as store:
+            result = review.plan_review(store, plan["id"], preservation=recovery.XATTR_PROFILE)
+        total = 0
+        for package in result["packages"]:
+            estimate = package["estimate"]
+            members = package["file_count"] + package["dir_count"]
+            self.assertEqual(estimate["extended_metadata_allowance_bytes"], members * 128 * 1024)
+            self.assertGreaterEqual(
+                estimate["extended_manifest_allowance_bytes"], members * recovery.MAX_LINE
+            )
+            self.assertGreater(estimate["conservative_tar_bytes"], package["estimated_bytes"])
+            total += estimate["extended_total_allowance_bytes"]
+        self.assertEqual(result["staging"]["extended_metadata_allowance_bytes"], total)
+        self.assertFalse(result["source_currently_verified"])
+
     def compressed_build(self):
         self.file("Project/report.txt", b"repeatable text\n" * 6000)
         plan = self.plan(codec="gzip", level=6)

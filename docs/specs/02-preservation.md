@@ -1,4 +1,4 @@
-# 02 — Preservation profile
+# 02 — Preservation profiles
 
 Profile identifier: **logical-files-v1**.
 
@@ -46,3 +46,44 @@ authenticity against coordinated replacement of catalogue, helper, receipts and
 seals. Independently retain digests or introduce a separately specified signature
 scheme when authenticity is required. No encryption is supplied by this profile.
 
+
+## Optional user-attribute profile
+
+Profile identifier: **posix-user-xattrs-v1**. It is a build option, not a silent
+change to an existing plan or `logical-files-v1`.
+
+**PRES-08.** Preserve at most 64 `user.*` attributes and 64 KiB of decoded values
+per included file/directory. Names and canonical base64 manifest values are
+validated. PAX `SCHILY.xattr.*` values contain the original bytes, not base64.
+Unrepresentable names, excess limits or unreadable attributes fail the extended
+build. Non-`user.*` names are an explicit excluded-attribute ledger.
+
+**PRES-09.** Capture attributes from the same opened source used for the relevant
+member, compare before/after observations, and label their basis `build-observed`.
+This is per-member change detection, not a historical scan-time attribute image
+or application-consistent snapshot. Ownership, ACLs, `security.*`, `trusted.*`,
+ADS, EFS and allocation/link topology remain excluded.
+
+**PRES-10.** Restoring the profile requires the destination's attribute APIs and
+support. Apply and compare exact decoded `user.*` values; failures preserve the
+partial output and do not publish the requested directory. Explicit
+`--discard-xattrs` permits a bytes-only recovery with `metadata_loss: true`.
+It MUST NOT be an implicit fallback. Ordinary mode bits still require the
+separate `--permissions` option. The independent GNU TAR oracle exercises raw
+binary PAX attribute interoperability on a capable native host.
+
+## Optional recovery sidecars
+
+**PRES-11.** PAR2 sidecars protect each encoded TAR payload and gzip member
+manifest. The receipt binds each sidecar's path, role, length and SHA-256. Requested
+redundancy is an integer percentage from 1 through 100; zero disables creation.
+Actual PAR2 block rounding and index bytes count toward capacity. Creation and
+tool verification complete before the package is published.
+
+**PRES-12.** Valid intact payloads remain ordinarily decodable without PAR2.
+Missing/corrupt sidecars are separately reported as degraded parity; a successful
+payload restore MUST NOT call those sidecars verified. Copying a set that declares
+sidecars requires their intact measured contents. The application does not
+automatically repair or rewrite sealed archives. Repair instructions operate on
+an explicitly chosen disposable copy, then run the ordinary independent reader
+against the original receipt hashes before any recovered result is trusted.

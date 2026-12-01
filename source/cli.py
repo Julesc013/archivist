@@ -91,6 +91,11 @@ def parser():
         "--media", required=True, help="JSON file listing id, capacity, reserve, occupied, max_file"
     )
     s.add_argument("--bundle", help="Use this checked build for measured encoded sizes")
+    s.add_argument(
+        "--preservation",
+        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        help="Estimate this profile; default uses the selected build profile or logical-files-v1",
+    )
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
