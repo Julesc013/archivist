@@ -192,6 +192,20 @@ flows, including actual PAR2/user-attribute behavior and the modal fallback. It
 reconciles native test records and versions; the workflow additionally requires
 every prerequisite job to succeed and supplies same-run artifacts.
 
+The browser harness also pauses an actual preference write while its normal
+workspace writer lock is held. It clicks Create plan, verifies no task/request
+is submitted before release, then requires exactly one completed plan afterward.
+The report retains the measured delay and before/after submission counts. This
+controlled test-tool interposition exercises the real application write path;
+it does not replace the API with a synthetic success response.
+
+A separate actual two-tab flow switches workspaces through the shipped UI,
+requires the initiating tab to refresh with the rotated generation, and submits
+a destination action from the stale tab. It requires HTTP 400
+`WORKSPACE_CHANGED`, no queued stale task, no new directory and no destination
+catalogue entry. The report retains those outcomes separately from ordinary
+navigation and successful foreground work.
+
 Every qualifying branch or pull-request workflow runs a separate
 `release-evidence-rehearsal` job after those gates. It downloads only the named
 qualification artifact families from that run and executes the same preparer

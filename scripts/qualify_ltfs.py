@@ -306,7 +306,7 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             if failures:
                 raise RuntimeError("; ".join(failures))
 
-        version = run([ltfs, "--version"])
+        version = run([ltfs, "--version"]) or commands[-1]["stderr"].strip()
         with preserving_cleanup(detach, evidence):
             run([mkltfs, "-e", "file", "-d", str(cartridge)], timeout=60)
             with (cartridge / "filedebug_tc_conf.xml").open("rb") as stream:

@@ -1,5 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id), token = document.querySelector('meta[name=ap20-token]').content;
+const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
+let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
 const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
@@ -23,13 +25,15 @@ function duration(n) { if (n === null || n === undefined)
     return `${Math.round(n)}s`; if (n < 3600)
     return `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`; return `${Math.floor(n / 3600)}h ${Math.floor(n % 3600 / 60)}m`; }
 function notice(text, error = false) { $('notice').hidden = false; $('notice').className = error ? 'error' : ''; $('notice').textContent = text; }
-async function request(url, body) { const opts = { headers: { 'X-AP20-Token': token } }; if (body !== undefined) {
+async function request(url, body) { const generation = workspaceGeneration; const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } }; if (body !== undefined) {
     opts.method = 'POST';
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
 } const response = await fetch(url, opts); const value = await response.json(); if (!response.ok || value.error && !value.id) {
     const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
-    error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null; throw error;
+    error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null;
+    if (error.code === 'WORKSPACE_CHANGED' && generation === workspaceGeneration && !workspaceSwitching) stopUncertainWorkspace('The local service changed workspace. Reload this tab before more work. Existing work was not resubmitted.');
+    throw error;
 } return value; }
 const read = (action, args = {}) => request(`/api/read?action=${encodeURIComponent(action)}&args=${encodeURIComponent(JSON.stringify(args))}`);
 const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => notice(e.message, true));
@@ -166,9 +170,45 @@ $('dialog-form').addEventListener('submit', async (e) => {
     finally { if (version === dialogVersion) { submitBusy = false; $('dialog-submit').disabled = false; } }
 });
 function pager(container, total, offset, step, fn) { clear(container); container.append(el('span', total ? `${offset + 1}–${Math.min(total, offset + step)} of ${total.toLocaleString()}` : '0 records')); const prev = button('Previous', () => fn(Math.max(0, offset - step))), next = button('Next', () => fn(offset + step)); prev.disabled = offset === 0; next.disabled = offset + step >= total; container.append(prev, next); }
-let preferenceTimer;
-function prefs() { clearTimeout(preferenceTimer); preferenceTimer = setTimeout(() => { if (S.active)
-    return; request('/api/preferences', { view: S.view, appearance: S.appearance, selected_plan: S.plan, selected_snapshot: S.scan }).catch(() => { }); }, 350); }
+let preferenceTimer = null, preferenceWrite = null, preferencePending = false;
+let pendingSubmissions = 0, preferenceFailure = null, workspaceSwitching = false;
+function preferenceDiagnostic(error, workspace) {
+    if (workspace !== workspaceVersion) return;
+    preferenceFailure = error ? { code: error.code || 'PREFERENCES', message: error.message, unconfirmed: !error.status } : null;
+    const state = $('preference-state');
+    state.hidden = !preferenceFailure;
+    state.textContent = preferenceFailure ? 'Settings not saved · see Activity' : '';
+    state.title = preferenceFailure ? preferenceFailure.message : '';
+}
+function schedulePreferences() {
+    clearTimeout(preferenceTimer);
+    preferenceTimer = null;
+    if (!preferencePending || preferenceWrite || pendingSubmissions || workspaceSwitching || S.active || serviceStopped) return;
+    preferenceTimer = setTimeout(savePreferences, 350);
+}
+function savePreferences() {
+    preferenceTimer = null;
+    if (!preferencePending || preferenceWrite || pendingSubmissions || workspaceSwitching || S.active || serviceStopped) return;
+    preferencePending = false;
+    const workspace = workspaceVersion;
+    const values = { view: S.view, appearance: S.appearance, selected_plan: S.plan, selected_snapshot: S.scan };
+    // Keep the actual in-flight request so foreground work can drain it once.
+    // Failed settings remain visible; they never trigger a user-work retry.
+    const pending = request('/api/preferences', values).then(
+        () => preferenceDiagnostic(null, workspace),
+        error => preferenceDiagnostic(error, workspace)
+    );
+    preferenceWrite = pending;
+    pending.then(() => {
+        if (preferenceWrite === pending) preferenceWrite = null;
+        schedulePreferences();
+    });
+    return pending;
+}
+function prefs() {
+    preferencePending = true;
+    schedulePreferences();
+}
 function appearance(value) { S.appearance = value; if (value === 'system')
     document.documentElement.removeAttribute('data-appearance');
 else
@@ -200,28 +240,45 @@ function work(action, args, completed) {
     return promise;
 }
 async function runWork(action, args, completed) {
+    if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
+    if (workspaceSwitching) throw new Error('Wait for the workspace switch and its refresh to finish before submitting work.');
     const workspace = workspaceVersion;
-    let response;
-    try { response = await request('/api/task', { action, args }); }
-    catch (error) {
-        if (!error.status) throw new Error('Submission could not be confirmed. Check Activity before retrying; the local service may already have accepted the operation. ' + error.message);
-        throw error;
+    // Reserve the foreground lane before the first await: a preference timer
+    // must not acquire the writer lock between a click and task submission.
+    pendingSubmissions++;
+    clearTimeout(preferenceTimer);
+    preferenceTimer = null;
+    try {
+        if (preferenceWrite) await preferenceWrite;
+        if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation in the current workspace.');
+        let response;
+        try { response = await request('/api/task', { action, args }); }
+        catch (error) {
+            if (!error.status) throw new Error('Submission could not be confirmed. Check Activity before retrying; the local service may already have accepted the operation. ' + error.message);
+            throw error;
+        }
+        notice(`Queued: ${action.replace(/_/g, ' ')}`);
+        const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
+        schedulePolling(0);
+        const t = await finished;
+        if (workspace !== workspaceVersion) return t.result;
+        let refreshError = null;
+        try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
+        if (workspace !== workspaceVersion) return t.result;
+        notice(`${action.replace(/_/g, ' ')}: complete`);
+        if (completed) {
+            try { await completed(t.result); }
+            catch (error) { refreshError = error; }
+        }
+        if (refreshError) notice(`${action.replace(/_/g, ' ')} completed, but the recorded view could not be refreshed. Use Refresh to reconnect. ${refreshError.message}`, true);
+        return t.result;
+    } finally {
+        // Completion callbacks can change the saved selection. Flush only once
+        // every submitted operation, refresh and completion callback is done.
+        pendingSubmissions--;
+        schedulePreferences();
     }
-    notice(`Queued: ${action.replace(/_/g, ' ')}`);
-    const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
-    schedulePolling(0);
-    const t = await finished;
-    if (workspace !== workspaceVersion) return t.result;
-    let refreshError = null;
-    try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
-    if (workspace !== workspaceVersion) return t.result;
-    notice(`${action.replace(/_/g, ' ')}: complete`);
-    if (completed) {
-        try { await completed(t.result); }
-        catch (error) { refreshError = error; }
-    }
-    if (refreshError) notice(`${action.replace(/_/g, ' ')} completed, but the recorded view could not be refreshed. Use Refresh to reconnect. ${refreshError.message}`, true);
-    return t.result;
 }
 function spaceReview(title, path, required, available, description) {
     const panel = el('section', undefined, 'space-review'); panel.append(el('h3', title));
@@ -805,15 +862,62 @@ function renderEnvironment() {
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
 async function activateWorkspace(path) {
-    await request('/api/workspace', { path });
-    workspaceVersion++;
-    S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
-    selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
-    for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
-    await refresh();
-    S.scan = (S.scans[0] && S.scans[0].id) || null; if (S.scan) await tree();
-    selectPlan((S.plans[0] && S.plans[0].id) || null); if (S.plan) await packages();
-    renderScans(); renderPlanSelector();
+    if (serviceStopped) throw new Error('Reload to confirm the active workspace before switching.');
+    if (workspaceSwitching) throw new Error('A workspace switch is already in progress.');
+    if (pendingSubmissions) throw new Error('Finish or cancel current work before changing workspace.');
+    // The server cannot see a foreground operation still awaiting settings.
+    // Reserve the switch before any await and keep it reserved through refresh.
+    workspaceSwitching = true;
+    clearTimeout(pollingTimer);
+    clearTimeout(preferenceTimer);
+    preferenceTimer = null;
+    let switched = false;
+    try {
+        if (preferenceWrite) await preferenceWrite;
+        if (preferenceFailure && preferenceFailure.unconfirmed) {
+            const message = 'The previous settings save could not be confirmed. Reload to confirm the active workspace before switching.';
+            stopUncertainWorkspace(message);
+            throw new Error(message);
+        }
+        try {
+            const opened = await request('/api/workspace', { path });
+            if (!opened || typeof opened.workspace_generation !== 'string' || !opened.workspace_generation || opened.workspace_generation.length > 128) throw new Error('The service did not return a workspace binding.');
+            workspaceGeneration = opened.workspace_generation;
+        }
+        catch (error) {
+            // These server rejections occur before its workspace assignment.
+            if (error.status && ['BUSY', 'WORKSPACE'].includes(error.code)) throw error;
+            const message = 'Workspace switch could not be confirmed. Reload before submitting more work; the server may have changed workspace. ' + error.message;
+            stopUncertainWorkspace(message);
+            throw new Error(message);
+        }
+        switched = true;
+        workspaceVersion++;
+        S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
+        selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
+        for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
+        await refresh();
+        S.scan = (S.scans[0] && S.scans[0].id) || null; if (S.scan) await tree();
+        selectPlan((S.plans[0] && S.plans[0].id) || null); if (S.plan) await packages();
+        renderScans(); renderPlanSelector();
+    } catch (error) {
+        if (switched) stopUncertainWorkspace('The workspace changed, but its view could not be refreshed. Reload before submitting more work. ' + error.message);
+        throw error;
+    } finally {
+        workspaceSwitching = false;
+        schedulePreferences();
+        schedulePolling(0);
+    }
+}
+function stopUncertainWorkspace(message) {
+    serviceStopped = true;
+    clearTimeout(pollingTimer);
+    clearTimeout(preferenceTimer);
+    $('connection-state').textContent = 'Confirm workspace · reload';
+    $('connection-state').title = message;
+    notice(message, true);
+    for (const [id, waiter] of waitingTasks) waiter.reject(new Error(message + ' Review operation history before retrying task ' + id + '.'));
+    waitingTasks.clear();
 }
 function progressText(t) {
     const p = t.progress, running = t.state === 'RUNNING';
@@ -856,17 +960,18 @@ $('show-activity').onclick = safe(async () => { const tasks = await request('/ap
         body.append(el('p', `${e.time} ${e.level} ${e.code}${e.path ? ' · ' + e.path : ''}`));
     if (t.error)
         body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
-} if (!tasks.length)
+} if (preferenceFailure) body.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence')); if (!tasks.length)
     body.append(el('p', 'No tasks in this session. Older operations are in Archive → Operation history.')); dialog('Activity', body, '', null); });
 function schedulePolling(delay) {
     clearTimeout(pollingTimer);
-    if (!serviceStopped) pollingTimer = setTimeout(polling, delay);
+    if (!serviceStopped && !workspaceSwitching) pollingTimer = setTimeout(polling, delay);
 }
 async function polling() {
-    if (pollingBusy || serviceStopped) return;
+    if (pollingBusy || serviceStopped || workspaceSwitching) return;
+    const generation = workspaceGeneration;
     pollingBusy = true;
     try {
-        const rows = await request('/api/tasks'); S.tasks = rows;
+        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return; S.tasks = rows;
         if ($('connection-state').textContent !== 'Connected') $('connection-state').textContent = 'Connected';
         $('connection-state').title = '';
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
@@ -887,6 +992,7 @@ async function polling() {
             else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation cancelled'}`));
         }
     } catch (error) {
+        if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
         if (error.code === 'TOKEN' || error.code === 'HOST' || error.code === 'ORIGIN') {
             serviceStopped = true;
             $('connection-state').textContent = 'Session changed · reload this page';

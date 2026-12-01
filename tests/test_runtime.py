@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
 from archivist import artifacts, recovery
+from archivist.application import Application
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, atomic_json, canonical, hash_file, json_read
@@ -41,7 +42,14 @@ class HttpTests(Fixture):
         super().tearDown()
 
     def request(self, path, body=None, auth=True, headers=None):
-        h = {"X-AP20-Token": self.server.session_token} if auth else {}
+        h = (
+            {
+                "X-AP20-Token": self.server.session_token,
+                "X-AP20-Workspace": self.server.tasks.workspace_generation,
+            }
+            if auth
+            else {}
+        )
         if headers:
             h.update(headers)
         raw = None
@@ -86,6 +94,168 @@ class HttpTests(Fixture):
     def test_api_requires_token(self):
         self.assertEqual(self.request("/api/read?action=status", auth=False)[0], 403)
         self.assertEqual(self.request("/api/read?action=status")[0], 200)
+
+    def other_workspace(self):
+        app = Application(self.base / "other-workspace")
+        app.call("status")
+        return app
+
+    def switch_workspace(self, app):
+        # Keep the real HTTP/SQLite path; do not alter the operator's launch history.
+        with mock.patch("archivist.web.remember_workspace"):
+            return self.request("/api/workspace", {"path": str(app.workspace)})
+
+    def test_missing_workspace_binding_refuses_reads_and_writes(self):
+        for path, body in (
+            ("/api/read?action=status", None),
+            ("/api/tasks", None),
+            ("/api/preferences", {"appearance": "dark"}),
+            ("/api/task", {"action": "scan", "args": {"root": str(self.source)}}),
+        ):
+            with self.subTest(path=path):
+                status, raw, _ = self.request(path, body, headers={"X-AP20-Workspace": ""})
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(raw)["error"]["code"], "WORKSPACE_CHANGED")
+        self.assertFalse(self.server.tasks.list())
+        self.assertNotEqual(self.app.call("preferences").get("appearance"), "dark")
+
+    def test_workspace_switch_invalidates_old_tab_and_rotates_page_binding(self):
+        old_generation = self.server.tasks.workspace_generation
+        other = self.other_workspace()
+        status, raw, _ = self.switch_workspace(other)
+        self.assertEqual(status, 200, raw)
+        generation = json.loads(raw)["workspace_generation"]
+        self.assertNotEqual(generation, old_generation)
+        self.assertEqual(generation, self.server.tasks.workspace_generation)
+        status, page, _ = self.request("/", auth=False)
+        self.assertEqual(status, 200)
+        self.assertIn(generation.encode(), page)
+        self.assertNotIn(b"__WORKSPACE_GENERATION__", page)
+        stale = {"X-AP20-Workspace": old_generation}
+        for path, body in (
+            ("/api/read?action=status", None),
+            ("/api/tasks", None),
+            ("/api/task/missing", None),
+            ("/api/preferences", {"appearance": "dark"}),
+            ("/api/task", {"action": "scan", "args": {"root": str(self.source)}}),
+            ("/api/cancel", {"id": "missing"}),
+            ("/api/workspace", {"path": str(self.workspace)}),
+            ("/api/stop", {}),
+        ):
+            with self.subTest(path=path):
+                status, raw, _ = self.request(path, body, headers=stale)
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(raw)["error"]["code"], "WORKSPACE_CHANGED")
+        self.assertFalse(self.server.tasks.list())
+        self.assertFalse(self.server.tasks.closed)
+        self.assertNotEqual(other.call("preferences").get("appearance"), "dark")
+        self.assertEqual(self.request("/api/read?action=status")[0], 200)
+
+    def test_delayed_preference_request_keeps_its_original_workspace(self):
+        other = self.other_workspace()
+        original = self.app.call
+        entered, release = threading.Event(), threading.Event()
+        results = []
+
+        def delayed(action, args=None, progress=None):
+            if action == "set_preferences":
+                entered.set()
+                if not release.wait(5):
+                    raise RuntimeError("Settings fixture did not release")
+            return original(action, args, progress)
+
+        def client():
+            results.append(self.request("/api/preferences", {"appearance": "dark"}))
+
+        with mock.patch.object(self.app, "call", side_effect=delayed):
+            thread = threading.Thread(target=client)
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                status, raw, _ = self.switch_workspace(other)
+                self.assertEqual(status, 200, raw)
+            finally:
+                release.set()
+                thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results[0][0], 200)
+        self.assertEqual(self.app.call("preferences")["appearance"], "dark")
+        self.assertNotEqual(other.call("preferences").get("appearance"), "dark")
+
+    def test_task_checks_workspace_binding_at_atomic_submission(self):
+        other = self.other_workspace()
+        original = self.server.tasks.submit
+        entered, release = threading.Event(), threading.Event()
+        results = []
+
+        def delayed(action, args, workspace_generation=None):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("Submission fixture did not release")
+            return original(action, args, workspace_generation)
+
+        def client():
+            results.append(
+                self.request(
+                    "/api/task",
+                    {"action": "scan", "args": {"root": str(self.source)}},
+                )
+            )
+
+        with mock.patch.object(self.server.tasks, "submit", side_effect=delayed):
+            thread = threading.Thread(target=client)
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                status, raw, _ = self.switch_workspace(other)
+                self.assertEqual(status, 200, raw)
+            finally:
+                release.set()
+                thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results[0][0], 400)
+        self.assertEqual(json.loads(results[0][1])["error"]["code"], "WORKSPACE_CHANGED")
+        self.assertFalse(self.server.tasks.list())
+
+    def test_failed_workspace_switch_preserves_binding(self):
+        generation = self.server.tasks.workspace_generation
+        status, _, _ = self.request("/api/workspace", {"path": str(self.base / "absent")})
+        self.assertEqual(status, 400)
+        self.assertIs(self.server.tasks.app, self.app)
+        self.assertEqual(self.server.tasks.workspace_generation, generation)
+        self.assertEqual(self.request("/api/read?action=status")[0], 200)
+
+    def test_generation_failure_cannot_retarget_an_old_page(self):
+        generation = self.server.tasks.workspace_generation
+        other = self.other_workspace()
+        with mock.patch("archivist.web.secrets.token_urlsafe", side_effect=OSError("No entropy")):
+            status, raw, _ = self.switch_workspace(other)
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(raw)["error"]["code"], "OSError")
+        self.assertIs(self.server.tasks.app, self.app)
+        self.assertEqual(self.server.tasks.workspace_generation, generation)
+        status, raw, _ = self.request("/api/read?action=status")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["workspace"], str(self.app.workspace))
+
+    def test_disconnected_stop_response_still_shuts_down_service(self):
+        handler = self.server.RequestHandlerClass
+        original = handler.reply
+
+        def disconnected(instance, value, status=200):
+            if value == {"stopping": True}:
+                raise BrokenPipeError("Client closed before the stop acknowledgement")
+            return original(instance, value, status)
+
+        with mock.patch.object(handler, "reply", disconnected):
+            with mock.patch.object(handler, "error_response") as failed_response:
+                with self.assertRaises((OSError, urllib.error.URLError)):
+                    self.request("/api/stop", {})
+                self.thread.join(timeout=3)
+        self.assertFalse(self.thread.is_alive())
+        self.assertTrue(self.server.tasks.closed)
+        failed_response.assert_called_once()
+        self.assertIsInstance(failed_response.call_args[0][0], BrokenPipeError)
 
     def test_cross_origin_write_rejected(self):
         status, body, _ = self.request(

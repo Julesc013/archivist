@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="ap20-token" content="__SESSION_TOKEN__"><title>Archivist</title><link rel="stylesheet" href="/app.css"><script defer src="/bootstrap.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="ap20-token" content="__SESSION_TOKEN__"><meta name="ap20-workspace" content="__WORKSPACE_GENERATION__"><title>Archivist</title><link rel="stylesheet" href="/app.css"><script defer src="/bootstrap.js"></script></head>
 <body>
 <section id="compatibility" class="compatibility" role="status">
   <h1>Archivist browser check</h1>
@@ -21,6 +21,7 @@
   </div></details>
   <span id="workspace-name" class="workspace-name" title="Active evidence workspace"></span>
   <span id="connection-state" class="muted" role="status">Connecting…</span>
+  <span id="preference-state" class="error" role="status" hidden></span>
   <label class="appearance">Appearance <select id="appearance" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 </header>
 <nav class="workflow" aria-label="Workflow"><button data-view="sources" aria-current="page">1 Sources</button><button data-view="plan">2 Plan</button><button data-view="archive">3 Archive</button><button data-view="restore">4 Recover</button><button id="refresh" class="end" title="Reload recorded evidence; does not rescan source files">Refresh</button></nav>

@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,29 @@ sys.path.insert(0, str(ROOT))
 from archivist.application import Application
 from archivist import __version__
 from archivist.web import make_server
+
+
+class PreferenceDelayApplication(Application):
+    """Hold one real settings write inside its normal writer-lock boundary."""
+
+    def __init__(self, workspace):
+        super().__init__(workspace)
+        self.hold_preferences = threading.Event()
+        self.preferences_started = threading.Event()
+        self.release_preferences = threading.Event()
+        self.preference_delay_seconds = None
+
+    def _write(self, store, action, arguments, progress):
+        if action == "set_preferences" and self.hold_preferences.is_set():
+            self.hold_preferences.clear()
+            started = time.monotonic()
+            self.preferences_started.set()
+            try:
+                if not self.release_preferences.wait(30):
+                    raise RuntimeError("Browser fixture did not release its held preference write")
+            finally:
+                self.preference_delay_seconds = time.monotonic() - started
+        return super()._write(store, action, arguments, progress)
 
 
 def main():
@@ -47,6 +71,8 @@ def main():
     outcome = "FAILED"
     failure = None
     browser_version = None
+    preference_ordering = {"status": "NOT_RUN"}
+    workspace_binding = {"status": "NOT_RUN"}
     with tempfile.TemporaryDirectory(prefix="archivist-browser-") as t:
         base = Path(t)
         source = base / "Source"
@@ -65,11 +91,13 @@ def main():
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)
         (source / "Empty").mkdir()
-        app = Application(base / "workspace")
+        app = PreferenceDelayApplication(base / "workspace")
         server = make_server(app, 0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         origin = f"http://127.0.0.1:{server.server_port}"
+        previous_config = os.environ.get("ARCHIVIST_CONFIG_HOME")
+        os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
 
         def passed(name):
             records.append({"check": name, "result": "PASS"})
@@ -85,14 +113,22 @@ def main():
                     launch["chromium_sandbox"] = True
                 browser = getattr(pw, a.browser).launch(**launch)
                 browser_version = browser.version
-                page = browser.new_page(
+                main_context = browser.new_context(
                     viewport={"width": 1440, "height": 1000}, color_scheme="light"
                 )
+                page = main_context.new_page()
                 page.context.tracing.start(screenshots=True, snapshots=True, sources=True)
                 try:
                     page.set_default_timeout(15000)
                     errors = []
+                    submitted_actions = []
                     page.on("pageerror", lambda e: errors.append(str(e)))
+
+                    def observe_submission(request):
+                        if request.url == origin + "/api/task" and request.method == "POST":
+                            submitted_actions.append(json.loads(request.post_data)["action"])
+
+                    page.on("request", observe_submission)
                     page.add_init_script(
                         "window.__cspViolations=[]; document.addEventListener('securitypolicyviolation', function(e){window.__cspViolations.push({blockedURI:e.blockedURI,directive:e.effectiveDirective}); if(e.blockedURI==='inline') document.documentElement.setAttribute('data-test-inline-csp','blocked');});"
                     )
@@ -146,14 +182,46 @@ def main():
                     page.get_by_role("button", name="Scan", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                     passed("Filesystem scan via GUI calls the actual acquisition code")
+                    # Reproduce the observed preference/task lock overlap without
+                    # mocking either API response or weakening the backend lock.
+                    app.hold_preferences.set()
+                    page.get_by_label("Appearance", exact=True).select_option("light")
+                    assert app.preferences_started.wait(10), "Settings write did not start"
+                    preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Create plan…", exact=True).click()
                     page.get_by_label("Minimum goal · GB", exact=True).fill("0")
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
                     page.get_by_label("Encoding", exact=True).select_option("none")
                     page.get_by_role("button", name="Create plan", exact=True).click()
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    # Give the browser/server request observers time to receive
+                    # an incorrect eager submission while the lock stays held.
+                    page.wait_for_timeout(100)
+                    queued_before = sum(t["action"] == "plan" for t in server.tasks.list())
+                    preference_ordering["queued_before_release"] = queued_before
+                    preference_ordering["submitted_before_release"] = submitted_actions.count(
+                        "plan"
+                    )
+                    assert queued_before == 0, "Plan entered the worker before settings finished"
+                    assert submitted_actions.count("plan") == 0, (
+                        "Plan was submitted before settings finished"
+                    )
+                    app.release_preferences.set()
                     page.wait_for_selector("#package-rows tr[data-select]")
                     passed("Directory-first plan created and package table populated")
+                    plan_tasks = [t for t in server.tasks.list() if t["action"] == "plan"]
+                    assert len(plan_tasks) == 1 and plan_tasks[0]["state"] == "COMPLETE"
+                    assert submitted_actions.count("plan") == 1
+                    preference_ordering.update(
+                        status="PASS",
+                        submitted_after_release=1,
+                        plan_state="COMPLETE",
+                        delay_seconds=round(app.preference_delay_seconds, 6),
+                    )
+                    passed(
+                        "Preference saves finish before task submission without retrying user work"
+                    )
                     page.locator("#plan-analysis summary").click()
                     page.locator("#review-plan").click()
                     expect(page.locator("#plan-report")).to_contain_text(
@@ -486,6 +554,62 @@ def main():
                     assert not api_requests, api_requests
                     context.close()
                     passed("Missing browser capability blocks the app before API submission")
+                    other_workspace = base / "other-workspace"
+                    Application(other_workspace)
+                    previous_generation = page.evaluate("workspaceGeneration")
+                    switcher = page.context.new_page()
+                    switcher.on("pageerror", lambda e: errors.append(str(e)))
+                    if a.force_fallback_dialog:
+                        switcher.add_init_script(
+                            "HTMLDialogElement.prototype.showModal=undefined; HTMLDialogElement.prototype.close=undefined;"
+                        )
+                    switcher.goto(origin + "/", wait_until="networkidle")
+                    expect(switcher.locator("#app-shell")).to_be_visible()
+                    switcher.get_by_text("File", exact=True).first.click()
+                    switcher.get_by_role("button", name="Open workspace…", exact=True).click()
+                    switcher.get_by_label("Existing workspace directory", exact=True).fill(
+                        str(other_workspace)
+                    )
+                    switcher.get_by_role("button", name="Open", exact=True).click()
+                    expect(switcher.locator("#notice")).to_have_text("Workspace opened.")
+                    expect(switcher.locator("#workspace-name")).to_have_text(str(other_workspace))
+                    generation_rotated = server.tasks.workspace_generation != previous_generation
+                    initiating_tab_refreshed = (
+                        switcher.evaluate("workspaceGeneration")
+                        == server.tasks.workspace_generation
+                    )
+                    tasks_before_stale_request = len(server.tasks.list())
+                    refused_path = base / "stale-tab-must-not-create"
+                    stale = page.evaluate(
+                        """async args => {
+                          try { return await request('/api/task', {action: 'destination', args}); }
+                          catch (error) { return {code: error.code, status: error.status}; }
+                        }""",
+                        {"path": str(refused_path), "label": "Stale tab must not register"},
+                    )
+                    stale_task_queued = len(server.tasks.list()) != tasks_before_stale_request
+                    destination_created = refused_path.exists()
+                    assert stale == {"code": "WORKSPACE_CHANGED", "status": 400}
+                    assert generation_rotated and initiating_tab_refreshed
+                    assert not stale_task_queued and not destination_created
+                    assert server.tasks.app.call("destinations") == []
+                    expect(page.locator("#connection-state")).to_have_text(
+                        "Confirm workspace · reload"
+                    )
+                    workspace_binding = {
+                        "status": "PASS",
+                        "generation_rotated": generation_rotated,
+                        "initiating_tab_refreshed": initiating_tab_refreshed,
+                        "stale_tab_code": stale["code"],
+                        "stale_http_status": stale["status"],
+                        "stale_task_queued": stale_task_queued,
+                        "unexpected_destination_created": destination_created,
+                    }
+                    switcher.close()
+                    assert not errors, errors
+                    passed(
+                        "Workspace generation rejects stale-tab writes after another tab switches"
+                    )
                     outcome = "PASS"
                 except BaseException:
                     try:
@@ -502,6 +626,7 @@ def main():
                               connection: document.getElementById('connection-state').textContent,
                               destinations: document.getElementById('destination-list').textContent,
                               active: S.active,
+                              pendingSubmissions, preferenceFailure,
                               submitted: Array.from(submittedWork.keys()),
                               waiting: Array.from(waitingTasks.keys())
                             })"""
@@ -531,10 +656,17 @@ def main():
                     pass
             raise
         finally:
-            server.shutdown()
-            server.server_close()
-            server.tasks.close()
-            thread.join()
+            app.release_preferences.set()
+            try:
+                server.shutdown()
+                server.server_close()
+                server.tasks.close()
+                thread.join()
+            finally:
+                if previous_config is None:
+                    os.environ.pop("ARCHIVIST_CONFIG_HOME", None)
+                else:
+                    os.environ["ARCHIVIST_CONFIG_HOME"] = previous_config
             method = "Native localhost navigation with actual assets and server headers; synthetic sources. Browser sandbox enabled. Only completed checks are recorded."
             (out / "gui-validation.json").write_text(
                 json.dumps(
@@ -550,6 +682,8 @@ def main():
                         "forced_dialog_fallback": a.force_fallback_dialog,
                         "parity_percent": a.parity_percent,
                         "user_xattrs_requested": a.user_xattrs,
+                        "preference_ordering": preference_ordering,
+                        "workspace_binding": workspace_binding,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

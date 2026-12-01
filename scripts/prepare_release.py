@@ -37,6 +37,8 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Native localhost navigation and capability bootstrap under the server CSP",
         "Snapshot controls expose the native boundary and list actual workspace records",
         "Filesystem scan via GUI calls the actual acquisition code",
+        "Preference saves finish before task submission without retrying user work",
+        "Workspace generation rejects stale-tab writes after another tab switches",
         "Directory-first plan created and package table populated",
         "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
         "Package inspector retrieves actual recorded file members",
@@ -122,6 +124,38 @@ def browser_evidence(row, engine, *, fallback=False):
     require(
         row.get("parity_percent") == 5 and row.get("user_xattrs_requested") is True,
         "Native browser extension flows were not exercised",
+    )
+    ordering = row.get("preference_ordering")
+    require(isinstance(ordering, dict), "Native browser preference ordering evidence is missing")
+    delay = ordering.get("delay_seconds")
+    require(
+        ordering.get("status") == "PASS"
+        and ordering.get("held_writer_lock") is True
+        and ordering.get("plan_state") == "COMPLETE"
+        and all(
+            type(ordering.get(key)) is int and ordering[key] == value
+            for key, value in (
+                ("queued_before_release", 0),
+                ("submitted_before_release", 0),
+                ("submitted_after_release", 1),
+            )
+        )
+        and type(delay) in (int, float)
+        and math.isfinite(delay)
+        and delay > 0,
+        "Native browser preference ordering or single-submission evidence is incomplete",
+    )
+    binding = row.get("workspace_binding")
+    require(isinstance(binding, dict), "Native browser workspace binding evidence is missing")
+    require(
+        binding.get("status") == "PASS"
+        and binding.get("generation_rotated") is True
+        and binding.get("initiating_tab_refreshed") is True
+        and binding.get("stale_tab_code") == "WORKSPACE_CHANGED"
+        and binding.get("stale_http_status") == 400
+        and binding.get("stale_task_queued") is False
+        and binding.get("unexpected_destination_created") is False,
+        "Native browser stale-tab workspace binding or write-refusal evidence is incomplete",
     )
     checks = row.get("checks")
     require(

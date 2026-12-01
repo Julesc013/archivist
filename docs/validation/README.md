@@ -19,6 +19,12 @@ from the published release's final qualification.
 | macOS Intel, 15 | 3.8, 3.12, 3.14 |
 | macOS Apple silicon, 26 | 3.12, 3.14 |
 
+The two macOS 26 interpreters run sequentially on the same Apple silicon runner,
+with actual interpreter setup and separate test reports/artifacts for each.
+This avoids depending on a second runner allocation after an earlier queued
+runner was cancelled without executing a step; both interpreter reports remain
+mandatory.
+
 These 19 native combinations run the Python implementation suite and shipped
 JavaScript handler/capability checks. Skips identify actual platform/capability
 boundaries and are not passes. The Windows 3.12 identity regression is also
@@ -114,6 +120,27 @@ retains UUID/subvolume-ID/generation checks and extends the native-header oracle
 to 18 entries. A regression distinguishes the two flag domains. The corrected
 native operation must pass on its own commit; a header-layout pass alone cannot
 qualify kernel behavior.
+
+[Candidate 4 workflow 46763744652](https://github.com/Julesc013/archivist/actions/runs/46763744652)
+ran source `d78171bef5b2f2db04a010962cb125426c822489`. Its Btrfs report passed all
+12 checks, including the 18-entry native-header oracle, actual pinned-descriptor
+deletion/sync, changed-generation refusal, owned cleanup and independent restore.
+Its ordinary-user LTFS report passed all ten checks, including the new partial
+copy: 1,048,576 bytes were retained and verified, 6,144 missing bytes were
+appended to the same inode, and the completed 1,054,720-byte artifact passed
+readback before unmount/remount and independent recovery. The fixture cleaned
+up fully and still reports physical tape qualification as `NOT_PERFORMED`.
+
+Candidate 4's Chromium flow failed before release rehearsal. Its retained trace
+established a concrete client ordering fault: a background preference write held
+the workspace writer lock while the next plan task was submitted, so the server
+correctly returned `BUSY`. The client correction drains an in-flight preference
+save before submitting an operation and suppresses further saves through that
+operation. It preserves server locking and does not retry operations. A
+deterministic regression and a native browser check that deliberately holds the
+real preference writer lock cover the ordering; their final native pass belongs
+to the next source's receipt. The evidence does not prove that candidate 2's
+earlier registration failure had the same cause.
 
 ### Observed million-entry result
 

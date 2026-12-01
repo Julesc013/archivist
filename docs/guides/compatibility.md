@@ -89,6 +89,12 @@ have fallbacks; CSS supplies baseline light colors, block layout and visible
 keyboard focus when newer features are unavailable. Capability negotiation never
 weakens server authentication or automatically retries a mutation.
 
+A browser tab is also bound to the workspace it opened. If another tab changes
+the server's workspace, the stale tab receives reload guidance; its old selection
+is not silently applied to the new workspace. Reload before submitting more
+work. CLI operations and standalone recovery do not depend on this browser
+generation binding.
+
 No precise historical browser version is promised from these checks alone.
 Qualification uses actual browser engines, including fallback and no-JavaScript
 cases; consult the recorded versions/results. The offline ARCHIVE.html catalogue

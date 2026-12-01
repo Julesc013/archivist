@@ -52,6 +52,30 @@ exits 0, operational errors exit 2, keyboard interruption exits 130. Help/versio
 and `doctor` must not create a workspace. A remembered offline workspace is
 reported as a diagnostic condition, not a reason to suppress runtime diagnostics.
 
+## Internal browser transport
+
+The localhost page receives its current workspace generation in the
+`ap20-workspace` HTML meta element. Recognized read/task/preferences/workspace and
+service-control API requests include `X-AP20-Workspace` with that generation,
+alongside the existing session authentication. A missing or stale generation
+returns HTTP 400 with `WORKSPACE_CHANGED` before the action is accepted; token,
+Host and Origin failures retain HTTP 403. The browser displays
+reload guidance and does not retry with a newly fetched generation.
+
+The server checks generation and selects the target `Application` under one lock;
+queued work retains that captured application. A successful `/api/workspace`
+switch rotates the generation and returns `workspace_generation` for the tab that
+requested it. Other tabs must reload. The active browser reserves a workspace
+transition locally, drains an in-flight settings save and prevents pending
+operations from being submitted across that transition. Preference saves remain
+suppressed during foreground work, and genuine save failures stay visible.
+An unconfirmed switch outcome requires reload before further submissions; the
+client does not guess which workspace became active.
+
+These headers are part of the internal browser/server binding. They do not add
+an argument to `Application.call`, change CLI JSON operations, or change an
+archive/workspace file format.
+
 ## Progress and cancellation
 
 Progress reports carry the active phase and byte counts, with optional overall

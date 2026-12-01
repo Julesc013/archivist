@@ -55,6 +55,15 @@ does not cancel the underlying job. This is not a boundary against a hostile
 same-user local process that can read the served HTML/token. No automatic
 mutation retry follows an ambiguous connection/session error.
 
+**HTTP-02.** Bind valid browser API requests to the workspace generation embedded
+in the served page. Check that generation while selecting the target application
+or accepting a task, under the same server lock used for switching workspaces.
+Accepted tasks retain their original application instance. A successful switch
+rotates the generation; a missing or stale generation fails with
+`WORKSPACE_CHANGED`. Require the stale tab to reload rather than silently
+retargeting or retrying its operation. This correctness check does not replace
+session-token, Host or Origin validation.
+
 **UI-03.** The ES5 compatibility bootstrap loads the ES2017 application only
 when required APIs are available and retains readable failure guidance. Native
 dialog support is optional through keyboard/focus fallbacks. Capability checks

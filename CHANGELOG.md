@@ -77,6 +77,20 @@ receipt; a feature description is not a physical-hardware qualification claim.
   display the original error. A task result containing an `error` field is no
   longer mistaken for a transport failure that reconnects indefinitely. An
   unsupported snapshot preflight does not submit snapshot creation.
+- Browser operations drain an in-flight preference save and suppress new
+  background saves until the operation finishes. Candidate 4's captured trace
+  established that a preference write could otherwise hold the workspace writer
+  lock while a plan was submitted, producing `BUSY`. Server locking stays intact;
+  operations are not silently retried. Deterministic and native delayed-response
+  checks exercise this ordering.
+- Workspace changes reserve the browser transition before waiting for settings,
+  and pending actions cannot cross that transition. The internal HTTP transport
+  also binds requests to a per-page workspace generation: switching rotates it,
+  and stale tabs receive `WORKSPACE_CHANGED` with reload guidance instead of
+  applying their old selections to the newly opened workspace. Application and
+  CLI operation arguments are unchanged.
+- Failed workspace-generation preparation preserves the original binding, and
+  a disconnected stop acknowledgement cannot prevent an accepted shutdown.
 - Snapshot checks bind native last-change generation as well as identity and
   read-only state; making a snapshot writable, editing it and refreezing it cannot
   masquerade as the unchanged snapshot.

@@ -99,8 +99,14 @@ Python 3.8 floor runtimes, live Everything, native Btrfs, native LTFS file backe
 and the exact million-entry scaling fixture. The preparation helper requires all
 19 declared native artifact identities, reconciles completed test records and
 requires the named native browser flows, including PAR2/user attributes and the
-dialog fallback, with actual engine/tool versions. Workflow dependency success
-and same-run artifact collection remain required in addition to report checks.
+dialog fallback, with actual engine/tool versions. The preference-ordering check
+must hold a real preference writer lock, observe no task request or queue entry
+before release, and exactly one completed plan submission afterward. The native
+two-tab workspace check must observe generation rotation and initiating-tab
+refresh, then reject the stale tab's destination write with HTTP 400
+`WORKSPACE_CHANGED`, no queued task and no created destination. Workflow
+dependency success and same-run artifact collection remain required in addition
+to report checks.
 
 **REL-02.** The million-entry report represents one million synthetic EFU file
 records and its recorded directory topology. Require matching member counts,

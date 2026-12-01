@@ -28,10 +28,9 @@ jobs:
           - {os: windows-2022, python: '3.10'}
           - {os: windows-2022, python: '3.11'}
           - {os: windows-2022, python: '3.13'}
-          - {os: macos-26, python: '3.12'}
-          - {os: macos-26, python: '3.14'}
+          - {os: macos-26, python: '3.12', extra_python: '3.14'}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.extra_python && 30 || 15 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -66,6 +65,24 @@ jobs:
           path: |
             native-validation.json
             identity-stability.log
+          if-no-files-found: error
+      # Reuse one provisioned ARM host for both interpreters. Each still emits
+      # its own exact-version report required by the unchanged 19-report gate.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: matrix.extra_python
+        with:
+          python-version: ${{ matrix.extra_python }}
+      - name: Qualify the additional native ARM interpreter
+        if: matrix.extra_python
+        run: |
+          python scripts/run_tests.py --quiet --json-out additional-native-validation/native-validation.json
+          node tests/gui_state.test.cjs
+          node tests/browser_capabilities.test.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && matrix.extra_python
+        with:
+          name: tests-${{ matrix.os }}-${{ matrix.extra_python }}
+          path: additional-native-validation/native-validation.json
           if-no-files-found: error
 
   quality-and-build:

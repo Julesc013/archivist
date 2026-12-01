@@ -55,6 +55,24 @@ class ReleasePreparationTests(unittest.TestCase):
                 "user_xattrs_requested": True,
                 "failure": None,
                 "javascript_errors": [],
+                "preference_ordering": {
+                    "status": "PASS",
+                    "held_writer_lock": True,
+                    "queued_before_release": 0,
+                    "submitted_before_release": 0,
+                    "submitted_after_release": 1,
+                    "plan_state": "COMPLETE",
+                    "delay_seconds": 0.25,
+                },
+                "workspace_binding": {
+                    "status": "PASS",
+                    "generation_rotated": True,
+                    "initiating_tab_refreshed": True,
+                    "stale_tab_code": "WORKSPACE_CHANGED",
+                    "stale_http_status": 400,
+                    "stale_task_queued": False,
+                    "unexpected_destination_created": False,
+                },
                 "count": len(names),
                 "checks": [{"check": name, "result": "PASS"} for name in names],
             }
@@ -313,6 +331,14 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_browser_requires_completed_extension_and_fallback_observations(self):
         for report, missing in (
             (
+                "browser-chromium/native/gui-validation.json",
+                "Preference saves finish before task submission without retrying user work",
+            ),
+            (
+                "browser-chromium/native/gui-validation.json",
+                "Workspace generation rejects stale-tab writes after another tab switches",
+            ),
+            (
                 "browser-firefox/native/gui-validation.json",
                 "GUI selected PAR2 creation and sealed the actual generated sidecars",
             ),
@@ -334,6 +360,62 @@ class ReleasePreparationTests(unittest.TestCase):
                 row["count"] = len(row["checks"])
                 path.write_text(json.dumps(row))
                 with self.assertRaisesRegex(ValueError, "check coverage"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_browser_preference_ordering_requires_a_real_hold_and_one_submission(self):
+        for field, value in (
+            (None, None),
+            ("status", "FAIL"),
+            ("held_writer_lock", False),
+            ("queued_before_release", 1),
+            ("submitted_before_release", 1),
+            ("submitted_after_release", 2),
+            ("submitted_after_release", True),
+            ("plan_state", "FAILED"),
+            ("delay_seconds", 0),
+            ("delay_seconds", float("nan")),
+        ):
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "browser-chromium/native/gui-validation.json"
+                row = json.loads(path.read_text())
+                if field is None:
+                    del row["preference_ordering"]
+                else:
+                    row["preference_ordering"][field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "preference ordering"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_browser_workspace_binding_requires_stale_write_refusal_without_side_effects(self):
+        for field, value in (
+            (None, None),
+            ("status", "FAIL"),
+            ("generation_rotated", False),
+            ("initiating_tab_refreshed", False),
+            ("stale_tab_code", "TOKEN"),
+            ("stale_http_status", 403),
+            ("stale_task_queued", True),
+            ("unexpected_destination_created", True),
+        ):
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "browser-chromium/native/gui-validation.json"
+                row = json.loads(path.read_text())
+                if field is None:
+                    del row["workspace_binding"]
+                else:
+                    row["workspace_binding"][field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "workspace binding"):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )

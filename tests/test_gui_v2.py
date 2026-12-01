@@ -173,7 +173,10 @@ class GuiServiceContractTests(Fixture):
         super().tearDown()
 
     def request(self, path, body=None):
-        headers = {"X-AP20-Token": self.server.session_token}
+        headers = {
+            "X-AP20-Token": self.server.session_token,
+            "X-AP20-Workspace": self.server.tasks.workspace_generation,
+        }
         data = None
         if body is not None:
             data = json.dumps(body).encode()

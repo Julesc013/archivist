@@ -32,8 +32,22 @@ class Tasks:
         self.lock = threading.RLock()
         self.items = {}
         self.closed = False
+        self.workspace_generation = secrets.token_urlsafe(24)
 
-    def submit(self, action, args):
+    def require_workspace(self, generation):
+        """Check while holding lock, together with selecting the target app."""
+        require(
+            generation == self.workspace_generation,
+            "WORKSPACE_CHANGED",
+            "The workspace changed. Reload this page before submitting work; nothing was retried.",
+        )
+
+    def bound_app(self, generation):
+        with self.lock:
+            self.require_workspace(generation)
+            return self.app
+
+    def submit(self, action, args, workspace_generation=None):
         require(
             action in WRITE_ACTIONS | HEAVY_READ_ACTIONS
             or (action in READ_ACTIONS and action.startswith("preflight_")),
@@ -41,6 +55,8 @@ class Tasks:
             "Only work/review actions can be queued",
         )
         with self.lock:
+            if workspace_generation is not None:
+                self.require_workspace(workspace_generation)
             require(not self.closed, "CLOSED", "The local service is stopping")
             require(
                 sum(x["state"] in ("QUEUED", "RUNNING") for x in self.items.values()) < 16,
@@ -88,8 +104,10 @@ class Tasks:
             record["completed"] = now()
             record["state"] = terminal
 
-    def list(self, details=None):
+    def list(self, details=None, workspace_generation=None):
         with self.lock:
+            if workspace_generation is not None:
+                self.require_workspace(workspace_generation)
             rows = []
             for t in self.items.values():
                 if details and t["id"] != details:
@@ -101,8 +119,10 @@ class Tasks:
                 rows.append(r)
             return rows
 
-    def cancel(self, ident):
+    def cancel(self, ident, workspace_generation=None):
         with self.lock:
+            if workspace_generation is not None:
+                self.require_workspace(workspace_generation)
             t = self.items.get(ident)
             require(t is not None, "TASK", "Unknown task")
             if t["state"] not in ("QUEUED", "RUNNING"):
@@ -197,7 +217,10 @@ def make_server(app, port=8765):
                 if path in ASSETS:
                     raw = (STATIC / ASSETS[path]).read_bytes()
                     if path == "/":
-                        raw = raw.replace(b"__SESSION_TOKEN__", token.encode())
+                        with tasks.lock:
+                            raw = raw.replace(b"__SESSION_TOKEN__", token.encode()).replace(
+                                b"__WORKSPACE_GENERATION__", tasks.workspace_generation.encode()
+                            )
                     self.send_response(200)
                     self.send_header(
                         "Content-Type",
@@ -213,10 +236,11 @@ def make_server(app, port=8765):
                     self.wfile.write(raw)
                     return
                 self.auth()
+                generation = self.headers.get("X-AP20-Workspace", "")
                 if path == "/api/tasks":
-                    return self.reply(tasks.list())
+                    return self.reply(tasks.list(workspace_generation=generation))
                 if path.startswith("/api/task/"):
-                    value = tasks.list(path.rsplit("/", 1)[-1])
+                    value = tasks.list(path.rsplit("/", 1)[-1], workspace_generation=generation)
                     require(value, "TASK", "Task not found")
                     return self.reply(value[0])
                 if path == "/api/read":
@@ -225,7 +249,7 @@ def make_server(app, port=8765):
                     require(action in READ_ACTIONS, "ACTION", "Unsupported read action")
                     raw = q.get("args", ["{}"])[0]
                     require(len(raw) <= 65536, "REQUEST_SIZE", "Read query is too large")
-                    return self.reply(tasks.app.call(action, json.loads(raw)))
+                    return self.reply(tasks.bound_app(generation).call(action, json.loads(raw)))
                 return self.reply(
                     {"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404
                 )
@@ -246,16 +270,19 @@ def make_server(app, port=8765):
                 )
                 body = json.loads(self.rfile.read(n))
                 require(isinstance(body, dict), "BODY", "JSON object required")
+                generation = self.headers.get("X-AP20-Workspace", "")
                 if self.path == "/api/task":
                     return self.reply(
-                        {"task_id": tasks.submit(body["action"], body.get("args", {}))}, 202
+                        {"task_id": tasks.submit(body["action"], body.get("args", {}), generation)},
+                        202,
                     )
                 if self.path == "/api/cancel":
-                    return self.reply(tasks.cancel(body["id"]))
+                    return self.reply(tasks.cancel(body["id"], workspace_generation=generation))
                 if self.path == "/api/preferences":
-                    return self.reply(tasks.app.call("set_preferences", body))
+                    return self.reply(tasks.bound_app(generation).call("set_preferences", body))
                 if self.path == "/api/workspace":
                     with tasks.lock:
+                        tasks.require_workspace(generation)
                         require(
                             not tasks.busy(),
                             "BUSY",
@@ -267,17 +294,30 @@ def make_server(app, port=8765):
                             "WORKSPACE",
                             "Choose an existing supported workspace",
                         )
-                        tasks.app = Application(candidate)
+                        replacement = Application(candidate)
+                        result = replacement.call("status")
+                        next_generation = secrets.token_urlsafe(24)
+                        result["workspace_generation"] = next_generation
                         remember_workspace(candidate)
-                        return self.reply(tasks.app.call("status"))
+                        # Publish only after every fallible preparation step succeeds.
+                        tasks.app = replacement
+                        tasks.workspace_generation = next_generation
+                    return self.reply(result)
                 if self.path == "/api/stop":
-                    require(
-                        not tasks.busy(),
-                        "BUSY",
-                        "Finish or cancel active work before stopping the service",
-                    )
-                    self.reply({"stopping": True})
-                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    with tasks.lock:
+                        tasks.require_workspace(generation)
+                        require(
+                            not tasks.busy(),
+                            "BUSY",
+                            "Finish or cancel active work before stopping the service",
+                        )
+                        tasks.closed = True
+                    try:
+                        self.reply({"stopping": True})
+                    finally:
+                        # This ThreadingHTTPServer handler is not serve_forever's
+                        # thread. A disconnected client must not cancel shutdown.
+                        self.server.shutdown()
                     return
                 self.reply({"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404)
             except Exception as exc:

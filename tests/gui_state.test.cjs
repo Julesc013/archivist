@@ -71,7 +71,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery})', context);
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
 function descendants(element, tag) {
@@ -89,6 +89,7 @@ function baseRead(url) {
 }
 function input(h, title) { const found = [...descendants(h.node('dialog-body'), 'INPUT'), ...descendants(h.node('dialog-body'), 'SELECT')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
 function submit(h) { return h.node('dialog-form').listeners.submit[0]({ preventDefault() {} }); }
+function flushPreferences(h) { for (const [id, timer] of h.timers) if (timer.ms === 350) { h.timers.delete(id); return timer.fn(); } }
 function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
 const records = [];
 async function check(name, fn) {
@@ -225,6 +226,151 @@ async function check(name, fn) {
         assert.equal(result.state, 'VERIFIED'); assert.equal(callbacks, 1);
         assert.equal(h.requests.filter(r => r.url === '/api/task').length, 1);
         assert(h.node('notice').textContent.includes('completed, but'));
+    });
+    await check('Foreground work drains settings and blocks later settings through refresh and completion', async () => {
+        const h = harness();
+        let releasePreference, releaseRefresh, releaseCompletion, refreshStarted, completionStarted;
+        const refreshing = new Promise(resolve => { refreshStarted = resolve; });
+        const completing = new Promise(resolve => { completionStarted = resolve; });
+        let preferenceCalls = 0;
+        h.respond(url => {
+            if (url === '/api/preferences') {
+                preferenceCalls++;
+                if (preferenceCalls === 1) return new Promise(resolve => { releasePreference = resolve; });
+                return {};
+            }
+            if (readAction(url) === 'status') return new Promise(resolve => { releaseRefresh = resolve; refreshStarted(); });
+            return baseRead(url);
+        });
+        h.respondWork(() => ({ id: 'new-plan' }));
+        h.api.prefs(); flushPreferences(h);
+        const pending = h.api.work('plan', { label: 'Reviewed plan' }, () => new Promise(resolve => { releaseCompletion = resolve; completionStarted(); }));
+        h.api.prefs(); flushPreferences(h);
+        assert.equal(posted(h, 'plan').length, 0, 'No task is submitted while settings own the writer lane');
+        assert.equal(preferenceCalls, 1);
+        releasePreference({}); await refreshing;
+        h.api.prefs(); flushPreferences(h);
+        assert.equal(preferenceCalls, 1, 'Refresh still belongs to the foreground operation');
+        releaseRefresh({ workspace: '/workspace', version: 'test' }); await completing;
+        h.api.prefs(); flushPreferences(h);
+        assert.equal(preferenceCalls, 1, 'Completion callback must not race a settings write');
+        releaseCompletion(); await pending;
+        await flushPreferences(h);
+        assert.equal(preferenceCalls, 2, 'Coalesced settings can save after foreground completion');
+        assert.equal(posted(h, 'plan').length, 1, 'User work is never retried');
+    });
+    await check('Failed settings remain diagnosable without replaying settings or foreground work', async () => {
+        const h = harness(); let preferenceCalls = 0;
+        h.respond(url => {
+            if (url === '/api/preferences') { preferenceCalls++; return { error: { code: 'BUSY', message: 'Another client holds the workspace' } }; }
+            return baseRead(url);
+        });
+        h.respondWork(() => ({ id: 'new-plan' }));
+        h.api.prefs(); flushPreferences(h);
+        await h.api.work('plan', { label: 'Once only' });
+        assert.equal(h.node('preference-state').hidden, false);
+        assert(h.node('preference-state').title.includes('Another client holds'));
+        await h.node('show-activity').onclick();
+        assert(h.node('dialog-body').textContent.includes('Settings failure evidence'));
+        assert(h.node('dialog-body').textContent.includes('Another client holds'));
+        flushPreferences(h);
+        assert.equal(preferenceCalls, 1);
+        assert.equal(posted(h, 'plan').length, 1);
+    });
+    await check('A workspace switch cannot overtake foreground work waiting for settings', async () => {
+        const h = harness(); let releasePreference;
+        h.respond(url => url === '/api/preferences' ? new Promise(resolve => { releasePreference = resolve; }) : url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
+        h.respondWork(() => ({ id: 'once-in-original-workspace' }));
+        h.api.prefs(); flushPreferences(h);
+        const pending = h.api.work('destination', { path: '/original-destination' });
+        const switching = h.api.activateWorkspace('/next').then(value => ({ value }), error => ({ error }));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0, 'A waiting foreground operation must exclude a workspace switch');
+        assert((await switching).error.message.includes('Finish or cancel current work'));
+        releasePreference({}); await pending;
+        assert.equal(posted(h, 'destination').length, 1);
+    });
+    await check('Workspace switching drains settings and binds the new generation before refresh', async () => {
+        const h = harness(); let releasePreference, releaseSwitch, releaseRefresh, switchStarted, refreshStarted, preferenceCalls = 0;
+        const switchingRequest = new Promise(resolve => { switchStarted = resolve; });
+        const refreshing = new Promise(resolve => { refreshStarted = resolve; });
+        h.respond((url, options) => {
+            if (url === '/api/preferences') { preferenceCalls++; if (preferenceCalls === 1) return new Promise(resolve => { releasePreference = resolve; }); return {}; }
+            if (url === '/api/workspace') return new Promise(resolve => { releaseSwitch = resolve; switchStarted(); });
+            if (readAction(url) === 'status') {
+                assert.equal(options.headers['X-AP20-Workspace'], 'workspace-next');
+                return new Promise(resolve => { releaseRefresh = resolve; refreshStarted(); });
+            }
+            return baseRead(url);
+        });
+        h.api.prefs(); flushPreferences(h);
+        const switching = h.api.activateWorkspace('/next');
+        assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0);
+        await assert.rejects(h.api.work('destination', { path: '/before-switch' }), /workspace switch/);
+        h.api.prefs(); flushPreferences(h); assert.equal(preferenceCalls, 1);
+        releasePreference({}); await switchingRequest;
+        await assert.rejects(h.api.work('destination', { path: '/during-response' }), /workspace switch/);
+        releaseSwitch({ workspace_generation: 'workspace-next' }); await refreshing;
+        await assert.rejects(h.api.work('destination', { path: '/during-refresh' }), /workspace switch/);
+        h.api.prefs(); flushPreferences(h); assert.equal(preferenceCalls, 1);
+        releaseRefresh({ workspace: '/next', version: 'test' }); await switching;
+        await flushPreferences(h);
+        assert.equal(preferenceCalls, 2);
+        assert.equal(h.requests.filter(r => r.url === '/api/preferences')[1].options.headers['X-AP20-Workspace'], 'workspace-next');
+        assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('An unconfirmed workspace switch blocks further work without retry or guess', async () => {
+        const h = harness();
+        h.respond(url => { if (url === '/api/workspace') throw new Error('Connection lost after acceptance'); return baseRead(url); });
+        await assert.rejects(h.api.activateWorkspace('/next'), /server may have changed workspace/);
+        await assert.rejects(h.api.work('destination', { path: '/never-written' }), /Reload/);
+        h.api.prefs(); flushPreferences(h); await h.api.polling();
+        assert.equal(h.node('connection-state').textContent, 'Confirm workspace · reload');
+        assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 1);
+        assert.equal(h.requests.filter(r => r.url === '/api/preferences').length, 0);
+        assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('A stale server workspace binding stops the tab and rejects waiters without replay', async () => {
+        const h = harness(); let rejected;
+        h.api.waitingTasks.set('prior-task', { reject: error => { rejected = error; } });
+        h.respond(() => ({ error: { code: 'WORKSPACE_CHANGED', message: 'A different tab selected another workspace' } }));
+        await assert.rejects(h.api.work('destination', { path: '/stale-target' }), /WORKSPACE_CHANGED/);
+        assert.equal(h.requests[0].options.headers['X-AP20-Workspace'], 'test-token');
+        assert(rejected.message.includes('Review operation history'));
+        assert.equal(h.api.waitingTasks.size, 0);
+        await assert.rejects(h.api.work('destination', { path: '/stale-target' }), /Reload/);
+        assert.equal(posted(h, 'destination').length, 1);
+        assert(h.node('notice').textContent.includes('Existing work was not resubmitted'));
+    });
+    await check('Old polling responses cannot stop a legitimate workspace switch', async () => {
+        for (const timing of ['during', 'after']) {
+            const h = harness(); let releasePoll, releaseSwitch;
+            h.respond(url => {
+                if (url === '/api/tasks') return new Promise(resolve => { releasePoll = resolve; });
+                if (url === '/api/workspace') return new Promise(resolve => { releaseSwitch = resolve; });
+                return baseRead(url);
+            });
+            h.respondWork(() => ({ id: 'next-workspace-result' }));
+            const poll = h.api.polling();
+            const switching = h.api.activateWorkspace('/next');
+            if (timing === 'after') { releaseSwitch({ workspace_generation: 'workspace-next' }); await switching; }
+            releasePoll({ error: { code: 'WORKSPACE_CHANGED', message: 'Previous request binding' } }); await poll;
+            if (timing === 'during') { releaseSwitch({ workspace_generation: 'workspace-next' }); await switching; }
+            await h.api.work('destination', { path: '/new-workspace-destination' });
+            assert.equal(posted(h, 'destination').length, 1, timing + ' switch must leave the initiating tab usable');
+            assert.equal(h.requests.find(r => r.url === '/api/task').options.headers['X-AP20-Workspace'], 'workspace-next');
+        }
+    });
+    await check('A stale settings response stops a waiting foreground action before submission', async () => {
+        const h = harness(); let releasePreference;
+        h.respond(url => url === '/api/preferences' ? new Promise(resolve => { releasePreference = resolve; }) : baseRead(url));
+        h.api.prefs(); flushPreferences(h);
+        const pending = h.api.work('destination', { path: '/never-submitted' });
+        const refused = assert.rejects(pending, /Reload/);
+        releasePreference({ error: { code: 'WORKSPACE_CHANGED', message: 'Another tab switched workspace' } });
+        await refused;
+        assert.equal(posted(h, 'destination').length, 0);
+        assert.equal(h.node('connection-state').textContent, 'Confirm workspace · reload');
     });
     await check('Duplicate modal submissions call the handler only once', async () => {
         const h = harness(); let calls = 0, release;
