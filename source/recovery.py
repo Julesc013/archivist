@@ -9,6 +9,7 @@ not authenticity against an attacker who can replace that catalogue.
 
 from __future__ import annotations
 import argparse
+import base64
 import contextlib
 import gzip
 import hashlib
@@ -32,6 +33,10 @@ MAX_JSON = 16 * 1024 * 1024
 MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
 MAX_BYTES = 256 * 1024**4
+BASE_PROFILE = "logical-files-v1"
+XATTR_PROFILE = "posix-user-xattrs-v1"
+MAX_XATTR_BYTES = 64 * 1024
+MAX_XATTRS = 64
 ROOT_CONTROL_FILES = frozenset(
     (
         "ARCHIVE.json",
@@ -88,6 +93,119 @@ def number(value, label):
 
 def sha_text(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def format_features(document, kind):
+    """Negotiate extensions without silently downgrading preservation guarantees."""
+    profile = document.get("preservation", BASE_PROFILE)
+    check(profile in (BASE_PROFILE, XATTR_PROFILE), "Unsupported preservation profile")
+    percent = document.get("parity_percent", 0)
+    check(type(percent) is int and 0 <= percent <= 100, "Invalid parity percentage")
+    expected = set()
+    if profile == XATTR_PROFILE:
+        expected.add(XATTR_PROFILE)
+    if percent:
+        expected.add("par2-sidecars-v1")
+    features = document.get("required_features", [])
+    check(
+        isinstance(features, list)
+        and all(isinstance(item, str) for item in features)
+        and len(features) == len(set(features))
+        and set(features) == expected,
+        "Unsupported or contradictory required features",
+    )
+    required_format = "AP20" + kind + ("/2" if expected else "/1")
+    check(
+        document.get("format") == required_format,
+        "Unsupported or contradictory " + kind + " format",
+    )
+    return profile
+
+
+def xattr_values(values):
+    """Decode bounded canonical JSON xattrs. PAX values themselves are raw bytes."""
+    check(isinstance(values, dict) and len(values) <= MAX_XATTRS, "Invalid user xattrs")
+    result = {}
+    total = 0
+    for name, encoded in values.items():
+        check(
+            isinstance(name, str)
+            and name.startswith("user.")
+            and len(name) > 5
+            and not any(char in name for char in ("\0", "\n", "="))
+            and len(name.encode("utf-8")) <= 255,
+            "Invalid user xattr name",
+        )
+        check(
+            isinstance(encoded, str) and len(encoded) <= 4 * ((MAX_XATTR_BYTES + 2) // 3),
+            "Oversized xattr value",
+        )
+        try:
+            value = base64.b64decode(encoded.encode("ascii"), validate=True)
+        except (ValueError, UnicodeError) as exc:
+            raise RecoveryError("Invalid base64 user xattr") from exc
+        check(base64.b64encode(value).decode("ascii") == encoded, "Noncanonical base64 user xattr")
+        total += len(value)
+        check(total <= MAX_XATTR_BYTES, "User xattrs exceed the per-member limit")
+        result[name] = value
+    return result
+
+
+def xattr_pax(values):
+    # SCHILY.xattr stores the actual bytes, not base64. Python's PAX writer uses
+    # hdrcharset=BINARY and surrogateescape for non-UTF-8 values; GNU tar can
+    # restore these using --xattrs --xattrs-include=user.*.
+    return {
+        "SCHILY.xattr." + name: value.decode("utf-8", "surrogateescape")
+        for name, value in xattr_values(values).items()
+    }
+
+
+def check_member_profile(row, profile):
+    if profile == XATTR_PROFILE:
+        check(
+            "xattrs" in row and row.get("xattr_basis") == "build-observed",
+            "Missing extended metadata observation",
+        )
+        xattr_values(row["xattrs"])
+        excluded = row.get("xattr_excluded")
+        check(
+            isinstance(excluded, list)
+            and len(excluded) <= 256
+            and all(
+                isinstance(name, str)
+                and len(name.encode("utf-8")) <= 255
+                and not name.startswith("user.")
+                for name in excluded
+            ),
+            "Invalid excluded-xattr ledger",
+        )
+    else:
+        check(
+            not any(key in row for key in ("xattrs", "xattr_basis", "xattr_excluded")),
+            "Undeclared extended metadata",
+        )
+
+
+def apply_xattrs(path, values):
+    check(
+        os.name == "posix"
+        and all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr", "removexattr")),
+        "This host cannot restore user xattrs; use --discard-xattrs for explicit metadata loss",
+    )
+    expected = xattr_values(values)
+    try:
+        for name in os.listxattr(path, follow_symlinks=False):
+            if name.startswith("user.") and name not in expected:
+                os.removexattr(path, name, follow_symlinks=False)
+        for name, value in expected.items():
+            os.setxattr(path, name, value, follow_symlinks=False)
+            check(
+                os.getxattr(path, name, follow_symlinks=False) == value,
+                "Restored xattr readback differs",
+            )
+    except OSError as exc:
+        raise RecoveryError("Cannot restore user xattrs on this filesystem: " + str(exc)) from exc
 
 
 def parts(path):
@@ -307,7 +425,7 @@ def validate_tar_trailer(tar, tar_bytes, progress=None):
     )
 
 
-def validate_member_metadata(entry, row):
+def validate_member_metadata(entry, row, profile=BASE_PROFILE):
     """Keep ordinary TAR recovery and manifest-guided recovery consistent."""
     check(entry.mode == row["mode"], "TAR mode differs from manifest: " + row["name"])
     try:
@@ -317,6 +435,14 @@ def validate_member_metadata(entry, row):
     except (InvalidOperation, TypeError, ValueError):
         matches = False
     check(matches, "TAR modification time differs from manifest: " + row["name"])
+    check_member_profile(row, profile)
+    declared = xattr_pax(row["xattrs"]) if profile == XATTR_PROFILE else {}
+    actual = {
+        key: value
+        for key, value in entry.pax_headers.items()
+        if key.startswith(("SCHILY.xattr.", "LIBARCHIVE.xattr."))
+    }
+    check(actual == declared, "TAR xattrs differ from manifest: " + row["name"])
 
 
 class BoundedReader:
@@ -375,9 +501,10 @@ def decoded(path, codec, tar_bytes):
 def catalogue_references(index):
     """Validate the catalogue's own identity and completeness claims."""
     check(
-        isinstance(index, dict) and index.get("format") == "AP20Archive/1",
+        isinstance(index, dict),
         "Not an AP20 archive set",
     )
+    format_features(index, "Archive")
     refs = index.get("packages")
     planned = index.get("planned_packages")
     check(isinstance(refs, list) and 0 < len(refs) <= 100000, "Invalid package catalogue")
@@ -475,6 +602,15 @@ def validate_kit(root, index=None, progress=None, *, control_root=None):
             file_hash(path, progress, "Check recovery kit") == seals[name],
             "Recovery-kit checksum mismatch: " + name,
         )
+    for ref in refs:
+        receipt = read_json(located(root, ref["receipt"]))
+        check(isinstance(receipt, dict), "Invalid package receipt")
+        format_features(receipt, "Package")
+        check(
+            receipt.get("preservation", BASE_PROFILE) == index.get("preservation", BASE_PROFILE)
+            and receipt.get("parity_percent", 0) == index.get("parity_percent", 0),
+            "Catalogue and package extension contracts differ",
+        )
     return {
         "state": "KIT_VERIFIED",
         "catalogue_sha256": seals["ARCHIVE.json"],
@@ -500,7 +636,8 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
         "Package receipt checksum mismatch",
     )
     r = read_json(receipt_path)
-    check(isinstance(r, dict) and r.get("format") == "AP20Package/1", "Unsupported package format")
+    check(isinstance(r, dict), "Unsupported package format")
+    format_features(r, "Package")
     check(
         isinstance(r.get("package_id"), str)
         and re.fullmatch(r"P\d{6,}", r["package_id"]) is not None,
@@ -528,13 +665,7 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
             if key != "artifact_sha256":
                 number(reference[key], key)
             check(reference[key] == r[receipt_key], "Catalogue and receipt differ: " + key)
-    object_names = [reference["receipt"], r.get("artifact"), r.get("manifest")]
-    for name in object_names:
-        parts(name)
-        check(
-            name not in ROOT_CONTROL_FILES, "Package object uses a reserved control path: " + name
-        )
-    check(len(set(object_names)) == len(object_names), "Package objects must use distinct paths")
+    package_objects(r, reference)
     artifact = located(root, r["artifact"])
     manifest = located(root, r["manifest"])
     check(
@@ -546,6 +677,104 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
     if hash_payload:
         check(file_hash(artifact, progress) == r["artifact_sha256"], "Archive checksum mismatch")
     return r, artifact, manifest
+
+
+def package_objects(receipt, reference=None):
+    """Enumerate every sealed package object for copy and capacity accounting.
+
+    Receipt length is intentionally None: the reference seals its bytes, while
+    callers measure the actual receipt file. This function does not perform I/O.
+    """
+    objects = [
+        {
+            "path": receipt.get(key),
+            "bytes": receipt.get(key + "_bytes"),
+            "sha256": receipt.get(key + "_sha256"),
+            "role": key,
+        }
+        for key in ("artifact", "manifest")
+    ]
+    sidecars = receipt.get("sidecars", [])
+    check(isinstance(sidecars, list) and len(sidecars) <= 32, "Invalid recovery sidecar inventory")
+    check(
+        bool(sidecars) == bool(receipt.get("parity_percent", 0)),
+        "Parity declaration differs from its sidecars",
+    )
+    directory = str(receipt.get("artifact", "")).rpartition("/")[0]
+    prefix = directory + "/" if directory else ""
+    roles = []
+    for item in sidecars:
+        check(
+            isinstance(item, dict) and set(item) == {"path", "bytes", "sha256", "role"},
+            "Invalid sidecar record",
+        )
+        name = item["path"]
+        check(
+            isinstance(name, str) and name.startswith(prefix),
+            "Sidecar is outside its package directory",
+        )
+        filename = name[len(prefix) :]
+        role = "par2-index" if filename == "recovery.par2" else "par2-volume"
+        check(
+            re.fullmatch(r"recovery(?:\.vol[0-9]+\+[0-9]+)?\.par2", filename) is not None
+            and item["role"] == role,
+            "Unsupported recovery sidecar name or role",
+        )
+        roles.append(role)
+        objects.append(dict(item))
+    if sidecars:
+        check(
+            roles.count("par2-index") == 1 and roles.count("par2-volume") >= 1,
+            "Incomplete PAR2 recovery set",
+        )
+    for item in objects:
+        parts(item["path"])
+        number(item["bytes"], "package object length")
+        check(sha_text(item["sha256"]), "Invalid package object digest")
+    if reference is not None:
+        objects.append(
+            {
+                "path": reference["receipt"],
+                "bytes": None,
+                "sha256": reference["receipt_sha256"],
+                "role": "receipt",
+            }
+        )
+    names = [item["path"] for item in objects]
+    for name in names:
+        parts(name)
+        check(
+            name not in ROOT_CONTROL_FILES, "Package object uses a reserved control path: " + name
+        )
+    check(len(set(names)) == len(names), "Package objects must use distinct paths")
+    return objects
+
+
+def sidecar_status(root, receipt, progress=None, required=False):
+    """Parity loss is visible but does not prevent decoding an intact payload."""
+    records = [item for item in package_objects(receipt) if item["role"].startswith("par2-")]
+    failures = []
+    for item in records:
+        try:
+            path = located(root, item["path"])
+            check(path.stat().st_size == item["bytes"], "PAR2 stored length differs")
+            check(
+                file_hash(path, progress, "Check PAR2 sidecar") == item["sha256"],
+                "PAR2 checksum mismatch",
+            )
+        except (OSError, RecoveryError) as exc:
+            failures.append({"path": item["path"], "error": str(exc)})
+    check(
+        not required or not failures,
+        "Required recovery sidecars are absent or damaged: " + str(failures),
+    )
+    return {
+        "state": "DEGRADED" if failures else "VERIFIED" if records else "NOT_PRESENT",
+        "files": len(records),
+        "verified": len(records) - len(failures),
+        "failures": failures,
+        "bytes": sum(item["bytes"] for item in records),
+    }
 
 
 def inspect(root, packages=None, progress=None):
@@ -601,6 +830,7 @@ def prepare_paths(root, refs, db, progress=None):
         r, artifact, manifest = validate_receipt(root, ref, progress, hash_payload=False)
         n = amount = 0
         for row in manifest_rows(manifest):
+            check_member_profile(row, r.get("preservation", BASE_PROFILE))
             n += 1
             count += 1
             amount += row["size"]
@@ -669,10 +899,20 @@ def prepare_paths(root, refs, db, progress=None):
     return receipts, total, count
 
 
-def verify_package(root, reference, progress=None, output=None, permissions=False, check_hash=True):
+def verify_package(
+    root,
+    reference,
+    progress=None,
+    output=None,
+    permissions=False,
+    check_hash=True,
+    discard_xattrs=False,
+):
     r, artifact, manifest = validate_receipt(root, reference, progress, hash_payload=check_hash)
     expected = iter(manifest_rows(manifest))
     count = done = 0
+    profile = r.get("preservation", BASE_PROFILE)
+    xattrs_count = excluded_xattrs = 0
     with decoded(artifact, r["codec"], r["tar_bytes"]) as raw:
         with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
             # Prevent tarfile from retaining millions of previously read TarInfo objects.
@@ -690,13 +930,18 @@ def verify_package(root, reference, progress=None, output=None, permissions=Fals
                 )
                 check(entry.size == row["size"], "TAR member length differs")
                 check(not entry.issparse(), "Sparse TAR members are not part of this profile")
-                validate_member_metadata(entry, row)
+                validate_member_metadata(entry, row, profile)
+                if profile == XATTR_PROFILE:
+                    xattrs_count += len(row["xattrs"])
+                    excluded_xattrs += len(row["xattr_excluded"])
                 count += 1
                 dst = output.joinpath(*parts(name)) if output else None
                 if entry.isdir():
                     if dst:
                         dst.mkdir(parents=True, exist_ok=True)
                         no_links(dst)
+                        if profile == XATTR_PROFILE and not discard_xattrs:
+                            apply_xattrs(dst, row["xattrs"])
                     continue
                 sink = None
                 try:
@@ -726,6 +971,8 @@ def verify_package(root, reference, progress=None, output=None, permissions=Fals
                     )
                     if sink:
                         sink.flush()
+                        if profile == XATTR_PROFILE and not discard_xattrs:
+                            apply_xattrs(dst, row["xattrs"])
                         if permissions:
                             os.chmod(dst, row["mode"] & 0o777)
                         os.utime(dst, ns=(row["mtime_ns"], row["mtime_ns"]))
@@ -744,10 +991,23 @@ def verify_package(root, reference, progress=None, output=None, permissions=Fals
         "members": count,
         "logical_bytes": done,
         "state": "CONTENTS_VERIFIED",
+        "preservation": profile,
+        "user_xattrs": {
+            "state": "DISCARDED"
+            if output and discard_xattrs and profile == XATTR_PROFILE
+            else "RESTORED"
+            if output and profile == XATTR_PROFILE
+            else "VERIFIED"
+            if profile == XATTR_PROFILE
+            else "NOT_REQUESTED",
+            "attributes": xattrs_count,
+            "excluded_other_attributes": excluded_xattrs,
+        },
+        "parity": sidecar_status(root, r, progress),
     }
 
 
-def run(root, output=None, packages=None, progress=None, permissions=False):
+def run(root, output=None, packages=None, progress=None, permissions=False, discard_xattrs=False):
     root, index, refs = inspect(root, packages, progress)
     output = no_links(Path(output), missing=True) if output is not None else None
     if output:
@@ -771,7 +1031,16 @@ def run(root, output=None, packages=None, progress=None, permissions=False):
                 partial.mkdir(mode=0o700)
             results = []
             for reference in refs:
-                results.append(verify_package(root, reference, progress, partial, permissions))
+                results.append(
+                    verify_package(
+                        root,
+                        reference,
+                        progress,
+                        partial,
+                        permissions,
+                        discard_xattrs=discard_xattrs,
+                    )
+                )
             if partial:
                 for path, mtime, mode, explicit in db.execute(
                     "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC"
@@ -822,6 +1091,16 @@ def run(root, output=None, packages=None, progress=None, permissions=False):
                 "recovery_kit": "KIT_VERIFIED",
                 "catalogue_sha256": file_hash(root / "ARCHIVE.json"),
                 "results": results,
+                "metadata_loss": bool(
+                    output
+                    and discard_xattrs
+                    and any(item["preservation"] == XATTR_PROFILE for item in results)
+                ),
+                "parity_state": "DEGRADED"
+                if any(item["parity"]["state"] == "DEGRADED" for item in results)
+                else "VERIFIED"
+                if any(item["parity"]["state"] == "VERIFIED" for item in results)
+                else "NOT_PRESENT",
                 "authenticity": "Checksums relative to the supplied catalogue; no signature or external trust anchor",
             }
         except BaseException:
@@ -841,6 +1120,11 @@ def main():
     )
     parser.add_argument("--package", action="append", help="Optional package ID; can be repeated")
     parser.add_argument(
+        "--discard-xattrs",
+        action="store_true",
+        help="Explicitly restore file bytes while discarding recorded user xattrs; reported as metadata loss",
+    )
+    parser.add_argument(
         "--permissions",
         action="store_true",
         help="Restore ordinary mode bits where supported; never ownership, ACLs or set-id bits",
@@ -849,7 +1133,14 @@ def main():
     try:
         print(
             json.dumps(
-                run(args.archive_set, args.to, args.package, permissions=args.permissions), indent=2
+                run(
+                    args.archive_set,
+                    args.to,
+                    args.package,
+                    permissions=args.permissions,
+                    discard_xattrs=args.discard_xattrs,
+                ),
+                indent=2,
             )
         )
     except (OSError, ValueError, RecoveryError, tarfile.TarError) as exc:

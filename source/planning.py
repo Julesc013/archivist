@@ -845,15 +845,30 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
                 "Measured artifact does not match the saved package",
             )
             receipt_path = recovery.located(root, ref["receipt"])
+            sidecar_sizes = []
+            for item in recovery.package_objects(receipt):
+                if item["role"].startswith("par2-"):
+                    progress.check()
+                    actual = recovery.located(root, item["path"]).stat().st_size
+                    require(
+                        actual == item["bytes"],
+                        "ALLOCATION_SIDECAR",
+                        "Recovery sidecar length differs from its receipt",
+                    )
+                    sidecar_sizes.append(actual)
             receipts[package["id"]] = capacity.package_footprint(
-                artifact.stat().st_size, manifest.stat().st_size, receipt_path.stat().st_size
+                artifact.stat().st_size,
+                manifest.stat().st_size,
+                receipt_path.stat().st_size,
+                sidecar_bytes=sum(sidecar_sizes),
+                largest_sidecar_bytes=max(sidecar_sizes, default=0),
             )
         measurement = {
             "basis": "measured" if len(receipts) == len(packages) else "mixed",
             "bundle": str(root),
             "measured_packages": len(receipts),
             "estimated_packages": len(packages) - len(receipts),
-            "validation": "Sealed kit and recorded object lengths; payload hashes are rechecked during copy",
+            "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",
             "recovery_kit": capacity.recovery_kit_footprint(root),
         }
     for package in packages:
@@ -861,12 +876,20 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
         package["footprint"] = footprint
         package["allocation_bytes"] = footprint["package_bytes"]
         package["largest_file_bytes"] = max(
-            footprint[key] for key in ("artifact_bytes", "manifest_bytes", "receipt_bytes")
+            footprint[key]
+            for key in (
+                "artifact_bytes",
+                "manifest_bytes",
+                "receipt_bytes",
+                "largest_sidecar_bytes",
+            )
         )
     return packages, measurement
 
 
 def allocate_plan(store, plan_id, media, *, bundle=None, progress=None):
+    from .analytics import estimates
+
     progress = progress or Progress()
     packages, measurement = allocation_packages(store, plan_id, bundle, progress)
     kit = measurement.get("recovery_kit", {})
@@ -897,5 +920,8 @@ def allocate_plan(store, plan_id, media, *, bundle=None, progress=None):
     result["basis"] += (
         " Each medium's packages list is a concrete copy selection with its required directory metadata."
         " Repeated physical metadata copies are included in used bytes and the replication report."
+    )
+    result["compression_forecast"] = estimates(
+        store, plan_id, limit=min(1000, max(1, len(packages))), progress=progress
     )
     return result

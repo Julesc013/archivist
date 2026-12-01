@@ -1,7 +1,8 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. [ROADMAP.md](ROADMAP.md) groups future
-work into small compatible releases. Historical `docs/BACKLOG.md` points here.
+This is the canonical current backlog. The 2026-12-02 delivery decision consolidates
+the previously planned 2.1 through 2.6 capabilities into **2.1.0**.
+[ROADMAP.md](ROADMAP.md) describes that scope. Historical `docs/BACKLOG.md` points here.
 The [validation record](docs/validation/README.md) is authoritative for actual
 runs, versions and environments; this file does not duplicate changing test counts.
 
@@ -61,20 +62,20 @@ The current validation record records rerun outcomes. Physical LTFS qualificatio
 is excluded from the 2.0 production-support claim rather than marked complete.
 A workflow file, skipped test or future test plan is not evidence of a successful run.
 
-## Open work for frequent minor releases
+## Consolidated 2.1 work and continuing qualification
 
 | ID | Priority | Target | Concrete next acceptance condition |
 |---|---|---|---|
 | AP-039 | P1 | 2.1 | Export a bounded review of plan revision, media selections and recovery commands without reading payloads |
 | AP-040 | P1 | 2.1 | Improve recovery search/filter review while preserving explicit whole-package extraction and missing-dependency diagnostics |
-| AP-033 | P1 | 2.1 onward | Introduce checked type contracts at one critical module boundary at a time, with no fictional strict-typing claim |
-| AP-028 | P2 | 2.2 | Calibrate future estimates from measured build ratios; report sample basis, codec and uncertainty, with conservative fallback |
-| AP-041 | P2 | 2.2 | Report content duplicates without altering membership, deleting data or creating cross-package restore dependencies |
-| AP-042 | P1 | 2.3 | Record offline/remount verification as a separate event bound to replica and media identity |
-| AP-043 | P2 | 2.3 | Read-only drive/media health adapters report unsupported tools and preserve their raw evidence |
-| AP-044 | P2 | 2.4 | Qualify one explicit snapshot adapter with creation/cleanup ownership and source-consistency semantics |
-| AP-045 | P2 | 2.5 | Define and independently restore one extended metadata profile, including explicit loss/error reporting |
-| AP-046 | P2 | 2.6 | Optional parity sidecars have measured capacity cost, independent repair instructions and corrupt-fixture recovery tests |
+| AP-033 | P1 | 2.1 | Introduce checked type contracts at one critical module boundary at a time, with no fictional strict-typing claim |
+| AP-028 | P2 | 2.1 | Calibrate future estimates from measured build ratios; report sample basis, codec and uncertainty, with conservative fallback |
+| AP-041 | P2 | 2.1 | Report content duplicates without altering membership, deleting data or creating cross-package restore dependencies |
+| AP-042 | P1 | 2.1 | Record offline/remount verification as a separate event bound to replica and media identity |
+| AP-043 | P2 | 2.1 | Read-only drive/media health adapters report unsupported tools and preserve their raw evidence |
+| AP-044 | P2 | 2.1 | Qualify one explicit snapshot adapter with creation/cleanup ownership and source-consistency semantics |
+| AP-045 | P2 | 2.1 | Define and independently restore one extended metadata profile, including explicit loss/error reporting |
+| AP-046 | P2 | 2.1 | Optional parity sidecars have measured capacity cost, independent repair instructions and corrupt-fixture recovery tests |
 | AP-030 | P2 | Each extension | Snapshot/metadata/parity format and failure contracts reviewed before implementation |
 | AP-047 | P2 | Separate design | Raw tape, spanning and robotics get hardware state models and interruption/restore evidence before support claims |
 | AP-048 | P2 | Separate design | Encryption gets an external format, key custody and tested independent recovery before release |

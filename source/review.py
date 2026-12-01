@@ -1,0 +1,375 @@
+"""Portable, bounded plan review from the shared planning and catalogue models."""
+
+from __future__ import annotations
+
+from html import escape
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from . import analytics, capacity, planning, recovery
+from .progress import Progress
+from .store import Store
+from .util import (
+    Problem,
+    canonical,
+    digest,
+    disjoint,
+    fsync_dir,
+    hash_file,
+    no_links,
+    now,
+    require,
+    uid,
+)
+
+
+def _commands(bundle: str | None, packages: list[str], *, complete: bool) -> dict[str, Any]:
+    root = str(Path(bundle).absolute()) if bundle else "ARCHIVE_SET"
+    helper = str(Path(root) / "RESTORE.py")
+    # A bounded export must never quietly turn a truncated list into an exact
+    # executable selection. argv is portable data, not shell-interpolated code.
+    if not complete or not packages:
+        return {
+            "available": False,
+            "reason": "Review the complete nonempty selection before generating commands",
+        }
+    verify = ["python", helper, root]
+    for ident in packages:
+        verify.extend(["--package", ident])
+    return {
+        "available": True,
+        "verify_argv": verify,
+        "restore_argv": [*verify, "--to", "NEW_RESTORE_DIRECTORY"],
+        "placeholders": ["NEW_RESTORE_DIRECTORY"] + ([] if bundle else ["ARCHIVE_SET"]),
+        "instruction": "Replace placeholders and use the installed Python executable; arguments are not a shell command",
+    }
+
+
+def plan_review(
+    store: Store,
+    plan_id: str,
+    *,
+    media: list[dict] | None = None,
+    bundle: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    preservation: str = "logical-files-v1",
+    progress: Progress | None = None,
+) -> dict[str, Any]:
+    """Review a page of decisions and placements without source/payload reads.
+
+    Every truncated collection states its total and omitted count. An export is
+    review evidence, never an execution approval or proof of current disk fit.
+    """
+    page, p = analytics.Page(limit, offset), progress or Progress()
+    plan = store.need("plans", plan_id)
+    require(
+        media is None or (isinstance(media, list) and 1 <= len(media) <= 64),
+        "REVIEW_MEDIA",
+        "Review 1 to 64 media at a time",
+    )
+    estimates = analytics.estimates(
+        store, plan_id, limit=limit, offset=offset, preservation=preservation, progress=p
+    )
+    by_id = {row["package_id"]: row for row in estimates["rows"]}
+    packages = store.rows(
+        "SELECT * FROM packages WHERE plan_id=? ORDER BY id LIMIT ? OFFSET ?",
+        (plan_id, page.limit, page.offset),
+    )
+    for package in packages:
+        p.check()
+        package["estimate"] = by_id[package["id"]]
+    source_count = store.db.execute(
+        "SELECT COUNT(*) FROM plan_sources WHERE plan_id=?", (plan_id,)
+    ).fetchone()[0]
+    sources = store.rows(
+        "SELECT ps.snapshot_id,ps.namespace,s.id AS source_id,s.label,s.root,sn.backend,sn.state,sn.provenance "
+        "FROM plan_sources ps JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources s ON s.id=sn.source_id "
+        "WHERE ps.plan_id=? ORDER BY ps.snapshot_id LIMIT ? OFFSET ?",
+        (plan_id, page.limit, page.offset),
+    )
+    for source in sources:
+        source["provenance"] = json.loads(source["provenance"])
+    placements = []
+    allocation_summary = None
+    if media is not None:
+        allocation = planning.allocate_plan(store, plan_id, media, bundle=bundle, progress=p)
+        for medium in allocation["media"]:
+            ids = medium["packages"]
+            shown = ids[page.offset : page.offset + page.limit]
+            item = {
+                key: medium[key]
+                for key in (
+                    "id",
+                    "capacity",
+                    "reserve",
+                    "occupied",
+                    "usable",
+                    "used",
+                    "max_file",
+                    "package_bytes",
+                    "recovery_kit_bytes",
+                    "set_allowance_bytes",
+                    "metadata_completeness",
+                )
+                if key in medium
+            }
+            item.update(
+                {
+                    "packages": shown,
+                    "package_count": len(ids),
+                    "packages_omitted": len(ids) - len(shown),
+                    "selection_complete": len(ids) == len(shown),
+                    "recovery_commands": _commands(bundle, shown, complete=len(ids) == len(shown)),
+                }
+            )
+            placements.append(item)
+        unallocated = allocation["unallocated"]
+        allocation_summary = {
+            "measurement": allocation["measurement"],
+            "unallocated": unallocated[page.offset : page.offset + page.limit],
+            "unallocated_count": len(unallocated),
+            "metadata_dependencies_complete": allocation["metadata_dependencies_complete"],
+            "basis": allocation["basis"],
+        }
+    # Directory-only package IDs are queryable even on a page with payloads;
+    # bound their export and suppress commands when closure cannot be shown.
+    metadata = store.rows(
+        "SELECT id,snapshot_id FROM packages WHERE plan_id=? AND kind='directories' ORDER BY id LIMIT 1001",
+        (plan_id,),
+    )
+    metadata_complete = len(metadata) <= 1000
+    visible = {package["id"] for package in packages}
+    source_ids = {package["snapshot_id"] for package in packages}
+    required = {row["id"] for row in metadata[:1000] if row["snapshot_id"] in source_ids}
+    selected = sorted(visible | required)
+    selection_complete = metadata_complete and len(selected) <= 1000
+    result = {
+        "format": "ArchivistPlanReview/1",
+        "created": now(),
+        "plan": {
+            **{
+                key: plan[key]
+                for key in ("id", "label", "created", "fingerprint", "parent_plan", "state")
+            },
+            **{key: json.loads(plan[key]) for key in ("counts", "policy", "provenance")},
+        },
+        "packages": packages,
+        "total": estimates["total"],
+        "limit": page.limit,
+        "offset": page.offset,
+        "packages_omitted": estimates["total"] - len(packages),
+        "sources": sources,
+        "source_count": source_count,
+        "sources_omitted": source_count - len(sources),
+        "media": placements,
+        "allocation": allocation_summary,
+        "page_selection": {
+            "packages": selected[:1000],
+            "complete": selection_complete,
+            "includes_metadata_dependencies": selection_complete,
+            "scope": "Packages on this review page plus their directory metadata; other plan pages are excluded",
+        },
+        "recovery_commands": _commands(bundle, selected[:1000], complete=selection_complete),
+        "estimation": {
+            key: estimates[key]
+            for key in (
+                "history_samples",
+                "history_truncated",
+                "sample_match",
+                "uncertainty",
+                "allocation_policy",
+            )
+        },
+        "staging": capacity.staging_requirement(packages),
+        "staging_scope": "Shown package rows only, excluding additional dependency packages; completed builds retain all selected packages",
+        "payload_verified": False,
+        "source_currently_verified": False,
+        "execution_approved": False,
+        "basis": "Recorded plan decisions and sealed metadata when available. Run current preflight before execution.",
+    }
+    result["review_sha256"] = digest(result)
+    return result
+
+
+def render_html(report: dict[str, Any]) -> str:
+    """One offline HTML document; all user-controlled data is escaped."""
+    require(
+        report.get("format") == "ArchivistPlanReview/1", "REVIEW_FORMAT", "Expected a plan review"
+    )
+    plan = report["plan"]
+
+    def cell(value):
+        return "<td>" + escape(str(value)) + "</td>"
+
+    package_rows = []
+    for package in report["packages"]:
+        estimate = package["estimate"]
+        package_rows.append(
+            "<tr>"
+            + "".join(
+                cell(value)
+                for value in (
+                    package["id"],
+                    package["anchor"] or "/",
+                    package["reason"],
+                    package["codec"],
+                    package["logical_bytes"],
+                    estimate["forecast_encoded_bytes"],
+                    estimate["basis"],
+                )
+            )
+            + "</tr>"
+        )
+    media_rows = [
+        "<tr>"
+        + "".join(
+            cell(value)
+            for value in (
+                medium["id"],
+                medium["used"],
+                medium["usable"],
+                medium["package_count"],
+                ", ".join(medium["packages"]),
+                medium["packages_omitted"],
+            )
+        )
+        + "</tr>"
+        for medium in report["media"]
+    ]
+    commands = escape(json.dumps(report["recovery_commands"], ensure_ascii=False, indent=2))
+    return (
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'\">"
+        "<title>Archivist plan review</title><style>body{font:16px sans-serif;margin:2em;max-width:90em;line-height:1.5}"
+        "table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;padding:.4em;text-align:left;overflow-wrap:anywhere}"
+        "pre{white-space:pre-wrap;overflow-wrap:anywhere}.scroll{overflow:auto}</style>"
+        "<h1>Archivist plan review</h1><p>"
+        + escape(plan["label"])
+        + "</p><p>Plan: "
+        + escape(plan["id"])
+        + "<br>Fingerprint: "
+        + escape(plan["fingerprint"])
+        + "<br>Created: "
+        + escape(report["created"])
+        + "</p>"
+        + "<p><strong>Review only.</strong> Sources and payloads have not been read or verified. "
+        "Use current preflight before a build, copy or restore.</p><p>Package page: "
+        + str(report["offset"])
+        + " onward; "
+        + str(len(report["packages"]))
+        + " shown of "
+        + str(report["total"])
+        + ". Omitted: "
+        + str(report["packages_omitted"])
+        + ".</p>"
+        '<div class="scroll"><table><thead><tr><th>Package</th><th>Folder</th><th>Reason</th><th>Codec</th>'
+        "<th>Logical bytes</th><th>Forecast bytes</th><th>Basis</th></tr></thead><tbody>"
+        + "".join(package_rows)
+        + '</tbody></table></div><h2>Media selections</h2><div class="scroll"><table><thead><tr><th>Medium</th>'
+        "<th>Used bytes</th><th>Usable bytes</th><th>Packages</th><th>Shown selection</th><th>Omitted</th></tr></thead><tbody>"
+        + "".join(media_rows)
+        + "</tbody></table></div><h2>Recovery command arguments</h2><pre>"
+        + commands
+        + "</pre><p>"
+        + escape(report["estimation"]["uncertainty"])
+        + "</p><p>Review digest: "
+        + escape(report["review_sha256"])
+        + "</p></html>\n"
+    )
+
+
+def export_review(
+    store: Store,
+    plan_id: str,
+    output: str,
+    *,
+    media: list[dict] | None = None,
+    bundle: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    preservation: str = "logical-files-v1",
+    progress: Progress | None = None,
+    format: str = "json",
+) -> dict[str, Any]:
+    """Publish a new review file outside source trees and the evidence workspace."""
+    require(format in ("json", "html"), "REVIEW_FORMAT", "Choose json or html")
+    p = progress or Progress()
+    target = no_links(Path(output), missing_ok=True)
+    require(
+        not target.exists() and target.parent.is_dir(),
+        "REVIEW_OUTPUT",
+        "Choose a new file under an existing directory",
+    )
+    require(
+        disjoint(target, store.root),
+        "REVIEW_OVERLAP",
+        "Review output must be outside the workspace",
+    )
+    for source in store.db.execute("SELECT root FROM sources"):
+        p.check()
+        require(
+            disjoint(target, Path(source["root"])),
+            "REVIEW_OVERLAP",
+            "Review output must be outside all recorded source roots",
+        )
+    if bundle is not None:
+        require(
+            disjoint(target, no_links(Path(bundle))),
+            "REVIEW_OVERLAP",
+            "Review output must be outside the archive set",
+        )
+    report = plan_review(
+        store,
+        plan_id,
+        media=media,
+        bundle=bundle,
+        limit=limit,
+        offset=offset,
+        preservation=preservation,
+        progress=p,
+    )
+    content = (
+        (canonical(report) + b"\n") if format == "json" else render_html(report).encode("utf-8")
+    )
+    require(
+        len(content) <= 64 * 1024 * 1024,
+        "REVIEW_SIZE",
+        "Review exceeds 64 MiB; reduce the page size",
+    )
+    partial = target.with_name(target.name + ".partial-" + uid("review"))
+    try:
+        p.check()
+        with partial.open("xb") as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        p.check()
+        recovery.publish_new(partial, target)
+        fsync_dir(target.parent)
+    except Problem as exc:
+        if partial.exists():
+            exc.detail["partial"] = str(partial)
+        raise
+    except Exception as exc:
+        raise Problem(
+            "REVIEW_PUBLICATION",
+            "Could not publish review; completed output was not replaced",
+            partial=str(partial),
+            cause=str(exc),
+        ) from exc
+    return {
+        "path": str(target),
+        "format": format,
+        "bytes": len(content),
+        "sha256": hash_file(target),
+        "review_sha256": report["review_sha256"],
+        "plan_id": plan_id,
+        "offset": offset,
+        "limit": limit,
+        "packages_omitted": report["packages_omitted"],
+        "payload_verified": False,
+        "execution_approved": False,
+    }

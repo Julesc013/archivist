@@ -1,0 +1,62 @@
+{
+  "format": "ArchivistQualificationTools/1",
+  "retrieved_date": "2026-12-02",
+  "notes": "Optional qualification downloads, never application startup dependencies. Hashes pin observed upstream artifacts; they are not maintainer signatures. No binary is redistributed in the source.",
+  "tools": {
+    "par2": {
+      "version": "2.0.0",
+      "upstream": "https://github.com/Parchive/par2cmdline/releases/tag/v2.0.0",
+      "variants": {
+        "linux-amd64": {
+          "url": "https://github.com/Parchive/par2cmdline/releases/download/v2.0.0/par2cmdline-2.0.0-linux-amd64.zip",
+          "sha256": "222eebb71d17a9dcf3c9611ff716bb64a407a75e38c967ed2525a6822dc6e847",
+          "member": "par2",
+          "max_download_bytes": 4194304
+        },
+        "macos-amd64": {
+          "url": "https://github.com/Parchive/par2cmdline/releases/download/v2.0.0/par2cmdline-2.0.0-macos-amd64.zip",
+          "sha256": "6a34696d185071c6ad5a07b5ca24f9665ab936c95b64d92796ac0d4b0b0b1b5b",
+          "member": "par2",
+          "max_download_bytes": 4194304
+        },
+        "macos-arm64": {
+          "url": "https://github.com/Parchive/par2cmdline/releases/download/v2.0.0/par2cmdline-2.0.0-macos-arm64.zip",
+          "sha256": "7378f28bcc816416433002813fd3a9e83449cde42e5d9bf9873de0ca77c03906",
+          "member": "par2",
+          "max_download_bytes": 4194304
+        },
+        "win-x64": {
+          "url": "https://github.com/Parchive/par2cmdline/releases/download/v2.0.0/par2cmdline-2.0.0-win-x64.zip",
+          "sha256": "0c366b0e3348ad48b93562361c53966b6717b7d9655e35849e9c506f1eaa9ae4",
+          "member": "par2.exe",
+          "max_download_bytes": 4194304
+        }
+      }
+    },
+    "everything": {
+      "version": "1.5.0.1424b",
+      "upstream": "https://www.voidtools.com/Everything-1.5.0.1424b.sha256",
+      "variants": {
+        "win-x64": {
+          "url": "https://www.voidtools.com/Everything-1.5.0.1424b.x64.zip",
+          "sha256": "f8e5d907305fc1aff288ad4d722548f36a1ef8c3389933b1fbc935dba7083084",
+          "member": "Everything.exe",
+          "max_download_bytes": 16777216
+        }
+      }
+    },
+    "es": {
+      "version": "1.1.1.40",
+      "upstream": "https://www.voidtools.com/support/everything/command_line_interface/",
+      "digest_basis": "Observed HTTPS download; publisher checksum not independently supplied",
+      "variants": {
+        "win-x64": {
+          "url": "https://www.voidtools.com/ES-1.1.1.40.x64.zip",
+          "sha256": "a4e0f429c03f7b768cf777ad25a55c10c1b82ff06d5cae4ac52925b7b19b16ec",
+          "member": "es.exe",
+          "max_download_bytes": 2097152
+        }
+      }
+    }
+  }
+}

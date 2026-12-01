@@ -10,7 +10,21 @@ import subprocess
 import sys
 from pathlib import Path
 from . import __version__
-from . import artifacts, catalogue, destinations, evidence, inventory, planning, recovery, sampling
+from . import (
+    analytics,
+    artifacts,
+    catalogue,
+    destinations,
+    evidence,
+    health,
+    inventory,
+    planning,
+    recovery,
+    replicas,
+    review as reviews,
+    sampling,
+    snapshots,
+)
 from .compat import require_runtime, runtime_capabilities
 from .progress import Progress
 from .store import Store, default_workspace
@@ -43,6 +57,14 @@ READ_ACTIONS = frozenset(
         "destinations",
         "builds",
         "replicas",
+        "replica_history",
+        "plan_review",
+        "estimates",
+        "duplicates",
+        "filesystem_snapshots",
+        "preflight_snapshot_create",
+        "preflight_snapshot_remove",
+        "preflight_replica_verify",
         "recovery_find",
         "history",
         "doctor",
@@ -65,6 +87,12 @@ WRITE_ACTIONS = frozenset(
         "build",
         "copy",
         "verify",
+        "replica_verify",
+        "export_review",
+        "calibrate",
+        "drive_health",
+        "snapshot_create",
+        "snapshot_remove",
         "restore",
         "export",
         "import",
@@ -425,8 +453,28 @@ class Application:
                 limit=limit,
                 offset=offset,
                 mode=a.get("mode", "substring"),
+                kind=a.get("kind"),
+                min_bytes=a.get("min_bytes"),
+                max_bytes=a.get("max_bytes"),
+                package_ids=a.get("package_ids"),
                 progress=p,
             )
+        if action == "plan_review":
+            return reviews.plan_review(s, progress=p, **a)
+        if action == "estimates":
+            return analytics.estimates(s, progress=p, **a)
+        if action == "duplicates":
+            return analytics.duplicates(s, progress=p, **a)
+        if action == "filesystem_snapshots":
+            return snapshots.list_snapshots(s, limit=limit, offset=offset)
+        if action == "preflight_snapshot_create":
+            return snapshots.preflight_create(s, progress=p, **a)
+        if action == "preflight_snapshot_remove":
+            return snapshots.preflight_remove(s, progress=p, **a)
+        if action == "replica_history":
+            return replicas.history(s, a["replica_id"], limit=limit, offset=offset)
+        if action == "preflight_replica_verify":
+            return replicas.preflight(s, progress=p, **a)
         if action == "history":
             return [
                 decoded_record(r, ["arguments", "result", "error"])
@@ -453,12 +501,32 @@ class Application:
 
     def _write(self, s, action, a, p):
         if action == "scan":
-            root = a["root"]
+            frozen = None
+            if a.get("filesystem_snapshot_id"):
+                frozen = snapshots.inspect(s, a["filesystem_snapshot_id"], p)
+                require(
+                    not a.get("root") or no_links(Path(a["root"])) == Path(frozen["path"]),
+                    "SNAPSHOT_ROOT",
+                    "Source must be the owned read-only snapshot path",
+                )
+                root = frozen["path"]
+            else:
+                root = a.get("root")
+            require(
+                isinstance(root, str) and root,
+                "SOURCE_REQUIRED",
+                "Choose a source directory or filesystem snapshot",
+            )
             backend = a.get("backend") or ("everything" if os.name == "nt" else "filesystem")
             require(
                 backend in ("everything", "filesystem", "auto"),
                 "BACKEND",
                 "Unknown acquisition backend",
+            )
+            require(
+                frozen is None or backend == "filesystem",
+                "SNAPSHOT_BACKEND",
+                "Owned snapshot acquisition uses the filesystem backend",
             )
             require(
                 not within(Path(root).resolve(), s.root.resolve()),
@@ -506,7 +574,7 @@ class Application:
                     s.commit()
                     result["fallback_reason"] = str(exc)
                     return result
-            return inventory.scan_filesystem(
+            result = inventory.scan_filesystem(
                 s,
                 root,
                 label,
@@ -515,6 +583,41 @@ class Application:
                 source_id=source_id,
                 cross_mounts=bool(a.get("cross_mounts")),
             )
+            if frozen is not None:
+                try:
+                    require(
+                        snapshots.inspect(s, frozen["id"], p) == frozen,
+                        "SNAPSHOT_CHANGED",
+                        "Snapshot identity changed during acquisition",
+                    )
+                except BaseException:
+                    s.db.execute(
+                        "UPDATE snapshots SET state='FAILED' WHERE id=?", (result["snapshot_id"],)
+                    )
+                    s.commit()
+                    raise
+                observation = s.need("snapshots", result["snapshot_id"])
+                provenance = json.loads(observation["provenance"])
+                provenance["filesystem_snapshot"] = {
+                    key: frozen[key]
+                    for key in (
+                        "id",
+                        "path",
+                        "source",
+                        "source_identity",
+                        "snapshot_identity",
+                        "filesystem_uuid",
+                        "created_at",
+                        "consistency",
+                    )
+                }
+                s.db.execute(
+                    "UPDATE snapshots SET provenance=? WHERE id=?",
+                    (canonical(provenance).decode(), result["snapshot_id"]),
+                )
+                s.commit()
+                result["filesystem_snapshot"] = provenance["filesystem_snapshot"]
+            return result
         if action == "import_efu":
             return inventory.import_efu(s, a["input"], a["root"], a.get("label"), p)
         if action == "plan":
@@ -556,16 +659,40 @@ class Application:
         if action == "destination":
             return destinations.register(s, **a)
         if action == "build":
-            return artifacts.build(s, progress=p, **a)
+            result = artifacts.build(s, progress=p, **a)
+            try:
+                result["compression_measurements"] = analytics._record_verified_build(s, result, p)
+            except Exception as exc:
+                # A verified artifact remains completed if optional calibration
+                # persistence fails. The helper rolls back its own savepoint.
+                result["compression_measurements"] = {"state": "UNAVAILABLE", "reason": str(exc)}
+                p.event("WARN", "CALIBRATION_UNAVAILABLE", reason=str(exc))
+            return result
         if action == "copy":
             return destinations.copy(s, progress=p, **a)
         if action == "verify":
             return recovery.run(
                 a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
             )
+        if action == "replica_verify":
+            return replicas.verify(s, progress=p, **a)
+        if action == "export_review":
+            return reviews.export_review(s, progress=p, **a)
+        if action == "calibrate":
+            return analytics.record_build_measurements(s, a["bundle"], p)
+        if action == "drive_health":
+            return health.inspect(progress=p, **a)
+        if action == "snapshot_create":
+            return snapshots.create(s, progress=p, **a)
+        if action == "snapshot_remove":
+            return snapshots.remove(s, progress=p, **a)
         if action == "restore":
             review = self.restore_review(
-                a["bundle"], a["output"], a.get("packages"), bool(a.get("permissions"))
+                a["bundle"],
+                a["output"],
+                a.get("packages"),
+                bool(a.get("permissions")),
+                bool(a.get("discard_xattrs")),
             )
             require(
                 a.get("approval") == review["approval"],
@@ -586,6 +713,7 @@ class Application:
                 a.get("packages"),
                 artifacts.recovery_progress(p),
                 bool(a.get("permissions")),
+                discard_xattrs=bool(a.get("discard_xattrs")),
             )
         if action == "export":
             return evidence.export_workspace(s, a["output"], p)
@@ -622,8 +750,18 @@ class Application:
         raise Problem("ACTION", "Unknown write operation")
 
     @staticmethod
-    def restore_review(bundle, output, packages=None, permissions=False):
+    def restore_review(bundle, output, packages=None, permissions=False, discard_xattrs=False):
         root, index, refs = recovery.inspect(bundle, packages)
+        if index.get("preservation") == "posix-user-xattrs-v1" and not discard_xattrs:
+            require(
+                os.name == "posix"
+                and all(
+                    hasattr(os, name)
+                    for name in ("listxattr", "getxattr", "setxattr", "removexattr")
+                ),
+                "XATTR_UNSUPPORTED",
+                "This host cannot restore user xattrs; explicitly accept metadata loss to continue",
+            )
         output = no_links(Path(output), missing_ok=True)
         require(
             not output.exists() and output.parent.is_dir(),
@@ -654,6 +792,8 @@ class Application:
             "logical_bytes": total,
             "members": members,
             "permissions": bool(permissions),
+            "discard_xattrs": bool(discard_xattrs),
+            "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
         }
         value["approval"] = digest(value)

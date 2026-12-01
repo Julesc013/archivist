@@ -15,7 +15,8 @@ import threading
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from . import __version__, capacity, kit_publication
+from . import __version__, capacity, kit_publication, parity
+from . import preservation as preservation_profiles
 from . import recovery
 from .planning import Policy, finalize
 from .util import (
@@ -193,7 +194,61 @@ def validate_plan(store, plan_id, progress):
     return plan, policy, result["counts"]
 
 
-def preflight_build(store, plan_id, output, progress, packages=None, accept_exclusions=False):
+def source_consistency(store, sources, progress, *, validate=True):
+    """Bind snapshot claims to current owned, read-only snapshot evidence."""
+    fields = (
+        "id",
+        "path",
+        "source",
+        "filesystem_uuid",
+        "source_identity",
+        "snapshot_identity",
+        "created_at",
+        "consistency",
+    )
+    result = {}
+    for source in sources:
+        observation = store.need("snapshots", source["snapshot_id"])
+        record = json.loads(observation["provenance"]).get("filesystem_snapshot")
+        if record is None:
+            result[source["snapshot_id"]] = {
+                "mode": "live",
+                "consistency": "Per-file checked live reads; no cross-file snapshot guarantee",
+            }
+            continue
+        require(
+            isinstance(record, dict) and all(key in record for key in fields),
+            "SNAPSHOT_PROVENANCE",
+            "Observation has incomplete snapshot evidence; rescan from an owned snapshot",
+        )
+        stable = {key: record[key] for key in fields}
+        if validate:
+            from . import snapshots
+
+            actual = snapshots.inspect(store, record["id"], progress)
+            require(
+                stable == {key: actual.get(key) for key in fields}
+                and no_links(Path(source["root"])) == no_links(Path(record["path"])),
+                "SNAPSHOT_PROVENANCE",
+                "Snapshot no longer matches this observation or source binding",
+            )
+        result[source["snapshot_id"]] = {"mode": "filesystem-snapshot", **stable}
+    return result
+
+
+def preflight_build(
+    store,
+    plan_id,
+    output,
+    progress,
+    packages=None,
+    accept_exclusions=False,
+    *,
+    preservation=preservation_profiles.BASE,
+    parity_percent=0,
+):
+    preservation_profiles.check_profile(preservation)
+    parity.check_options(parity_percent)
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
     requested = set(packages or [])
@@ -295,6 +350,13 @@ def preflight_build(store, plan_id, output, progress, packages=None, accept_excl
             "OUTPUT_PLAN",
             "Output belongs to another plan",
         )
+        require(
+            state.get("preservation", preservation_profiles.BASE) == preservation
+            and state.get("parity_percent", 0) == parity_percent,
+            "OUTPUT_OPTIONS",
+            "Existing build has different preservation or parity options; choose a new output",
+        )
+    consistency = source_consistency(store, sources, progress)
     parent = output
     while not parent.exists():
         parent = parent.parent
@@ -305,7 +367,17 @@ def preflight_build(store, plan_id, output, progress, packages=None, accept_excl
         old = kit_view["index"]
         existing = {r["package_id"] for r in old.get("packages", [])}
         remaining = [package for package in selected if package["id"] not in existing]
-    staging = capacity.staging_requirement(remaining)
+    metadata_review = (
+        preservation_profiles.estimate(store, plan_id, remaining, sources, progress)
+        if preservation == preservation_profiles.XATTRS
+        else None
+    )
+    staging = capacity.staging_requirement(
+        remaining,
+        parity_percent,
+        preservation,
+        metadata_review["package_bytes"] if metadata_review else None,
+    )
     need = staging["required_bytes"]
     free = shutil.disk_usage(parent).free
     require(
@@ -332,12 +404,16 @@ def preflight_build(store, plan_id, output, progress, packages=None, accept_excl
         "free_bytes": free,
         "excluded_observations": exclusions,
         "accept_exclusions": bool(accept_exclusions),
+        "preservation": preservation,
+        "parity_percent": parity_percent,
+        "extended_metadata_review": metadata_review,
+        "consistency_evidence": consistency,
         "kit_publication": {key: value for key, value in kit_view.items() if key != "index"},
         "source_roots": [
             {"id": s["id"], "root": s["root"], "identity": json.loads(s["identity"])}
             for s in sources
         ],
-        "contract": "logical-files-v1; no ACLs, ADS, EFS, link topology or sparse allocation; per-file consistency checks, not a snapshot",
+        "contract": preservation_profiles.description(preservation),
     }
     # Free-space fluctuations are not approval identity; all capacities are checked again.
     binding = {
@@ -361,7 +437,11 @@ def build_package(
     maximum,
     progress,
     rebound=False,
+    preservation=preservation_profiles.BASE,
+    parity_percent=0,
 ):
+    preservation_profiles.check_profile(preservation)
+    parity.check_options(parity_percent)
     temp = folder.with_name("." + folder.name + ".partial-" + uuid.uuid4().hex[:8])
     temp.mkdir(parents=True, mode=0o700)
     artifact = temp / ("payload" + EXTENSIONS[package["codec"]])
@@ -428,14 +508,37 @@ def build_package(
                     if node["kind"] == "directory":
                         t.type = tarfile.DIRTYPE
                         t.size = 0
-                        tar.addfile(t)
+                        if preservation == preservation_profiles.XATTRS:
+                            fd = os.open(
+                                source,
+                                os.O_RDONLY
+                                | getattr(os, "O_DIRECTORY", 0)
+                                | getattr(os, "O_NOFOLLOW", 0),
+                            )
+                            try:
+                                require(
+                                    stat.S_ISDIR(os.fstat(fd).st_mode),
+                                    "DIRECTORY_CHANGED",
+                                    "Source directory changed before metadata capture",
+                                )
+                                captured = preservation_profiles.capture(fd, t, record)
+                                tar.addfile(t)
+                                preservation_profiles.unchanged(fd, captured)
+                            finally:
+                                os.close(fd)
+                        else:
+                            tar.addfile(t)
                     else:
                         t.type = tarfile.REGTYPE
                         t.size = node["size"]
                         with regular_source(root, relative) as (stream, opened):
                             source_check(opened, node, rebound)
+                            if preservation == preservation_profiles.XATTRS:
+                                captured = preservation_profiles.capture(stream.fileno(), t, record)
                             reader = HashReader(stream, progress, relative)
                             tar.addfile(t, reader)
+                            if preservation == preservation_profiles.XATTRS:
+                                preservation_profiles.unchanged(stream.fileno(), captured)
                             after = os.fstat(stream.fileno())
                             require(
                                 (
@@ -472,7 +575,14 @@ def build_package(
                                 )
                             record["sha256"] = sha
                             logical_bytes += reader.done
-                    rows.write(canonical(record) + b"\n")
+                    encoded_record = canonical(record) + b"\n"
+                    require(
+                        len(encoded_record) <= recovery.MAX_LINE,
+                        "MANIFEST_LIMIT",
+                        "Member metadata exceeds the independent reader's record limit",
+                        path=relative,
+                    )
+                    rows.write(encoded_record)
                     member_count += 1
                     # tarfile's writer also retains TarInfo entries unless cleared.
                     tar.members.clear()
@@ -490,8 +600,16 @@ def build_package(
     )
     progress.phase("Hash package", actual, "bytes")
     artifact_hash = hash_file(artifact, progress)
+    sidecars = (
+        parity.create(temp, artifact, manifest, relative_folder, parity_percent, progress)
+        if parity_percent
+        else []
+    )
+    features = (
+        [preservation_profiles.XATTRS] if preservation == preservation_profiles.XATTRS else []
+    ) + (["par2-sidecars-v1"] if parity_percent else [])
     receipt = {
-        "format": "AP20Package/1",
+        "format": "AP20Package/2" if features else "AP20Package/1",
         "package_id": package["id"],
         "logical_package_id": package["logical_id"],
         "plan_id": plan_id,
@@ -507,12 +625,16 @@ def build_package(
         "tar_bytes": tar_bytes,
         "logical_bytes": logical_bytes,
         "member_count": member_count,
-        "preservation": "logical-files-v1",
+        "preservation": preservation,
         "created": now(),
         "verification": "DECODE_PENDING",
     }
+    if features:
+        receipt.update(required_features=features, parity_percent=parity_percent, sidecars=sidecars)
     # Verify while still staged. Temporarily map receipt paths to this owned directory.
     local = {**receipt, "artifact": artifact.name, "manifest": manifest.name}
+    if features:
+        local["sidecars"] = [{**item, "path": item["path"].rsplit("/", 1)[-1]} for item in sidecars]
     atomic_json(temp / "receipt.json", local)
     ref = {
         "package_id": package["id"],
@@ -520,6 +642,7 @@ def build_package(
         "receipt_sha256": hash_file(temp / "receipt.json"),
     }
     recovery.verify_package(temp, ref, progress=recovery_progress(progress))
+    recovery.sidecar_status(temp, local, progress=recovery_progress(progress), required=True)
     receipt["verification"] = "DECODE_VERIFIED"
     atomic_json(temp / "receipt.json", receipt)
     fsync_dir(temp)
@@ -540,8 +663,28 @@ def recovery_progress(progress):
     return progress.recovery_callback()
 
 
-def build(store, plan_id, output, progress, approval, packages=None, accept_exclusions=False):
-    review = preflight_build(store, plan_id, output, progress, packages, accept_exclusions)
+def build(
+    store,
+    plan_id,
+    output,
+    progress,
+    approval,
+    packages=None,
+    accept_exclusions=False,
+    *,
+    preservation=preservation_profiles.BASE,
+    parity_percent=0,
+):
+    review = preflight_build(
+        store,
+        plan_id,
+        output,
+        progress,
+        packages,
+        accept_exclusions,
+        preservation=preservation,
+        parity_percent=parity_percent,
+    )
     require(
         approval == review["approval"],
         "APPROVAL",
@@ -552,7 +695,16 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
     if review["kit_publication"]["pending"]:
         recovered = kit_publication.recover(output, recovery_progress(progress))
         progress.event("INFO", "RECOVERED_KIT_PUBLICATION", **recovered)
-        review = preflight_build(store, plan_id, output, progress, packages, accept_exclusions)
+        review = preflight_build(
+            store,
+            plan_id,
+            output,
+            progress,
+            packages,
+            accept_exclusions,
+            preservation=preservation,
+            parity_percent=parity_percent,
+        )
         require(
             approval == review["approval"],
             "APPROVAL",
@@ -573,6 +725,8 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
             "plan_fingerprint": plan["fingerprint"],
             "created": now(),
             "state": "RUNNING",
+            "preservation": preservation,
+            "parity_percent": parity_percent,
         }
         atomic_json(marker, state)
     build_id = state["id"]
@@ -605,6 +759,7 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
             progress.set_package(pid, position, len(review["packages"]))
             p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
             src = sources[p["snapshot_id"]]
+            source_consistency(store, [src], progress)
             rel = "packages/" + src["namespace"]
             outer = p["anchor"].split("/")[: policy.outer_depth] if p["anchor"] else []
             if outer:
@@ -629,7 +784,14 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
                     "RESUME_MISMATCH",
                     "Existing package does not match the plan",
                 )
+                require(
+                    r.get("preservation", preservation_profiles.BASE) == preservation
+                    and r.get("parity_percent", 0) == parity_percent,
+                    "RESUME_OPTIONS",
+                    "Existing package has different preservation or parity options",
+                )
                 recovery.verify_package(output, ref, recovery_progress(progress))
+                recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
                 refs[pid] = {
                     **ref,
                     "artifact_sha256": r["artifact_sha256"],
@@ -649,10 +811,21 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
                     policy.maximum,
                     progress,
                     json.loads(src["identity"]).get("rebound", False),
+                    preservation,
+                    parity_percent,
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
+            source_consistency(store, [src], progress)
             publish_bundle(
-                output, store, plan, sources, list(refs.values()), build_id, progress=progress
+                output,
+                store,
+                plan,
+                sources,
+                list(refs.values()),
+                build_id,
+                progress=progress,
+                preservation=preservation,
+                parity_percent=parity_percent,
             )
             progress.set_overall(position, len(review["packages"]), "built and verified packages")
         recovery.validate_kit(output, progress=recovery_progress(progress))
@@ -696,14 +869,29 @@ def build(store, plan_id, output, progress, approval, packages=None, accept_excl
         raise
 
 
-def publish_bundle(output, store, plan, sources, refs, build_id, progress=None):
+def publish_bundle(
+    output,
+    store,
+    plan,
+    sources,
+    refs,
+    build_id,
+    progress=None,
+    *,
+    preservation=preservation_profiles.BASE,
+    parity_percent=0,
+):
     expected = json.loads(plan["counts"])["packages"]
     all_packages = store.rows(
         "SELECT id,snapshot_id,kind FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
     )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
+    consistency = source_consistency(store, sources.values(), progress, validate=False)
+    features = (
+        [preservation_profiles.XATTRS] if preservation == preservation_profiles.XATTRS else []
+    ) + (["par2-sidecars-v1"] if parity_percent else [])
     index = {
-        "format": "AP20Archive/1",
+        "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
         "collection_id": store.db.execute(
             "SELECT value FROM meta WHERE key='collection_id'"
@@ -713,9 +901,9 @@ def publish_bundle(output, store, plan, sources, refs, build_id, progress=None):
         "plan_fingerprint": plan["fingerprint"],
         "scope": "COMPLETE_PLAN" if len(refs) == expected else "PARTIAL_PLAN",
         "planned_packages": expected,
-        "preservation": "logical-files-v1",
+        "preservation": preservation,
         "human_manifest": "ARCHIVE.html",
-        "consistency": "Per-file checked live reads; not a filesystem snapshot",
+        "consistency": "See each source's recorded consistency evidence; separate source snapshots are not necessarily simultaneous",
         "directory_metadata_dependencies": dependencies,
         "directory_metadata_packages": metadata_ids,
         "sources": [
@@ -725,12 +913,15 @@ def publish_bundle(output, store, plan, sources, refs, build_id, progress=None):
                 "namespace": r["namespace"],
                 "label": r["label"],
                 "original_root": r["root"],
+                "consistency_evidence": consistency[r["snapshot_id"]],
             }
             for r in sources.values()
         ],
         "packages": sorted(refs, key=lambda r: r["package_id"]),
         "excluded_observations": json.loads(plan["counts"])["excluded_observations"],
     }
+    if features:
+        index.update(required_features=features, parity_percent=parity_percent)
     readme = (
         "ARCHIVIST — PORTABLE ARCHIVE SET\n\n"
         "1. Keep ARCHIVE.json, package receipts, manifests and payloads together.\n"
@@ -749,10 +940,37 @@ def publish_bundle(output, store, plan, sources, refs, build_id, progress=None):
         "Scope: " + index["scope"] + ". A partial plan is NOT a complete backup.\n"
         "Preserves ordinary files, paths, empty directories, modification times and\n"
         "recorded ordinary modes. Does not preserve ACL/ADS/EFS, link relationships,\n"
-        "sparse allocation or an exact filesystem image. Sources were not snapshots.\n"
+        "sparse allocation or an exact filesystem image. ARCHIVE.json records each\n"
+        "source's consistency evidence. Live sources have per-file checks only;\n"
+        "owned read-only snapshots freeze their own source, not applications or\n"
+        "separate sources at a guaranteed common instant.\n"
         "Immediate readback is not proof of offline tape readability. Finalize,\n"
         "unmount/reload and verify through a qualified LTFS implementation.\n"
     )
+    if preservation == preservation_profiles.XATTRS:
+        readme += (
+            "\nEXTENDED PROFILE: posix-user-xattrs-v1\n"
+            "Included user.* xattrs are recorded during build, preserved as raw\n"
+            "SCHILY.xattr PAX values, and restored/read back by RESTORE.py. Other\n"
+            "xattr names are listed in each member's exclusion ledger. This is\n"
+            "not ownership/ACL/security-label/ADS preservation. A filesystem\n"
+            "without xattr support fails explicitly; --discard-xattrs requests\n"
+            "bytes-only recovery and records metadata loss. GNU tar supports\n"
+            "independent extraction with --xattrs --xattrs-include='user.*'.\n"
+        )
+    if parity_percent:
+        readme += (
+            "\nOPTIONAL PAR2 RECOVERY DATA\n"
+            "Each package's recovery.par2 and recovery.vol*.par2 protect its\n"
+            "encoded payload and members.jsonl.gz. Keep a separate copy of this\n"
+            "catalogue and receipts. For damage repair, COPY the package directory\n"
+            "to writable scratch storage, keep all recovery files together, and\n"
+            "run: par2 repair recovery.par2\n"
+            "Repair may rename damaged files; never repair your only archive copy.\n"
+            "Reassemble the copied set and run RESTORE.py to compare repaired bytes\n"
+            "against the original SHA-256 receipts. Intact payloads decode without\n"
+            "PAR2 or its sidecars; missing/damaged parity is reported separately.\n"
+        )
     kit_publication.publish(
         output,
         index,

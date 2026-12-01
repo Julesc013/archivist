@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Qualify real Btrfs snapshots inside an already mounted disposable filesystem.
+
+The runner prepares its own loopback image. This script never formats or mounts
+a device and refuses non-Btrfs roots. Its only deletion targets are subvolumes
+and directories created by this invocation. JSON records actual outcomes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import hashlib
+import json
+import os
+import platform
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from archivist import __version__, snapshots
+from archivist.application import Application
+from archivist.store import Store
+from archivist.tooling import run_tool
+from archivist.util import Problem, no_links, now, require
+
+
+def qualify(mount):
+    mount = no_links(Path(mount))
+    tools = snapshots._tools()
+    filesystem = snapshots._filesystem(mount, tools)
+    require(
+        not filesystem["read_only"],
+        "QUALIFICATION_ROOT",
+        "Disposable Btrfs fixture must be writable",
+    )
+    run_root = Path(tempfile.mkdtemp(prefix="archivist-btrfs-", dir=str(mount)))
+    source = run_root / "source"
+    frozen = run_root / "frozen"
+    report = {
+        "format": "ArchivistBtrfsQualification/1",
+        "created_utc": now(),
+        "product_version": __version__,
+        "source_commit": os.environ.get("GITHUB_SHA"),
+        "python": sys.version,
+        "platform": platform.platform(),
+        "filesystem": filesystem,
+        "btrfs_version": run_tool([tools["btrfs"], "--version"]).record(),
+        "physical_tape_qualified": False,
+        "checks": [],
+        "success": False,
+    }
+
+    def passed(name, **details):
+        report["checks"].append({"name": name, "status": "PASS", **details})
+
+    def command(args):
+        result = run_tool([tools["btrfs"], *args], timeout=60, env={"LC_ALL": "C"})
+        require(
+            result.returncode == 0,
+            "QUALIFICATION_COMMAND",
+            "Native fixture operation failed",
+            evidence=result.record(),
+        )
+        return result
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="archivist-btrfs-evidence-") as temporary:
+            work = Path(temporary)
+            app = Application(work / "workspace")
+            command(["subvolume", "create", "--", str(source)])
+            original = b"the frozen version\n" * 128
+            (source / "project").mkdir()
+            (source / "empty").mkdir()
+            (source / "project" / "data.txt").write_bytes(original)
+            args = {"source": str(source), "output": str(frozen)}
+            review = app.call("preflight_snapshot_create", args)
+            record = app.call("snapshot_create", {**args, "approval": review["approval"]})
+            passed("native-readonly-snapshot-created", snapshot=record)
+            snapshot_root = Path(record["path"])
+            try:
+                (snapshot_root / "must-not-exist").write_bytes(b"refuse")
+            except OSError as exc:
+                require(
+                    exc.errno in (errno.EROFS, errno.EACCES),
+                    "QUALIFICATION_READONLY",
+                    "Unexpected write rejection",
+                    errno=exc.errno,
+                )
+            else:
+                raise Problem(
+                    "QUALIFICATION_READONLY", "Native snapshot unexpectedly accepted a write"
+                )
+            passed("kernel-refuses-snapshot-write")
+            (source / "project" / "data.txt").write_bytes(b"live source changed")
+            (source / "later.txt").write_bytes(b"absent from frozen view")
+            require(
+                (snapshot_root / "project" / "data.txt").read_bytes() == original
+                and not (snapshot_root / "later.txt").exists(),
+                "QUALIFICATION_CONSISTENCY",
+                "Snapshot did not retain the frozen bytes",
+            )
+            passed("source-mutation-does-not-change-snapshot")
+            repeat = app.call("preflight_snapshot_create", args)
+            reused = app.call("snapshot_create", {**args, "approval": repeat["approval"]})
+            require(
+                reused["id"] == record["id"] and reused["reused"],
+                "QUALIFICATION_REUSE",
+                "Reuse changed snapshot identity",
+            )
+            passed("owned-snapshot-reuse-keeps-original-time")
+            scan = app.call(
+                "scan",
+                {
+                    "filesystem_snapshot_id": record["id"],
+                    "backend": "filesystem",
+                    "hash_files": True,
+                },
+            )
+            plan = app.call(
+                "plan",
+                {
+                    "snapshots": [scan["snapshot_id"]],
+                    "policy": {
+                        "minimum": 0,
+                        "target": 1048576,
+                        "maximum": 2097152,
+                        "codec": "gzip",
+                    },
+                },
+            )
+            build_args = {"plan_id": plan["id"], "output": str(work / "archive")}
+            build_review = app.call("preflight_build", build_args)
+            built = app.call("build", {**build_args, "approval": build_review["approval"]})
+            with Store(work / "workspace") as store:
+                provenance = json.loads(store.need("snapshots", scan["snapshot_id"])["provenance"])
+            require(
+                provenance.get("filesystem_snapshot", {}).get("snapshot_identity")
+                == record["snapshot_identity"],
+                "QUALIFICATION_PROVENANCE",
+                "Scan did not bind native snapshot identity",
+            )
+            passed(
+                "scan-plan-build-binds-snapshot-provenance",
+                scan_id=scan["snapshot_id"],
+                plan_id=plan["id"],
+            )
+            command(["property", "set", "-ts", str(snapshot_root), "ro", "false"])
+            try:
+                with Store(work / "workspace") as store:
+                    try:
+                        snapshots.inspect(store, record["id"])
+                    except Problem as exc:
+                        require(
+                            exc.code == "SNAPSHOT_CHANGED",
+                            "QUALIFICATION_GUARD",
+                            "Wrong reason for changed snapshot refusal",
+                        )
+                    else:
+                        raise Problem("QUALIFICATION_GUARD", "Writable snapshot was accepted")
+                passed("changed-readonly-property-refused")
+            finally:
+                command(["property", "set", "-ts", str(snapshot_root), "ro", "true"])
+            command(["subvolume", "create", "--", str(source / "nested")])
+            try:
+                try:
+                    app.call(
+                        "preflight_snapshot_create",
+                        {"source": str(source), "output": str(run_root / "nested-refused")},
+                    )
+                except Problem as exc:
+                    require(
+                        exc.code == "SNAPSHOT_NESTED",
+                        "QUALIFICATION_GUARD",
+                        "Wrong reason for nested snapshot refusal",
+                    )
+                else:
+                    raise Problem("QUALIFICATION_GUARD", "Nested subvolume was silently omitted")
+                passed("nested-subvolume-refused-before-creation")
+            finally:
+                command(["subvolume", "delete", "--", str(source / "nested")])
+            unowned = frozen / "foreign-file"
+            unowned.write_bytes(b"must remain")
+            try:
+                try:
+                    app.call("preflight_snapshot_remove", {"snapshot_id": record["id"]})
+                except Problem as exc:
+                    require(
+                        exc.code == "SNAPSHOT_CONTAINER_CHANGED",
+                        "QUALIFICATION_GUARD",
+                        "Wrong reason for foreign-file refusal",
+                    )
+                else:
+                    raise Problem("QUALIFICATION_GUARD", "Cleanup accepted foreign files")
+                require(
+                    unowned.read_bytes() == b"must remain",
+                    "QUALIFICATION_GUARD",
+                    "Foreign file changed",
+                )
+                passed("cleanup-refuses-foreign-container-files")
+            finally:
+                unowned.unlink()
+            remove_args = {"snapshot_id": record["id"]}
+            remove_review = app.call("preflight_snapshot_remove", remove_args)
+            app.call("snapshot_remove", {**remove_args, "approval": remove_review["approval"]})
+            require(
+                not frozen.exists()
+                and (source / "project" / "data.txt").read_bytes() == b"live source changed",
+                "QUALIFICATION_CLEANUP",
+                "Snapshot cleanup changed its source",
+            )
+            passed("owned-snapshot-removed-source-preserved")
+            command(["subvolume", "delete", "--", str(source)])
+            shutil.rmtree(work / "workspace")
+            archive = Path(built["path"])
+            restored = work / "restored"
+            native = run_tool(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    str(archive / "RESTORE.py"),
+                    str(archive),
+                    "--to",
+                    str(restored),
+                ],
+                timeout=120,
+            )
+            require(
+                native.returncode == 0,
+                "QUALIFICATION_RESTORE",
+                "Independent reader failed",
+                evidence=native.record(),
+            )
+            matches = list(restored.glob("*/project/data.txt"))
+            require(
+                len(matches) == 1 and matches[0].read_bytes() == original,
+                "QUALIFICATION_RESTORE",
+                "Independent restore did not recover frozen bytes",
+            )
+            passed(
+                "cleanroom-restore-after-source-snapshot-workspace-removal",
+                sha256=hashlib.sha256(original).hexdigest(),
+                evidence=native.record(),
+            )
+        run_root.rmdir()
+        report["success"] = True
+        report["cleanup_complete"] = True
+    except BaseException as exc:
+        report["error"] = (
+            exc.record()
+            if isinstance(exc, Problem)
+            else {"type": type(exc).__name__, "message": str(exc)}
+        )
+        report["retained_fixture"] = str(run_root)
+        report["cleanup_complete"] = False
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--btrfs-root", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    try:
+        report = qualify(args.btrfs_root)
+    except BaseException as exc:
+        report = {
+            "format": "ArchivistBtrfsQualification/1",
+            "created_utc": now(),
+            "source_commit": os.environ.get("GITHUB_SHA"),
+            "success": False,
+            "error": exc.record()
+            if isinstance(exc, Problem)
+            else {"type": type(exc).__name__, "message": str(exc)},
+        }
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "success": report["success"],
+                "checks": len(report.get("checks", [])),
+                "report": str(output),
+            }
+        )
+    )
+    return 0 if report["success"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

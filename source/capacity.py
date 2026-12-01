@@ -99,17 +99,27 @@ def package_footprint(
     receipt_bytes: int = 0,
     *,
     basis: str = "measured",
+    sidecar_bytes: int = 0,
+    largest_sidecar_bytes: int = 0,
 ) -> dict:
     """Account for every stored object belonging to one package."""
     require(basis in ("measured", "estimated"), "CAPACITY", "Unknown byte-count basis")
-    artifact_bytes, manifest_bytes, receipt_bytes = map(
-        _bytes, (artifact_bytes, manifest_bytes, receipt_bytes)
+    artifact_bytes, manifest_bytes, receipt_bytes, sidecar_bytes, largest_sidecar_bytes = map(
+        _bytes,
+        (artifact_bytes, manifest_bytes, receipt_bytes, sidecar_bytes, largest_sidecar_bytes),
+    )
+    require(
+        largest_sidecar_bytes <= sidecar_bytes,
+        "CAPACITY",
+        "A sidecar cannot exceed the sidecar total",
     )
     return {
         "artifact_bytes": artifact_bytes,
         "manifest_bytes": manifest_bytes,
         "receipt_bytes": receipt_bytes,
-        "package_bytes": artifact_bytes + manifest_bytes + receipt_bytes,
+        "sidecar_bytes": sidecar_bytes,
+        "largest_sidecar_bytes": largest_sidecar_bytes,
+        "package_bytes": artifact_bytes + manifest_bytes + receipt_bytes + sidecar_bytes,
         "basis": basis,
     }
 
@@ -167,13 +177,38 @@ def copy_requirement(remaining_package_bytes: int, *, recovery_kit_bytes: int = 
     }
 
 
-def staging_requirement(packages: list[dict]) -> dict:
+def staging_requirement(
+    packages: list[dict],
+    parity_percent: int = 0,
+    preservation: str = "logical-files-v1",
+    extended_metadata_by_package=None,
+) -> dict:
     """Budget all selected packages retained in the build; no rolling eviction."""
     footprints = [estimated_footprint(package) for package in packages]
     fields = {
         key: sum(item[key] for item in footprints)
         for key in ("artifact_bytes", "manifest_bytes", "receipt_bytes", "package_bytes")
     }
+    metadata = extended_metadata_by_package or {}
+    require(
+        preservation == "logical-files-v1"
+        or all(package["id"] in metadata for package in packages),
+        "METADATA_ESTIMATE",
+        "Extended preservation needs a current metadata-only capacity review",
+    )
+    extended = sum(_bytes(metadata.get(package["id"], 0)) for package in packages)
+    from .parity import estimate_bytes
+
+    parity_bytes = sum(
+        estimate_bytes(
+            item["artifact_bytes"] + item["manifest_bytes"] + metadata.get(package["id"], 0),
+            parity_percent,
+        )
+        for item, package in zip(footprints, packages)
+    )
+    fields["extended_metadata_allowance_bytes"] = extended
+    fields["sidecar_bytes"] = parity_bytes
+    fields["package_bytes"] += extended + parity_bytes
     return {
         **fields,
         "set_allowance_bytes": STAGING_SET_ALLOWANCE_BYTES,

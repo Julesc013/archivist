@@ -1,0 +1,182 @@
+"""Snapshot lifecycle guards with explicit simulated native responses.
+
+These regressions are not native Btrfs qualification. The separate extension
+qualifier exercises actual kernel snapshots on an owned loopback filesystem.
+"""
+
+import json
+import shutil
+from contextlib import ExitStack
+from pathlib import Path
+from unittest import mock
+
+from test_core import Fixture
+from archivist import snapshots
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.tooling import ToolResult
+from archivist.util import Problem
+
+
+SOURCE_UUID = "11111111-1111-1111-1111-111111111111"
+SNAP_UUID = "22222222-2222-2222-2222-222222222222"
+FS_UUID = "33333333-3333-3333-3333-333333333333"
+
+
+def response(stdout=""):
+    return ToolResult(("simulated-btrfs",), 0, stdout, "", "", "", 0)
+
+
+class SnapshotTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.frozen = self.base / "owned-snapshot"
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(
+            mock.patch.object(
+                snapshots, "_tools", return_value={"btrfs": "btrfs", "findmnt": "findmnt"}
+            )
+        )
+        self.stack.enter_context(
+            mock.patch.object(
+                snapshots, "_filesystem", return_value={"uuid": FS_UUID, "read_only": False}
+            )
+        )
+        self.nested = self.stack.enter_context(mock.patch.object(snapshots, "_no_nested"))
+        self.read_only = True
+        self.snapshot_uuid = SNAP_UUID
+
+        def identify(path, tools, progress=None):
+            frozen = Path(path) != self.source
+            return {
+                "uuid": self.snapshot_uuid if frozen else SOURCE_UUID,
+                "parent_uuid": SOURCE_UUID if frozen else "-",
+                "subvolume_id": 257 if frozen else 256,
+                "read_only": self.read_only if frozen else False,
+                "creation_time": "fixture-time",
+            }
+
+        self.stack.enter_context(mock.patch.object(snapshots, "_subvolume", side_effect=identify))
+
+        def execute(argv, *args, **kwargs):
+            if argv[1:3] == ["subvolume", "snapshot"]:
+                shutil.copytree(argv[-2], argv[-1])
+            elif argv[1:3] == ["subvolume", "delete"]:
+                shutil.rmtree(argv[-1])
+            return response()
+
+        self.command = self.stack.enter_context(
+            mock.patch.object(snapshots, "_query", side_effect=execute)
+        )
+
+    def create(self):
+        with Store(self.workspace) as store:
+            review = snapshots.preflight_create(store, self.source, self.frozen)
+            return snapshots.create(store, self.source, self.frozen, Progress(), review["approval"])
+
+    def test_snapshot_reuse_keeps_original_frozen_contents(self):
+        self.file("data.txt", b"before")
+        first = self.create()
+        self.file("data.txt", b"after")
+        second = self.create()
+        self.assertEqual(first["id"], second["id"])
+        self.assertTrue(second["reused"])
+        self.assertEqual((Path(first["path"]) / "data.txt").read_bytes(), b"before")
+        self.assertEqual((self.source / "data.txt").read_bytes(), b"after")
+
+    def test_stale_approval_creates_nothing(self):
+        with Store(self.workspace) as store:
+            with self.assertRaises(Problem) as caught:
+                snapshots.create(store, self.source, self.frozen, Progress(), "wrong")
+        self.assertEqual(caught.exception.code, "APPROVAL")
+        self.assertFalse(self.frozen.exists())
+        self.command.assert_not_called()
+
+    def test_remove_only_owned_snapshot_and_repeat_is_idempotent(self):
+        self.file("data.txt", b"source")
+        frozen = self.create()
+        with Store(self.workspace) as store:
+            review = snapshots.preflight_remove(store, frozen["id"])
+            result = snapshots.remove(store, frozen["id"], Progress(), review["approval"])
+            self.assertEqual(result["state"], "REMOVED")
+            review = snapshots.preflight_remove(store, frozen["id"])
+            repeated = snapshots.remove(store, frozen["id"], Progress(), review["approval"])
+            self.assertEqual(repeated["state"], "REMOVED")
+        self.assertFalse(self.frozen.exists())
+        self.assertEqual((self.source / "data.txt").read_bytes(), b"source")
+
+    def test_uuid_change_refuses_cleanup(self):
+        frozen = self.create()
+        self.snapshot_uuid = "44444444-4444-4444-4444-444444444444"
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.preflight_remove(store, frozen["id"])
+        self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+        self.assertTrue((self.frozen / "root").is_dir())
+
+    def test_writable_snapshot_is_rejected_for_scan_and_cleanup(self):
+        frozen = self.create()
+        self.read_only = False
+        with Store(self.workspace) as store:
+            for operation in (snapshots.inspect, snapshots.preflight_remove):
+                with self.assertRaises(Problem) as caught:
+                    operation(store, frozen["id"])
+                self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+
+    def test_unowned_container_file_prevents_cleanup(self):
+        frozen = self.create()
+        extra = self.frozen / "not-owned.txt"
+        extra.write_bytes(b"keep me")
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.preflight_remove(store, frozen["id"])
+        self.assertEqual(caught.exception.code, "SNAPSHOT_CONTAINER_CHANGED")
+        self.assertEqual(extra.read_bytes(), b"keep me")
+
+    def test_marker_tamper_prevents_cleanup(self):
+        frozen = self.create()
+        marker = self.frozen / snapshots.MARKER
+        data = json.loads(marker.read_text())
+        data["source_uuid"] = SNAP_UUID
+        marker.write_text(json.dumps(data))
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.preflight_remove(store, frozen["id"])
+        self.assertEqual(caught.exception.code, "SNAPSHOT_OWNER")
+
+    def test_failed_command_retains_owned_partial_and_allows_explicit_cleanup(self):
+        self.command.side_effect = Problem("SNAPSHOT_TOOL_FAILED", "fixture failure")
+        with Store(self.workspace) as store:
+            review = snapshots.preflight_create(store, self.source, self.frozen)
+            with self.assertRaises(Problem) as caught:
+                snapshots.create(store, self.source, self.frozen, Progress(), review["approval"])
+            ident = caught.exception.detail["snapshot_id"]
+            rows = snapshots.list_snapshots(store)["rows"]
+            self.assertEqual(rows[0]["state"], "FAILED")
+            self.assertTrue((self.frozen / snapshots.MARKER).is_file())
+            review = snapshots.preflight_remove(store, ident)
+            snapshots.remove(store, ident, Progress(), review["approval"])
+        self.assertFalse(self.frozen.exists())
+
+    def test_nested_subvolume_refusal_precedes_mutation(self):
+        self.nested.side_effect = Problem("SNAPSHOT_NESTED", "fixture nested subvolume")
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.preflight_create(store, self.source, self.frozen)
+        self.assertEqual(caught.exception.code, "SNAPSHOT_NESTED")
+        self.assertFalse(self.frozen.exists())
+
+    def test_snapshot_ids_cannot_traverse_workspace(self):
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.inspect(store, "../../foreign")
+        self.assertEqual(caught.exception.code, "SNAPSHOT_ID")
+
+    def test_incomplete_cleanup_can_resume_without_marker(self):
+        frozen = self.create()
+        with Store(self.workspace) as store:
+            record = snapshots._load(store, frozen["id"])
+            record["state"] = "REMOVING"
+            snapshots._save(store, record)
+            shutil.rmtree(self.frozen / "root")
+            (self.frozen / snapshots.MARKER).unlink()
+            review = snapshots.preflight_remove(store, frozen["id"])
+            result = snapshots.remove(store, frozen["id"], Progress(), review["approval"])
+        self.assertEqual(result["state"], "REMOVED")
+        self.assertFalse(self.frozen.exists())

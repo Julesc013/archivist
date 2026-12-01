@@ -72,7 +72,15 @@ def mount_identity(path, kind):
 
 
 def register(
-    store, path, label, kind="disk", capacity=None, max_file=None, reserve=0, experimental=False
+    store,
+    path,
+    label,
+    kind="disk",
+    capacity=None,
+    max_file=None,
+    reserve=0,
+    experimental=False,
+    media_id=None,
 ):
     require(
         kind in ("disk", "ltfs"),
@@ -83,6 +91,17 @@ def register(
         kind != "ltfs" or experimental,
         "LTFS_UNQUALIFIED",
         "Explicitly acknowledge experimental mounted-LTFS support; physical hardware has not been qualified",
+    )
+    require(
+        media_id is None
+        or (
+            isinstance(media_id, str)
+            and 0 < len(media_id) <= 256
+            and media_id.strip() == media_id
+            and media_id.isprintable()
+        ),
+        "MEDIA_ID",
+        "Media identity must be a nonempty printable label of at most 256 characters",
     )
     for value in (capacity, max_file, reserve):
         require(
@@ -118,9 +137,16 @@ def register(
             "Unrecognised destination marker",
         )
         ident = record["id"]
+        require(
+            media_id is None or media_id == record.get("media_id"),
+            "MEDIA_ID_CHANGED",
+            "Existing medium marker has a different media identity; it was not replaced",
+        )
     else:
         ident = uid("dest")
         record = {"format": "AP20Destination/1", "id": ident, "label": label, "created": now()}
+        if media_id is not None:
+            record["media_id"] = media_id
         with marker.open("xb") as out:
             out.write(canonical(record) + b"\n")
             out.flush()
@@ -287,19 +313,23 @@ def copy_recipe(store, bundle, destination, packages, progress):
             "Artifact exceeds the destination file-size limit",
             package=r["package_id"],
         )
-        for name, sha in [
-            (r["artifact"], r["artifact_sha256"]),
-            (r["manifest"], r["manifest_sha256"]),
-            (ref["receipt"], ref["receipt_sha256"]),
-        ]:
+        recovery.sidecar_status(root, r, recovery_progress(progress), required=True)
+        for item in recovery.package_objects(r, ref):
+            name, sha = item["path"], item["sha256"]
             require(
                 name not in files, "COPY_DUPLICATE", "Two packages refer to the same stored object"
             )
             files[name] = {
                 "sha256": sha,
-                "size": root.joinpath(*name.split("/")).stat().st_size,
+                "size": no_links(root.joinpath(*name.split("/"))).stat().st_size,
                 "package_id": r["package_id"],
             }
+            require(
+                item["bytes"] is None or item["bytes"] == files[name]["size"],
+                "COPY_LENGTH",
+                "Package object length differs from its receipt",
+                path=name,
+            )
             require(
                 dest["max_file"] is None or files[name]["size"] <= dest["max_file"],
                 "DEST_FILE_LIMIT",

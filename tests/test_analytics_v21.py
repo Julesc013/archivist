@@ -1,0 +1,423 @@
+"""Measured advice must retain its evidence basis and independent package copies."""
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sqlite3
+from unittest import mock
+
+from test_core import Fixture
+from archivist import analytics, catalogue, recovery, review
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem, digest, now
+
+
+class AnalyticsTests(Fixture):
+    def compressed_build(self):
+        self.file("Project/report.txt", b"repeatable text\n" * 6000)
+        plan = self.plan(codec="gzip", level=6)
+        return plan, self.build(plan)
+
+    def data_row(self, result):
+        return next(row for row in result["rows"] if row["data_basis"]["class"] != "empty")
+
+    def test_page_boundary_rejects_bool_and_excessive_limits(self):
+        for args in ((True, 0), (1001, 0), (10, -1), (10, False)):
+            with self.assertRaises(Problem):
+                analytics.Page(*args)
+
+    def test_unmeasured_future_is_conservative_and_has_no_savings_claim(self):
+        self.file("Project/report.txt", b"a" * 90000)
+        plan = self.plan(codec="gzip", level=6)
+        with Store(self.workspace) as store:
+            result = analytics.estimates(store, plan["id"])
+        row = self.data_row(result)
+        self.assertEqual(row["basis"], "HEURISTIC")
+        self.assertEqual(row["forecast_encoded_bytes"], row["conservative_tar_bytes"])
+        self.assertFalse(row["capacity_guarantee"])
+
+    def test_verified_history_informs_a_future_plan_without_mutating_it(self):
+        first, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            analytics.record_build_measurements(store, built["path"])
+        self.file("Project/new.txt", b"more text\n" * 6000)
+        future = self.plan(codec="gzip", level=6)
+        with Store(self.workspace) as store:
+            before = store.need("plans", future["id"])
+            rows = list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (future["id"],)))
+            result = analytics.estimates(store, future["id"])
+            self.assertEqual(before, store.need("plans", future["id"]))
+            self.assertEqual(
+                rows,
+                list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (future["id"],))),
+            )
+        row = self.data_row(result)
+        self.assertEqual(row["basis"], "CALIBRATED")
+        self.assertGreater(row["sample_count"], 0)
+        self.assertLess(row["forecast_encoded_bytes"], row["conservative_tar_bytes"])
+        self.assertIn("not confidence", result["uncertainty"])
+        allocation = self.app.call(
+            "allocate", {"plan_id": future["id"], "media": [{"id": "disk", "capacity": 10000000}]}
+        )
+        self.assertEqual(self.data_row(allocation["compression_forecast"])["basis"], "CALIBRATED")
+        # The allocated objects still include their conservative TAR bound.
+        self.assertGreater(
+            sum(item["artifact_bytes"] for item in allocation["package_footprints"]),
+            row["forecast_encoded_bytes"],
+        )
+
+    def test_codec_level_profile_and_data_class_mismatch_fall_back(self):
+        _, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            analytics.record_build_measurements(store, built["path"])
+        for codec, level in (("gzip", 3), ("zstd", 6)):
+            plan = self.plan(codec=codec, level=level)
+            with Store(self.workspace) as store:
+                self.assertEqual(
+                    self.data_row(analytics.estimates(store, plan["id"]))["basis"], "HEURISTIC"
+                )
+        plan = self.plan(codec="gzip", level=6)
+        with Store(self.workspace) as store:
+            result = analytics.estimates(store, plan["id"], preservation="posix-user-xattrs-v1")
+            self.assertEqual(self.data_row(result)["basis"], "HEURISTIC")
+        (self.source / "Project/report.txt").rename(self.source / "Project/report.jpg")
+        plan = self.plan(codec="gzip", level=6)
+        with Store(self.workspace) as store:
+            self.assertEqual(
+                self.data_row(analytics.estimates(store, plan["id"]))["basis"], "HEURISTIC"
+            )
+
+    def test_repeated_calibration_does_not_inflate_sample_weight(self):
+        plan, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            analytics.record_build_measurements(store, built["path"])
+            count = analytics.estimates(store, plan["id"])["history_samples"]
+            again = analytics.record_build_measurements(store, built["path"])
+            self.assertEqual(again["recorded"], 0)
+            self.assertGreater(again["already_recorded"], 0)
+            self.assertEqual(analytics.estimates(store, plan["id"])["history_samples"], count)
+
+    def test_calibration_rejects_corrupt_payload_and_keeps_history_unchanged(self):
+        plan, built = self.compressed_build()
+        root, _, refs = recovery.inspect(built["path"])
+        receipt, payload, _ = next(
+            checked
+            for checked in (recovery.validate_receipt(root, ref) for ref in refs)
+            if checked[0]["logical_bytes"]
+        )
+        encoded = payload.read_bytes()
+        payload.write_bytes(encoded[:-1] + bytes([encoded[-1] ^ 1]))
+        with Store(self.workspace) as store:
+            before = store.db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
+            with self.assertRaises(recovery.RecoveryError):
+                analytics.record_build_measurements(store, built["path"])
+            self.assertEqual(
+                store.db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0], before
+            )
+
+    def test_immediate_build_hook_checks_result_identity_without_reading_payloads(self):
+        _, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            with mock.patch.object(
+                recovery, "verify_package", side_effect=AssertionError("unexpected payload decode")
+            ):
+                result = analytics._record_verified_build(store, built)
+                self.assertTrue(result["payload_verified"])
+            with self.assertRaises(Problem) as caught:
+                analytics._record_verified_build(store, {**built, "catalogue_sha256": "0" * 64})
+            self.assertEqual(caught.exception.code, "MEASUREMENT_BUILD")
+
+    def test_malformed_history_is_not_silently_used_or_discarded(self):
+        self.file("x.txt", b"x")
+        plan = self.plan()
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "INSERT INTO measurements VALUES (?,?,?,?,?)",
+                ("compression-bad", plan["id"], "P000001", now(), '{"format":"unknown"}'),
+            )
+            store.commit()
+            with self.assertRaises(Problem) as caught:
+                analytics.estimates(store, plan["id"])
+            self.assertEqual(caught.exception.code, "MEASUREMENT")
+
+    def test_measurement_boundary_rejects_invalid_bytes(self):
+        measured = analytics.CompressionMeasurement(
+            "a" * 64, "gzip", 6, "logical-files-v1", "text", 100, 10240, 50
+        )
+        for field, value in (
+            ("encoded_bytes", True),
+            ("tar_bytes", 0),
+            ("level", 20),
+            ("artifact_sha256", "not-a-digest"),
+        ):
+            with self.assertRaises(Problem):
+                analytics.CompressionMeasurement(**{**asdict(measured), field: value})
+
+    def test_calibration_cleanup_error_does_not_replace_verification_failure(self):
+        _, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            connection = store.db
+            proxy = mock.Mock(wraps=connection)
+
+            def execute(sql, *args):
+                if sql.startswith("ROLLBACK TO"):
+                    raise sqlite3.OperationalError("injected rollback failure")
+                return connection.execute(sql, *args)
+
+            proxy.execute.side_effect = execute
+            store.db = proxy
+            try:
+                with mock.patch.object(
+                    recovery,
+                    "verify_package",
+                    side_effect=ValueError("injected original verification failure"),
+                ):
+                    with self.assertRaisesRegex(
+                        ValueError, "original verification failure"
+                    ) as caught:
+                        analytics.record_build_measurements(store, built["path"])
+                self.assertIn("rollback failure", caught.exception.calibration_cleanup_error)
+            finally:
+                store.db = connection
+                connection.rollback()
+
+    def test_duplicate_report_honors_cancellation_before_returning_success(self):
+        self.file("A/file", b"same")
+        self.file("B/file", b"same")
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        progress = Progress()
+        progress.cancelled.set()
+        with Store(self.workspace) as store:
+            with self.assertRaises(Problem) as caught:
+                analytics.duplicates(store, plan["id"], progress=progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+
+    def test_duplicate_hash_coverage_is_explicit_for_unhashed_observations(self):
+        self.file("A/file.txt", b"duplicate")
+        self.file("B/file.txt", b"duplicate")
+        plan = self.plan()
+        with Store(self.workspace) as store:
+            result = analytics.duplicates(store, plan["id"])
+        self.assertEqual(
+            result["coverage"],
+            {"files": 2, "hashed_files": 0, "missing_hashes": 2, "complete": False},
+        )
+        self.assertEqual(result["groups"], [])
+        self.assertFalse(result["membership_changed"])
+
+    def test_duplicate_report_uses_observations_after_source_changes(self):
+        first = self.file("A/file.txt", b"duplicate")
+        self.file("B/file.txt", b"duplicate")
+        self.file("C/other.txt", b"other")
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        first.write_bytes(b"changed")
+        with Store(self.workspace) as store:
+            before = list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (plan["id"],)))
+            result = analytics.duplicates(store, plan["id"], member_limit=1)
+            self.assertEqual(
+                before,
+                list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (plan["id"],))),
+            )
+        self.assertEqual(result["coverage"]["hashed_files"], 3)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["groups"][0]["package_count"], 2)
+        self.assertEqual(result["groups"][0]["members_omitted"], 1)
+        self.assertFalse(result["source_currently_verified"])
+        self.assertEqual(result["redundant_logical_bytes"], len(b"duplicate"))
+
+    def test_duplicate_manifest_fallback_needs_no_source_or_payload_read(self):
+        self.file("A/file.txt", b"duplicate")
+        self.file("B/file.txt", b"duplicate")
+        plan = self.plan()
+        built = self.build(plan)
+        with Store(self.workspace) as store:
+            with mock.patch.object(
+                recovery, "verify_package", side_effect=AssertionError("payload")
+            ):
+                result = analytics.duplicates(store, plan["id"], bundle=built["path"])
+        self.assertEqual(result["total"], 1)
+        self.assertTrue(result["coverage"]["complete"])
+        self.assertFalse(result["payload_verified"])
+
+    def test_duplicate_groups_are_paged_and_empty_files_have_no_byte_savings(self):
+        for name in ("A/empty", "B/empty"):
+            self.file(name, b"")
+        for name in ("A/text", "B/text"):
+            self.file(name, b"text")
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        with Store(self.workspace) as store:
+            first = analytics.duplicates(store, plan["id"], limit=1)
+            second = analytics.duplicates(store, plan["id"], limit=1, offset=1)
+        self.assertEqual(first["total"], 2)
+        self.assertEqual(len(first["groups"]), 1)
+        self.assertEqual(second["groups"][0]["size"], 0)
+        self.assertEqual(second["groups"][0]["redundant_logical_bytes"], 0)
+
+    def test_duplicate_manifest_from_another_plan_is_rejected(self):
+        self.file("A/text", b"text")
+        original = self.plan()
+        built = self.build(original)
+        future = self.plan()
+        with Store(self.workspace) as store:
+            with self.assertRaises(Problem) as caught:
+                analytics.duplicates(store, future["id"], bundle=built["path"])
+            self.assertEqual(caught.exception.code, "DUPLICATE_PLAN")
+
+
+class ReviewAndSearchTests(Fixture):
+    def test_review_exports_json_and_html_without_replacing_existing_files(self):
+        self.file("Project/file.txt", b"data")
+        plan = self.plan()
+        with Store(self.workspace) as store:
+            output = self.base / "review.json"
+            exported = review.export_review(store, plan["id"], str(output))
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(exported["review_sha256"], report["review_sha256"])
+            html = self.base / "review.html"
+            review.export_review(store, plan["id"], str(html), format="html")
+            self.assertIn("Archivist plan review", html.read_text())
+            before = output.read_bytes()
+            with self.assertRaises(Problem):
+                review.export_review(store, plan["id"], str(output))
+            self.assertEqual(output.read_bytes(), before)
+
+    def test_shared_application_exports_review_and_records_build_calibration(self):
+        self.file("Project/file.txt", b"repeat" * 20000)
+        plan = self.plan(codec="gzip", level=6)
+        built = self.build(plan)
+        self.assertIn("recorded", built["compression_measurements"])
+        result = self.app.call("plan_review", {"plan_id": plan["id"]})
+        self.assertTrue(any(row["estimate"]["basis"] == "CALIBRATED" for row in result["packages"]))
+        output = self.base / "app-review.json"
+        exported = self.app.call("export_review", {"plan_id": plan["id"], "output": str(output)})
+        self.assertEqual(Path(exported["path"]), output)
+
+    def test_review_export_rejects_source_workspace_and_bundle_overlap(self):
+        self.file("Project/file.txt", b"data")
+        plan = self.plan()
+        built = self.build(plan)
+        with Store(self.workspace) as store:
+            for output in (
+                self.source / "review.json",
+                self.workspace / "review.json",
+                Path(built["path"]) / "review.json",
+            ):
+                with self.assertRaises(Problem) as caught:
+                    review.export_review(store, plan["id"], str(output), bundle=built["path"])
+                self.assertEqual(caught.exception.code, "REVIEW_OVERLAP")
+                self.assertFalse(output.exists())
+
+    def test_review_publication_race_retains_competing_file_and_reports_partial(self):
+        self.file("Project/file.txt", b"data")
+        plan = self.plan()
+        output = self.base / "review.json"
+        real = recovery.publish_new
+
+        def compete(partial, final):
+            Path(final).write_bytes(b"competing file")
+            return real(partial, final)
+
+        with Store(self.workspace) as store, mock.patch.object(
+            recovery, "publish_new", side_effect=compete
+        ):
+            with self.assertRaises(Problem) as caught:
+                review.export_review(store, plan["id"], str(output))
+        self.assertEqual(caught.exception.code, "REVIEW_PUBLICATION")
+        self.assertEqual(output.read_bytes(), b"competing file")
+        self.assertTrue(Path(caught.exception.detail["partial"]).is_file())
+
+    def test_review_is_bounded_and_contains_explicit_current_review_limits(self):
+        for index in range(4):
+            self.file("Project-" + str(index) + "/a.txt", b"x")
+        plan = self.plan()
+        with Store(self.workspace) as store:
+            result = review.plan_review(
+                store, plan["id"], limit=2, media=[{"id": "disk", "capacity": 10000000}]
+            )
+        self.assertEqual(len(result["packages"]), 2)
+        self.assertGreater(result["packages_omitted"], 0)
+        self.assertFalse(result["execution_approved"])
+        self.assertFalse(result["payload_verified"])
+        self.assertFalse(result["media"][0]["selection_complete"])
+        self.assertFalse(result["media"][0]["recovery_commands"]["available"])
+        claimed = result.pop("review_sha256")
+        self.assertEqual(claimed, digest(result))
+
+    def test_offline_review_does_not_read_live_sources(self):
+        source = self.file("Project/file.txt", b"preserve")
+        plan = self.plan()
+        source.unlink()
+        with Store(self.workspace) as store:
+            with mock.patch.object(
+                recovery, "verify_package", side_effect=AssertionError("payload")
+            ):
+                result = review.plan_review(store, plan["id"])
+        self.assertEqual(result["plan"]["id"], plan["id"])
+        self.assertTrue(result["recovery_commands"]["available"])
+        self.assertIn("--package", result["recovery_commands"]["restore_argv"])
+
+    def test_review_html_escapes_labels_and_folders_and_embeds_no_script(self):
+        self.file("Project/file.txt")
+        snapshot = self.scan()["snapshot_id"]
+        plan = self.app.call(
+            "plan", {"snapshots": [snapshot], "label": "<script>alert(1)</script>"}
+        )
+        with Store(self.workspace) as store:
+            document = review.render_html(review.plan_review(store, plan["id"]))
+        self.assertNotIn("<script", document)
+        self.assertIn("&lt;script&gt;", document)
+        self.assertIn("Content-Security-Policy", document)
+
+    def test_recovery_filters_report_whole_package_expansion(self):
+        self.file("Project/small.txt", b"small")
+        self.file("Project/large.txt", b"x" * 100)
+        built = self.build()
+        result = catalogue.find_members(
+            built["path"], "Project", kind="file", min_bytes=50, max_bytes=100
+        )
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["rows"][0]["path"].rsplit("/", 1)[1], "large.txt")
+        summary = result["selection_summary"]
+        self.assertEqual(summary["matched_files"], 1)
+        self.assertGreater(summary["whole_package_members"], summary["matched_members"])
+        self.assertEqual(summary["whole_package_logical_bytes"], 105)
+        self.assertFalse(result["payload_verified"])
+
+    def test_recovery_package_filter_does_not_change_metadata_dependency_closure(self):
+        self.file("A/file.txt", b"a")
+        self.file("B/file.txt", b"b")
+        built = self.build()
+        all_rows = catalogue.find_members(built["path"], "file.txt")
+        selected = [all_rows["matched_package_ids"][0]]
+        result = catalogue.find_members(built["path"], "", kind="file", package_ids=selected)
+        self.assertEqual(result["matched_package_ids"], selected)
+        self.assertTrue(result["metadata_package_ids"])
+        self.assertEqual(result["metadata_completeness"], "complete")
+
+    def test_recovery_filters_reject_malformed_boundaries_and_unknown_packages(self):
+        self.file("file.txt", b"a")
+        built = self.build()
+        for filters in (
+            {"min_bytes": True},
+            {"min_bytes": 2, "max_bytes": 1},
+            {"package_ids": ["P999999"]},
+            {"kind": "symlink"},
+        ):
+            with self.assertRaises(Problem):
+                catalogue.find_members(built["path"], "file.txt", **filters)
+
+    def test_recovery_dependency_diagnostics_identify_unavailable_zstd(self):
+        self.file("file.txt", b"a")
+        built = self.build()
+        real = recovery.validate_receipt
+
+        def pretend_zstd(*args, **kwargs):
+            receipt, payload, manifest = real(*args, **kwargs)
+            return {**receipt, "codec": "zstd"}, payload, manifest
+
+        with mock.patch.object(
+            recovery, "validate_receipt", side_effect=pretend_zstd
+        ), mock.patch.object(catalogue.shutil, "which", return_value=None):
+            result = catalogue.find_members(built["path"], "file.txt")
+        self.assertEqual(result["selection_summary"]["missing_tools"], ["zstd"])

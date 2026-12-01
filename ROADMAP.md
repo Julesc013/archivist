@@ -7,9 +7,13 @@ Version targets express sequence and scope, not unverified calendar commitments.
 
 ## Release approach
 
-Ship small, reviewable minor releases when a bounded capability, documentation
-and its failure/recovery tests are complete. Do not accumulate every planned
-storage feature into one distant release. Compatible corrections can ship as
+**2026-12-02 scope decision:** the capabilities previously sequenced as 2.1–2.6
+are consolidated into 2.1.0. Native filesystem integration, file-backed LTFS and
+physical cartridges supply different evidence; simulation cannot close a
+physical hardware gate.
+
+Implement this release in small reviewable changes, with each capability's
+failure/recovery tests and documentation. Compatible corrections can ship as
 patches independently of feature work. Release notes must distinguish changed
 behaviour, compatibility implications and the exact tested environments.
 
@@ -51,21 +55,21 @@ absolute ban on SQL changes in a patch. A patch must preserve the promised publi
 reader and operation behaviour. Old valid sealed helpers are not silently
 rewritten during an unrelated application upgrade.
 
-## Small compatible feature releases
+## 2.1.0 — consolidated feature release
 
 | Version | Bounded theme | Exit criteria |
 |---|---|---|
 | 2.1.0 | Review and recovery ergonomics | Exportable plan/media review, clearer selected-package restore review, keyboard task observations and one increment of typed boundary checking |
-| 2.2.0 | Measured estimates and duplicate reporting | Compression history labelled by codec/data basis and uncertainty; conservative fallback; duplicate report leaves all recovery selections independent |
-| 2.3.0 | Replica lifecycle and read-only health | Distinct offline/remount verification events, media identity/provenance, optional health tools with unsupported/error states and no unsolicited device writes |
-| 2.4.0 | First qualified snapshot adapter | Opt-in ownership/cleanup rules, actual native tests, correct point-in-time claim for one source/platform and visible limitations for multiple sources |
-| 2.5.0 | First extended preservation profile | Explicit ACL/xattr or ADS scope, format negotiation, loss reporting and independent restore/interoperability fixtures on its supported OS |
-| 2.6.0 | Optional parity sidecars | Sidecar creation and measured budget, reproducible corruption/repair exercises, documented standalone recovery and no dependence on parity for ordinary decoding |
+| 2.1.0 | Measured estimates and duplicate reporting | Compression history labelled by codec/data basis and uncertainty; conservative fallback; duplicate report leaves all recovery selections independent |
+| 2.1.0 | Replica lifecycle and read-only health | Distinct offline/remount verification events, media identity/provenance, optional health tools with unsupported/error states and no unsolicited device writes |
+| 2.1.0 | First qualified snapshot adapter | Opt-in ownership/cleanup rules, actual native tests, correct point-in-time claim for one source/platform and visible limitations for multiple sources |
+| 2.1.0 | First extended preservation profile | Explicit ACL/xattr or ADS scope, format negotiation, loss reporting and independent restore/interoperability fixtures on its supported OS |
+| 2.1.0 | Optional parity sidecars | Sidecar creation and measured budget, reproducible corruption/repair exercises, documented standalone recovery and no dependence on parity for ordinary decoding |
 
-These are separate releases, not a promise to implement every OS adapter at once.
-A useful subset can ship when its contract is complete; unfinished adapters stay
-unsupported or experimental. Additional small 2.x releases may address query
-scaling, operator workflows and compatibility without waiting for the next row.
+These capabilities now share one release target. Their declared platform/profile
+scope remains explicit: the first snapshot adapter is not every OS snapshot API,
+and one extended metadata profile is not a filesystem-image promise. Subsequent
+2.1.x maintenance and 2.x additions retain the same compatibility and evidence rules.
 
 ### Rules for measured estimates
 

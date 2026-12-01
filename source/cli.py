@@ -22,7 +22,12 @@ def parser():
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
     s = sub.add_parser("scan", help="Record a source; Windows defaults to required Everything")
-    s.add_argument("root")
+    s.add_argument("root", nargs="?")
+    s.add_argument(
+        "--filesystem-snapshot",
+        dest="filesystem_snapshot_id",
+        help="Scan an owned read-only filesystem snapshot",
+    )
     s.add_argument("--label")
     s.add_argument("--source-id")
     s.add_argument("--backend", choices=["everything", "filesystem", "auto"])
@@ -102,6 +107,12 @@ def parser():
     s.add_argument("bundle")
     s.add_argument("query")
     s.add_argument("--mode", choices=["substring", "subtree"], default="substring")
+    s.add_argument("--kind", choices=["file", "directory"])
+    s.add_argument("--min-bytes", type=bytes_value)
+    s.add_argument("--max-bytes", type=bytes_value)
+    s.add_argument(
+        "--package", dest="package_ids", action="append", help="Restrict search to these packages"
+    )
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser(
@@ -111,6 +122,17 @@ def parser():
     s.add_argument("--output", required=True)
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--accept-exclusions", action="store_true")
+    s.add_argument(
+        "--preservation",
+        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        default="logical-files-v1",
+    )
+    s.add_argument(
+        "--parity-percent",
+        type=int,
+        default=0,
+        help="Optional PAR2 redundancy percentage (0 disables it)",
+    )
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("dest", help="Register an explicitly chosen destination directory")
     s.add_argument("path")
@@ -120,6 +142,9 @@ def parser():
     s.add_argument("--max-file", type=bytes_value)
     s.add_argument("--reserve", type=bytes_value, default=0)
     s.add_argument("--experimental", action="store_true")
+    s.add_argument(
+        "--media-id", help="Cartridge barcode or disk label, recorded in the medium marker"
+    )
     s = sub.add_parser("copy", help="Copy to a registered destination and read back")
     s.add_argument("bundle")
     s.add_argument("--destination", required=True)
@@ -133,7 +158,28 @@ def parser():
     s.add_argument("--output", required=True)
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--permissions", action="store_true")
+    s.add_argument(
+        "--discard-xattrs",
+        action="store_true",
+        help="Explicitly accept loss of recorded user xattrs on this restore",
+    )
     s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "verify-replica", help="Record a new readback event, including reconnected media"
+    )
+    s.add_argument("replica_id")
+    s.add_argument("--path", help="Current replica directory if its mount location changed")
+    s.add_argument(
+        "--kind", choices=["readback", "after_remount", "independent_readback"], default="readback"
+    )
+    s.add_argument(
+        "--note", default="", help="Operator context; not inferred proof of a physical reload"
+    )
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("replica-history", help="List separate replica verification events")
+    s.add_argument("replica_id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("bind", help="Explicitly bind an imported source to its current root")
     s.add_argument("source_id")
     s.add_argument("root")
@@ -141,6 +187,70 @@ def parser():
     s.add_argument("plan_id")
     s.add_argument("package_id")
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
+    s = sub.add_parser(
+        "review", help="Review plan/media decisions and export a bounded JSON or HTML report"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--media", help="Optional media JSON used by allocation")
+    s.add_argument("--bundle")
+    s.add_argument("--output", help="New report filename; omit to print the review")
+    s.add_argument("--format", choices=["json", "html"], default="json")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s.add_argument(
+        "--preservation",
+        default="logical-files-v1",
+        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+    )
+    s = sub.add_parser(
+        "estimates", help="Show measured-history forecasts and conservative planning bounds"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s.add_argument(
+        "--preservation",
+        default="logical-files-v1",
+        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+    )
+    s = sub.add_parser(
+        "duplicates", help="Report recorded content duplicates without changing archive membership"
+    )
+    s.add_argument("plan_id")
+    s.add_argument(
+        "--bundle", help="Use sealed manifests for files that were not hashed during scan"
+    )
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s.add_argument("--member-limit", type=int, default=10)
+    s = sub.add_parser(
+        "calibrate", help="Verify a built set and record measured compression evidence"
+    )
+    s.add_argument("bundle")
+    s = sub.add_parser(
+        "health", help="Record a read-only health query for one explicitly named device"
+    )
+    s.add_argument("device")
+    s.add_argument("--tool", choices=["smartctl", "sg_logs"], default="smartctl")
+    s.add_argument("--tape", action="store_true")
+    s.add_argument("--device-type", help="Optional smartctl device type")
+    s.add_argument("--timeout", type=float, default=15)
+    s = sub.add_parser("snapshot-create", help="Create one owned read-only Btrfs snapshot")
+    s.add_argument("source")
+    s.add_argument(
+        "--output", required=True, help="New owned snapshot container on the same filesystem"
+    )
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "snapshot-list", help="List managed filesystem snapshots and recorded states"
+    )
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s = sub.add_parser(
+        "snapshot-remove", help="Remove only an owned read-only snapshot after identity checks"
+    )
+    s.add_argument("snapshot_id")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export", help="Export a checked workspace; no source/archive payloads")
     s.add_argument("output")
     s = sub.add_parser("export-inventory", help="Generate an optional full gzip JSONL listing")
@@ -293,6 +403,15 @@ def execute(argv):
         command = "revise"
     elif command == "allocate":
         args["media"] = json_read(Path(args["media"]))
+    elif command == "review":
+        if args.get("media"):
+            args["media"] = json_read(Path(args["media"]))
+        if args.get("output"):
+            command = "export_review"
+        else:
+            args.pop("output")
+            args.pop("format")
+            command = "plan_review"
     command = {
         "dest": "destination",
         "import-efu": "import_efu",
@@ -300,10 +419,23 @@ def execute(argv):
         "export-inventory": "export_inventory",
         "diff": "plan_diff",
         "find": "recovery_find",
+        "verify-replica": "replica_verify",
+        "replica-history": "replica_history",
+        "health": "drive_health",
+        "snapshot-create": "snapshot_create",
+        "snapshot-list": "filesystem_snapshots",
+        "snapshot-remove": "snapshot_remove",
     }.get(command, command)
     yes = args.pop("yes", False)
     with ConsoleProgress(global_args.quiet) as progress:
-        if command in ("build", "copy", "restore"):
+        if command in (
+            "build",
+            "copy",
+            "restore",
+            "replica_verify",
+            "snapshot_create",
+            "snapshot_remove",
+        ):
             review = app.call("preflight_" + command, args, progress)
             if not yes:
                 print_result(review)

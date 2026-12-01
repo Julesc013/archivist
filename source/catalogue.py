@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import shutil
 from typing import Any
 
 from . import recovery
+from .analytics import Page
 from .progress import Progress
 from .store import Store
 from .util import require
@@ -109,6 +111,10 @@ def find_members(
     limit: int = 100,
     offset: int = 0,
     mode: str = "substring",
+    kind: str | None = None,
+    min_bytes: int | None = None,
+    max_bytes: int | None = None,
+    package_ids: list[str] | None = None,
     progress: Progress | None = None,
 ) -> dict[str, Any]:
     """Search sealed manifests, retaining only the requested result page in RAM.
@@ -116,12 +122,54 @@ def find_members(
     package_ids includes directory-only packages for matching source namespaces.
     Selecting those packages restores whole packages, not only matching members.
     """
-    require(isinstance(query, str) and 0 < len(query) <= 4096, "QUERY", "Enter a path or name")
+    require(
+        isinstance(query, str)
+        and len(query) <= 4096
+        and (
+            query
+            or kind is not None
+            or min_bytes is not None
+            or max_bytes is not None
+            or package_ids is not None
+        ),
+        "QUERY",
+        "Enter a path/name or choose a filter",
+    )
     require(mode in ("substring", "subtree"), "QUERY_MODE", "Use substring or subtree")
-    require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+    Page(limit, offset)
+    require(kind in (None, "file", "directory"), "QUERY_KIND", "Choose files or directories")
+    require(
+        all(
+            value is None or (type(value) is int and 0 <= value <= recovery.MAX_BYTES)
+            for value in (min_bytes, max_bytes)
+        )
+        and (min_bytes is None or max_bytes is None or min_bytes <= max_bytes),
+        "QUERY_SIZE",
+        "Use nonnegative byte limits with minimum <= maximum",
+    )
+    require(
+        package_ids is None
+        or (
+            isinstance(package_ids, list)
+            and len(package_ids) <= 100000
+            and all(
+                isinstance(value, str) and re.fullmatch(r"P\d{6,}", value) for value in package_ids
+            )
+            and len(package_ids) == len(set(package_ids))
+        ),
+        "QUERY_PACKAGES",
+        "Choose distinct package IDs",
+    )
     p = progress or Progress()
     p.check()
     root, index, refs = recovery.inspect(bundle, progress=p.recovery_callback())
+    available = {ref["package_id"] for ref in refs}
+    require(
+        package_ids is None or set(package_ids) <= available,
+        "QUERY_PACKAGES",
+        "Filtered package is absent from this archive set",
+    )
+    package_filter = set(package_ids) if package_ids is not None else None
     needle = query.casefold() if mode == "substring" else query.rstrip("/")
     if mode == "subtree":
         recovery.parts(needle)
@@ -131,7 +179,9 @@ def find_members(
     matched: set[str] = set()
     metadata: dict[str, set[str]] = {}
     namespaces_by_package: dict[str, set[str]] = {}
+    package_totals: dict[str, dict[str, Any]] = {}
     total = 0
+    matched_bytes = matched_files = 0
     for ordinal, ref in enumerate(refs, 1):
         p.check()
         p.set_package(ref["package_id"], ordinal, len(refs))
@@ -154,6 +204,13 @@ def find_members(
                 if mode == "substring"
                 else name == needle or name.startswith(needle + "/")
             )
+            match = (
+                match
+                and (kind is None or row["kind"] == kind)
+                and (min_bytes is None or row["size"] >= min_bytes)
+                and (max_bytes is None or row["size"] <= max_bytes)
+                and (package_filter is None or ref["package_id"] in package_filter)
+            )
             if match:
                 if offset <= total < offset + limit:
                     rows.append(
@@ -165,6 +222,8 @@ def find_members(
                         }
                     )
                 total += 1
+                matched_bytes += row["size"]
+                matched_files += row["kind"] == "file"
                 matched.add(ref["package_id"])
             if count % 1000 == 0:
                 p.update(count, row["name"])
@@ -176,13 +235,27 @@ def find_members(
             for namespace in package_namespaces:
                 metadata.setdefault(namespace, set()).add(ref["package_id"])
         namespaces_by_package[ref["package_id"]] = package_namespaces
+        package_totals[ref["package_id"]] = {
+            "members": count,
+            "logical_bytes": amount,
+            "encoded_bytes": receipt["artifact_bytes"],
+            "codec": receipt["codec"],
+        }
         p.update(count)
         p.set_overall(ordinal, len(refs), "searched packages")
     selection = metadata_selection(index, matched, namespaces_by_package, metadata)
+    selected = [package_totals[ident] for ident in selection["package_ids"]]
+    required_tools = ["zstd"] if any(row["codec"] == "zstd" for row in selected) else []
     p.set_package(None)
     return {
         "query": query,
         "mode": mode,
+        "filters": {
+            "kind": kind,
+            "min_bytes": min_bytes,
+            "max_bytes": max_bytes,
+            "package_ids": package_ids,
+        },
         "total": total,
         "offset": offset,
         "limit": limit,
@@ -191,6 +264,18 @@ def find_members(
         "scope": "CATALOGUE_SEARCH",
         "archive_set_scope": index.get("scope"),
         "payload_verified": False,
+        "selection_summary": {
+            "matched_files": matched_files,
+            "matched_members": total,
+            "matched_logical_bytes": matched_bytes,
+            "whole_package_members": sum(row["members"] for row in selected),
+            "whole_package_logical_bytes": sum(row["logical_bytes"] for row in selected),
+            "encoded_payload_bytes": sum(row["encoded_bytes"] for row in selected),
+            "additional_members": sum(row["members"] for row in selected) - total,
+            "required_tools": required_tools,
+            "missing_tools": [name for name in required_tools if shutil.which(name) is None],
+            "extraction": "Whole selected packages, including members outside the search/filter match",
+        },
         **selection,
     }
 

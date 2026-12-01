@@ -1,0 +1,91 @@
+"""Real child-process boundaries for optional native integrations."""
+
+import sys
+import threading
+import time
+import unittest
+from unittest import mock
+
+import test_core  # noqa: F401 -- Initializes the portable package import path.
+from archivist import tooling
+from archivist.progress import Progress
+from archivist.util import Problem
+
+
+class ToolingTests(unittest.TestCase):
+    def test_arguments_are_literal_and_nonzero_status_is_returned(self):
+        literal = "$(touch unexpected); quoted value"
+        result = tooling.run_tool(
+            [
+                sys.executable,
+                "-c",
+                "import sys;print(sys.argv[1]);sys.stderr.write('detail');sys.exit(8)",
+                literal,
+            ]
+        )
+        self.assertEqual(result.stdout.strip(), literal)
+        self.assertEqual(result.stderr, "detail")
+        self.assertEqual(result.returncode, 8)
+        self.assertFalse(result.truncated)
+
+    def test_output_is_bounded_even_when_child_writes_forever(self):
+        with self.assertRaises(Problem) as caught:
+            tooling.run_tool(
+                [sys.executable, "-c", "import os\nwhile True: os.write(1,b'x'*65536)"],
+                output_limit=1024,
+            )
+        self.assertEqual(caught.exception.code, "TOOL_OUTPUT_LIMIT")
+        evidence = caught.exception.detail["tool_result"]
+        self.assertTrue(evidence["truncated"])
+        self.assertLessEqual(len(evidence["stdout"]) + len(evidence["stderr"]), 1024)
+
+    def test_timeout_terminates_and_reaps_owned_child(self):
+        original = tooling.subprocess.Popen
+        children = []
+
+        def start(*args, **kwargs):
+            child = original(*args, **kwargs)
+            children.append(child)
+            return child
+
+        with mock.patch.object(tooling.subprocess, "Popen", side_effect=start):
+            with self.assertRaises(Problem) as caught:
+                tooling.run_tool([sys.executable, "-c", "import time;time.sleep(60)"], timeout=0.15)
+        self.assertEqual(caught.exception.code, "TOOL_TIMEOUT")
+        self.assertIsNotNone(children[0].poll())
+
+    def test_cancellation_reaps_child_and_preserves_cancel_code(self):
+        progress = Progress()
+        original = tooling.subprocess.Popen
+        children = []
+
+        def start(*args, **kwargs):
+            child = original(*args, **kwargs)
+            children.append(child)
+            return child
+
+        def cancel():
+            time.sleep(0.2)
+            progress.cancelled.set()
+
+        thread = threading.Thread(target=cancel)
+        thread.start()
+        try:
+            with mock.patch.object(tooling.subprocess, "Popen", side_effect=start):
+                with self.assertRaises(Problem) as caught:
+                    tooling.run_tool(
+                        [sys.executable, "-c", "import time;time.sleep(60)"], progress=progress
+                    )
+            self.assertEqual(caught.exception.code, "CANCELLED")
+            self.assertIsNotNone(children[0].poll())
+        finally:
+            thread.join()
+
+    def test_no_process_starts_after_cancellation(self):
+        progress = Progress()
+        progress.cancelled.set()
+        with mock.patch.object(tooling.subprocess, "Popen") as start:
+            with self.assertRaises(Problem) as caught:
+                tooling.run_tool([sys.executable, "--version"], progress=progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        start.assert_not_called()

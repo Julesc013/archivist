@@ -3,7 +3,7 @@
 
 Creates all test sources/workspaces inside its own TemporaryDirectory and removes
 only that directory. The JSON report is the only persistent output. Timings are
-single samples on a shared host, not a performance guarantee or million-file test.
+single samples on a shared host, not a physical-file or tape performance guarantee.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -102,6 +103,26 @@ def file_hash(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             value.update(block)
     return value.hexdigest()
+
+
+def snapshot_implementation(directory):
+    """Freeze only executable Python inputs; ongoing edits cannot alter workers."""
+    directory.mkdir()
+    for attempt in range(3):
+        paths = [ROOT / "archivist.py", *sorted((ROOT / "source").rglob("*.py"))]
+        digests = {}
+        for source in paths:
+            relative = source.relative_to(ROOT)
+            target = directory / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            content = source.read_bytes()
+            target.write_bytes(content)
+            digests[str(relative)] = hashlib.sha256(content).hexdigest()
+        if paths == [ROOT / "archivist.py", *sorted((ROOT / "source").rglob("*.py"))] and all(
+            file_hash(ROOT / path) == value for path, value in digests.items()
+        ):
+            return digests
+    raise RuntimeError("Implementation changed repeatedly while freezing benchmark inputs")
 
 
 def fixture(spec, directory):
@@ -203,7 +224,7 @@ def query_timing(app, action, arguments):
 
 
 def application_worker(spec):
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
     from archivist.application import Application
     from archivist.store import Store
 
@@ -239,6 +260,16 @@ def application_worker(spec):
         )
         queries["first_member_page"], _ = query_timing(
             app, "members", {"plan_id": plan["id"], "package_id": package, "limit": 100}
+        )
+    if spec.get("extended_queries"):
+        queries["review_page"], _ = query_timing(
+            app, "plan_review", {"plan_id": plan["id"], "limit": 100}
+        )
+        queries["estimate_page"], _ = query_timing(
+            app, "estimates", {"plan_id": plan["id"], "limit": 100}
+        )
+        queries["duplicate_coverage"], _ = query_timing(
+            app, "duplicates", {"plan_id": plan["id"], "limit": 100}
         )
     memory["after_queries"] = rss()
     with Store(workspace, create=False) as store:
@@ -280,7 +311,7 @@ def application_worker(spec):
 
 def cache_worker(spec):
     """Separate fresh-process diagnostic; does not contaminate acquisition RSS."""
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
     from archivist.store import Store
 
     before = rss()
@@ -334,9 +365,16 @@ def execute_worker(kind, spec_file, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "docs/validation/scaling-v2.json")
-    parser.add_argument("--max-seconds", type=int, default=240)
+    parser.add_argument("--max-seconds", type=int, default=1200)
+    parser.add_argument(
+        "--million-only",
+        action="store_true",
+        help="Exactly 1,000,000 synthetic EFU file entries; no physical source payloads",
+    )
     parser.add_argument("--worker", nargs=2, metavar=("KIND", "SPEC"))
     args = parser.parse_args()
+    if args.max_seconds < 1:
+        parser.error("--max-seconds must be positive")
     if args.worker:
         spec = json.loads(Path(args.worker[1]).read_text())
         function = application_worker if args.worker[0] == "application" else cache_worker
@@ -359,32 +397,40 @@ def main():
         },
         {"name": "efu-8192-deep-directories", "mode": "efu", "shape_name": "deep", "files": 8192},
     ]
+    if args.million_only:
+        cases = [
+            {
+                "name": "efu-1000000-fixed-tree",
+                "mode": "efu",
+                "shape_name": "fixed_tree",
+                "files": 1_000_000,
+                "extended_queries": True,
+            }
+        ]
     started = time.monotonic()
     report = {
         "recorded_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "scope": "Single samples of bounded synthetic inventory/planning operations in fresh processes. No tape, live Everything, compression, restore throughput, native GUI, million-file scale or cold-cache performance claim.",
+        "scope": "Single samples of synthetic inventory/planning operations in fresh processes. Million mode imports exactly 1,000,000 EFU file entries, not one million physical files. No tape, live Everything, compression, restore throughput, native GUI or cold-cache performance claim.",
         "interpretation": "Compare the 50k/100k pair at fixed topology and policy. Other shapes intentionally vary directory ratio/depth and sometimes planning policy. Peak RSS is cumulative within each worker, not additive per phase.",
         "runs": [],
-        "tested_source_sha256": {
-            str(path.relative_to(ROOT)): file_hash(path)
-            for path in [
-                ROOT / "source/inventory.py",
-                ROOT / "source/store.py",
-                ROOT / "source/planning.py",
-                ROOT / "source/application.py",
-                ROOT / "source/path_cache.py",
-            ]
-            if path.exists()
-        },
+        "max_seconds": args.max_seconds,
+        "million_only": args.million_only,
     }
     with tempfile.TemporaryDirectory(prefix="archivist-scaling-") as temporary:
         base = Path(temporary)
+        available = shutil.disk_usage(base).free
+        if available < 2 * 1024**3:
+            raise RuntimeError("Benchmark requires 2 GiB available for bounded owned fixtures")
+        implementation = base / "implementation"
+        report["tested_source_sha256"] = snapshot_implementation(implementation)
+        report["implementation_frozen"] = True
         report["environment"] = environment(base)
         for case in cases:
             directory = base / case["name"]
             directory.mkdir()
             spec = fixture(case, directory)
             spec["workspace"] = str(directory / "workspace")
+            spec["implementation_root"] = str(implementation)
             spec_file = directory / "case.json"
             spec_file.write_text(json.dumps(spec))
             remaining = args.max_seconds - (time.monotonic() - started)
@@ -392,7 +438,9 @@ def main():
                 report["runs"].append({"name": case["name"], "status": "NOT_RUN_TIME_BUDGET"})
                 break
             try:
-                measurement = execute_worker("application", spec_file, min(90, remaining))
+                measurement = execute_worker(
+                    "application", spec_file, min(900 if args.million_only else 90, remaining)
+                )
                 remaining = args.max_seconds - (time.monotonic() - started)
                 if remaining < 1:
                     raise TimeoutError("Time budget expired before cache diagnostic")
@@ -423,12 +471,17 @@ def main():
                 flush=True,
             )
         report["temporary_root_removed_after_run"] = str(base)
+        report["source_unchanged_during_run"] = all(
+            file_hash(implementation / path) == value
+            for path, value in report["tested_source_sha256"].items()
+        )
     report["temporary_root_exists_after_cleanup"] = Path(
         report["temporary_root_removed_after_run"]
     ).exists()
     report["elapsed_total_seconds"] = time.monotonic() - started
-    report["source_unchanged_during_run"] = all(
-        file_hash(ROOT / path) == digest for path, digest in report["tested_source_sha256"].items()
+    report["working_tree_still_matches_tested_snapshot"] = all(
+        (ROOT / path).is_file() and file_hash(ROOT / path) == value
+        for path, value in report["tested_source_sha256"].items()
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

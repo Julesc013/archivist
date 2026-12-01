@@ -35,8 +35,7 @@ class Tasks:
 
     def submit(self, action, args):
         require(
-            action in WRITE_ACTIONS
-            or action in ("preflight_build", "preflight_copy", "preflight_restore"),
+            action in WRITE_ACTIONS or (action in READ_ACTIONS and action.startswith("preflight_")),
             "ACTION",
             "Only work/review actions can be queued",
         )
