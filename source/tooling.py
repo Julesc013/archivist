@@ -16,7 +16,7 @@ from .util import Problem, require
 @dataclass(frozen=True)
 class ToolResult:
     argv: tuple
-    returncode: int
+    returncode: Optional[int]
     stdout: str
     stderr: str
     stdout_sha256: str
@@ -119,8 +119,7 @@ def run_tool(
         threading.Thread(target=read_stream, args=(process.stdout, 0), daemon=True),
         threading.Thread(target=read_stream, args=(process.stderr, 1), daemon=True),
     ]
-    for reader in readers:
-        reader.start()
+    started_readers = []
 
     def stop():
         if process.poll() is None:
@@ -143,10 +142,20 @@ def run_tool(
                 except OSError:
                     if process.poll() is None:
                         raise
-                process.wait()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired as exc:
+                    raise Problem(
+                        "TOOL_STOP_TIMEOUT",
+                        "The owned process has not exited after termination and kill requests",
+                        pid=process.pid,
+                    ) from exc
 
     failure = None
     try:
+        for reader in readers:
+            reader.start()
+            started_readers.append(reader)
         while process.poll() is None:
             if progress:
                 progress.check()
@@ -169,7 +178,7 @@ def run_tool(
                 failure = exc
             elif isinstance(failure, Problem):
                 failure.detail["tool_cleanup_error"] = str(exc)[:500]
-        for reader in readers:
+        for reader in started_readers:
             reader.join(timeout=2)
         # FileIO is unbuffered, so closing it does not wait for a Python read lock.
         process.stdout.close()

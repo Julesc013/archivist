@@ -188,7 +188,7 @@ def _parse(raw):
                 Problem("COPY_METADATA", "Non-finite publication metadata value")
             ),
         )
-    except (ValueError, UnicodeError) as exc:
+    except (ValueError, UnicodeError, RecursionError) as exc:
         raise Problem("COPY_METADATA", "Invalid publication metadata JSON") from exc
     require(isinstance(value, dict), "COPY_METADATA", "Publication metadata must be an object")
     return value
@@ -378,6 +378,13 @@ def _reservation(context):
             ledger = os.open(LEDGER, _dir_flags(), dir_fd=root)
 
             def check():
+                visible_ledger = os.stat(LEDGER, dir_fd=root, follow_symlinks=False)
+                require(
+                    stat.S_ISDIR(visible_ledger.st_mode)
+                    and _identity(visible_ledger) == _identity(os.fstat(ledger)),
+                    "COPY_CHANGED",
+                    "Copy ownership ledger was replaced or moved",
+                )
                 raw = _read_file(root, MARKER)
                 require(
                     hashlib.sha256(raw).hexdigest() == context.marker_sha256,
@@ -412,6 +419,9 @@ def _reservation(context):
 
 
 def _relative(context, target):
+    require(
+        isinstance(target, (str, os.PathLike)), "COPY_PATH", "Output path must be text or a path"
+    )
     target = Path(target)
     if not target.is_absolute():
         target = context.root / target
@@ -451,6 +461,7 @@ def _claim(ledger, context, relative, expected):
     except FileNotFoundError:
         return None
     value = _parse(raw)
+    _expected(value)
     require(
         value.get("format") == "ArchivistCopyObject/1"
         and value.get("transaction_id") == context.owner["transaction_id"]
@@ -501,6 +512,23 @@ def _target_parent(root, parts, create, relative):
         yield descriptor
     finally:
         os.close(descriptor)
+
+
+def _check_object_location(root, parts, parent, descriptor):
+    """A pinned handle alone does not prove its name still refers to it."""
+    with _target_parent(root, parts, False, "/".join(parts)) as visible_parent:
+        require(
+            visible_parent is not None
+            and _identity(os.fstat(visible_parent)) == _identity(os.fstat(parent)),
+            "COPY_CHANGED",
+            "Publication object parent was replaced or moved",
+        )
+        visible = os.stat(parts[-1], dir_fd=visible_parent, follow_symlinks=False)
+        require(
+            stat.S_ISREG(visible.st_mode) and _stable(visible) == _stable(os.fstat(descriptor)),
+            "COPY_CHANGED",
+            "Publication object name no longer identifies its owned bytes",
+        )
 
 
 def _transfer(stream, target, expected, progress, context, *, read_only=False):
@@ -605,6 +633,7 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                     "Owned object changed during prefix verification",
                     path=relative,
                 )
+                _check_object_location(root, parts, parent, descriptor)
                 if prefix == expected["size"]:
                     require(
                         hashed.hexdigest() == expected["sha256"],
@@ -660,6 +689,7 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                 )
                 os.fsync(descriptor)
                 os.fsync(parent)
+                _check_object_location(root, parts, parent, descriptor)
                 if progress:
                     progress.check()
                 return {

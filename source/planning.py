@@ -649,6 +649,8 @@ def allocate(
     placements, each charged at its measured or estimated stored-object size.
     A group is added atomically only when all of its objects and kit fit.
     """
+    from .ltfs_publication import MAX_METADATA, metadata_budget
+
     require(
         media and len({m["id"] for m in media}) == len(media),
         "MEDIA",
@@ -688,6 +690,14 @@ def allocate(
             "Dependencies must name distinct directory-metadata packages",
         )
     sizes = {ident: _allocation_size(package) for ident, package in by_id.items()}
+    object_counts = {
+        ident: package.get("stored_object_count", 3) for ident, package in by_id.items()
+    }
+    require(
+        all(type(count) is int and count > 0 for count in object_counts.values()),
+        "CAPACITY",
+        "Invalid stored-object count",
+    )
     largest_files = {
         ident: package.get("largest_file_bytes", sizes[ident]) for ident, package in by_id.items()
     }
@@ -698,6 +708,8 @@ def allocate(
     )
     bins = []
     for m in media:
+        kind = m.get("kind", "disk")
+        require(kind in ("disk", "ltfs"), "MEDIA_KIND", "Media kind must be disk or ltfs")
         cap = m.get("capacity")
         reserve = m.get("reserve", 0)
         occupied = m.get("occupied", 0)
@@ -714,12 +726,14 @@ def allocate(
         bins.append(
             {
                 **m,
+                "kind": kind,
                 "max_file": maxfile,
                 "usable": cap - reserve - occupied,
                 "used": 0,
                 "package_bytes": 0,
                 "recovery_kit_bytes": 0,
                 "set_allowance_bytes": 0,
+                "protocol_metadata_bytes": 0,
                 "packages": [],
             }
         )
@@ -733,7 +747,15 @@ def allocate(
             additions = group - selected
             additional = sum(sizes[ident] for ident in additions)
             required = additional + (0 if selected else set_cost)
+            protocol = 0
+            if medium["kind"] == "ltfs":
+                protocol = metadata_budget(
+                    sum(object_counts[ident] for ident in selected | additions) + 7
+                )
+                required += protocol - medium["protocol_metadata_bytes"]
             largest = max([set_largest_file_bytes] + [largest_files[ident] for ident in additions])
+            if medium["kind"] == "ltfs":
+                largest = max(largest, MAX_METADATA)
             if largest > medium["max_file"] or medium["used"] + required > medium["usable"]:
                 continue
             if not selected:
@@ -743,6 +765,7 @@ def allocate(
             placed.update(additions)
             medium["used"] += required
             medium["package_bytes"] += additional
+            medium["protocol_metadata_bytes"] = protocol
             return True
         return False
 
@@ -863,6 +886,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
                 sidecar_bytes=sum(sidecar_sizes),
                 largest_sidecar_bytes=max(sidecar_sizes, default=0),
             )
+            package["stored_object_count"] = 3 + len(sidecar_sizes)
         measurement = {
             "basis": "measured" if len(receipts) == len(packages) else "mixed",
             "bundle": str(root),
@@ -874,6 +898,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None):
     for package in packages:
         footprint = receipts.get(package["id"]) or capacity.estimated_footprint(package)
         package["footprint"] = footprint
+        package.setdefault("stored_object_count", 3)
         package["allocation_bytes"] = footprint["package_bytes"]
         package["largest_file_bytes"] = max(
             footprint[key]

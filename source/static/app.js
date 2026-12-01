@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id), token = document.querySelector('meta[name=ap20-token]').content;
 const PAGE_SIZE = 100;
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -26,7 +27,7 @@ async function request(url, body) { const opts = { headers: { 'X-AP20-Token': to
     opts.method = 'POST';
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
-} const response = await fetch(url, opts); const value = await response.json(); if (!response.ok || value.error) {
+} const response = await fetch(url, opts); const value = await response.json(); if (!response.ok || value.error && !value.id) {
     const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
     error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null; throw error;
 } return value; }
@@ -212,7 +213,7 @@ async function runWork(action, args, completed) {
     const t = await finished;
     if (workspace !== workspaceVersion) return t.result;
     let refreshError = null;
-    try { await refresh(); } catch (error) { refreshError = error; }
+    try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
     if (workspace !== workspaceVersion) return t.result;
     notice(`${action.replace(/_/g, ' ')}: complete`);
     if (completed) {
@@ -458,7 +459,7 @@ function mediaSettings() {
     const count = Number($('media-count').value), capacity = Math.round(Number($('media-capacity').value) * 1e9), reserve = Math.round(capacity * Number($('media-reserve').value) / 100);
     if (!Number.isInteger(count) || count < 1 || count > 50 || !Number.isSafeInteger(capacity) || capacity <= 0 || !Number.isSafeInteger(reserve) || reserve < 0 || reserve >= capacity)
         throw new Error('Choose 1 to 50 media, a positive capacity, and a reserve below that capacity.');
-    return Array.from({ length: count }, (_, i) => ({ id: `Medium ${i + 1}`, capacity, reserve, occupied: 0, max_file: capacity }));
+    return Array.from({ length: count }, (_, i) => ({ id: `Medium ${i + 1}`, kind: $('media-adapter').value || 'disk', capacity, reserve, occupied: 0, max_file: capacity }));
 }
 function reportArgs(action, offset = 0) {
     if (!S.plan) throw new Error('Choose a saved plan first.');
@@ -476,7 +477,7 @@ function invalidatePlanReport() {
 async function planReport(action, offset = 0) {
     const args = reportArgs(action, offset), ticket = beginRead('plan-report'), identity = JSON.stringify(args);
     notice('Reading recorded plan evidence…');
-    const result = await read(action, args);
+    const result = await work(action, args);
     if (!currentRead('plan-report', ticket) || JSON.stringify(reportArgs(action, offset)) !== identity) return;
     S.report = { action, args, result };
     const out = clear($('plan-report'));
@@ -514,7 +515,7 @@ async function planReport(action, offset = 0) {
 $('review-plan').onclick = safe(() => planReport('plan_review'));
 $('estimate-plan').onclick = safe(() => planReport('estimates'));
 $('duplicate-plan').onclick = safe(() => planReport('duplicates'));
-for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).addEventListener('change', invalidatePlanReport);
+for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).addEventListener('change', invalidatePlanReport);
 $('report-bundle').addEventListener('input', invalidatePlanReport);
 $('export-review').onclick = safe(() => {
     const args = reportArgs('plan_review', S.report && S.report.action === 'plan_review' ? S.report.args.offset : 0), workspace = workspaceVersion;
@@ -526,7 +527,7 @@ $('export-review').onclick = safe(() => {
     });
 });
 $('fit-media').onclick = safe(async () => { if (!S.plan)
-    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim(); if (bundle) args.bundle = bundle; const r = await read('allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results')); for (const m of r.media) {
+    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim(); if (bundle) args.bundle = bundle; const r = await work('allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results')); for (const m of r.media) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
     title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${m.packages.length} packages`));
     const bar = el('div', undefined, 'fit-bar');
@@ -539,6 +540,7 @@ $('fit-media').onclick = safe(async () => { if (!S.plan)
     bar.append(fill, reserved);
     panel.append(title, bar);
     panel.append(el('p', 'Package selection for this medium (including required directory metadata):', 'muted'), el('pre', m.packages.join(', '), 'medium-packages'));
+    if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
     if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
     if (m.replicated_metadata_package_ids && m.replicated_metadata_package_ids.length) panel.append(el('p', 'Metadata also present on other media: ' + m.replicated_metadata_package_ids.join(', ') + '. Each physical copy is charged.', 'muted'));
     if (m.missing_metadata_package_ids && m.missing_metadata_package_ids.length) panel.append(el('p', `Directory metadata also needed: ${m.missing_metadata_package_ids.join(', ')}. This medium does not yet have a complete recovery selection.`, 'error'));
@@ -655,8 +657,19 @@ function copyDialog(bundle) { if (!S.destinations.length) {
     destDialog();
     return;
 } const dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id), source = field('Archive-set directory', bundle), packages = field('Package IDs (optional)', '', 'text', 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.'); dialog('Copy verified artifacts', [source.label, dest.label, packages.label, el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, paste its complete selection, including directory metadata. A fresh readback follows copying; tape finalization and independent offline verification remain separate.', 'muted')], 'Review copy', () => { const ids = packages.input.value.trim().split(/[\s,]+/).filter(Boolean); if (ids.some(id => !/^P\d{6,}$/.test(id))) throw new Error('Package IDs must look like P000001, separated by commas or spaces.'); const args = { bundle: source.input.value, destination: dest.input.value }; if (ids.length) args.packages = Array.from(new Set(ids)); return reviewAndRun('copy', args); }); }
-function showRecovery(r) { const out = clear($('recovery-result')); out.append(el('h2', r.state), el('p', `${r.packages} packages · ${r.members} members · ${size(r.logical_bytes)}`)); if (r.output)
-    out.append(el('p', r.output, 'path')); notice(r.state); }
+function showRecovery(r) {
+    const out = clear($('recovery-result'));
+    out.append(el('h2', r.state), el('p', `${r.packages} packages · ${r.members} members · ${size(r.logical_bytes)}`));
+    if (r.output) out.append(el('p', r.output, 'path'));
+    if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
+    if (r.metadata_loss) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
+    if (r.parity_state === 'DEGRADED') out.append(el('p', 'PAR2 protection is degraded: a sidecar is missing or corrupt. Intact payload contents passed this run, but repair protection is incomplete. Keep the exact evidence and repair the sidecars before copying.', 'error'));
+    else if (r.parity_state === 'VERIFIED') out.append(el('p', 'PAR2 sidecar lengths and SHA-256 hashes verified. This does not test a hypothetical future repair.', 'muted'));
+    else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
+    if (r.publication_state && r.publication_state !== 'NOT_REQUIRED') out.append(el('p', 'Replica publication: ' + r.publication_state, r.publication_state === 'COMMITTED' ? 'muted' : 'error'));
+    out.append(exactRecord(r, 'Exact verification and preservation evidence'));
+    notice(r.state + (r.metadata_loss ? ' · user-xattr metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
+}
 function clearRecoverySelection() {
     S.recoveryPackages = null;
     $('recovery-selection').textContent = 'All packages selected.';
@@ -670,10 +683,26 @@ function resetRecoverySearch() {
 }
 function setRecoverySource(path) { $('recover-source').value = path; resetRecoverySearch(); }
 $('recover-source').addEventListener('input', resetRecoverySearch);
-$('recover-query').addEventListener('input', () => {
+function invalidateRecoverySearch() {
     beginRead('recovery'); S.recoverySearch = null; $('use-recovery-matches').disabled = true;
     for (const id of ['recovery-search-summary', 'recovery-matches', 'recovery-pages']) clear($(id));
-});
+}
+for (const id of ['recover-query', 'recover-match', 'recover-kind', 'recover-min', 'recover-max', 'recover-packages']) {
+    $(id).addEventListener('input', invalidateRecoverySearch); $(id).addEventListener('change', invalidateRecoverySearch);
+}
+function recoverySearchArgs() {
+    const bundle = $('recover-source').value, query = $('recover-query').value.trim(), args = { bundle, query, mode: $('recover-match').value || 'substring' };
+    if (!bundle) throw new Error('Enter the archive-set directory first.');
+    if (!query) throw new Error('Enter a path or filename to find.');
+    if ($('recover-kind').value) args.kind = $('recover-kind').value;
+    const min = optionalBytes($('recover-min').value, 'Minimum'), max = optionalBytes($('recover-max').value, 'Maximum');
+    if (min !== null) args.min_bytes = min;
+    if (max !== null) args.max_bytes = max;
+    if (min !== null && max !== null && min > max) throw new Error('Minimum bytes cannot exceed maximum bytes.');
+    const ids = packageIds($('recover-packages').value);
+    if (ids.length) args.package_ids = ids;
+    return args;
+}
 $('clear-recovery-selection').onclick = clearRecoverySelection;
 function recoveryMetadataText(result) {
     if (result.metadata_completeness === 'complete') return 'Required directory metadata is available.';
@@ -681,16 +710,15 @@ function recoveryMetadataText(result) {
     return 'Original directory metadata completeness is unknown for this archive set. Full directory recovery is not established by this search.';
 }
 async function findRecovery(offset = 0) {
-    const ticket = beginRead('recovery');
-    const bundle = $('recover-source').value, query = $('recover-query').value.trim();
-    if (!bundle) throw new Error('Enter the archive-set directory first.');
-    if (!query) throw new Error('Enter a path or filename to find.');
+    const args = recoverySearchArgs(), identity = JSON.stringify(args), ticket = beginRead('recovery');
     notice('Searching recorded member manifests…');
-    const r = await read('recovery_find', { bundle, query, offset, limit: PAGE_SIZE });
-    if ($('recover-source').value !== bundle || $('recover-query').value.trim() !== query || !currentRead('recovery', ticket)) return;
-    S.recoverySearch = Object.assign({ bundle, query }, r); S.recoveryOffset = offset;
+    const r = await work('recovery_find', Object.assign({}, args, { offset, limit: PAGE_SIZE }));
+    if (!currentRead('recovery', ticket)) return;
+    let current; try { current = JSON.stringify(recoverySearchArgs()); } catch (error) { return; }
+    if (current !== identity) return;
+    S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity }); S.recoveryOffset = offset;
     const rows = clear($('recovery-matches'));
-    for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.package_id), el('td', size(m.size))); rows.append(row); }
+    for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.kind || 'file'), el('td', m.package_id), el('td', size(m.size))); rows.append(row); }
     $('recovery-search-summary').textContent = `${r.total.toLocaleString()} matching entries. ${r.package_ids.length} available packages in this lookup. ${recoveryMetadataText(r)} Payload contents have not been verified by this search.`;
     $('use-recovery-matches').disabled = !r.package_ids.length;
     pager($('recovery-pages'), r.total, offset, PAGE_SIZE, findRecovery);
@@ -700,7 +728,7 @@ $('find-recovery').onclick = safe(() => findRecovery());
 $('recover-query').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => findRecovery())(); } });
 $('use-recovery-matches').onclick = safe(() => {
     const result = S.recoverySearch;
-    if (!result || result.bundle !== $('recover-source').value || result.query !== $('recover-query').value.trim()) throw new Error('Run the search again before choosing its packages.');
+    if (!result || result.identity !== JSON.stringify(recoverySearchArgs())) throw new Error('Run the search again before choosing its packages.');
     if (!result.package_ids.length) throw new Error('No matching packages.');
     S.recoveryPackages = { bundle: result.bundle, ids: [...result.package_ids] };
     $('recovery-selection').textContent = `${result.package_ids.length} complete packages selected. ${recoveryMetadataText(result)} Other members in those packages will also be restored.`;
@@ -712,7 +740,7 @@ function recoveryArgs() {
     return Object.assign({ bundle }, S.recoveryPackages ? { packages: S.recoveryPackages.ids } : {});
 }
 $('verify-set').onclick = safe(() => work('verify', recoveryArgs(), showRecovery));
-$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked })));
+$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked })));
 $('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
     throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); dialog('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); });
 async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'help') {
@@ -765,8 +793,8 @@ async function activateWorkspace(path) {
     await request('/api/workspace', { path });
     workspaceVersion++;
     S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
-    selectPlan(null); resetRecoverySearch();
-    for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows']) clear($(id));
+    selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
+    for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
     await refresh();
     S.scan = (S.scans[0] && S.scans[0].id) || null; if (S.scan) await tree();
     selectPlan((S.plans[0] && S.plans[0].id) || null); if (S.plan) await packages();
@@ -812,7 +840,7 @@ $('show-activity').onclick = safe(async () => { const tasks = await request('/ap
     for (const e of t.progress.events.slice(-8))
         body.append(el('p', `${e.time} ${e.level} ${e.code}${e.path ? ' · ' + e.path : ''}`));
     if (t.error)
-        body.append(el('p', t.error.message, 'error'));
+        body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
 } if (!tasks.length)
     body.append(el('p', 'No tasks in this session. Older operations are in Archive → Operation history.')); dialog('Activity', body, '', null); });
 function schedulePolling(delay) {

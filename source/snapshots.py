@@ -106,12 +106,23 @@ def _subvolume(path, tools, progress=None):
     for line in result.stdout.splitlines():
         if ":" in line:
             key, value = line.strip().split(":", 1)
-            if key in ("UUID", "Parent UUID", "Subvolume ID", "Flags", "Creation time"):
+            if key in (
+                "UUID",
+                "Parent UUID",
+                "Subvolume ID",
+                "Flags",
+                "Creation time",
+                "Generation",
+                "Gen at creation",
+            ):
                 require(key not in fields, "SNAPSHOT_IDENTITY", "Ambiguous subvolume identity")
                 fields[key] = value.strip()
     require(
         UUID.fullmatch(fields.get("UUID", ""))
-        and fields.get("Subvolume ID", "").isdigit()
+        and all(
+            fields.get(key, "").isdigit() and len(fields[key]) <= 20
+            for key in ("Subvolume ID", "Generation", "Gen at creation")
+        )
         and (fields.get("Parent UUID") == "-" or UUID.fullmatch(fields.get("Parent UUID", ""))),
         "SNAPSHOT_IDENTITY",
         "Cannot identify the exact native subvolume; filesystem top-level roots are unsupported",
@@ -122,6 +133,8 @@ def _subvolume(path, tools, progress=None):
         "subvolume_id": int(fields["Subvolume ID"]),
         "read_only": "readonly" in fields.get("Flags", "").replace("-", "").lower(),
         "creation_time": fields.get("Creation time"),
+        "generation": int(fields["Generation"]),
+        "creation_generation": int(fields["Gen at creation"]),
     }
 
 
@@ -314,6 +327,10 @@ def preflight_create(store, source, output, progress=None):
         not output_fs["read_only"], "SNAPSHOT_READ_ONLY", "Snapshot parent filesystem is read-only"
     )
     identity = _subvolume(source, tools, progress)
+    # A live source is expected to change before the atomic snapshot is taken.
+    # Its UUID identifies the approved source; a frozen snapshot additionally
+    # binds generation so RO -> RW -> edit -> RO cannot hide a later mutation.
+    identity.pop("generation", None)
     _no_nested(source, tools, progress)
     existing = None
     if container.exists():

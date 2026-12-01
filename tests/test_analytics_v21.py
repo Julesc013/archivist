@@ -10,7 +10,7 @@ from test_core import Fixture
 from archivist import analytics, catalogue, recovery, review
 from archivist.progress import Progress
 from archivist.store import Store
-from archivist.util import Problem, digest, now
+from archivist.util import Problem, digest, no_links, now
 
 
 class AnalyticsTests(Fixture):
@@ -320,7 +320,7 @@ class ReviewAndSearchTests(Fixture):
         self.assertTrue(any(row["estimate"]["basis"] == "CALIBRATED" for row in result["packages"]))
         output = self.base / "app-review.json"
         exported = self.app.call("export_review", {"plan_id": plan["id"], "output": str(output)})
-        self.assertEqual(Path(exported["path"]), output)
+        self.assertEqual(Path(exported["path"]), no_links(output))
 
     def test_review_export_rejects_source_workspace_and_bundle_overlap(self):
         self.file("Project/file.txt", b"data")

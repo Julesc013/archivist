@@ -165,6 +165,59 @@ def qualify(mount):
                 passed("changed-readonly-property-refused")
             finally:
                 command(["property", "set", "-ts", str(snapshot_root), "ro", "true"])
+            # A second disposable fixture proves that UUID and a restored ro
+            # flag alone cannot authorize a modified snapshot as unchanged.
+            changed_container = run_root / "changed-snapshot"
+            changed_args = {"source": str(source), "output": str(changed_container)}
+            changed_review = app.call("preflight_snapshot_create", changed_args)
+            changed = app.call(
+                "snapshot_create", {**changed_args, "approval": changed_review["approval"]}
+            )
+            changed_root = Path(changed["path"])
+            try:
+                command(["property", "set", "-ts", str(changed_root), "ro", "false"])
+                with (changed_root / "injected-change").open("wb") as stream:
+                    stream.write(b"changed after the recorded frozen observation")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                command(["property", "set", "-ts", str(changed_root), "ro", "true"])
+                current = snapshots._subvolume(changed_root, tools)
+                require(
+                    current["uuid"] == changed["snapshot_identity"]["uuid"]
+                    and current["read_only"]
+                    and current["generation"] != changed["snapshot_identity"]["generation"],
+                    "QUALIFICATION_GENERATION",
+                    "Native changed snapshot did not expose a changed generation",
+                )
+                with Store(work / "workspace") as store:
+                    try:
+                        snapshots.inspect(store, changed["id"])
+                    except Problem as exc:
+                        require(
+                            exc.code == "SNAPSHOT_CHANGED",
+                            "QUALIFICATION_GUARD",
+                            "Wrong reason for changed generation refusal",
+                        )
+                    else:
+                        raise Problem("QUALIFICATION_GUARD", "Modified snapshot was re-adopted")
+                passed(
+                    "changed-then-refrozen-generation-refused",
+                    original_generation=changed["snapshot_identity"]["generation"],
+                    changed_generation=current["generation"],
+                )
+            finally:
+                # Production cleanup intentionally refuses changed identity.
+                # Teardown here targets only this script's disposable fixture,
+                # after a fresh UUID check, and never repairs its stored evidence.
+                current = snapshots._subvolume(changed_root, tools)
+                require(
+                    current["uuid"] == changed["snapshot_identity"]["uuid"],
+                    "QUALIFICATION_CLEANUP",
+                    "Changed fixture identity no longer belongs to this run",
+                )
+                command(["subvolume", "delete", "--commit-after", "--", str(changed_root)])
+                (changed_container / snapshots.MARKER).unlink()
+                changed_container.rmdir()
             command(["subvolume", "create", "--", str(source / "nested")])
             try:
                 try:

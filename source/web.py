@@ -9,7 +9,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from .application import Application, READ_ACTIONS, WRITE_ACTIONS
+from .application import Application, HEAVY_READ_ACTIONS, READ_ACTIONS, WRITE_ACTIONS
 from .progress import Progress
 from .store import remember_workspace
 from .util import Problem, canonical, now, require, uid
@@ -35,7 +35,8 @@ class Tasks:
 
     def submit(self, action, args):
         require(
-            action in WRITE_ACTIONS or (action in READ_ACTIONS and action.startswith("preflight_")),
+            action in WRITE_ACTIONS | HEAVY_READ_ACTIONS
+            or (action in READ_ACTIONS and action.startswith("preflight_")),
             "ACTION",
             "Only work/review actions can be queued",
         )

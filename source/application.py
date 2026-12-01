@@ -104,6 +104,9 @@ WRITE_ACTIONS = frozenset(
         "export_inventory",
     )
 )
+HEAVY_READ_ACTIONS = frozenset(
+    ("plan_review", "estimates", "duplicates", "recovery_find", "allocate")
+)
 
 
 def decoded_record(row, keys):
@@ -470,10 +473,13 @@ class Application:
                 ).fetchone()[0],
             }
         if action == "destinations":
-            return [
+            rows = [
                 decoded_record(r, ["identity"])
                 for r in s.rows("SELECT * FROM destinations ORDER BY label")
             ]
+            for row in rows:
+                row["media_id"] = row["identity"].get("media_id")
+            return rows
         if action == "builds":
             return [
                 decoded_record(r, ["detail"])

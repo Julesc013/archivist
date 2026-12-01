@@ -103,6 +103,7 @@ def plan_review(
                 key: medium[key]
                 for key in (
                     "id",
+                    "kind",
                     "capacity",
                     "reserve",
                     "occupied",
@@ -112,6 +113,7 @@ def plan_review(
                     "package_bytes",
                     "recovery_kit_bytes",
                     "set_allowance_bytes",
+                    "protocol_metadata_bytes",
                     "metadata_completeness",
                 )
                 if key in medium
@@ -229,8 +231,10 @@ def render_html(report: dict[str, Any]) -> str:
             cell(value)
             for value in (
                 medium["id"],
+                medium.get("kind", "disk"),
                 medium["used"],
                 medium["usable"],
+                medium.get("protocol_metadata_bytes", 0),
                 medium["package_count"],
                 ", ".join(medium["packages"]),
                 medium["packages_omitted"],
@@ -269,7 +273,7 @@ def render_html(report: dict[str, Any]) -> str:
         "<th>Logical bytes</th><th>Forecast bytes</th><th>Basis</th></tr></thead><tbody>"
         + "".join(package_rows)
         + '</tbody></table></div><h2>Media selections</h2><div class="scroll"><table><thead><tr><th>Medium</th>'
-        "<th>Used bytes</th><th>Usable bytes</th><th>Packages</th><th>Shown selection</th><th>Omitted</th></tr></thead><tbody>"
+        "<th>Kind</th><th>Used bytes</th><th>Usable bytes</th><th>Protocol bytes</th><th>Packages</th><th>Shown selection</th><th>Omitted</th></tr></thead><tbody>"
         + "".join(media_rows)
         + "</tbody></table></div><h2>Recovery command arguments</h2><pre>"
         + commands

@@ -132,11 +132,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-browser.txt
+      - name: Install real codec and parity tools for browser workflows
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes zstd par2
       - run: python -m playwright install --with-deps ${{ matrix.engine }}
-      - run: python scripts/check_gui.py --browser ${{ matrix.engine }} --output browser-validation/native
+      - run: python scripts/check_gui.py --browser ${{ matrix.engine }} --parity-percent 5 --user-xattrs --output browser-validation/native
       - name: Exercise optional dialog fallback
         if: matrix.engine == 'chromium'
-        run: python scripts/check_gui.py --browser chromium --force-fallback-dialog --output browser-validation/fallback
+        run: python scripts/check_gui.py --browser chromium --force-fallback-dialog --parity-percent 5 --user-xattrs --output browser-validation/fallback
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -158,6 +162,7 @@ jobs:
         if: always()
         with:
           name: extension-everything
+          include-hidden-files: true
           path: |
             extension-validation/
             .qualification-tools/*-download.json
@@ -215,6 +220,7 @@ jobs:
           git clone --depth 1 --branch v2.4.9.1-10524 https://github.com/LinearTapeFileSystem/ltfs.git "$RUNNER_TEMP/archivist-ltfs-source"
           test "$(git -C "$RUNNER_TEMP/archivist-ltfs-source" rev-parse HEAD)" = ac2db528faad7109e03c6cee772f224fd99ea1f7
           cd "$RUNNER_TEMP/archivist-ltfs-source"
+          git submodule update --init --recursive --depth 1
           ./autogen.sh
           ./configure --prefix="$RUNNER_TEMP/archivist-ltfs" --disable-snmp
           make -j2

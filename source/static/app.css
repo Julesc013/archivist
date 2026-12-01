@@ -924,3 +924,23 @@ main { padding-bottom:190px; }
 .view-head > * + * { margin-left:12px; }
 .toolbar > .end,.workflow > .end { margin-left:auto; }
 @media(max-width:700px) { .appbar > * + * { margin-left:8px; } .toolbar > .end { margin-left:0; } }
+
+/* Optional evidence tools stay readable without CSS Grid, flex gap or custom properties. */
+.row { display:flex; flex-wrap:wrap; margin-right:-12px; }
+.row > label { flex:1 1 220px; min-width:0; margin:0 12px 12px 0; }
+.row > .grow { flex-grow:2; }
+#plan-analysis > .toolbar, #filesystem-snapshots > .toolbar { margin-top:12px; }
+#plan-report, #snapshot-list, #calibration-result, #health-result { min-width:0; }
+#plan-report h2, #calibration-result h3, #health-result h3 { margin-top:18px; }
+#plan-report p, #snapshot-list p, #calibration-result p, #health-result p { margin:8px 0; }
+.table-actions { display:flex; flex-wrap:wrap; min-width:120px; }
+.table-actions > button, #build-rows td > button, #replica-rows td > button { margin:0 6px 6px 0; }
+.review-note { color:#80570d; color:var(--warning); }
+#plan-report .table-scroll, #snapshot-list .table-scroll { max-height:50vh; }
+#plan-report th { white-space:normal; }
+#plan-report td:first-child { max-width:28ch; word-break:break-word; }
+#dialog-body > label { display:block; margin-bottom:12px; }
+@media(max-width:700px) {
+  .row > label { flex-basis:100%; }
+  #plan-analysis, #filesystem-snapshots { padding:10px; }
+}

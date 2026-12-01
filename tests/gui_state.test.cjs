@@ -39,7 +39,7 @@ class Element {
 function harness() {
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
-    const requests = []; let respond = null, timerId = 0; const timers = new Map();
+    const requests = []; let respond = null, respondWork = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
     const document = {
         getElementById: node, createElement: tag => { const e = new Element(tag); e.ownerDocument = document; return e; }, createTextNode: text => String(text),
         querySelector: () => ({ content: 'test-token' }),
@@ -55,13 +55,24 @@ function harness() {
             // Initial application boot waits here. Tests exercise actual handlers with controlled API responses.
             if (!respond) return new Promise(() => {});
             requests.push({ url, options });
-            const value = await respond(url, options);
+            let value;
+            const submission = url === '/api/task' ? JSON.parse(options.body) : null;
+            if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'].includes(submission.action))) {
+                // Simulate the documented task transport, while executing the actual UI handlers.
+                const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
+                try { task.result = await (respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
+                catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message }; }
+                queuedTasks.set(id, task); value = { task_id: id };
+                setImmediate(() => api.polling());
+            } else if (url === '/api/tasks' && queuedTasks.size) value = [...queuedTasks.values()];
+            else if (url.startsWith('/api/task/') && queuedTasks.has(url.split('/').pop())) value = queuedTasks.get(url.split('/').pop());
+            else value = await respond(url, options);
             return { ok: true, status: 200, json: async () => value };
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    const api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, fileAction, tree, work, dialog, closeDialog, renderProgress, reviewSpaces})', context);
-    return { api, node, document, requests, timers, respond: fn => { respond = fn; } };
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery})', context);
+    return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
 function descendants(element, tag) {
     return element.children.flatMap(child => typeof child === 'string' ? [] : [...(child.tagName === tag ? [child] : []), ...descendants(child, tag)]);
@@ -70,8 +81,21 @@ const fullPackage = { id: 'P000001', kind: 'data', snapshot_id: 'scan-one', anch
 const plan = { id: 'plan-one', label: 'Home archive', created: '2026-11-17T08:00:00Z', parent_plan: null, state: 'READY', counts: { packages: 101, files: 101, logical_bytes: 1212, excluded_observations: 0 } };
 const readArgs = url => JSON.parse(new URL(url, 'http://localhost').searchParams.get('args') || '{}');
 const readAction = url => new URL(url, 'http://localhost').searchParams.get('action');
+function baseRead(url) {
+    const action = readAction(url);
+    if (action === 'status') return { workspace: '/workspace', version: 'test' };
+    if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
+    return [];
+}
+function input(h, title) { const found = [...descendants(h.node('dialog-body'), 'INPUT'), ...descendants(h.node('dialog-body'), 'SELECT')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
+function submit(h) { return h.node('dialog-form').listeners.submit[0]({ preventDefault() {} }); }
+function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
 const records = [];
-async function check(name, fn) { await fn(); records.push({ check: name, result: 'PASS' }); }
+async function check(name, fn) {
+    let timer;
+    try { await Promise.race([fn(), new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('Timed out: ' + name)), 5000); })]); records.push({ check: name, result: 'PASS' }); }
+    finally { clearTimeout(timer); }
+}
 
 (async () => {
     await check('Off-page selection opens its actual gzip encoding and level', async () => {
@@ -169,6 +193,12 @@ async function check(name, fn) { await fn(); records.push({ check: name, result:
         assert(text.includes('P000002')); assert(text.includes('does not yet have a complete recovery selection'));
         assert(text.includes('Size basis: measured')); assert(!text.includes('All package estimates fit'));
     });
+    await check('Mounted LTFS allocation keeps adapter separate from native capacity and counts publication overhead', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.node('media-adapter').value = 'ltfs'; h.node('media-count').value = '1'; h.node('media-capacity').value = '12000'; h.node('media-reserve').value = '5';
+        h.respond(url => { const args = readArgs(url); assert.equal(args.media[0].kind, 'ltfs'); assert.equal(args.media[0].capacity, 12000000000000); return { media: [{ ...args.media[0], used: 12000, packages: ['P000001'], protocol_metadata_bytes: 4096 }], unallocated: [], basis: 'Conservative object and publication budget' }; });
+        await h.node('fit-media').onclick(); assert(h.node('allocation-results').textContent.includes('LTFS publication and object-ownership metadata budget'));
+        assert.equal(posted(h, 'allocate')[0].args.media[0].kind, 'ltfs');
+    });
     await check('Diagnostics show actionable checks before optional exact details', async () => {
         const h = harness(); h.respond(() => ({ platform: 'Linux', zstd: { path: null }, checks: [{ label: 'Zstandard', state: 'missing', detail: 'Not on PATH', action: 'Choose TAR or install zstd.' }] }));
         await h.api.fileAction('doctor'); assert(h.node('dialog-body').textContent.includes('Choose TAR or install zstd.'));
@@ -260,6 +290,120 @@ async function check(name, fn) { await fn(); records.push({ check: name, result:
         assert(panel.textContent.includes('Staging · retained archive set'));
         assert(panel.textContent.includes('Final destination · separate copy'));
         assert(panel.textContent.includes('not just the largest package'));
+    });
+    await check('Extended build options are reviewed and submitted unchanged with the approval', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'build-review', packages: ['P000001'], preservation: args.preservation, parity_percent: args.parity_percent, output: args.output } : { state: 'COMPLETE' });
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/staging';
+        input(h, 'Preservation profile').value = 'posix-user-xattrs-v1'; input(h, 'PAR2 redundancy (%) · 0 disables').value = '5';
+        await submit(h); assert.equal(posted(h, 'build').length, 0);
+        assert(h.node('dialog-body').textContent.includes('posix-user-xattrs-v1'));
+        await submit(h); const args = posted(h, 'build')[0].args;
+        assert.equal(args.approval, 'build-review'); assert.equal(args.parity_percent, 5); assert.equal(args.preservation, 'posix-user-xattrs-v1');
+    });
+    await check('Invalid parity percentage cannot begin preflight or silently downgrade', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); h.api.buildDialog();
+        input(h, 'Staging output directory').value = '/staging'; input(h, 'PAR2 redundancy (%) · 0 disables').value = '2.5';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('whole percentage')); assert.equal(h.requests.length, 0);
+    });
+    await check('Managed snapshot scans bind the explicit ID and force filesystem acquisition', async () => {
+        const h = harness(); h.respond(url => {
+            if (readAction(url) === 'browse') return { scan: { id: 'scan-frozen', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 };
+            if (readAction(url) === 'types') return { rows: [], total: 0 };
+            return baseRead(url);
+        });
+        h.respondWork(() => ({ snapshot_id: 'scan-frozen', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
+        h.api.newScan({ id: 'fsnap-one', path: '/frozen/root' });
+        assert(input(h, 'Acquisition').disabled); assert(input(h, 'Source directory').disabled);
+        await submit(h); const args = posted(h, 'scan')[0].args;
+        assert.equal(args.filesystem_snapshot_id, 'fsnap-one'); assert.equal(args.backend, 'filesystem'); assert.equal(args.root, undefined);
+        assert(h.node('notice').textContent.includes('Scan complete'));
+    });
+    await check('Snapshot listing is paginated and does not claim live availability', async () => {
+        const h = harness(); h.respond(url => { const args = readArgs(url); assert.equal(readAction(url), 'filesystem_snapshots'); assert.equal(args.offset, 100); return { rows: [{ id: 'fsnap-one', path: '/frozen/root', state: 'REMOVED', created_at: 'today' }], total: 101, availability_checked: false }; });
+        await h.api.snapshotList(100); assert(h.node('snapshot-list').textContent.includes('does not check present availability'));
+        const buttons = descendants(h.node('snapshot-list'), 'BUTTON'); assert(buttons.find(b => b.textContent === 'Scan snapshot…').disabled); assert(buttons.find(b => b.textContent === 'Remove snapshot…').disabled);
+        assert(h.node('snapshot-pages').textContent.includes('101–101 of 101'));
+    });
+    await check('Unsupported native snapshot preflight stops before creation with a visible failure', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => { const e = new Error('Linux Btrfs is required'); e.code = 'SNAPSHOT_UNSUPPORTED'; throw e; });
+        h.node('snapshot-create').onclick(); input(h, 'Btrfs source subvolume').value = '/source'; input(h, 'New snapshot container').value = '/snapshot';
+        await submit(h); assert(h.node('notice').textContent.includes('SNAPSHOT_UNSUPPORTED')); assert.equal(posted(h, 'snapshot_create').length, 0);
+    });
+    await check('Owned snapshot removal has a separate review and never starts from listing alone', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_snapshot_remove' ? { approval: 'remove-review', id: args.snapshot_id, path: '/frozen/root', already_removed: false } : { state: 'REMOVED' });
+        await h.api.reviewAndRun('snapshot_remove', { snapshot_id: 'fsnap-one' });
+        assert(h.node('dialog-body').textContent.includes('Future builds')); assert.equal(posted(h, 'snapshot_remove').length, 0);
+        await submit(h); assert.equal(posted(h, 'snapshot_remove')[0].args.approval, 'remove-review');
+    });
+    await check('Plan review export keeps bounded page and media context explicit', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.node('report-bundle').value = '/build'; h.node('report-preservation').value = 'posix-user-xattrs-v1'; h.node('review-media').checked = true;
+        h.node('media-count').value = '2'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '5';
+        h.respondWork((action, args) => {
+            assert.equal(args.offset, 100); assert.equal(args.limit, 100); assert.equal(args.bundle, '/build'); assert.equal(args.preservation, 'posix-user-xattrs-v1'); assert.equal(args.media.length, 2);
+            if (action === 'export_review') return { path: '/report.html', packages_omitted: 200, sha256: 'a'.repeat(64) };
+            return { plan, packages: [fullPackage], total: 201, packages_omitted: 200, sources: [], source_count: 1, staging: {}, staging_scope: 'Shown rows only', media: [{ id: 'Medium 1', used: 1024, package_count: 201, packages: ['P000101'], packages_omitted: 200, selection_complete: false }], basis: 'Not an execution approval' };
+        });
+        await h.api.planReport('plan_review', 100); assert(h.node('plan-report').textContent.includes('partial selection')); assert(h.node('plan-report').textContent.includes('200 omitted'));
+        await h.node('export-review').onclick(); input(h, 'New plan review filename').value = '/report.html'; await submit(h);
+        assert.equal(posted(h, 'export_review')[0].args.format, 'html'); assert(h.node('notice').textContent.includes('SHA-256'));
+    });
+    await check('Duplicate report states missing hash coverage and preserves literal member names', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork((action, args) => { assert.equal(action, 'duplicates'); assert.equal(args.member_limit, 10); return { coverage: { files: 10, hashed_files: 2, missing_hashes: 8, complete: false }, total: 1, redundant_logical_bytes: 12, basis: 'Recorded hashes only', interpretation: 'Membership unchanged', groups: [{ sha256: 'a'.repeat(64), copies: 2, size: 12, members: [{ package_id: 'P000001', path: '<script>alert(1)</script>' }], members_omitted: 1 }] }; });
+        await h.api.planReport('duplicates'); assert(h.node('plan-report').textContent.includes('8 lack hashes')); assert(h.node('plan-report').textContent.includes('1 further members omitted'));
+        assert(h.node('plan-report').textContent.includes('<script>')); assert.equal(descendants(h.node('plan-report'), 'SCRIPT').length, 0);
+    });
+    await check('Calibrated forecasts keep uncertainty and conservative capacity limits visible', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork(() => ({ history_samples: 3, history_truncated: true, sample_match: 'Exact codec and profile', rows: [{ package_id: 'P000001', basis: 'CALIBRATED', forecast_encoded_bytes: 100, conservative_tar_bytes: 200, sample_count: 3 }], total: 1, uncertainty: 'Ranges are not confidence intervals', allocation_policy: 'Never allocate using forecast savings' }));
+        await h.api.planReport('estimates'); const text = h.node('plan-report').textContent;
+        assert(text.includes('Forecast from measured history')); assert(text.includes('history window truncated')); assert(text.includes('Never allocate')); assert(text.includes('not confidence intervals'));
+    });
+    await check('A late report cannot overwrite a new plan selection', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); let release;
+        h.respondWork(() => new Promise(resolve => { release = resolve; })); const pending = h.api.planReport('estimates');
+        await new Promise(resolve => setImmediate(resolve)); h.api.selectPlan('other-plan'); release({ total: 0 }); await pending;
+        assert.equal(h.node('plan-report').textContent, ''); assert.equal(h.api.S.report, null);
+    });
+    await check('Destination media identity and explicit health device are passed to shared actions', async () => {
+        const h = harness(); h.respond(baseRead);
+        h.respondWork(action => action === 'destination' ? { id: 'dest-one' } : { device: '/dev/sg4', tool: 'sg_logs', status: 'OBSERVED', health_passed: null, capability: { status: 'AVAILABLE' }, warnings: ['TapeAlert was not read'] });
+        h.api.destDialog(); input(h, 'Destination directory').value = '/disk'; input(h, 'Cartridge barcode or disk ID (optional)').value = 'TAPE001'; await submit(h);
+        assert.equal(posted(h, 'destination')[0].args.media_id, 'TAPE001');
+        h.node('drive-health').onclick(); input(h, 'Device path').value = '/dev/sg4'; input(h, 'Health query tool').value = 'sg_logs'; await submit(h);
+        const args = posted(h, 'drive_health')[0].args; assert.equal(args.device, '/dev/sg4'); assert.equal(args.tool, 'sg_logs'); assert.equal(args.device_type, undefined);
+        assert(h.node('health-result').textContent.includes('No overall device health verdict')); assert(h.node('health-result').textContent.includes('TapeAlert was not read'));
+    });
+    await check('Calibration of an existing set is explicit and reports reused evidence', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => ({ recorded: 1, already_recorded: 2, ignored_metadata_or_empty: 1, basis: 'Measured artifact lengths' }));
+        h.api.calibrateDialog('/existing'); assert.equal(posted(h, 'calibrate').length, 0); await submit(h);
+        assert.equal(posted(h, 'calibrate')[0].args.bundle, '/existing'); assert(h.node('calibration-result').textContent.includes('2 already recorded'));
+    });
+    await check('Replica after-remount verification records operator context separately from the copy', async () => {
+        const h = harness(); h.respond(url => readAction(url) === 'replica_history' ? { replica_id: 'replica-one', rows: [{ created: 'today', state: 'COMPLETE', arguments: { kind: 'after_remount', note: 'Reloaded by operator' } }], total: 1 } : baseRead(url));
+        h.respondWork((action, args) => action === 'preflight_replica_verify' ? { ...args, approval: 'replica-review', media_id: 'TAPE001', packages: ['P000001'] } : { kind: args.kind, verification: { state: 'CONTENTS_VERIFIED', packages: 1, members: 1, logical_bytes: 12, parity_state: 'NOT_PRESENT' } });
+        h.api.replicaVerifyDialog({ id: 'replica-one', path: '/disk/replica-one' }); input(h, 'Verification context').value = 'after_remount'; input(h, 'Verification note (optional)').value = 'Reloaded by operator';
+        await submit(h); assert.equal(posted(h, 'replica_verify').length, 0); assert(h.node('dialog-body').textContent.includes('operator declarations'));
+        await submit(h); const args = posted(h, 'replica_verify')[0].args;
+        assert.equal(args.approval, 'replica-review'); assert.equal(args.kind, 'after_remount'); assert.equal(args.note, 'Reloaded by operator');
+        assert(h.node('dialog-body').textContent.includes('Reloaded by operator')); assert(h.node('dialog-body').textContent.includes('does not establish physical tape qualification'));
+    });
+    await check('Recovery filters are submitted exactly and changing a filter invalidates selection from old search', async () => {
+        const h = harness(); h.node('recover-source').value = '/archive'; h.node('recover-query').value = 'Projects'; h.node('recover-match').value = 'subtree'; h.node('recover-kind').value = 'file'; h.node('recover-min').value = '0'; h.node('recover-max').value = '42'; h.node('recover-packages').value = 'P000001, P000001';
+        h.respond(() => ({ total: 1, rows: [{ path: 'Projects/file', kind: 'file', package_id: 'P000001', size: 12 }], package_ids: ['P000001'], metadata_completeness: 'complete' }));
+        await h.api.findRecovery(); const args = posted(h, 'recovery_find')[0].args;
+        assert.equal(args.mode, 'subtree'); assert.equal(args.kind, 'file'); assert.equal(args.min_bytes, 0); assert.equal(args.max_bytes, 42); assert.deepEqual(args.package_ids, ['P000001']);
+        h.node('recover-max').value = '100'; await h.node('use-recovery-matches').onclick(); assert(h.node('notice').textContent.includes('Run the search again')); assert.equal(h.api.S.recoveryPackages, null);
+        h.node('recover-min').value = '9007199254740992'; assert.throws(() => h.api.recoverySearchArgs(), /exact integer/);
+    });
+    await check('Restoration requires explicit xattr-loss approval and displays degraded parity honestly', async () => {
+        const h = harness(); h.respond(baseRead); h.node('recover-source').value = '/archive'; h.node('recover-output').value = '/restore'; h.node('restore-discard-xattrs').checked = true;
+        h.respondWork((action, args) => action === 'preflight_restore' ? { ...args, approval: 'restore-review' } : { state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 12, output: '/restore', metadata_loss: true, parity_state: 'DEGRADED', publication_state: 'COMMITTED' });
+        await h.node('restore-set').onclick(); assert(h.node('dialog-body').textContent.includes('accepts metadata loss')); await submit(h);
+        assert.equal(posted(h, 'restore')[0].args.discard_xattrs, true); assert(h.node('recovery-result').textContent.includes('Metadata loss accepted')); assert(h.node('recovery-result').textContent.includes('PAR2 protection is degraded'));
+        assert(h.node('notice').textContent.includes('degraded PAR2 protection')); assert.equal(h.node('notice').className, 'error');
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

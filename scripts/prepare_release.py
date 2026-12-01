@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import shutil
 import sys
@@ -142,6 +143,31 @@ def extension_evidence(inputs, commit):
                 and query_names <= set(measurement.get("queries", {}))
                 and bool(run.get("directory_cache_probe")),
                 "Scaling counts, query evidence or invariants are incomplete",
+            )
+            for query in measurement["queries"].values():
+                seconds = query.get("seconds")
+                returned = query.get("rows_returned")
+                require(
+                    type(seconds) in (int, float)
+                    and math.isfinite(seconds)
+                    and seconds >= 0
+                    and query.get("response_kind") in ("page", "list", "object")
+                    and (
+                        returned is None
+                        if query.get("response_kind") == "object"
+                        else type(returned) is int and 0 <= returned <= 100
+                    ),
+                    "Scaling query timing or bounded response evidence is incomplete",
+                )
+            cache = run["directory_cache_probe"]
+            limits = cache.get("cache_limits", {})
+            require(
+                measurement.get("memory", {}).get("after_plan", {}).get("peak_rss_bytes", 0) > 0
+                and 0 <= cache.get("entries", -1) <= limits.get("max_entries", -2)
+                and 0
+                <= limits.get("accounted_key_value_bytes", -1)
+                <= limits.get("max_key_value_bytes", -2),
+                "Scaling RSS or bounded cache evidence is incomplete",
             )
             require(
                 row.get("implementation_frozen") is True

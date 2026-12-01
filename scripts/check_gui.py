@@ -8,6 +8,7 @@ Browser sandboxing stays enabled. A blocked launch is reported, never bypassed.
 
 import argparse
 import importlib.metadata
+import os
 import platform
 import json
 import re
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
+from archivist import __version__
 from archivist.web import make_server
 
 
@@ -29,6 +31,12 @@ def main():
     p.add_argument("--executable", help="Optional locally installed browser executable")
     p.add_argument(
         "--force-fallback-dialog", action="store_true", help="Qualify the non-native dialog path"
+    )
+    p.add_argument(
+        "--parity-percent", type=int, default=0, help="Exercise real PAR2 creation when configured"
+    )
+    p.add_argument(
+        "--user-xattrs", action="store_true", help="Exercise native user xattrs through the GUI"
     )
     a = p.parse_args()
     from playwright.sync_api import expect, sync_playwright
@@ -50,6 +58,8 @@ def main():
             ("Software/Installer/README.txt", b"Installation notes"),
             ("Software/Installer/setup.bin", bytes(range(256)) * 1000),
             ("loose.txt", b"One root note"),
+            ("Duplicate A.txt", b"Duplicate content for the recorded hash report"),
+            ("Duplicate B.txt", b"Duplicate content for the recorded hash report"),
         ]:
             f = source / path
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +75,8 @@ def main():
             records.append({"check": name, "result": "PASS"})
 
         try:
+            if a.user_xattrs:
+                os.setxattr(source / "loose.txt", "user.archivist-gui", b"binary\x00\xffmetadata")
             with sync_playwright() as pw:
                 launch = {"headless": True}
                 if a.executable:
@@ -93,6 +105,15 @@ def main():
                 page.locator("#app-shell").wait_for(state="visible")
                 page.locator("#compatibility").wait_for(state="hidden")
                 passed("Native localhost navigation and capability bootstrap under the server CSP")
+                page.locator("#filesystem-snapshots summary").click()
+                page.locator("#snapshot-refresh").click()
+                expect(page.locator("#snapshot-list")).to_contain_text("0 recorded snapshots")
+                page.locator("#snapshot-create").click()
+                expect(page.locator("#dialog-body")).to_contain_text("Linux Btrfs only")
+                page.keyboard.press("Escape")
+                passed(
+                    "Snapshot controls expose the native boundary and list actual workspace records"
+                )
                 page.get_by_role("button", name="Scan a source…", exact=True).focus()
                 page.keyboard.press("Enter")
                 page.locator("#dialog-submit").focus()
@@ -117,6 +138,7 @@ def main():
                     "Workshop sample · synthetic"
                 )
                 page.get_by_label("Acquisition", exact=True).select_option("filesystem")
+                page.get_by_label("Read every file now and record SHA-256 (slower)").check()
                 page.get_by_role("button", name="Scan", exact=True).click()
                 expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                 passed("Filesystem scan via GUI calls the actual acquisition code")
@@ -128,6 +150,32 @@ def main():
                 page.get_by_role("button", name="Create plan", exact=True).click()
                 page.wait_for_selector("#package-rows tr[data-select]")
                 passed("Directory-first plan created and package table populated")
+                page.locator("#plan-analysis summary").click()
+                page.locator("#review-plan").click()
+                expect(page.locator("#plan-report")).to_contain_text("Plan review", timeout=15000)
+                expect(page.locator("#plan-report")).to_contain_text("Run current preflight")
+                page.locator("#export-review").click()
+                page.get_by_label("New plan review filename", exact=True).fill(
+                    str(base / "review.html")
+                )
+                page.get_by_role("button", name="Export review", exact=True).click()
+                expect(page.locator("#notice")).to_contain_text("Review exported:", timeout=15000)
+                assert (base / "review.html").is_file()
+                report_html = (base / "review.html").read_text(encoding="utf-8")
+                assert "<script" not in report_html.lower()
+                page.locator("#duplicate-plan").click()
+                expect(page.locator("#plan-report")).to_contain_text(
+                    "1 duplicate groups", timeout=15000
+                )
+                expect(page.locator("#plan-report")).to_contain_text("0 lack hashes")
+                page.locator("#estimate-plan").click()
+                expect(page.locator("#plan-report")).to_contain_text(
+                    "Compression estimates", timeout=15000
+                )
+                expect(page.locator("#plan-report")).to_contain_text("never forecast savings")
+                passed(
+                    "Queued plan review, offline HTML export, duplicate coverage and conservative estimates"
+                )
                 page.locator("#package-rows tr[data-select]").first.click()
                 page.wait_for_selector("#member-rows tr")
                 passed("Package inspector retrieves actual recorded file members")
@@ -149,8 +197,27 @@ def main():
                 page.get_by_role("button", name="Calculate fit", exact=True).click()
                 page.wait_for_selector("#allocation-results .fit-bar")
                 passed("Capacity allocation reconciled through the same planner boundary")
+                page.get_by_label("Filesystem adapter", exact=True).select_option("ltfs")
+                page.get_by_role("button", name="Calculate fit", exact=True).click()
+                expect(page.locator("#allocation-results")).to_contain_text(
+                    "LTFS publication and object-ownership metadata budget", timeout=15000
+                )
+                page.get_by_label("Filesystem adapter", exact=True).select_option("disk")
+                page.get_by_role("button", name="Calculate fit", exact=True).click()
+                expect(page.locator("#allocation-results")).not_to_contain_text(
+                    "LTFS publication and object-ownership metadata budget", timeout=15000
+                )
+                passed(
+                    "Allocation adapter selection charges LTFS publication overhead separately from native capacity"
+                )
                 page.get_by_role("button", name="Build this plan…", exact=True).click()
                 page.get_by_label("Staging output directory", exact=True).fill(str(base / "build"))
+                page.get_by_label("Preservation profile", exact=True).select_option(
+                    "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
+                )
+                page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True).fill(
+                    str(a.parity_percent)
+                )
                 page.get_by_role("button", name="Review build", exact=True).click()
                 expect(
                     page.get_by_role("heading", name="Staging · retained archive set", exact=True)
@@ -166,10 +233,35 @@ def main():
                 )
                 expect(page.locator("#notice")).not_to_have_class(re.compile(r"(^|\s)error(\s|$)"))
                 passed("Build preflight, explicit confirmation and real TAR/gzip verification")
+                built_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                built_receipts = [
+                    json.loads((base / "build" / ref["receipt"]).read_text())
+                    for ref in built_index["packages"]
+                ]
+                assert all(
+                    receipt["preservation"]
+                    == ("posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1")
+                    for receipt in built_receipts
+                )
+                if a.parity_percent:
+                    assert all(receipt.get("sidecars") for receipt in built_receipts)
+                    passed("GUI selected PAR2 creation and sealed the actual generated sidecars")
                 page.get_by_role("button", name="3 Archive", exact=True).click()
                 page.wait_for_selector("#build-rows button")
+                page.get_by_role("button", name="Calibrate…", exact=True).first.click()
+                page.get_by_role("button", name="Verify and calibrate", exact=True).click()
+                expect(page.locator("#calibration-result")).to_contain_text(
+                    "Compression evidence recorded", timeout=30000
+                )
+                expect(page.locator("#calibration-result")).to_contain_text("already recorded")
+                passed(
+                    "Explicit GUI calibration decodes the existing build and reports reused measurements"
+                )
                 page.get_by_role("button", name="Register destination…", exact=True).click()
                 page.get_by_label("Destination directory", exact=True).fill(str(base / "disk"))
+                page.get_by_label("Cartridge barcode or disk ID (optional)", exact=True).fill(
+                    "GUI-DISK-001"
+                )
                 page.get_by_role("button", name="Register", exact=True).click()
                 expect(page.locator("#destination-list")).to_contain_text(
                     "Backup disk", timeout=15000
@@ -186,8 +278,56 @@ def main():
                 passed("Destination registration, identity review, copy and decoded readback")
                 replicas = list((base / "disk" / "AP20-archives").glob("replica-*"))
                 assert len(replicas) == 1
+                page.get_by_role("button", name="Verify copy…", exact=True).first.click()
+                page.get_by_label("Verification context", exact=True).select_option("after_remount")
+                page.get_by_label("Verification note (optional)", exact=True).fill(
+                    "Synthetic GUI context declaration; no physical remount performed"
+                )
+                page.get_by_role("button", name="Review verification", exact=True).click()
+                expect(page.locator("#dialog-body")).to_contain_text("GUI-DISK-001", timeout=15000)
+                expect(page.locator("#dialog-body")).to_contain_text("operator declarations")
+                page.get_by_role("button", name="Confirm replica verification", exact=True).click()
+                expect(page.locator("#dialog-title")).to_have_text(
+                    "Replica verification history", timeout=30000
+                )
+                expect(page.locator("#dialog-body")).to_contain_text(
+                    "Synthetic GUI context declaration", timeout=15000
+                )
+                page.keyboard.press("Escape")
+                passed(
+                    "Reviewed replica readback records declared context and a separate paginated history event"
+                )
+                page.get_by_role("button", name="Query device health…", exact=True).click()
+                page.get_by_label("Device path", exact=True).fill(str(base / "nonexistent-device"))
+                page.get_by_role("button", name="Read device health", exact=True).click()
+                expect(page.locator("#health-result")).to_contain_text(
+                    "Device observation", timeout=30000
+                )
+                expect(page.locator("#health-result")).to_contain_text(
+                    "No overall device health verdict"
+                )
+                passed(
+                    "Explicit nonexistent-device health query reports absence/error without inventing a health pass"
+                )
                 page.get_by_role("button", name="4 Recover", exact=True).click()
                 page.get_by_label("Archive-set directory", exact=True).fill(str(replicas[0]))
+                page.get_by_text("Find paths and choose packages", exact=True).click()
+                page.get_by_label("Path or filename", exact=True).fill("loose.txt")
+                page.get_by_label("Member kind", exact=True).select_option("file")
+                page.get_by_label("Minimum bytes (optional)", exact=True).fill("1")
+                page.get_by_label("Maximum bytes (optional)", exact=True).fill("100")
+                page.locator("#find-recovery").click()
+                expect(page.locator("#recovery-search-summary")).to_contain_text(
+                    "1 matching entries", timeout=15000
+                )
+                page.locator("#use-recovery-matches").click()
+                expect(page.locator("#recovery-selection")).to_contain_text(
+                    "complete packages selected"
+                )
+                page.locator("#clear-recovery-selection").click()
+                passed(
+                    "Filtered queued manifest search proposes explicit whole-package recovery selection"
+                )
                 page.get_by_label("Restore into a new directory", exact=True).fill(
                     str(base / "restored")
                 )
@@ -211,6 +351,16 @@ def main():
                     if x.is_file()
                 }
                 assert actual == expected and (restored / "Empty").is_dir()
+                if a.user_xattrs:
+                    assert (
+                        os.getxattr(restored / "loose.txt", "user.archivist-gui")
+                        == b"binary\x00\xffmetadata"
+                    )
+                    passed("GUI preservation and restoration retain actual binary user xattrs")
+                if a.parity_percent:
+                    expect(page.locator("#recovery-result")).to_contain_text(
+                        "PAR2 sidecar lengths and SHA-256 hashes verified"
+                    )
                 passed(
                     "Independent comparison: original file paths/bytes and empty directory restored"
                 )
@@ -286,6 +436,8 @@ def main():
             (out / "gui-validation.json").write_text(
                 json.dumps(
                     {
+                        "source_commit": os.environ.get("GITHUB_SHA"),
+                        "product_version": __version__,
                         "status": outcome,
                         "browser": a.browser,
                         "browser_version": browser_version,
@@ -293,6 +445,8 @@ def main():
                         "python": platform.python_version(),
                         "platform": platform.platform(),
                         "forced_dialog_fallback": a.force_fallback_dialog,
+                        "parity_percent": a.parity_percent,
+                        "user_xattrs_requested": a.user_xattrs,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

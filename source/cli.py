@@ -276,6 +276,40 @@ def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
         return
+    if isinstance(value, dict) and value.get("format") == "ArchivistEstimates/1":
+        for row in value["rows"]:
+            print(
+                f"{row['package_id']}  {row['codec']}:{row['level']}  {row['basis']:10}  "
+                f"forecast={sizes(row['forecast_encoded_bytes'])}  samples={row['sample_count']}"
+            )
+            if "observed_projection_bytes" in row:
+                low, high = row["observed_projection_bytes"]
+                print(f"  Observed projection: {sizes(low)} to {sizes(high)}")
+            print("  " + row["reason"])
+        print(f"Displayed {len(value['rows'])}; total {value['total']}.")
+        print(value["uncertainty"] + ". " + value["allocation_policy"] + ".")
+        return
+    if isinstance(value, dict) and value.get("format") == "ArchivistDuplicates/1":
+        coverage = value["coverage"]
+        print(
+            f"Recorded hash coverage: {coverage['hashed_files']:,}/{coverage['files']:,} files; {coverage['missing_hashes']:,} missing hashes."
+        )
+        for row in value["groups"]:
+            print(
+                f"{row['sha256']}  {sizes(row['size'])}  {row['copies']} copies across {row['package_count']} packages"
+            )
+            for member in row["members"]:
+                print(
+                    "  "
+                    + member["package_id"]
+                    + "  "
+                    + json.dumps(member["path"], ensure_ascii=False)
+                )
+            if row["members_omitted"]:
+                print(f"  {row['members_omitted']} more members omitted from this page.")
+        print(f"Displayed {len(value['groups'])}; duplicate groups {value['total']}.")
+        print(value["interpretation"])
+        return
     if isinstance(value, dict) and value.get("scope") == "CATALOGUE_SEARCH":
         for row in value["rows"]:
             print(
@@ -284,6 +318,11 @@ def print_result(value, machine=False):
         print(f"Displayed {len(value['rows'])}; matching members {value['total']}.")
         print("Whole-package selection:", " ".join(value["package_ids"]) or "(none)")
         print("Directory metadata:", value.get("metadata_completeness", "unknown"))
+        summary = value.get("selection_summary")
+        if summary:
+            print("Selection summary:", json.dumps(summary, ensure_ascii=False, sort_keys=True))
+        if value.get("missing_tools"):
+            print("Missing recovery tools:", ", ".join(value["missing_tools"]))
         if value.get("missing_metadata_package_ids"):
             print("Missing metadata packages:", " ".join(value["missing_metadata_package_ids"]))
         print("Manifest lookup only; payload contents have not been verified by this search.")
@@ -321,7 +360,14 @@ def print_result(value, machine=False):
                 )
             print("  ".join(fields) if fields else json.dumps(row, ensure_ascii=False))
         return
-    if isinstance(value, dict) and "rows" in value:
+    if (
+        isinstance(value, dict)
+        and "rows" in value
+        and all(
+            isinstance(row, dict) and any(key in row for key in ("path", "name", "extension"))
+            for row in value["rows"]
+        )
+    ):
         for row in value["rows"]:
             n = (
                 row.get("total_bytes", 0)

@@ -2,6 +2,8 @@
 
 import hashlib
 import io
+import json
+import os
 import tarfile
 import tempfile
 import unittest
@@ -10,10 +12,45 @@ from pathlib import Path
 from unittest import mock
 
 from scripts.check_release import verify
+from scripts import build_release
 from scripts.release_support import extract_plain_tar
 
 
 class ReleaseSealTests(unittest.TestCase):
+    def test_launcher_report_binds_observed_version_bytes_and_commit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            contents = b'raise RuntimeError("must not execute")\n'
+            archive = self.archive(
+                Path(temp), hashlib.sha256(contents).hexdigest() + "  archivist.py\n"
+            )
+            response = mock.Mock(returncode=0, stdout=json.dumps({"version": "2.1.0"}), stderr="")
+            with mock.patch.dict(os.environ, {"GITHUB_SHA": "a" * 40}):
+                with mock.patch("scripts.check_release.subprocess.run", return_value=response):
+                    report = verify(archive)
+            self.assertEqual(report["source_commit"], "a" * 40)
+            self.assertEqual(report["product_version"], "2.1.0")
+            self.assertEqual(report["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_portable_receipts_retain_provenance_without_changing_repeated_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "archivist.py"
+            source.write_bytes(b"# owned release input\n")
+            with mock.patch.object(build_release, "ROOT", root), mock.patch.object(
+                build_release, "inputs", return_value=[source]
+            ):
+                with mock.patch.dict(os.environ, {"GITHUB_SHA": "c" * 40}):
+                    first = build_release.build(root / "first", build_release.DEFAULT_EPOCH)
+                    second = build_release.build(root / "second", build_release.DEFAULT_EPOCH)
+            self.assertEqual(first["source_commit"], "c" * 40)
+            self.assertEqual(first["product_version"], build_release.__version__)
+            self.assertEqual(first, second)
+            for row in first["artifacts"]:
+                self.assertEqual(
+                    (root / "first" / row["file"]).read_bytes(),
+                    (root / "second" / row["file"]).read_bytes(),
+                )
+
     def test_tar_links_and_traversal_are_refused_before_any_write(self):
         for kind, name in (
             (tarfile.SYMTYPE, "safe/link"),

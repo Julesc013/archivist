@@ -20,6 +20,14 @@ sys.path.insert(0, str(ROOT))
 from scripts.release_support import extract_plain_tar, relative_name
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def verify(archive: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="archivist-release-") as temp:
         work = Path(temp)
@@ -103,7 +111,7 @@ def verify(archive: Path) -> dict:
                 raise RuntimeError(shell.stdout + shell.stderr)
         return {
             "archive": archive.name,
-            "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            "sha256": sha256(archive),
             "bytes": archive.stat().st_size,
             "sealed_files": count,
             "version": doctor["version"],

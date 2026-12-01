@@ -251,6 +251,43 @@ class PublicationTests(Fixture):
         self.assertEqual(caught.exception.code, "ARTIFACT_CHANGED")
         self.assertFalse((self.output / "COMMIT.json").exists())
 
+    def test_parent_replacement_during_copy_is_detected_without_touching_replacement(self):
+        source, target, expected = self.payload()
+        progress = Progress()
+        original_advance = progress.advance
+
+        def replace_parent(amount, path=""):
+            original_advance(amount, path)
+            if progress.name == "Append missing copy bytes":
+                target.parent.rename(self.base / "moved-owned-parent")
+                target.parent.mkdir()
+                target.write_bytes(b"foreign replacement must survive")
+
+        progress.advance = replace_parent
+        with self.assertRaises(Problem) as caught:
+            publication.copy_object(source, target, expected, progress, self.context)
+        self.assertEqual(caught.exception.code, "COPY_CHANGED")
+        self.assertEqual(target.read_bytes(), b"foreign replacement must survive")
+        self.assertFalse((self.output / "COMMIT.json").exists())
+
+    def test_ledger_replacement_during_copy_cannot_be_reported_as_success(self):
+        source, target, expected = self.payload()
+        progress = Progress()
+        original_advance = progress.advance
+
+        def replace_ledger(amount, path=""):
+            original_advance(amount, path)
+            if progress.name == "Append missing copy bytes":
+                ledger = self.output / publication.LEDGER
+                ledger.rename(self.base / "moved-owned-ledger")
+                ledger.mkdir()
+
+        progress.advance = replace_ledger
+        with self.assertRaises(Problem) as caught:
+            publication.copy_object(source, target, expected, progress, self.context)
+        self.assertEqual(caught.exception.code, "COPY_CHANGED")
+        self.assertFalse((self.output / "COMMIT.json").exists())
+
     def test_data_fsync_failure_retains_reusable_owned_bytes(self):
         source, target, expected = self.payload()
         native_fsync = os.fsync

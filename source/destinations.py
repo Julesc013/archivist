@@ -296,7 +296,7 @@ def register(
             )
     path.mkdir(parents=True, exist_ok=True)
     identity = mount_identity(path, kind)
-    marker = path / MARKER
+    marker = no_links(path / MARKER, missing_ok=True)
     if marker.exists():
         record = json_read(marker)
         require(
@@ -321,6 +321,8 @@ def register(
             os.fsync(out.fileno())
         fsync_dir(path)
     identity["marker_sha256"] = hash_file(marker)
+    if record.get("media_id") is not None:
+        identity["media_id"] = record["media_id"]
     store.db.execute(
         "INSERT INTO destinations VALUES (?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET label=excluded.label,path=excluded.path,kind=excluded.kind,identity=excluded.identity,capacity=excluded.capacity,max_file=excluded.max_file,reserve=excluded.reserve,enabled=1",
         (ident, label, str(path), kind, canonical(identity).decode(), capacity, max_file, reserve),
@@ -339,9 +341,13 @@ def check_destination(store, ident):
     path = no_links(Path(dest["path"]))
     require(path.is_dir(), "DEST_OFFLINE", "Destination is unavailable")
     actual = mount_identity(path, dest["kind"])
-    actual["marker_sha256"] = hash_file(path / MARKER)
+    marker = no_links(path / MARKER)
+    actual["marker_sha256"] = hash_file(marker)
+    expected = json.loads(dest["identity"])
+    if "media_id" in expected:
+        actual["media_id"] = json_read(marker).get("media_id")
     require(
-        actual == json.loads(dest["identity"]),
+        actual == expected,
         "DEST_CHANGED",
         "Destination identity or marker changed; no write was started",
     )

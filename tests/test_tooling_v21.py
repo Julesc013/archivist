@@ -89,3 +89,27 @@ class ToolingTests(unittest.TestCase):
                 tooling.run_tool([sys.executable, "--version"], progress=progress)
         self.assertEqual(caught.exception.code, "CANCELLED")
         start.assert_not_called()
+
+    def test_reader_start_failure_reaps_child_and_preserves_primary_error(self):
+        native_process = tooling.subprocess.Popen
+        native_start = threading.Thread.start
+        children = []
+        starts = []
+
+        def start_process(*args, **kwargs):
+            child = native_process(*args, **kwargs)
+            children.append(child)
+            return child
+
+        def start_reader(thread):
+            starts.append(thread)
+            if len(starts) == 2:
+                raise RuntimeError("fixture reader resource exhaustion")
+            return native_start(thread)
+
+        with mock.patch.object(
+            tooling.subprocess, "Popen", side_effect=start_process
+        ), mock.patch.object(threading.Thread, "start", start_reader):
+            with self.assertRaisesRegex(RuntimeError, "fixture reader resource exhaustion"):
+                tooling.run_tool([sys.executable, "-c", "import time;time.sleep(60)"])
+        self.assertIsNotNone(children[0].poll())

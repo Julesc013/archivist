@@ -15,7 +15,7 @@ from archivist import snapshots
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.tooling import ToolResult
-from archivist.util import Problem
+from archivist.util import Problem, no_links
 
 
 SOURCE_UUID = "11111111-1111-1111-1111-111111111111"
@@ -46,15 +46,21 @@ class SnapshotTests(Fixture):
         self.nested = self.stack.enter_context(mock.patch.object(snapshots, "_no_nested"))
         self.read_only = True
         self.snapshot_uuid = SNAP_UUID
+        self.snapshot_generation = 300
+        self.source_generation = 299
 
         def identify(path, tools, progress=None):
-            frozen = Path(path) != self.source
+            # macOS temporary roots may use the /var alias while the shared
+            # application resolves it to /private/var before invoking adapters.
+            frozen = Path(path) != no_links(self.source)
             return {
                 "uuid": self.snapshot_uuid if frozen else SOURCE_UUID,
                 "parent_uuid": SOURCE_UUID if frozen else "-",
                 "subvolume_id": 257 if frozen else 256,
                 "read_only": self.read_only if frozen else False,
                 "creation_time": "fixture-time",
+                "generation": self.snapshot_generation if frozen else self.source_generation,
+                "creation_generation": 300 if frozen else 256,
             }
 
         self.stack.enter_context(mock.patch.object(snapshots, "_subvolume", side_effect=identify))
@@ -122,6 +128,24 @@ class SnapshotTests(Fixture):
                 with self.assertRaises(Problem) as caught:
                     operation(store, frozen["id"])
                 self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+
+    def test_modified_then_refrozen_snapshot_is_not_the_same_frozen_source(self):
+        frozen = self.create()
+        self.snapshot_generation += 1
+        self.assertTrue(self.read_only)
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            snapshots.inspect(store, frozen["id"])
+        self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+
+    def test_live_source_activity_does_not_invalidate_atomic_snapshot_approval(self):
+        with Store(self.workspace) as store:
+            review = snapshots.preflight_create(store, self.source, self.frozen)
+            self.source_generation += 1
+            result = snapshots.create(
+                store, self.source, self.frozen, Progress(), review["approval"]
+            )
+        self.assertEqual(result["state"], "READY")
+        self.assertEqual(result["snapshot_identity"]["generation"], self.snapshot_generation)
 
     def test_unowned_container_file_prevents_cleanup(self):
         frozen = self.create()

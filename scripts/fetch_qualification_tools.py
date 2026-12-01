@@ -25,23 +25,35 @@ MANIFEST = Path(__file__).with_name("qualification-tools.json")
 def fetch(name, output, variant=None):
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tool = data["tools"][name]
-    system = {"Windows": "win", "Darwin": "macos", "Linux": "linux"}[platform.system()]
-    machine = platform.machine().lower()
-    architecture = (
-        "arm64" if machine in ("arm64", "aarch64") else "x64" if system == "win" else "amd64"
-    )
-    key = variant or system + "-" + architecture
+    if variant:
+        key = variant
+    else:
+        system = {"Windows": "win", "Darwin": "macos", "Linux": "linux"}.get(platform.system())
+        machine = platform.machine().lower()
+        if not system or machine not in ("arm64", "aarch64", "amd64", "x86_64"):
+            raise ValueError(
+                "No automatic pinned-tool selection for this operating system/architecture"
+            )
+        architecture = (
+            "arm64" if machine in ("arm64", "aarch64") else "x64" if system == "win" else "amd64"
+        )
+        key = system + "-" + architecture
     if key not in tool["variants"]:
         raise ValueError("No pinned " + name + " executable for " + key)
     item = tool["variants"][key]
     output = Path(output).absolute()
     for ancestor in (output, *output.parents):
-        if ancestor.is_symlink():
+        if ancestor.is_symlink() or (
+            ancestor.exists() and getattr(ancestor.lstat(), "st_file_attributes", 0) & 0x400
+        ):
             raise ValueError("Tool output must not traverse a link")
     output.mkdir(parents=True, exist_ok=True)
     target = output / item["member"]
+    receipt_path = output / (name + "-download.json")
     if target.exists():
         raise FileExistsError("Refusing to replace tool: " + str(target))
+    if receipt_path.exists() or receipt_path.is_symlink():
+        raise FileExistsError("Refusing to replace download evidence: " + str(receipt_path))
     digest = hashlib.sha256()
     count = 0
     with tempfile.TemporaryDirectory(prefix="archivist-tool-", dir=str(output)) as tmp:
@@ -85,7 +97,7 @@ def fetch(name, output, variant=None):
         "executable_sha256": hashlib.sha256(payload).hexdigest(),
         "digest_basis": tool.get("digest_basis", "Published upstream artifact digest"),
     }
-    with (output / (name + "-download.json")).open("x", encoding="utf-8") as stream:
+    with receipt_path.open("x", encoding="utf-8") as stream:
         json.dump(receipt, stream, indent=2)
         stream.write("\n")
     return receipt
