@@ -27,7 +27,12 @@ The portable qualification-tool manifest pins exact download bytes and preserves
 provenance distinctions, including the observed ES digest without an independently
 supplied publisher checksum. Source/release packages contain the manifest and
 downloader, not the executables. LTFS qualification pins an upstream source
-commit and its submodules. Package-manager build dependencies remain described
+commit and its submodules. The preparation script contains the exact one-line
+upstream POSIX permission fix from
+[LTFS PR 612](https://github.com/LinearTapeFileSystem/ltfs/pull/612), pinned to
+commit `3a8fd2af8c68074eeecd08d9c38cea1f33b4fe94`. It applies only to the owned
+qualification source and records both header hashes; this does not relicense
+upstream LTFS or modify an installed driver. Package-manager build dependencies remain described
 by workflow logs rather than being represented as digest-pinned vendored code.
 See [qualification](docs/guides/qualification.md) for reproduction and boundaries.
 

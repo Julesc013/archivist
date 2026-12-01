@@ -166,7 +166,21 @@ class ReleasePreparationTests(unittest.TestCase):
                         }
                     ],
                 },
-                "checks": ["native fixture check " + str(i) for i in range(9)],
+                "checks": ["native fixture check " + str(i) for i in range(9)]
+                + [prepare_release.LTFS_RESUME_CHECK],
+                "cancellation_resume": {
+                    "state": "PASS",
+                    "artifact": "packages/synthetic.tar",
+                    "prefix_bytes": 1024,
+                    "artifact_bytes": 4096,
+                    "prefix_sha256": "a" * 64,
+                    "resumed_bytes": 3072,
+                    "inode_before": "123",
+                    "inode_after": "123",
+                    "copy_approval": "b" * 64,
+                    "public_commit_present_before": False,
+                    "verification_state": "COPY_READBACK",
+                },
             },
         )
         write(
@@ -462,6 +476,50 @@ class ReleasePreparationTests(unittest.TestCase):
                 target[field] = value
                 path.write_text(json.dumps(row))
                 with self.assertRaisesRegex(ValueError, "dependency provenance"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_ltfs_requires_native_partial_copy_resume_not_only_a_clean_copy(self):
+        for missing in ("cancellation_resume", "completed_check"):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-ltfs/ltfs.json"
+                row = json.loads(path.read_text())
+                if missing == "completed_check":
+                    row["checks"][-1] = "unrelated synthetic gate fixture check"
+                else:
+                    del row[missing]
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "cancellation/resume evidence is missing"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_ltfs_resume_requires_preserved_identity_and_exact_remaining_bytes(self):
+        for field, value in (
+            ("state", "FAIL"),
+            ("prefix_bytes", 0),
+            ("prefix_bytes", 4096),
+            ("prefix_bytes", True),
+            ("resumed_bytes", 4096),
+            ("inode_after", "456"),
+            ("prefix_sha256", "invalid"),
+            ("copy_approval", None),
+            ("public_commit_present_before", True),
+            ("verification_state", "COPY_COMPLETE"),
+        ):
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-ltfs/ltfs.json"
+                row = json.loads(path.read_text())
+                row["cancellation_resume"][field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "cancellation/resume identity or byte"):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )

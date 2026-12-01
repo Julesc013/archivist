@@ -48,6 +48,7 @@ external semantics only.
 | Smartctl device/TapeAlert semantics | https://github.com/smartmontools/smartmontools/blob/master/smartmontools/smartctl.8.in |
 | Smartmontools 7.3 change history | https://github.com/smartmontools/smartmontools/blob/master/smartmontools/NEWS |
 | PAR2 implementation and release | https://github.com/Parchive/par2cmdline/releases/tag/v2.0.0 |
+| LTFS POSIX file-permission fixture fix | https://github.com/LinearTapeFileSystem/ltfs/pull/612 ; https://github.com/LinearTapeFileSystem/ltfs/commit/3a8fd2af8c68074eeecd08d9c38cea1f33b4fe94 |
 | Upstream LTFS file backend | https://github.com/LinearTapeFileSystem/ltfs/tree/ac2db528faad7109e03c6cee772f224fd99ea1f7 |
 | Everything pinned download checksums | https://www.voidtools.com/Everything-1.5.0.1424b.sha256 |
 | ES official interface | https://www.voidtools.com/support/everything/command_line_interface/ |

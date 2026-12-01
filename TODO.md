@@ -3,8 +3,10 @@
 This is the canonical current backlog. The 2026-12-02 delivery decision consolidates
 the previously planned 2.1 through 2.6 capabilities into **2.1.0**.
 [ROADMAP.md](ROADMAP.md) describes that scope. Historical `docs/BACKLOG.md` points here.
-The [validation record](docs/validation/README.md) is authoritative for actual
-runs, versions and environments; this file does not duplicate changing test counts.
+For published v2.1.0, its [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.1.0/release-receipt.json)
+identifies the authoritative commit, workflow and completed gates. The
+[validation record](docs/validation/README.md) retains candidate history and
+environment details; this file does not duplicate changing test counts.
 
 **Implemented** means the code and a relevant regression are present. It does
 not imply every native or hardware combination passed. **Gate** requires retained
@@ -77,32 +79,33 @@ must satisfy the release gate even when an earlier candidate passed.
 | AP-041 | P2 | Recorded-hash content duplicate report | Implemented; missing hash coverage explicit, membership untouched |
 | AP-042 | P1 | Separate replica readback/remount/independent verification events | Implemented; marker identity and evidence retained; operator context is not hardware proof |
 | AP-043 | P2 | Bounded optional device observations | Implemented; no TapeAlert reads, mode changes, self-tests or inferred reliability; physical devices unqualified |
-| AP-044 | P2 | Owned Linux Btrfs read-only subvolume snapshots | Implemented; intermediate native candidate passed; exact published-commit evidence required; no nested subvolumes or cross-root atomicity |
+| AP-044 | P2 | Owned Linux Btrfs read-only subvolume snapshots | Implemented; native snapshot/identity/cleanup gate required for every publication; no nested subvolumes or cross-root atomicity |
 | AP-045 | P2 | Opt-in bounded POSIX `user.*` xattrs, source-change checks and independent restore | Implemented; native GNU TAR oracle is part of applicable platform tests; ACLs/ADS/other namespaces unsupported |
 | AP-046 | P2 | PAR2 sidecars, measured capacity and corrupt-copy repair exercises | Implemented; requires external `par2`; repair is explicit on a disposable copy |
 | AP-030 | P2 | Extension feature negotiation, safety and failure contracts | Implemented in specs 02–08; required features fail closed |
 | AP-047 | P2 | Raw-tape/spanning/library state and recovery design | Design completed in spec 09; device writer, spanning reader and robotics are not implemented |
 | AP-048 | P2 | Encryption format/custody/recovery design | Design completed in spec 10; no encryption or key-management operation is implemented |
-| AP-049 | P1 | Exact million-entry EFU benchmark with frozen source, RSS/cache/phase/query evidence | Implemented; native development sample completed; exact published-commit CI report required; physical million-file and tape throughput unmeasured |
+| AP-049 | P1 | Exact million-entry EFU benchmark with frozen source, RSS/cache/phase/query evidence | Implemented; exact published-commit scaling gate required for every publication; physical million-file and tape throughput unmeasured |
 
-## Release gates applied to every 2.1 publication
+## Publication checklist enforced by CI
 
 - Run the full required workflow on the final commit: native OS/Python matrix,
   three browser engines plus fallback, syntax/lint/narrow typing, portable and
   Python package checks, and Everything/Btrfs/LTFS/scaling extension jobs.
 - Inspect failures and capability skips. A native integration report must identify
   the exact commit/product version and complete its owned-fixture cleanup.
-- Re-run `prepare_release.py` against same-run artifacts. It rejects absent,
+- Run the read-only release-evidence rehearsal against actual same-run artifacts
+  before publication. Re-run `prepare_release.py` in the authorized release job.
+  It rejects absent,
   stale or incomplete extension evidence, mismatched distribution bytes and a
   missing current changelog entry before assembling assets.
 - Review final release notes and support statements against those reports.
   Main-branch publication remains gated; development evidence cannot qualify
   subsequently changed source.
 
-The [validation record](docs/validation/README.md) tracks candidate results and
-links the authoritative release receipt when published. First-candidate
-Everything/Btrfs passes are real native evidence for that candidate; final
-publication remains a separate gate. Physical LTFS qualification (AP-022), actual
+These checks repeat for each exact source commit; prior candidate results cannot
+qualify changed source. The published receipt identifies the successful run for
+its release. Physical LTFS qualification (AP-022), actual
 drive-health observations, target-media throughput, broad assistive-technology
 usability and untested historical hosts remain open support boundaries.
 

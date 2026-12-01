@@ -102,7 +102,10 @@ The application itself never formats storage or elevates permissions.
 
 The first snapshot lifecycle adapter is limited to Linux x86-64 little-endian
 with kernel 5.7+ and required native permissions. A compiled native-header oracle
-checks the ioctl constants/sizes/offsets used by identity-bound cleanup. Actual
+checks the ioctl constants/sizes/offsets used by identity-bound cleanup, including
+the dedicated public subvolume-flags request. Read-only state is obtained through
+`BTRFS_IOC_SUBVOL_GETFLAGS`, not inferred from the different root-item flag field
+returned by `BTRFS_IOC_GET_SUBVOL_INFO`. Actual
 kernel tests cover read-only creation, mutation isolation, provenance, reused
 creation time, changed/refrozen generation, nested-subvolume rejection, foreign
 container refusal, deletion and independent restore. Passing state also requires
@@ -112,17 +115,46 @@ owned-fixture cleanup. Other architectures and snapshot APIs remain unsupported.
 
 The workflow builds upstream LTFS tag `v2.4.9.1-10524` at exact commit
 `ac2db528faad7109e03c6cee772f224fd99ea1f7`, including its pinned git submodule
-contents, with SNMP disabled. Dependencies and build commands are recorded in
-the workflow. The qualifier is:
+contents, with SNMP disabled. The fixture additionally applies the exact
+one-line POSIX file-permission fix from
+[upstream PR 612](https://github.com/LinearTapeFileSystem/ltfs/pull/612), commit
+`3a8fd2af8c68074eeecd08d9c38cea1f33b4fe94`.
+
+[`prepare_ltfs_fixture.py`](../../scripts/prepare_ltfs_fixture.py) verifies the
+base commit and exact header preimage before applying the change, then checks
+the postimage. It refuses a fuzzy patch. The retained `ltfs-build.json` records
+`pristine_upstream: false`, upstream and patch identities, the affected path and
+both hashes. These are qualification-fixture changes, not edits to an operator's
+installed LTFS driver or a claim that the released upstream tag already includes
+the fix. Dependencies and build commands are recorded in the workflow.
+
+| Patched file | SHA-256 |
+|---|---|
+| `src/libltfs/arch/ltfs_arch_ops.h` before | `5fe51db98d188aac1621b014c772a17d991011e976ac5383b53a57201a479bce` |
+| Same header after | `11c9c8bda60ac06155d851460e32e2bb7d9b7e7fcdb79cd881e28f789847f910` |
+
+The qualifier, after building that owned source tree, is:
 
 ```sh
-python scripts/qualify_ltfs.py --prefix /path/to/owned-ltfs-install --temporary-parent /path/to/owned-scratch --output extension-validation/ltfs.json
+python scripts/qualify_ltfs.py --prefix /path/to/owned-ltfs-install --temporary-parent /path/to/owned-scratch --build-evidence extension-validation/ltfs-build.json --output extension-validation/ltfs.json
 ```
 
 It formats an owned virtual cartridge through upstream's file backend, mounts
-real FUSE LTFS, copies/verifies an ordinary disk-built set, retries idempotently,
+real FUSE LTFS, interrupts a disk-built copy after an owned partial payload,
+checks that prefix and resumes only the missing suffix without replacing its
+inode. The report records prefix/full/resumed byte counts, prefix hash, unchanged
+inode, copy approval and absence of a public commit before resume. It then
+copies/verifies the completed set, retries idempotently,
 unmounts, remounts read-only, verifies a separate event and restores without the
-source/workspace. It refuses recursive cleanup while a mount remains active.
+source/workspace. It refuses recursive cleanup while a mount remains active. Run it as an ordinary
+user: root would mask the upstream write-only record permission defect. The
+report retains uid/effective_uid, exact embedded fixture-build provenance,
+formatted record modes, hashed daemon logs, cleanup errors and any retained path.
+A passing release report requires nonzero user IDs, complete cleanup and no
+retained fixture; it qualifies this explicitly patched dependency build.
+Keep the binary's reported version as recorded: the pinned source tag above can
+self-identify as `LTFS version 2.4.9.0 (Prelim)`. The tag/commit and binary report
+are separate provenance fields, not interchangeable version strings.
 The report states `dummy_io: false` and `physical_tape_qualification:
 "NOT_PERFORMED"`. No `/dev` cartridge or library is formatted by this harness.
 Physical evidence uses the [separate worksheet](ltfs-qualification.md).
@@ -159,6 +191,16 @@ Missing/stale/failed evidence blocks asset assembly. The helper requires all 19 
 flows, including actual PAR2/user-attribute behavior and the modal fallback. It
 reconciles native test records and versions; the workflow additionally requires
 every prerequisite job to succeed and supplies same-run artifacts.
+
+Every qualifying branch or pull-request workflow runs a separate
+`release-evidence-rehearsal` job after those gates. It downloads only the named
+qualification artifact families from that run and executes the same preparer
+against their actual files. Its token has read-only Actions/content permissions;
+it uploads only the resulting receipt and checksums. This tests real evidence
+assembly before a publication request. It does not create a release, and its
+receipt/checksums or generated evidence ZIP are never fed back as qualification
+inputs. The final release job depends on this successful rehearsal, re-collects
+the same qualified inputs and repeats preparation.
 
 Publication is a separate intentional main-branch `[release]` action. The final
 receipt and evidence ZIP are attached with portable ZIP/TAR.GZ, wheel, sdist and

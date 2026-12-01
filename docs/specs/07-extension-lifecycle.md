@@ -33,7 +33,9 @@ subvolume ID through the qualified ioctl ABI and requests filesystem sync before
 removing ownership metadata. It does not ask an external pathname command to
 delete whichever object happens to occupy a raceable path. Unsupported ABI or
 kernel capability refuses creation. Native-header and native-operation evidence
-are separate requirements. Archive artifacts remain recoverable after
+are separate requirements. Read-only state uses the dedicated
+`BTRFS_IOC_SUBVOL_GETFLAGS` result; root-item flags in subvolume-info evidence
+are a different flag domain and MUST NOT substitute for it. Archive artifacts remain recoverable after
 the source, snapshot, workspace and application installation are absent.
 
 **SNAP-04.** The consistency claim is one filesystem subvolume at its snapshot

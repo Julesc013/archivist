@@ -65,6 +65,10 @@ REQUIRED_BROWSER_CHECKS = frozenset(
     )
 )
 
+LTFS_RESUME_CHECK = (
+    "native FUSE cancellation resumes only a verified owned prefix without replacing its inode"
+)
+
 
 def read(path):
     require(path.is_file() and not path.is_symlink(), "Missing or linked evidence: " + str(path))
@@ -145,7 +149,7 @@ def browser_evidence(row, engine, *, fallback=False):
 def extension_evidence(inputs, commit):
     """Require native integrations, not fixture tests presented as hardware evidence."""
     result = {}
-    for name, minimum_checks in (("everything", 5), ("btrfs", 12), ("ltfs", 9), ("scaling", 0)):
+    for name, minimum_checks in (("everything", 5), ("btrfs", 12), ("ltfs", 10), ("scaling", 0)):
         paths = list((inputs / ("extension-" + name)).rglob(name + ".json"))
         require(len(paths) == 1, "Expected exactly one " + name + " extension report")
         row = read(paths[0])
@@ -226,6 +230,31 @@ def extension_evidence(inputs, commit):
                 and isinstance(patches[0], dict)
                 and all(patches[0].get(key) == value for key, value in expected_patch.items()),
                 "LTFS fixture dependency provenance differs from the pinned upstream and permission fix",
+            )
+            resume = row.get("cancellation_resume")
+            require(
+                LTFS_RESUME_CHECK in names and isinstance(resume, dict),
+                "LTFS native cancellation/resume evidence is missing",
+            )
+            require(
+                resume.get("state") == "PASS"
+                and isinstance(resume.get("artifact"), str)
+                and bool(resume["artifact"])
+                and type(resume.get("prefix_bytes")) is int
+                and type(resume.get("artifact_bytes")) is int
+                and type(resume.get("resumed_bytes")) is int
+                and 0 < resume["prefix_bytes"] < resume["artifact_bytes"]
+                and resume["resumed_bytes"] == resume["artifact_bytes"] - resume["prefix_bytes"]
+                and isinstance(resume.get("inode_before"), str)
+                and bool(resume["inode_before"])
+                and resume.get("inode_after") == resume["inode_before"]
+                and resume.get("public_commit_present_before") is False
+                and resume.get("verification_state") == "COPY_READBACK"
+                and all(
+                    isinstance(resume.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", resume[key])
+                    for key in ("prefix_sha256", "copy_approval")
+                ),
+                "LTFS native cancellation/resume identity or byte accounting is incomplete",
             )
         else:
             runs = row.get("runs", [])

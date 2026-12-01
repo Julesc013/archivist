@@ -79,7 +79,12 @@ document optional digest-pinned downloads and exact native fixture boundaries.
 The [validation record](docs/validation/README.md) records the environments and
 outcomes that actually ran. Workflow definitions are not evidence of success.
 
-The release job requires its prerequisite jobs to succeed and an explicitly
+After those jobs succeed, a read-only release-evidence rehearsal collects their
+actual same-run artifacts and executes the complete preparer. It uploads only
+receipt/checksums and publishes nothing. Explicit input patterns exclude rehearsal
+outputs and generated evidence archives from later collection.
+
+The release job requires that rehearsal to succeed and an explicitly
 marked `[release]` push to `main`. It publishes qualified GitHub release assets
 and evidence; it does not publish to PyPI. `scripts/prepare_release.py` assembles
 release material and does not itself publish. It requires all 19 native report

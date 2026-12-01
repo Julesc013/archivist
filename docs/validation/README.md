@@ -1,8 +1,8 @@
 # Archivist 2.1 qualification
 
-The authoritative evidence for a published Archivist 2.1 release is its
-`release-receipt.json` and `qualification-evidence.zip` attached to
-[GitHub Releases](https://github.com/Julesc013/archivist/releases), with distribution
+The authoritative evidence for published Archivist v2.1.0 is its
+[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.1.0/release-receipt.json)
+and [qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.1.0/qualification-evidence.zip), with distribution
 and evidence digests in `SHA256SUMS`. The receipt identifies the exact source
 commit, workflow and completed native results. Preparation refuses incomplete or
 stale evidence; a historical candidate pass cannot qualify subsequently changed
@@ -33,7 +33,7 @@ Reports retain exact versions, completed checks, errors and screenshots.
 | Code/tooling | Ruff syntax/format checks, ES5 bootstrap/ES2017 application parse checks and strict mypy for `source/contracts.py` only |
 | Everything | Live isolated named instance plus ES folder-index export on native Windows; exact paths/counts and independent restore |
 | Btrfs | Real Linux kernel snapshots on an owned loop filesystem, native-header ABI oracle, generation/ownership/cleanup checks and independent restore |
-| LTFS | Upstream file backend on actual Linux FUSE, idempotent copy, unmount/read-only remount, replica event and independent restore |
+| LTFS | Explicitly patched upstream file backend on actual Linux FUSE, owned-prefix cancellation/resume, idempotent copy, unmount/read-only remount, replica event and independent restore |
 | Scaling | Exactly one million synthetic EFU file entries, frozen source, invariant/query/RSS/cache evidence and complete owned-fixture cleanup |
 
 All reports consumed by preparation identify the same commit and product version.
@@ -42,7 +42,10 @@ portable hash mismatch and missing current changelog before asset assembly.
 Preparation requires exactly all 19 declared native artifact identities and
 reconciles their completed test records, and requires the completed named browser
 flows including PAR2 and user attributes. The workflow also requires each job to
-succeed and downloads its same-run artifacts. A main-branch commit marked `[release]` intentionally requests
+succeed and downloads its same-run artifacts into a read-only rehearsal job.
+That job runs the complete preparer on actual reports before publication and
+uploads only its receipt/checksums. Its outputs never become qualification inputs.
+A main-branch commit marked `[release]` intentionally requests
 publication only after those gates succeed. Tags/assets are not overwritten;
 there is no implicit PyPI upload or cryptographic signature.
 
@@ -74,6 +77,43 @@ a new run.
 - The first LTFS build failed because the upstream source submodule was absent.
   Its build recipe was corrected to initialize pinned submodules. A build
   failure is retained as a failure, not counted as native LTFS qualification.
+
+### Further candidate investigation
+
+Subsequent native testing passed the Intel macOS jobs and exposed two additional
+qualification issues: an optional-dialog fallback registration flow failed, and
+LTFS reached native mount/finalization behavior after the source dependency fix.
+Failure diagnostics were retained and the fallback harness now captures the live
+UI/task/trace state before teardown. These failures are development observations,
+not evidence that the corresponding final gate passed.
+
+The LTFS investigation identified the upstream POSIX `arch_open` permission defect
+covered by [PR 612](https://github.com/LinearTapeFileSystem/ltfs/pull/612). The native
+fixture now pins its exact one-line fix and pre/post header hashes, records
+`pristine_upstream: false`, and requires ordinary-user execution so root cannot
+mask unreadable virtual records. The final native pass must identify this
+qualified dependency build and complete real FUSE cleanup. Its scope remains
+software/backend integration, not physical tape.
+
+[Candidate 3 workflow 46762150046](https://github.com/Julesc013/archivist/actions/runs/46762150046)
+ran source `71f15c98435ef73ba0d806d152fe1cd77b5e2593`. Chromium 159.0.8154.6
+completed all 29 checks both with native dialogs and with forced fallback.
+Candidate 2's fallback registration failure has no confirmed root cause; this
+successful later observation does not establish an inferred cause or fix. Live
+failure diagnostics remain in the harness. The same candidate's ordinary-user
+LTFS job passed its clean-copy, unmount/read-only-remount, verification and
+standalone-restore exercise against the explicitly patched upstream file backend.
+The later owned-prefix cancellation/resume case is a separate required native
+exercise and is not covered by that earlier pass.
+
+Candidate 3's Btrfs C header oracle passed its then-17 constants/layout checks,
+but the actual deletion worker failed closed: it confused root-item flags from
+subvolume-info with public `BTRFS_SUBVOL_*` flags. The correction obtains read-only
+state through `BTRFS_IOC_SUBVOL_GETFLAGS` on the same pinned snapshot descriptor,
+retains UUID/subvolume-ID/generation checks and extends the native-header oracle
+to 18 entries. A regression distinguishes the two flag domains. The corrected
+native operation must pass on its own commit; a header-layout pass alone cannot
+qualify kernel behavior.
 
 ### Observed million-entry result
 

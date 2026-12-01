@@ -8,7 +8,10 @@ independent copy of any needed data.
 ## Software qualification and practical mounted copy
 
 Archivist 2.1 has a distinct native FUSE/file-backend qualification harness using
-pinned upstream LTFS and an owned virtual cartridge. Its current outcome is
+pinned upstream LTFS plus the explicitly recorded PR612 permission fix and an
+owned virtual cartridge. [Fixture reproduction](qualification.md) records the
+base/fix commits, header hashes and ordinary-user requirement. This is not a
+claim about an unmodified upstream release. Its current outcome is
 recorded in [validation](../validation/README.md). That exercise can establish
 actual LTFS mount/index/unmount/remount behavior without a drive; it cannot close
 this physical worksheet or qualify SCSI/firmware/cartridge performance.

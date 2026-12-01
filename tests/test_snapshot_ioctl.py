@@ -31,6 +31,7 @@ class SnapshotIoctlTests(unittest.TestCase):
             "generation": 100,
         }
         self.mutations = []
+        self.flag_queries = []
 
     def worker(
         self,
@@ -55,14 +56,20 @@ class SnapshotIoctlTests(unittest.TestCase):
                 for key, value in (
                     ("snapshot_id_offset", identifier),
                     ("snapshot_generation_offset", generation),
-                    ("snapshot_flags_offset", abi["read_only"] if readonly else 0),
                 ):
                     struct.pack_into("=Q", data, abi[key], value)
+                # The kernel's root-item readonly flag is 1, while the public
+                # SUBVOL_GETFLAGS readonly flag is 2. Never conflate the two.
+                struct.pack_into("=Q", data, 288, 1)
                 for key, value in (
                     ("snapshot_uuid_offset", snapshot_uuid or self.expected["snapshot_uuid"]),
                     ("snapshot_parent_uuid_offset", self.expected["source_uuid"]),
                 ):
                     data[abi[key] : abi[key] + 16] = uuid.UUID(value).bytes
+            elif request == abi["subvolume_flags"]:
+                self.flag_queries.append(descriptor)
+                self.assertEqual(len(data), abi["subvolume_flags_size"])
+                struct.pack_into("=Q", data, 0, abi["read_only"] if readonly else 0)
             elif request == abi["destroy"]:
                 self.mutations.append(("delete", descriptor, bytes(data)))
                 if delete_error:
@@ -94,6 +101,7 @@ class SnapshotIoctlTests(unittest.TestCase):
         result = self.worker()
         self.assertEqual(result["state"], "REMOVED_AND_SYNCED")
         self.assertEqual([row[0] for row in self.mutations], ["delete", "sync"])
+        self.assertEqual(self.flag_queries, [11])
         deletion = self.mutations[0]
         self.assertEqual(deletion[1], self.mutations[1][1])
         self.assertEqual(len(deletion[2]), 4096)
@@ -112,6 +120,14 @@ class SnapshotIoctlTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(RuntimeError):
                 self.worker(**changes)
             self.assertEqual(self.mutations, [])
+
+    def test_root_item_flags_cannot_substitute_for_public_readonly_flags(self):
+        # GET_SUBVOL_INFO still reports the root-item readonly bit (1), while
+        # the fresh public flags query says writable. Deletion must stop.
+        with self.assertRaisesRegex(RuntimeError, "Snapshot is writable"):
+            self.worker(readonly=False)
+        self.assertEqual(self.flag_queries, [11])
+        self.assertEqual(self.mutations, [])
 
     def test_sync_retry_cannot_issue_a_second_delete(self):
         result = self.worker(mode="sync")

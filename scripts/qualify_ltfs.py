@@ -23,10 +23,93 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __version__, recovery
+from archivist import __version__, ltfs_publication, recovery
 from archivist.application import Application
+from archivist.progress import Progress
 from archivist.tooling import run_tool
-from archivist.util import Problem
+from archivist.util import CHUNK, Problem
+
+
+class PayloadProgress(Progress):
+    """Cancel through the public progress contract, leaving real FUSE I/O intact."""
+
+    def __init__(self, relative, cancel=False):
+        super().__init__()
+        self.relative = relative
+        self.cancel_after_append = cancel
+        self.appended_bytes = 0
+
+    def advance(self, amount, path=""):
+        super().advance(amount, path)
+        if self.name == "Append missing copy bytes" and path == self.relative:
+            self.appended_bytes += amount
+            if self.cancel_after_append:
+                self.cancelled.set()
+
+
+def cancelled_copy(app, arguments, review, evidence):
+    """Prove a real interrupted payload is prefix-checked and appended in place."""
+    root, index, _ = recovery.inspect(arguments["bundle"])
+    receipt, artifact, _ = recovery.validate_receipt(root, index["packages"][0])
+    relative = artifact.relative_to(root).as_posix()
+    expected = {"size": receipt["artifact_bytes"], "sha256": receipt["artifact_sha256"]}
+    if not CHUNK < expected["size"] < 8 * 1024 * 1024:
+        raise RuntimeError("Cancellation fixture must contain a bounded multi-chunk artifact")
+    cancelled = PayloadProgress(relative, cancel=True)
+    try:
+        app.call("copy", {**arguments, "approval": review["approval"]}, progress=cancelled)
+    except Problem as exc:
+        if exc.code != "CANCELLED" or not cancelled.cancelled.is_set():
+            raise
+    else:
+        raise RuntimeError("Native copy did not observe its requested cancellation")
+    target = Path(review["target"])
+    partial = target.joinpath(*relative.split("/"))
+    before = partial.stat()
+    if not 0 < before.st_size <= CHUNK or (target / "COMMIT.json").exists():
+        raise RuntimeError("Cancellation did not leave an uncommitted partial payload")
+    with partial.open("rb") as stream:
+        prefix_sha256 = hashlib.sha256(stream.read(CHUNK + 1)).hexdigest()
+    context = ltfs_publication.load(target, review["approval"], arguments["destination"])
+    if context is None:
+        raise RuntimeError("Interrupted native copy lost its ownership record")
+    prefix_bytes = ltfs_publication.checked_prefix(artifact, partial, expected, Progress(), context)
+    if prefix_bytes != before.st_size:
+        raise RuntimeError("Owned partial bytes were not verified against the staged source")
+    resumed_review = app.call("preflight_copy", arguments)
+    if resumed_review["approval"] != review["approval"]:
+        raise RuntimeError("Unchanged interrupted copy changed its approval identity")
+    resumed_progress = PayloadProgress(relative)
+    copied = app.call(
+        "copy", {**arguments, "approval": resumed_review["approval"]}, progress=resumed_progress
+    )
+    after = partial.stat()
+    with partial.open("rb") as stream:
+        after_prefix_sha256 = hashlib.sha256(stream.read(prefix_bytes)).hexdigest()
+    if (
+        after.st_ino != before.st_ino
+        or after.st_size != expected["size"]
+        or prefix_sha256 != after_prefix_sha256
+        or resumed_progress.appended_bytes != expected["size"] - prefix_bytes
+        or copied["state"] != "COPY_READBACK"
+    ):
+        raise RuntimeError(
+            "Resumed native copy replaced its inode/prefix or rewrote verified bytes"
+        )
+    evidence["cancellation_resume"] = {
+        "state": "PASS",
+        "artifact": relative,
+        "prefix_bytes": prefix_bytes,
+        "artifact_bytes": expected["size"],
+        "prefix_sha256": prefix_sha256,
+        "resumed_bytes": resumed_progress.appended_bytes,
+        "inode_before": str(before.st_ino),
+        "inode_after": str(after.st_ino),
+        "copy_approval": review["approval"],
+        "public_commit_present_before": False,
+        "verification_state": copied["state"],
+    }
+    return copied
 
 
 @contextlib.contextmanager
@@ -297,14 +380,20 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             )
             args = {"bundle": built["path"], "destination": dest["id"]}
             review = app.call("preflight_copy", args)
-            assert review["observed_free_bytes"] > 0
-            copied = app.call("copy", {**args, "approval": review["approval"]})
-            assert copied["state"] == "COPY_READBACK"
+            if review["observed_free_bytes"] <= 0:
+                raise RuntimeError("Native LTFS free-space evidence is not positive")
+            copied = cancelled_copy(app, args, review, evidence)
+            checks.append(
+                "native FUSE cancellation resumes only a verified owned prefix without replacing its inode"
+            )
+            if copied["state"] != "COPY_READBACK":
+                raise RuntimeError("Native copy did not complete content readback")
             checks.append(
                 "disk-built archives copied and content-readback verified on mounted LTFS"
             )
             retry = app.call("copy", {**args, "approval": review["approval"]})
-            assert retry["replica_id"] == copied["replica_id"] and retry["reused"]
+            if retry["replica_id"] != copied["replica_id"] or not retry["reused"]:
+                raise RuntimeError("Idempotent copy changed the committed replica identity")
             checks.append("idempotent copy preserves replica identity and existing bytes")
             detach()
             checks.append("LTFS unmount completes index finalization")
@@ -319,16 +408,20 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             verified = app.call(
                 "replica_verify", {**verify_args, "approval": verify_review["approval"]}
             )
-            assert (
-                verified["state"] == "REPLICA_VERIFIED" and not verified["physical_tape_qualified"]
-            )
+            if verified["state"] != "REPLICA_VERIFIED" or verified["physical_tape_qualified"]:
+                raise RuntimeError(
+                    "Remount verification failed or incorrectly claimed physical qualification"
+                )
             checks.append("separate hash/content verification event after actual FUSE remount")
             try:
                 app.call("preflight_copy", args)
             except Problem as exc:
-                assert exc.code in ("READ_ONLY", "DEST_CHANGED"), exc.record()
+                if exc.code not in ("READ_ONLY", "DEST_CHANGED"):
+                    raise RuntimeError(
+                        "Unexpected read-only preflight refusal: " + json.dumps(exc.record())
+                    ) from exc
             else:
-                raise AssertionError("Read-only remount allowed copy preflight")
+                raise RuntimeError("Read-only remount allowed copy preflight")
             checks.append("read-only or changed mount refuses a new write")
             shutil.rmtree(source)
             shutil.rmtree(app.workspace)
@@ -347,10 +440,10 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             )
             _, index, _ = recovery.inspect(copied["path"])
             namespace = index["sources"][0]["namespace"]
-            assert (output / namespace / "project/data.bin").read_bytes() == bytes(
-                range(256)
-            ) * 4096
-            assert (output / namespace / "empty").is_dir()
+            if (output / namespace / "project/data.bin").read_bytes() != bytes(range(256)) * 4096:
+                raise RuntimeError("Independent restore returned different source bytes")
+            if not (output / namespace / "empty").is_dir():
+                raise RuntimeError("Independent restore lost the empty source directory")
             checks.append("standalone clean-room restore reads the remounted virtual cartridge")
             detach()
             evidence.update(

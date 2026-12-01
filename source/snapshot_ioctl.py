@@ -33,15 +33,16 @@ ABI = {
     "sync": 0x9408,
     "fs_info": 0x8400941F,
     "subvolume_info": 0x81F8943C,
+    "subvolume_flags": 0x80089419,
     "vol_args_size": 4096,
     "fs_info_size": 1024,
     "subvolume_info_size": 504,
+    "subvolume_flags_size": 8,
     "flags_offset": 16,
     "subvolume_id_offset": 56,
     "fsid_offset": 16,
     "snapshot_id_offset": 0,
     "snapshot_generation_offset": 280,
-    "snapshot_flags_offset": 288,
     "snapshot_uuid_offset": 296,
     "snapshot_parent_uuid_offset": 312,
     "spec_by_id": 16,
@@ -84,7 +85,11 @@ if mode == 'delete':
     check(identity('snapshot_uuid_offset') == expected['snapshot_uuid'], 'Snapshot UUID changed')
     check(identity('snapshot_parent_uuid_offset') == expected['source_uuid'], 'Snapshot parent changed')
     check(integer('snapshot_generation_offset') == expected['generation'], 'Snapshot generation changed')
-    check(integer('snapshot_flags_offset') & abi['read_only'], 'Snapshot is writable')
+    # GET_SUBVOL_INFO exposes root-item flags, not BTRFS_SUBVOL_* ioctl flags.
+    # Read the public flags on the same pinned FD; the readonly bit differs.
+    flags = bytearray(abi['subvolume_flags_size'])
+    fcntl.ioctl(snapshot, abi['subvolume_flags'], flags, True)
+    check(struct.unpack_from('=Q', flags)[0] & abi['read_only'], 'Snapshot is writable')
     arguments = bytearray(abi['vol_args_size'])
     struct.pack_into('=Q', arguments, abi['flags_offset'], abi['spec_by_id'])
     struct.pack_into('=Q', arguments, abi['subvolume_id_offset'], identifier)

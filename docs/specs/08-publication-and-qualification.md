@@ -67,14 +67,27 @@ power-loss behavior. Finalization and unmount/reload are separate observations.
 | Level | What it establishes | What it cannot establish |
 |---|---|---|
 | Deterministic failure fixtures | Ownership, changed paths, partial prefixes, retries, commit validation and injected errors | Native LTFS/FUSE behavior or physical durability |
-| Upstream LTFS file backend on Linux FUSE | Real LTFS mount, copy, index finalization, unmount/read-only remount and clean-room restore | Drive firmware, SCSI transport, media faults or cartridge streaming |
+| Upstream LTFS file backend on Linux FUSE | Real LTFS mount, owned-prefix cancellation/resume, copy, index finalization, unmount/read-only remount and clean-room restore | Drive firmware, SCSI transport, media faults or cartridge streaming |
 | Named physical drive/cartridge test | Actual finalization/reload/readback on the recorded setup | Every vendor, drive generation, firmware, cartridge or future retention interval |
 
 Use the [physical worksheet](../guides/ltfs-qualification.md) for the third level.
-The native file-backend report must identify `dummy_io: false` and
+The native fixture uses the pinned upstream base plus an exact one-line
+permission fix from [upstream PR 612](https://github.com/LinearTapeFileSystem/ltfs/pull/612).
+It is explicitly not an unmodified upstream release. Preserve the fixture-build
+record with base/fix commits and header pre/post hashes. The native file-backend
+report must identify `dummy_io: false` and
 `physical_tape_qualification: "NOT_PERFORMED"`; using an in-memory placeholder
-is not the native gate. No implementation test here authorizes automatic format,
+is not the native gate. Require ordinary-user uid/effective_uid, complete cleanup,
+no retained fixture and matching dependency provenance. Root execution cannot
+substitute for demonstrating normal virtual-record file permissions. No
+implementation test here authorizes automatic format,
 erase, partition or robotics commands against a device.
+
+Native prefix-resume evidence must record a nonempty partial payload shorter
+than its final length, matching before/after inode, valid prefix and approval
+digests, and exact `resumed_bytes = artifact_bytes - prefix_bytes`. There must
+have been no public commit before resume, and final state must be
+`COPY_READBACK`. A successful clean copy cannot substitute for this exercise.
 
 ## Release evidence
 
@@ -100,6 +113,9 @@ explicit folder index and ES export. Native Btrfs uses an owned disposable
 filesystem image, kernel snapshots and clean-room recovery. These fixtures do
 not use the operator's original volumes or imply all indexing/snapshot variants.
 Tool acquisition is version/digest pinned as described in the qualification guide.
+Portable tool downloads and the LTFS source/fixture patch have explicit pins;
+runner system-package dependencies retain observed versions and their acquisition
+commands instead of an invented byte-reproducibility claim.
 
 **REL-04.** Portable build/probe reports and Python package reports must match the
 release commit/version. Probe hashes bind the exact portable bytes; release
@@ -108,3 +124,11 @@ presence and all evidence are checked before asset assembly. Retain receipt,
 detailed reports/screenshots and SHA-256 checksums with the published downloads.
 Checksums are not cryptographic author signatures. Published tags/assets are not
 replaced; a correction uses a new product version and current evidence.
+
+**REL-05.** A read-only rehearsal job runs the complete preparer against actual
+same-run artifacts after every prerequisite succeeds, including on development
+branches. It uploads only its receipt/checksums and cannot publish a release.
+Both rehearsal and publication collect explicitly named input artifact families;
+neither consumes rehearsal outputs or a copied/generated evidence archive as
+input. Publication depends on rehearsal success, repeats preparation, and still
+requires an intentional `main` push containing `[release]`.

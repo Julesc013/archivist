@@ -99,6 +99,24 @@ class LTFSServiceTests(Fixture):
         self.assertEqual(len(self.app.call("replicas")), 1)
         self.assertEqual(immutable, {name: (target / name).read_bytes() for name in immutable})
 
+    def test_native_cancellation_harness_uses_real_partial_payload(self):
+        from test_qualification_harness import ltfs
+
+        self.file("Project/file.bin", bytes(range(256)) * 4096)
+        built = self.build(self.plan(), output=str(self.base / "cancellation-build"))
+        args = {"bundle": built["path"], "destination": self.destination["id"]}
+        review = self.app.call("preflight_copy", args)
+        evidence = {}
+        copied = ltfs.cancelled_copy(self.app, args, review, evidence)
+        self.assertEqual(copied["state"], "COPY_READBACK")
+        observed = evidence["cancellation_resume"]
+        self.assertGreater(observed["prefix_bytes"], 0)
+        self.assertLess(observed["prefix_bytes"], observed["artifact_bytes"])
+        self.assertEqual(
+            observed["resumed_bytes"], observed["artifact_bytes"] - observed["prefix_bytes"]
+        )
+        self.assertEqual(observed["inode_before"], observed["inode_after"])
+
     def test_incomplete_standalone_reader_refuses_restore(self):
         _, target = self.interrupted_readback()
         output = self.base / "must-not-exist"

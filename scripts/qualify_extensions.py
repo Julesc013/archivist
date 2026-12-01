@@ -51,15 +51,16 @@ int main(void) {
     FIELD("sync", BTRFS_IOC_SYNC);
     FIELD("fs_info", BTRFS_IOC_FS_INFO);
     FIELD("subvolume_info", BTRFS_IOC_GET_SUBVOL_INFO);
+    FIELD("subvolume_flags", BTRFS_IOC_SUBVOL_GETFLAGS);
     FIELD("vol_args_size", sizeof(struct btrfs_ioctl_vol_args_v2));
     FIELD("fs_info_size", sizeof(struct btrfs_ioctl_fs_info_args));
     FIELD("subvolume_info_size", sizeof(struct btrfs_ioctl_get_subvol_info_args));
+    FIELD("subvolume_flags_size", sizeof(__u64));
     FIELD("flags_offset", offsetof(struct btrfs_ioctl_vol_args_v2, flags));
     FIELD("subvolume_id_offset", offsetof(struct btrfs_ioctl_vol_args_v2, subvolid));
     FIELD("fsid_offset", offsetof(struct btrfs_ioctl_fs_info_args, fsid));
     FIELD("snapshot_id_offset", offsetof(struct btrfs_ioctl_get_subvol_info_args, treeid));
     FIELD("snapshot_generation_offset", offsetof(struct btrfs_ioctl_get_subvol_info_args, generation));
-    FIELD("snapshot_flags_offset", offsetof(struct btrfs_ioctl_get_subvol_info_args, flags));
     FIELD("snapshot_uuid_offset", offsetof(struct btrfs_ioctl_get_subvol_info_args, uuid));
     FIELD("snapshot_parent_uuid_offset", offsetof(struct btrfs_ioctl_get_subvol_info_args, parent_uuid));
     FIELD("spec_by_id", BTRFS_SUBVOL_SPEC_BY_ID);

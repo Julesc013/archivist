@@ -60,6 +60,13 @@ receipt; a feature description is not a physical-hardware qualification claim.
   FUSE qualification and an exact million-entry EFU benchmark with frozen source,
   RSS/cache/query evidence and fixture cleanup. Current passing status requires
   the exact release commit's reports, not these scripts' existence.
+- Transparent LTFS fixture dependency provenance: pinned upstream source plus
+  the exact PR612 POSIX permission fix, verified header pre/post hashes and
+  ordinary-user execution. This is not presented as an unmodified upstream
+  release or physical media qualification.
+- Read-only release-evidence rehearsal on qualifying branch/PR runs, using actual
+  same-run artifacts before publication. Final release preparation requires the
+  rehearsal and excludes its outputs from qualification input collection.
 - Substantial raw-tape/library and encryption design contracts, including state,
   interruption, custody and independent-recovery acceptance criteria. These are
   design deliverables; their write/encrypt adapters are not implemented in 2.1.
@@ -73,6 +80,9 @@ receipt; a feature description is not a physical-hardware qualification claim.
 - Snapshot checks bind native last-change generation as well as identity and
   read-only state; making a snapshot writable, editing it and refreezing it cannot
   masquerade as the unchanged snapshot.
+- Snapshot cleanup reads the public read-only flag through its dedicated ioctl.
+  Native candidate testing exposed the different root-item flag domain despite
+  a passing C header-layout oracle; both semantic and ABI checks are retained.
 - Extended-profile forecasts account for bounded PAX attribute and manifest
   growth without reading sources. Baseline TAR estimates are no longer labelled
   sufficient for extended metadata; review discloses the pessimistic allowance.
@@ -95,11 +105,17 @@ receipt; a feature description is not a physical-hardware qualification claim.
   appending; changed/unclaimed objects are not silently adopted or overwritten.
   Incomplete copies cannot appear readable through a missing or contradictory
   final commit record.
+  Native file-backend qualification now explicitly interrupts/resumes a partial
+  copy, retains its inode and verifies that only the missing suffix is appended.
 - Release preparation binds native, browser, portable, Python-package and all
   four extension reports to the release commit/version. Missing, stale, failed,
   incomplete or contradictory evidence refuses assembly. Portable launcher
   reports identify the exact qualified bytes, and missing changelog entries
   fail before release assets are created.
+- Optional-dialog fallback diagnostics retain live UI/task/trace evidence.
+  Candidate 2's registration failure has no confirmed root cause; candidate 3
+  completed all 29 checks in both native-dialog and forced-fallback Chromium
+  runs. This later observation is not presented as proof of an inferred fix.
 
 ### Compatibility and qualification limits
 
