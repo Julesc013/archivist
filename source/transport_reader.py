@@ -106,8 +106,53 @@ def safe_parts(name):
     return parts
 
 
-def no_links(path, missing=False):
+def normalize_system_path(path):
+    """Expand only verified macOS root aliases, never arbitrary user symlinks.
+
+    macOS commonly exposes /var, /tmp and /etc through root-owned links into
+    /private. Accept their exact standard targets only when /private and the
+    target are root-owned real directories. The usual descendant link/reparse
+    checks still run afterwards. This is not general-purpose resolve().
+    """
     path = Path(os.path.abspath(str(path)))
+    if (
+        sys.platform != "darwin"
+        or len(path.parts) < 2
+        or path.parts[1] not in ("var", "tmp", "etc")
+    ):
+        return path
+    name = path.parts[1]
+    alias = Path("/") / name
+    target = Path("/private") / name
+    try:
+        link = alias.lstat()
+        if not stat.S_ISLNK(link.st_mode) or link.st_uid != 0:
+            return path
+        if os.readlink(alias) not in ("private/" + name, "/private/" + name):
+            return path
+        parent = target.parent.lstat()
+        final = target.lstat()
+        if not all(stat.S_ISDIR(item.st_mode) and item.st_uid == 0 for item in (parent, final)):
+            return path
+        if parent.st_mode & 0o022:
+            return path
+        if final.st_mode & 0o022 and (name != "tmp" or not final.st_mode & stat.S_ISVTX):
+            return path
+        again = alias.lstat()
+        if (link.st_dev, link.st_ino, link.st_mode, link.st_uid) != (
+            again.st_dev,
+            again.st_ino,
+            again.st_mode,
+            again.st_uid,
+        ):
+            return path
+    except OSError:
+        return path
+    return target.joinpath(*path.parts[2:])
+
+
+def no_links(path, missing=False):
+    path = normalize_system_path(path)
     for component in [*reversed(path.parents), path]:
         try:
             value = component.lstat()
