@@ -224,6 +224,17 @@ def parser():
     )
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
+        "collection-restore",
+        help="Restore one collection across sealed sets into an owned new target",
+    )
+    s.add_argument("bundles", nargs="*", help="Currently attached archive-set roots")
+    s.add_argument("--output")
+    s.add_argument("--session", help="Continue this owned restore session")
+    s.add_argument("--package", dest="packages", action="append")
+    s.add_argument("--permissions", action="store_true", default=None)
+    s.add_argument("--discard-xattrs", action="store_true", default=None)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
         "verify-replica", help="Record a new readback event, including reconnected media"
     )
     s.add_argument("replica_id")
@@ -722,6 +733,7 @@ def execute(argv):
         "transport-inspect": "transport_inspect",
         "transport-read": "transport_read",
         "media-compatibility": "media_compatibility",
+        "collection-restore": "collection_restore",
         "build-resume": "build_resume",
         "artifact-locations": "artifact_locations",
         "register-artifacts": "register_artifacts",
@@ -753,6 +765,7 @@ def execute(argv):
             "transport_write",
             "transport_read",
             "restore",
+            "collection_restore",
             "replica_verify",
             "snapshot_create",
             "snapshot_remove",

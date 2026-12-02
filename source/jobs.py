@@ -39,6 +39,7 @@ APPROVED = frozenset(
         "staging_build",
         "copy",
         "restore",
+        "collection_restore",
         "rebind_build",
         "replica_verify",
         "snapshot_create",
@@ -649,7 +650,12 @@ class Journal:
                     _json(progress),
                     _json(result) if result is not None else None,
                     _json(error) if error else None,
-                    WAIT_CODES.get((error or {}).get("code")),
+                    WAIT_CODES.get((error or {}).get("code"))
+                    or (
+                        result.get("next_action")
+                        if state == "WAITING" and isinstance(result, dict)
+                        else None
+                    ),
                     ident,
                 ),
             )
@@ -874,6 +880,8 @@ class Coordinator:
             record["control_row"] = row
             p.check()
             result = record["app"].call(row["action"], args, p)
+            if isinstance(result, dict) and result.get("execution_state") == "WAITING":
+                terminal = "WAITING"
         except BaseException as exc:
             error = _error(exc)
             terminal = {"CANCELLED": "CANCELLED", "PAUSED": "PAUSED"}.get(

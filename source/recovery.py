@@ -1396,81 +1396,92 @@ def selection_evidence(index, refs):
     }
 
 
+def create_path_table(db):
+    db.execute(
+        "CREATE TABLE paths(path TEXT PRIMARY KEY, folded TEXT UNIQUE, kind TEXT NOT NULL, "
+        "explicit INTEGER NOT NULL, size INTEGER, mtime_ns INTEGER, mode INTEGER)"
+    )
+
+
+def prepare_manifest_paths(r, manifest, db, progress=None):
+    """Add one already checksum-bound manifest to the shared collision table."""
+    n = amount = count = 0
+    for row in manifest_rows(manifest):
+        check_member_profile(row, r.get("preservation", BASE_PROFILE))
+        n += 1
+        count += 1
+        amount += row["size"]
+        segments = parts(row["name"])
+        for depth in range(1, len(segments) + 1):
+            name = "/".join(segments[:depth])
+            explicit = int(depth == len(segments))
+            kind = row["kind"] if explicit else "directory"
+            key = unicodedata.normalize("NFC", name).casefold()
+            prior = db.execute(
+                "SELECT path,kind,explicit FROM paths WHERE folded=?", (key,)
+            ).fetchone()
+            if prior:
+                check(prior[0] == name, "Case/Unicode collision on restore: " + name)
+                check(
+                    prior[1] == "directory" and kind == "directory",
+                    "Duplicate file or file-as-parent: " + name,
+                )
+                check(not (prior[2] and explicit), "Duplicate explicit directory: " + name)
+                if explicit:
+                    db.execute(
+                        "UPDATE paths SET explicit=1,size=?,mtime_ns=?,mode=? WHERE path=?",
+                        (row["size"], row["mtime_ns"], row["mode"], name),
+                    )
+            else:
+                db.execute(
+                    "INSERT INTO paths VALUES (?,?,?,?,?,?,?)",
+                    (
+                        name,
+                        key,
+                        kind,
+                        explicit,
+                        row["size"] if explicit else None,
+                        row["mtime_ns"] if explicit else None,
+                        row["mode"] if explicit else None,
+                    ),
+                )
+        if os.name == "nt":
+            for part in segments:
+                stem = part.split(".")[0].upper()
+                reserved = {
+                    "CON",
+                    "PRN",
+                    "AUX",
+                    "NUL",
+                    *(f"COM{i}" for i in range(1, 10)),
+                    *(f"LPT{i}" for i in range(1, 10)),
+                }
+                check(
+                    not re.search(r'[<>:"|?*\x00-\x1f]', part)
+                    and not part.endswith((".", " "))
+                    and stem not in reserved,
+                    "Name cannot be restored safely on Windows: " + repr(part),
+                )
+        if count % 1000 == 0:
+            pulse(progress, "Check paths", count, None, row["name"])
+            db.commit()
+    check(
+        n == r["member_count"] and amount == r["logical_bytes"],
+        "Manifest counts differ from receipt",
+    )
+    return amount, n
+
+
 def prepare_paths(root, refs, db, progress=None):
     """Preflight every path into a disk-backed table before creating output files."""
-    db.executescript(
-        "CREATE TABLE paths(path TEXT PRIMARY KEY, folded TEXT UNIQUE, kind TEXT NOT NULL, explicit INTEGER NOT NULL, size INTEGER, mtime_ns INTEGER, mode INTEGER);"
-    )
+    create_path_table(db)
     receipts = []
-    total = 0
-    count = 0
+    total = count = 0
     for ref in refs:
         r, artifact, manifest = validate_receipt(root, ref, progress, hash_payload=False)
-        n = amount = 0
-        for row in manifest_rows(manifest):
-            check_member_profile(row, r.get("preservation", BASE_PROFILE))
-            n += 1
-            count += 1
-            amount += row["size"]
-            segments = parts(row["name"])
-            for depth in range(1, len(segments) + 1):
-                name = "/".join(segments[:depth])
-                explicit = int(depth == len(segments))
-                kind = row["kind"] if explicit else "directory"
-                key = unicodedata.normalize("NFC", name).casefold()
-                prior = db.execute(
-                    "SELECT path,kind,explicit FROM paths WHERE folded=?", (key,)
-                ).fetchone()
-                if prior:
-                    check(prior[0] == name, "Case/Unicode collision on restore: " + name)
-                    check(
-                        prior[1] == "directory" and kind == "directory",
-                        "Duplicate file or file-as-parent: " + name,
-                    )
-                    check(not (prior[2] and explicit), "Duplicate explicit directory: " + name)
-                    if explicit:
-                        db.execute(
-                            "UPDATE paths SET explicit=1,size=?,mtime_ns=?,mode=? WHERE path=?",
-                            (row["size"], row["mtime_ns"], row["mode"], name),
-                        )
-                else:
-                    db.execute(
-                        "INSERT INTO paths VALUES (?,?,?,?,?,?,?)",
-                        (
-                            name,
-                            key,
-                            kind,
-                            explicit,
-                            row["size"] if explicit else None,
-                            row["mtime_ns"] if explicit else None,
-                            row["mode"] if explicit else None,
-                        ),
-                    )
-            if os.name == "nt":
-                for part in segments:
-                    stem = part.split(".")[0].upper()
-                    reserved = {
-                        "CON",
-                        "PRN",
-                        "AUX",
-                        "NUL",
-                        *(f"COM{i}" for i in range(1, 10)),
-                        *(f"LPT{i}" for i in range(1, 10)),
-                    }
-                    check(
-                        not re.search(r'[<>:"|?*\x00-\x1f]', part)
-                        and not part.endswith((".", " "))
-                        and stem not in reserved,
-                        "Name cannot be restored safely on Windows: " + repr(part),
-                    )
-            if count % 1000 == 0:
-                pulse(progress, "Check paths", count, None, row["name"])
-                db.commit()
-        check(
-            n == r["member_count"] and amount == r["logical_bytes"],
-            "Manifest counts differ from receipt",
-        )
+        amount, n = prepare_manifest_paths(r, manifest, db, progress)
         total += amount
+        count += n
         check(total <= MAX_BYTES, "Restore exceeds configured safety limit")
         receipts.append((r, artifact, manifest))
     db.commit()
@@ -1486,7 +1497,15 @@ def verify_package(
     check_hash=True,
     discard_xattrs=False,
     _metadata_application=None,
+    _transactional_work=None,
+    _defer_directory_xattrs=False,
 ):
+    if _transactional_work is not None:
+        _transactional_work = no_links(Path(_transactional_work))
+        check(
+            output is not None and _transactional_work.is_dir(),
+            "Transactional restore requires an owned working directory",
+        )
     r, artifact, manifest = validate_receipt(root, reference, progress, hash_payload=check_hash)
     expected = iter(manifest_rows(manifest))
     count = done = 0
@@ -1522,15 +1541,44 @@ def verify_package(
                     if dst:
                         dst.mkdir(parents=True, exist_ok=True)
                         no_links(dst)
-                        if profile == XATTR_PROFILE and not discard_xattrs:
+                        if (
+                            profile == XATTR_PROFILE
+                            and not discard_xattrs
+                            and not _defer_directory_xattrs
+                        ):
                             apply_xattrs(dst, row["xattrs"])
                     continue
                 sink = None
+                temporary = None
                 try:
                     if dst:
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         no_links(dst.parent)
-                        sink = dst.open("xb")
+                        if _transactional_work is not None and dst.exists():
+                            no_links(dst)
+                            actual = dst.stat()
+                            check(
+                                stat.S_ISREG(actual.st_mode)
+                                and actual.st_nlink == 1
+                                and actual.st_size == row["size"],
+                                "Existing owned restore member differs: " + name,
+                            )
+                            check(
+                                file_hash(dst, progress, "Check restored member") == row["sha256"],
+                                "Existing owned restore member checksum differs: " + name,
+                            )
+                        elif _transactional_work is not None:
+                            check(
+                                shutil.disk_usage(_transactional_work).free
+                                >= row["size"] + 16 * 1024 * 1024,
+                                "Insufficient space for the next expanded file",
+                            )
+                            temporary = _transactional_work / (
+                                "member-" + uuid.uuid4().hex + ".partial"
+                            )
+                            sink = temporary.open("xb")
+                        else:
+                            sink = dst.open("xb")
                     source = tar.extractfile(entry)
                     h = hashlib.sha256()
                     length = 0
@@ -1553,15 +1601,21 @@ def verify_package(
                     )
                     if sink:
                         sink.flush()
+                        written = temporary if temporary is not None else dst
                         if profile == XATTR_PROFILE and not discard_xattrs:
-                            apply_xattrs(dst, row["xattrs"])
+                            apply_xattrs(written, row["xattrs"])
                         if permissions:
-                            os.chmod(dst, row["mode"] & 0o777)
-                        os.utime(dst, ns=(row["mtime_ns"], row["mtime_ns"]))
+                            os.chmod(written, row["mode"] & 0o777)
+                        os.utime(written, ns=(row["mtime_ns"], row["mtime_ns"]))
                         _metadata_application.observe(
                             os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
                         )
                         os.fsync(sink.fileno())
+                        if temporary is not None:
+                            sink.close()
+                            sink = None
+                            publish_new(temporary, dst)
+                            sync_directory(dst.parent)
                 finally:
                     if sink:
                         sink.close()

@@ -18,6 +18,7 @@ from . import (
     build_service,
     build_rebind,
     catalogue,
+    collection_restore,
     destinations,
     evidence,
     health,
@@ -96,6 +97,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_build",
         "preflight_copy",
         "preflight_restore",
+        "preflight_collection_restore",
         "allocate",
         "preferences",
         "settings",
@@ -138,6 +140,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "snapshot_create",
         "snapshot_remove",
         "restore",
+        "collection_restore",
         "export",
         "import",
         "migrate",
@@ -695,6 +698,11 @@ class Application:
             review = self.restore_review(progress=p, **a)
             self.restore_boundaries(s, Path(review["output"]))
             return review
+        if action == "preflight_collection_restore":
+            review = collection_restore.preflight(progress=p, **a)
+            self.restore_boundaries(s, Path(review["output"]))
+            self.restore_boundaries(s, Path(review["session"]))
+            return review
         if action == "allocate":
             return planning.allocate_plan(
                 s,
@@ -984,6 +992,13 @@ class Application:
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
             return result
+        if action == "collection_restore":
+            args = dict(a)
+            args.pop("approval", None)
+            review = collection_restore.preflight(progress=p, **args)
+            self.restore_boundaries(s, Path(review["output"]))
+            self.restore_boundaries(s, Path(review["session"]))
+            return collection_restore.restore(progress=p, **a)
         if action == "export":
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":

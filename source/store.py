@@ -255,6 +255,8 @@ class Store:
                     if error and error.get("code") in ("CANCELLED", "PAUSED")
                     else "FAILED"
                     if error
+                    else "WAITING"
+                    if isinstance(result, dict) and result.get("execution_state") == "WAITING"
                     else "COMPLETE"
                 ),
                 now(),
