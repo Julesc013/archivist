@@ -22,7 +22,7 @@ class StorageCapabilityTests(Fixture):
         requested = self.base / "planned" / "archive"
         before = sorted(str(path) for path in self.base.iterdir())
         result = storage.inspect_path(requested, "staging")
-        self.assertEqual(result["existing_ancestor"], str(self.base.resolve()))
+        self.assertEqual(Path(result["existing_ancestor"]).resolve(), self.base.resolve())
         self.assertFalse(result["requested_exists"])
         self.assertEqual(result["observation_scope"], "nearest_existing_ancestor")
         self.assertIn("ANCESTOR_ONLY", [warning["code"] for warning in result["warnings"]])
@@ -83,6 +83,31 @@ class StorageCapabilityTests(Fixture):
         with self.assertRaisesRegex(ValueError, "bounded inspection"):
             recovery._linux_filesystem("/", mountinfo=table)
 
+    def test_btrfs_virtual_subvolume_device_requires_matching_descriptor_mount(self):
+        table = self.base / "btrfs-mountinfo"
+        table.write_text(
+            "10 1 8:1 / / rw - ext4 /dev/root rw\n"
+            "11 10 0:49 / /mnt/btrfs rw - btrfs /dev/loop7 rw\n"
+            "12 10 0:49 /snapshot /mnt/bound ro - btrfs /dev/loop7 rw\n",
+            encoding="utf-8",
+        )
+        result = recovery._linux_filesystem(
+            "/mnt/btrfs/subvolume/file", "0:51", table, mount_id="11"
+        )
+        self.assertEqual(result["driver"], "btrfs")
+        self.assertEqual(result["volume_id"], "0:49")
+        self.assertEqual(result["path_device"], "0:51")
+        self.assertEqual(result["mount_match"], "descriptor-mount-id")
+        bound = recovery._linux_filesystem("/mnt/bound/file", "0:52", table, mount_id="12")
+        self.assertEqual(bound["mount_root"], "/snapshot")
+        self.assertTrue(bound["read_only"])
+        with self.assertRaisesRegex(ValueError, "identities disagree"):
+            recovery._linux_filesystem("/mnt/btrfs/subvolume/file", "0:51", table)
+        with self.assertRaises(ValueError):
+            recovery._linux_filesystem("/mnt/bound/file", "0:52", table, mount_id="11")
+        with self.assertRaisesRegex(ValueError, "identities disagree"):
+            recovery._linux_filesystem("/ordinary/file", "8:99", table, mount_id="10")
+
     def _native_facts(self, driver, readonly=False):
         return {
             "driver": driver,
@@ -94,10 +119,13 @@ class StorageCapabilityTests(Fixture):
         }
 
     def _facts_for_driver(self, driver, readonly=False):
+        # Resolve the real host's approved aliases before changing platform
+        # dispatch; a mocked Windows platform must not disable macOS /var rules.
+        root = self.base.resolve()
         with mock.patch.object(recovery.sys, "platform", "win32"), mock.patch.object(
             recovery, "_windows_filesystem", return_value=self._native_facts(driver, readonly)
         ):
-            return recovery.filesystem_facts(self.base)
+            return recovery.filesystem_facts(root)
 
     def test_fat_family_has_exact_byte_limit_but_unknown_caps_are_not_invented(self):
         for driver in ("FAT", "FAT32", "vfat", "msdos", "msdosfs"):
@@ -119,8 +147,9 @@ class StorageCapabilityTests(Fixture):
         self.assertTrue(facts["issues"])
 
     def test_missing_native_metadata_is_an_explicit_unknown(self):
+        root = self.base.resolve()
         with mock.patch.object(recovery.sys, "platform", "unsupported-fixture"):
-            facts = recovery.filesystem_facts(self.base)
+            facts = recovery.filesystem_facts(root)
         self.assertEqual(facts["name"], "unknown")
         self.assertEqual(facts["basis"], "unavailable")
         self.assertIsNone(facts["max_file_bytes"])

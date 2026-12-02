@@ -10,6 +10,23 @@ candidate result does not prove the current build passed.
 Historical records are preserved in [v2.1.0](v2.1.0.md) and [v2.0.0](v2.0.0.md).
 They describe those releases, not qualification of changed 2.2 code.
 
+## Candidate findings
+
+Candidate `465c917518f3982c9a4b9d1e30828dc38a8a14c1` exposed a real Btrfs
+inspection defect: a subvolume's anonymous `st_dev` can differ from the device
+listed for its superblock in mountinfo. The correction matches the mount ID of
+an opened directory, requires a containing mount path, and permits that device
+difference only for Btrfs with the matching mount ID. Regression cases retain
+refusal for unrelated device mismatches, wrong mounts and missing evidence.
+
+The same candidate exposed macOS test fixtures that mocked platform dispatch
+before resolving the host's legitimate `/var` system alias. The fixtures now
+normalize the actual host path first; application symlink restrictions remain.
+Windows also exposed an assertion that compared a legitimate 8.3 directory
+spelling with its long name. Those identity assertions compare both canonical
+paths; they do not relax the product's reparse-point or replacement checks.
+These findings require fresh native qualification on the corrected commit.
+
 ## Required exact-source gates
 
 | Gate | Required environment or result |

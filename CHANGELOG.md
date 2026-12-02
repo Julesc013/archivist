@@ -20,6 +20,8 @@ in the published release receipt, not inferred from this changelog.
   distinction between an existing directory and a missing path's ancestor.
   Linux mountinfo, Windows volume APIs and the guarded macOS statfs ABI share
   primitives with standalone recovery; a filesystem name is not a hardware claim.
+  Linux mount selection is bound to an opened directory's mount ID, including
+  Btrfs subvolumes whose device number differs from the containing superblock.
 - Known FAT-family file limits automatically constrain build/copy/restore.
   A manually configured maximum can tighten a native limit, never relax it.
   Compressed output estimates do not assume savings to authorize oversized files.
@@ -51,6 +53,9 @@ in the published release receipt, not inferred from this changelog.
 - Bind build approval to the actual existing staging ancestor and filesystem
   identity, then recheck the created output and publication boundaries. Replacing
   a directory at the same pathname no longer preserves a prior write approval.
+- Protect every registered source root from build output, including sources not
+  selected by the plan and disconnected sources. Availability checks still apply
+  only to the source disks needed by the explicit build selection.
 - Preserve the original build/worker exception when interruption records,
   rollback or operation-journal persistence also fail; retain secondary errors.
 - Reject known read-only output and accidental use of a mounted LTFS path through

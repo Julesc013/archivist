@@ -31,7 +31,9 @@ class BuildDestinationIdentityTests(Fixture):
         args = self.args()
         args["output"] = str(Path(args["output"]) / "one" / "two")
         review = self.app.call("preflight_build", args)
-        self.assertEqual(review["staging_location"]["path"], str(self.base / "staging"))
+        self.assertEqual(
+            Path(review["staging_location"]["path"]).resolve(), (self.base / "staging").resolve()
+        )
         first = self.app.call("build", {**args, "approval": review["approval"]})
         second_review = self.app.call("preflight_build", args)
         self.assertEqual(review["approval"], second_review["approval"])

@@ -64,7 +64,7 @@ A new main-branch `[release]` commit is intentional publication. Failed gates
 block it. Existing tags and assets are not replaced. Native file-backed LTFS
 qualification cannot close the physical cartridge/drive gate.
 
-## 2.1.x — maintenance of the consolidated contract
+## 2.2.x — maintenance of the current contract
 
 Prioritize reproducible correctness, source-change detection, recovery, path and
 filename behavior, interruption/resume, performance regressions and operator

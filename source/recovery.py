@@ -375,7 +375,33 @@ def _mount_escape(value):
     )
 
 
-def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo"):
+def _linux_mount_identity(path):
+    """Bind mount selection to an opened directory, including Btrfs subvolumes.
+
+    Btrfs may expose an anonymous per-subvolume st_dev that differs from the
+    mountinfo superblock device. Linux fdinfo's mnt_id names the actual mount
+    containing the opened directory without guessing a statx structure ABI.
+    """
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        with open("/proc/self/fdinfo/" + str(descriptor), "r", encoding="ascii") as stream:
+            raw = stream.read(8193)
+        if len(raw) > 8192:
+            raise ValueError("Directory descriptor information exceeds its inspection bound")
+        matches = re.findall(r"^mnt_id:\s*([0-9]+)\s*$", raw, flags=re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError("Directory descriptor does not expose exactly one mount identity")
+        current = os.stat(path, follow_symlinks=False)
+        if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+            raise ValueError("Directory identity changed during mount inspection")
+        return matches[0], "%s:%s" % (os.major(opened.st_dev), os.minor(opened.st_dev))
+    finally:
+        os.close(descriptor)
+
+
+def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo", mount_id=None):
     """Read this process's mount namespace; do not inspect any block device."""
     best = None
     consumed = 0
@@ -396,6 +422,8 @@ def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo"):
                 raise ValueError("Mount path is not absolute")
             if path != mounted and not path.startswith(mounted.rstrip("/") + "/"):
                 continue
+            if mount_id is not None and fields[0] != mount_id:
+                continue
             if best is None or len(mounted) >= len(best["mount_path"]):
                 options = set(fields[5].split(",")) | set(tail[2].split(","))
                 best = {
@@ -410,8 +438,14 @@ def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo"):
                 }
     if best is None:
         raise ValueError("No containing mount was reported")
-    if device is not None and best["volume_id"] != device:
+    if (
+        device is not None
+        and best["volume_id"] != device
+        and not (best["driver"] == "btrfs" and mount_id == best["mount_id"])
+    ):
         raise ValueError("Mount and path device identities disagree; inspect again")
+    best["path_device"] = device
+    best["mount_match"] = "descriptor-mount-id" if mount_id is not None else "path-and-device"
     return best
 
 
@@ -549,10 +583,8 @@ def filesystem_facts(path):
     }
     try:
         if sys.platform.startswith("linux"):
-            device = path.stat().st_dev
-            result.update(
-                _linux_filesystem(str(path), "%s:%s" % (os.major(device), os.minor(device)))
-            )
+            mount_id, device = _linux_mount_identity(path)
+            result.update(_linux_filesystem(str(path), device, mount_id=mount_id))
         elif sys.platform == "win32":
             result.update(_windows_filesystem(path))
         elif sys.platform == "darwin":

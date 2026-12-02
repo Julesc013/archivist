@@ -48,8 +48,8 @@ Mounted-LTFS publication remains experimental and Linux-only.
 
 ## Features retained from 2.1
 
-The previously separate 2.1–2.6 work is consolidated into this release. Each
-extension has a specific scope; the [qualification record](docs/validation/README.md)
+The bounded work previously scheduled across 2.1–2.6 was consolidated in 2.1
+and is retained in 2.2. Each extension has a specific scope; the [qualification record](docs/validation/README.md)
 separates implementation tests from completed native and hardware exercises.
 
 | Capability | Available behavior | Boundary |

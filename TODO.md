@@ -96,7 +96,7 @@ physical hardware boundary.
 
 Native fixes and simulated regressions do not close a native gate on their own.
 The current validation record records rerun outcomes. Physical LTFS qualification
-is excluded from the 2.1 production-support claim rather than marked complete.
+is excluded from the 2.2 production-support claim rather than marked complete.
 A workflow file, skipped test or future test plan is not evidence of a successful run.
 
 ## Consolidated 2.1 implementation and designs
