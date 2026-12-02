@@ -706,6 +706,31 @@ async function check(name, fn) {
         assert.equal(h.node('dialog-title').textContent, 'Register destination'); input(h, 'Destination directory').value = '/copy'; await submit(h);
         assert.equal(h.node('dialog-title').textContent, 'Copy verified artifacts'); assert.equal(input(h, 'Package IDs (optional)').value, 'P000002, P000003'); await submit(h); assert.deepEqual(posted(h, 'preflight_copy')[0].args.packages, ['P000002', 'P000003']);
     });
+    await check('Collection media allocation preserves each staged root and its exact copy selection', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];
+        h.node('media-count').value = '1'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5'; h.node('media-all-staged').checked = true;
+        h.node('report-bundle').value = '/ignored'; h.node('report-preservation').value = 'posix-user-xattrs-v1';
+        const groups = [{ bundle: '/staging-one/set', plan_id: plan.id, packages: ['P000001', 'P000101'], required_bytes: 12000, metadata_completeness: 'complete' }, { bundle: '/staging-two/set', plan_id: plan.id, packages: ['P000002', 'P000102'], required_bytes: 14000, metadata_completeness: 'complete' }];
+        h.respond(baseRead); h.respondWork((action, args) => {
+            if (action === 'collection_allocate') {
+                assert.equal(args.bundle, undefined); assert.equal(args.preservation, undefined);
+                return { source_roots: groups.map(group => group.bundle), media: [{ ...args.media[0], used: 26000, packages: groups.flatMap(group => group.packages), copy_groups: groups }], unallocated: [], unbuilt_or_unavailable: ['P000003'], unavailable_roots: ['/offline'], basis: 'Available artifact lengths and separate recovery kits' };
+            }
+            return { approval: 'group-review', ...args };
+        });
+        await h.node('fit-media').onclick(); const copies = descendants(h.node('allocation-results'), 'BUTTON');
+        assert.equal(copies.length, 2); assert.equal(posted(h, 'allocate').length, 0);
+        assert(h.node('allocation-results').textContent.includes('Not built or unavailable now: P000003')); assert(h.node('allocation-results').textContent.includes('Historical offline measurements are not credited'));
+        await copies[1].listeners.click[0](); assert(input(h, 'Archive-set directory').disabled); assert.equal(input(h, 'Archive-set directory').value, '/staging-two/set'); await submit(h);
+        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/staging-two/set'); assert.deepEqual(args.packages, ['P000002', 'P000102']); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
+    });
+    await check('Changing all-staged selection invalidates earlier per-group copy handoffs', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0'; h.node('media-all-staged').checked = true;
+        h.respond(baseRead); h.respondWork((action, args) => ({ source_roots: ['/set'], media: [{ ...args.media[0], used: 10000, packages: ['P000001'], copy_groups: [{ bundle: '/set', plan_id: plan.id, packages: ['P000001'], required_bytes: 10000, metadata_completeness: 'complete' }] }], unallocated: [], basis: 'Measured' }));
+        await h.node('fit-media').onclick(); const old = descendants(h.node('allocation-results'), 'BUTTON')[0]; assert(old);
+        h.node('media-all-staged').checked = false; h.node('media-all-staged').listeners.change.forEach(listener => listener()); await old.listeners.click[0]();
+        assert(h.node('notice').textContent.includes('allocation changed')); assert.equal(posted(h, 'preflight_copy').length, 0);
+    });
     await check('Estimated media does not offer an executable copy handoff and changed settings invalidate measured handoffs', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
         let basis = 'mixed'; h.respond(baseRead); h.respondWork(() => ({ media: [{ id: 'M', capacity: 100000000000, reserve: 0, used: 1024, packages: ['P000001'] }], unallocated: [], measurement: { basis, bundle: '/build' } }));

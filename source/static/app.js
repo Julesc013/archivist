@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'scan_diff'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -884,7 +884,7 @@ async function planReport(action, offset = 0) {
 $('review-plan').onclick = safe(() => planReport('plan_review'));
 $('estimate-plan').onclick = safe(() => planReport('estimates'));
 $('duplicate-plan').onclick = safe(() => planReport('duplicates'));
-for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) {
+for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve', 'media-all-staged']) {
     $(id).addEventListener('change', invalidatePlanReport);
     const invalidateAllocation = () => { beginRead('allocation'); clear($('allocation-results')); };
     $(id).addEventListener('change', invalidateAllocation); $(id).addEventListener('input', invalidateAllocation);
@@ -899,8 +899,7 @@ $('export-review').onclick = safe(() => {
         closeDialog(); await work('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
     });
 });
-$('fit-media').onclick = safe(async () => { if (!S.plan)
-    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, args = { plan_id: planId, media: mediaSettings(), preservation: $('report-preservation').value || 'logical-files-v1' }, bundle = $('report-bundle').value.trim(); if (bundle) args.bundle = bundle; const r = await work('allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results')); for (const m of r.media) {
+function mediaFitPanel(m) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
     title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${m.packages.length} packages`));
     const bar = el('div', undefined, 'fit-bar');
@@ -912,6 +911,38 @@ $('fit-media').onclick = safe(async () => { if (!S.plan)
     reserved.title = 'Configured reserve';
     bar.append(fill, reserved);
     panel.append(title, bar);
+    return panel;
+}
+function collectionFit(result, out, planId, ticket) {
+    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately.`, 'review-note'));
+    for (const medium of result.media) {
+        const panel = mediaFitPanel(medium);
+        for (const group of medium.copy_groups) {
+            const item = el('section', undefined, 'copy-group');
+            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('pre', group.packages.join(', '), 'medium-packages'));
+            if (group.plan_id === planId && group.metadata_completeness === 'complete' && group.packages.length && group.packages.length <= BUILD_SELECTION_LIMIT) {
+                item.append(button('Copy this staged group…', () => {
+                    if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
+                    return copyDialog(group.bundle, { plan_id: planId, packages: group.packages.slice(), medium: medium.id });
+                }));
+            } else item.append(el('p', 'This group cannot be handed to GUI copy review. Check metadata completeness and the 10,000-package selection limit.', 'review-note'));
+            panel.append(item);
+        }
+        if (medium.copy_groups.length) panel.append(el('p', 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
+        out.append(panel);
+    }
+    const missing = result.unbuilt_or_unavailable || [];
+    if (missing.length) out.append(el('p', 'Not built or unavailable now: ' + missing.join(', ') + '. Historical offline measurements are not credited to this allocation.', 'error'));
+    if (result.unavailable_roots && result.unavailable_roots.length) out.append(el('p', `${result.unavailable_roots.length} recorded staged roots are unavailable. Reconnect them and calculate fit again.`, 'review-note'));
+    out.append(el('p', result.unallocated.length ? 'Available packages that did not fit: ' + result.unallocated.join(', ') : missing.length ? 'All currently available package objects fit. The missing packages above still need staging or reconnection.' : 'All package objects fit this capacity model. Copy preflight still checks the destination.', result.unallocated.length || missing.length ? 'review-note' : 'good'), el('p', result.basis, 'muted'), exactRecord(result, 'Exact collection allocation'));
+}
+$('fit-media').onclick = safe(async () => { if (!S.plan)
+    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim();
+    if (!collection) { args.preservation = $('report-preservation').value || 'logical-files-v1'; if (bundle) args.bundle = bundle; }
+    const r = await work(collection ? 'collection_allocate' : 'allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results'));
+    if (collection) { collectionFit(r, out, planId, ticket); return; }
+    for (const m of r.media) {
+    const panel = mediaFitPanel(m);
     panel.append(el('p', 'Package selection for this medium (including required directory metadata):', 'muted'), el('pre', m.packages.join(', '), 'medium-packages'));
     if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
     if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));

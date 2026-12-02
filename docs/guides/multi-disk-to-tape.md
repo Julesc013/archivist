@@ -174,6 +174,30 @@ that physical reloading occurred.
 
 ## Recover and keep the evidence
 
+### Allocate copies from several staged sets
+
+In **Plan → Check fit on media**, enable **Use all staged sets for this plan**
+after building across several staging roots. This calls the same
+`collection_allocate` service as the CLI. It uses available recorded artifacts
+and their actual preservation profiles. The optional single-set directory and
+report preservation selector do not override those profiles.
+
+Each medium lists separate staged groups. **Copy this staged group…** carries
+that group's exact source directory, package IDs, required directory metadata
+and expected plan into ordinary copy preflight. Run each group separately on
+the intended mounted destination. Every group includes its own recovery kit;
+capacity accounting charges those kits and publication allowance individually.
+The displayed medium number is a plan label, not a detected cartridge identity.
+
+An unavailable staged root is reported. Historical measurements on offline
+disks do not count as copyable data. Packages that have not been built or cannot
+currently be found are listed separately from available packages that exceed
+the chosen capacity. Reconnect or build what is missing and calculate again.
+Changing the plan, workspace or media controls invalidates old copy handoffs.
+Copy preflight always checks current identities, capacity and artifacts again.
+
+### Verify an independent recovery
+
 From a copied archive-set directory, with source disks and the evidence database
 unavailable:
 
