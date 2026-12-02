@@ -172,7 +172,10 @@ def backup_v1(db, root):
             target.execute("PRAGMA journal_mode=DELETE")
         finally:
             target.close()
-        with partial.open("rb") as stream:
+        # Windows CRT commit requires a writable descriptor. Opening our owned
+        # backup read/write does not alter its bytes and keeps the fsync barrier
+        # effective on every supported platform.
+        with partial.open("r+b") as stream:
             os.fsync(stream.fileno())
         _check_backup(partial, fingerprint)
         from .recovery import publish_new
