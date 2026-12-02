@@ -827,7 +827,14 @@ class Application:
         if action == "export_inventory":
             return evidence.export_inventory(s, a["snapshot_id"], a["output"], p)
         if action == "set_preferences":
+            # Validate the complete update before touching the settings table.
+            # Store.set_setting commits one value and cannot make a batch atomic.
             for key, value in a.items():
+                require(
+                    key in ("appearance", "view", "selected_plan", "selected_snapshot"),
+                    "SETTING",
+                    "Unsupported preference",
+                )
                 if key == "appearance":
                     require(
                         value in ("system", "light", "dark"),
@@ -844,7 +851,13 @@ class Application:
                         "PREFERENCE",
                         "Invalid selection",
                     )
-                s.set_setting(key, value)
+            values = [(key, canonical(value).decode()) for key, value in a.items()]
+            s.db.executemany(
+                "INSERT INTO settings VALUES (?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                values,
+            )
+            s.commit()
             return s.settings()
         raise Problem("ACTION", "Unknown write operation")
 
