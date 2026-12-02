@@ -16,6 +16,19 @@
   font-size:14px
 }
 
+.settings-fields { display:block; }
+.settings-group { min-width:0; margin:0 0 18px; }
+.settings-group legend { padding:0 8px; font-size:1.15rem; font-weight:650; }
+.setting-row { margin-bottom:18px; }
+.setting-row:last-child { margin-bottom:0; }
+.setting-row > p { margin:5px 0; }
+.setting-origin { display:block; color:#5b6572; color:var(--muted); overflow-wrap:break-word; }
+.settings-actions { margin:18px 0 24px; }
+@supports(display:grid) {
+  .settings-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-column-gap:20px; align-items:start; }
+}
+@media(max-width:800px) { .settings-fields { display:block; } }
+
 @media(prefers-color-scheme:dark) {
   :root:not([data-appearance=light]) {
   --bg:#181b20;

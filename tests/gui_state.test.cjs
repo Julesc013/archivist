@@ -36,6 +36,25 @@ class Element {
     close() { this.removeAttribute('open'); }
 }
 
+function workspaceSettings(overrides = {}) {
+    const values = Object.assign({
+        'defaults.scan.backend': 'filesystem', 'defaults.scan.hash_files': false, 'defaults.scan.cross_mounts': false,
+        'defaults.scan.timeout': 1800, 'defaults.scan.index_policy': 'report', 'tools.everything.executable': '',
+        'tools.everything.instance': '1.5a', 'defaults.plan.minimum': 10000000000, 'defaults.plan.target': 100000000000,
+        'defaults.plan.maximum': 200000000000, 'defaults.plan.codec': 'auto', 'defaults.plan.level': 3,
+        'defaults.plan.outer_depth': 4, 'defaults.plan.keep_whole': 0, 'defaults.plan.merge_below': 0,
+        'defaults.plan.text_fraction': 0.6, 'defaults.plan.text_minimum': 1000000000,
+        'defaults.build.preservation': 'logical-files-v1', 'defaults.build.parity_percent': 0, 'interface.appearance': 'system'
+    }, overrides);
+    return { format: 'ArchivistSettings/1', revision: 0, workspace: '/workspace', values, origins: Object.fromEntries(Object.keys(values).map(key => [key, 'default'])) };
+}
+const settingsSchemaFixture = { fields: [
+    { key: 'defaults.scan.backend', label: 'Acquisition backend', kind: 'choice', group: 'Acquisition', choices: ['filesystem', 'everything', 'auto'], description: 'Everything is opt-in.' },
+    { key: 'defaults.scan.hash_files', label: 'Hash source contents', kind: 'boolean', group: 'Acquisition', description: 'Reads each source file.' },
+    { key: 'defaults.scan.timeout', label: 'Export timeout', kind: 'integer', group: 'Resources', unit: 'seconds', minimum: 1, maximum: 86400, description: 'Bounded export.' },
+    { key: 'interface.appearance', label: 'Appearance', kind: 'choice', group: 'Appearance', choices: ['system', 'light', 'dark'], description: 'Display only.' }
+] };
+
 function harness() {
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
@@ -71,7 +90,8 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged})', context);
+    api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
 function descendants(element, tag) {
@@ -83,7 +103,7 @@ const readArgs = url => JSON.parse(new URL(url, 'http://localhost').searchParams
 const readAction = url => new URL(url, 'http://localhost').searchParams.get('action');
 function baseRead(url) {
     const action = readAction(url);
-    if (action === 'status') return { workspace: '/workspace', version: 'test' };
+    if (action === 'status') return { workspace: '/workspace', version: 'test', operational_settings: workspaceSettings() };
     if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
     return [];
 }
@@ -91,6 +111,8 @@ function input(h, title) { const found = [...descendants(h.node('dialog-body'), 
 function submit(h) { return h.node('dialog-form').listeners.submit[0]({ preventDefault() {} }); }
 function flushPreferences(h) { for (const [id, timer] of h.timers) if (timer.ms === 350) { h.timers.delete(id); return timer.fn(); } }
 function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
+function settingInput(h, key) { const found = [...descendants(h.node('settings-fields'), 'INPUT'), ...descendants(h.node('settings-fields'), 'SELECT')].find(node => node.getAttribute('data-setting-key') === key); assert(found, 'Missing setting: ' + key); return found; }
+function changeSetting(h, key, value) { const control = settingInput(h, key); if (control.type === 'checkbox') control.checked = value; else control.value = String(value); control.listeners.input[0](); return control; }
 const records = [];
 async function check(name, fn) {
     let timer;
@@ -691,6 +713,75 @@ async function check(name, fn) {
         basis = 'measured'; await h.node('fit-media').onclick(); const old = descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…'); assert(old);
         h.node('media-capacity').value = '200'; h.node('media-capacity').listeners.input.forEach(listener => listener()); assert.equal(h.node('allocation-results').textContent, ''); await old.listeners.click[0]();
         assert(h.node('notice').textContent.includes('allocation changed')); assert.equal(posted(h, 'preflight_copy').length, 0);
+    });
+    await check('Settings drafts do not write until Save and Cancel restores saved values', async () => {
+        const h = harness(), record = workspaceSettings();
+        h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        await h.api.openSettings(); changeSetting(h, 'defaults.scan.backend', 'everything');
+        assert.equal(posted(h, 'settings_update').length, 0); assert.equal(h.node('settings-save').disabled, false);
+        h.node('settings-cancel').onclick(); assert.equal(settingInput(h, 'defaults.scan.backend').value, 'filesystem');
+        assert.equal(h.node('settings-save').disabled, true); assert.equal(posted(h, 'settings_update').length, 0);
+        assert(h.node('settings-workspace').textContent.includes('/workspace')); assert(h.node('settings-workspace').textContent.includes('revision 0'));
+    });
+    await check('Settings Save sends one typed batch and reviewed revision through the shared operation', async () => {
+        const h = harness(); let record = workspaceSettings();
+        h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? settingsSchemaFixture : readAction(url) === 'status' ? { workspace: '/workspace', version: 'test', operational_settings: record } : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'settings_update'); record = { ...record, revision: 1, values: { ...record.values, ...args.changes } }; return record; });
+        await h.api.openSettings(); changeSetting(h, 'defaults.scan.hash_files', true); changeSetting(h, 'defaults.scan.timeout', 45); changeSetting(h, 'interface.appearance', 'dark');
+        await h.node('settings-form').listeners.submit[0]({ preventDefault() {} });
+        const writes = posted(h, 'settings_update'); assert.equal(writes.length, 1); assert.equal(writes[0].args.expected_revision, 0);
+        assert.deepEqual(writes[0].args.changes, { 'defaults.scan.hash_files': true, 'defaults.scan.timeout': 45, 'interface.appearance': 'dark' });
+        assert.equal(h.api.S.appearance, 'dark'); assert.equal(h.api.S.status.operational_settings.revision, 1); assert.equal(h.node('settings-save').disabled, true);
+    });
+    await check('Stale settings refusal keeps the draft visible and does not automatically retry', async () => {
+        const h = harness(); h.respond(url => readAction(url) === 'settings' ? workspaceSettings() : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        h.respondWork(() => { const error = new Error('Workspace settings changed; reload and review'); error.code = 'SETTINGS_STALE'; throw error; });
+        await h.api.openSettings(); changeSetting(h, 'defaults.scan.backend', 'everything');
+        await h.node('settings-form').listeners.submit[0]({ preventDefault() {} });
+        assert(h.node('settings-state').textContent.includes('SETTINGS_STALE')); assert(h.node('settings-state').textContent.includes('draft is retained'));
+        assert.equal(settingInput(h, 'defaults.scan.backend').value, 'everything'); assert.equal(h.node('settings-save').disabled, false); assert.equal(posted(h, 'settings_update').length, 1);
+    });
+    await check('Settings input and submission lock while a batch is in flight', async () => {
+        const h = harness(); let release;
+        h.respond(url => readAction(url) === 'settings' ? workspaceSettings() : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        h.respondWork((action, args) => new Promise(resolve => { release = () => resolve({ ...workspaceSettings(args.changes), revision: 1 }); }));
+        await h.api.openSettings(); const control = changeSetting(h, 'defaults.scan.timeout', 30);
+        const first = h.api.saveSettings(); await h.api.saveSettings(); await new Promise(resolve => setImmediate(resolve));
+        assert.equal(control.disabled, true); assert.equal(h.node('settings-reload').disabled, true); assert.equal(posted(h, 'settings_update').length, 1);
+        release(); await first; assert.equal(settingInput(h, 'defaults.scan.timeout').disabled, false);
+    });
+    await check('A late settings response from another workspace cannot render its draft', async () => {
+        const h = harness(); let release;
+        h.respond(url => readAction(url) === 'settings' ? new Promise(resolve => { release = resolve; }) : readAction(url) === 'settings_schema' ? settingsSchemaFixture : url === '/api/workspace' ? { workspace_generation: 'new-generation' } : baseRead(url));
+        const old = h.api.openSettings(); await h.api.activateWorkspace('/next'); release({ ...workspaceSettings(), workspace: '/old' }); await old;
+        assert.equal(h.node('settings-fields').children.length, 0); assert(!h.node('settings-workspace').textContent.includes('/old'));
+    });
+    await check('Windows scan dialog stays filesystem by default and saved opt-in is explicit', async () => {
+        const h = harness(); h.api.S.doctor = { platform: 'Windows 11' }; h.api.newScan();
+        assert.equal(input(h, 'Acquisition').value, 'filesystem');
+        h.api.S.status.operational_settings = workspaceSettings({ 'defaults.scan.backend': 'everything', 'tools.everything.instance': 'named-instance' }); h.api.newScan();
+        assert.equal(input(h, 'Acquisition').value, 'everything'); assert.equal(input(h, 'Everything instance').value, 'named-instance');
+    });
+    await check('Rescan binds the selected source identity and keeps its registered path', async () => {
+        const h = harness(), source = { id: 'scan-old', source_id: 'source-stable', root: '/disk', label: 'Disk A', state: 'COMPLETE', counts: { issues: 0 } };
+        Object.assign(h.api.S, { scan: source.id, scanRecord: source, scans: [source] });
+        h.respond(url => readAction(url) === 'browse' ? { scan: { ...source, id: 'scan-new', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : baseRead(url));
+        h.respondWork(() => ({ snapshot_id: 'scan-new', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
+        await h.node('rescan-source').onclick(); assert(input(h, 'Source directory').disabled); input(h, 'Source directory').value = '/unrelated';
+        await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.source_id, 'source-stable'); assert.equal(args.root, '/disk'); assert.equal(h.api.S.scan, 'scan-new');
+    });
+    await check('Directory navigation reuses immutable type and issue summaries without losing stale-read guards', async () => {
+        const h = harness(), scan = { id: 'scan-one', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0, issues: 0 } }; h.api.S.scan = scan.id;
+        h.respond(url => readAction(url) === 'browse' ? { scan, directory: { id: readArgs(url).node_id || 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : []);
+        await h.api.tree(); h.api.S.node = 2; await h.api.tree(); h.api.S.node = 3; await h.api.tree();
+        assert.equal(h.requests.filter(item => readAction(item.url) === 'browse').length, 3);
+        assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 1); assert.equal(h.requests.filter(item => readAction(item.url) === 'issues').length, 1);
+    });
+    await check('Build and plan dialogs read workspace defaults while Continue preserves recorded zero', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.S.status.operational_settings = workspaceSettings({ 'defaults.build.preservation': 'posix-user-xattrs-v1', 'defaults.build.parity_percent': 5, 'defaults.plan.codec': 'gzip', 'defaults.plan.target': 50000000000, 'defaults.plan.text_fraction': 0.8 });
+        h.api.buildDialog(); assert.equal(input(h, 'Preservation profile').value, 'posix-user-xattrs-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 5);
+        h.api.buildDialog({ preservation: 'logical-files-v1', parity_percent: 0 }); assert.equal(input(h, 'Preservation profile').value, 'logical-files-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 0);
+        h.api.newPlan(); assert.equal(input(h, 'Encoding').value, 'gzip'); assert.equal(Number(input(h, 'Target · GB').value), 50); assert(h.node('dialog-body').textContent.includes('80% text share'));
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

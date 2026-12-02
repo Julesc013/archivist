@@ -24,7 +24,7 @@
   <span id="preference-state" class="error" role="status" hidden></span>
   <label class="appearance">Appearance <select id="appearance" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 </header>
-<nav class="workflow" aria-label="Workflow"><button data-view="sources" aria-current="page">1 Sources</button><button data-view="plan">2 Plan</button><button data-view="archive">3 Archive</button><button data-view="restore">4 Recover</button><button id="refresh" class="end" title="Reload recorded evidence; does not rescan source files">Refresh</button></nav>
+<nav class="workflow" aria-label="Workflow"><button data-view="sources" aria-current="page">1 Sources</button><button data-view="plan">2 Plan</button><button data-view="archive">3 Archive</button><button data-view="restore">4 Recover</button><button data-view="settings" class="end">Settings</button><button id="refresh" title="Reload recorded evidence; does not rescan source files">Refresh</button></nav>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 <main id="main" tabindex="-1">
   <section id="view-sources" class="view">
@@ -36,7 +36,7 @@
       <div id="snapshot-list"></div><div id="snapshot-pages" class="pager"></div>
     </details>
     <div class="workpair source-pair"><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
-      <section class="panel"><div class="toolbar"><button id="tree-up" title="Parent directory">↑ Up</button><span id="tree-path" class="path"></span><button id="use-plan" class="end primary">Create plan…</button></div><div id="scan-summary" class="summary"></div>
+      <section class="panel"><div class="toolbar"><button id="tree-up" title="Parent directory">↑ Up</button><span id="tree-path" class="path"></span><button id="rescan-source" class="end" disabled>Rescan source…</button><button id="use-plan" class="primary">Create plan…</button></div><div id="scan-summary" class="summary"></div>
       <div class="table-scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Logical size</th><th>Included</th></tr></thead><tbody id="tree-rows"></tbody></table></div><div id="tree-pages" class="pager"></div>
       <details><summary>File-type totals and scan issues</summary><div class="workpair"><div id="type-list"></div><div id="issue-list"></div></div></details>
       </section>
@@ -81,6 +81,14 @@
       <label>Restore into a new directory <input id="recover-output" spellcheck="false" placeholder="Must not already exist"></label><div id="restore-storage-inspector"></div><label class="check"><input id="restore-mode" type="checkbox">Restore ordinary permission bits where supported</label><label class="check"><input id="restore-discard-xattrs" type="checkbox">Explicitly discard recorded user xattrs on this restore (metadata loss)</label><p class="muted">Leave metadata loss unchecked to require recorded user xattrs. Unsupported destinations fail visibly; there is no silent downgrade.</p><button id="restore-set">Review restoration…</button>
       <p class="muted">The final directory is published only after verification. Failed attempts retain a clearly named partial directory. No existing files are overwritten.</p></section>
     <div id="recovery-result"></div>
+  </section>
+  <section id="view-settings" class="view" hidden>
+    <div class="view-head"><div><h1>Settings</h1><p>Workspace defaults for new work. Existing plans, queued jobs and archive sets keep their recorded choices.</p></div><button id="settings-reload">Reload saved settings</button></div>
+    <p id="settings-workspace" class="path"></p>
+    <p class="workflow-help">Explicit job options override these defaults. Verification, source protection and no-replace publication remain required. Everything is optional and disabled by default.</p>
+    <p id="settings-state" role="status" aria-live="polite"></p>
+    <form id="settings-form"><div id="settings-fields" class="settings-fields"></div><div class="toolbar settings-actions"><button id="settings-save" type="submit" class="primary" disabled>Save settings</button><button id="settings-cancel" type="button" disabled>Cancel edits</button></div></form>
+    <section class="panel"><h2>Optional tool readiness</h2><p>Checks use the saved executable and instance. They do not enable a tool or prove index coverage, freshness or hardware reliability.</p><label>Source directory to check (optional)<input id="settings-check-root" spellcheck="false"></label><button id="settings-check">Check Everything</button><div id="settings-check-result" aria-live="polite"></div></section>
   </section>
 </main>
 <footer class="activity"><div class="toolbar"><strong id="task-phase">Ready</strong><span id="task-metrics" class="muted"></span><button id="cancel-task" class="end" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>

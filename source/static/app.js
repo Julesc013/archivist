@@ -8,6 +8,9 @@ const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replic
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
 const submittedWork = new Map(), readVersions = {}, pendingLists = {};
+let settingsRecord = null, settingsSchema = null, settingsDirty = false, settingsBusy = false;
+const settingsInputs = new Map();
+const scanSummaryCache = new Map();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
 function beginRead(key) { readVersions[key] = (readVersions[key] || 0) + 1; return { version: readVersions[key], workspace: workspaceVersion }; }
@@ -255,19 +258,109 @@ else
     document.documentElement.dataset.appearance = value; $('appearance').value = value; prefs(); }
 function view(name) { S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false')); prefs(); }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(async () => { view(b.dataset.view); if (S.view === 'archive')
-    await archiveView(); }));
+    await archiveView(); if (S.view === 'settings') await openSettings(); }));
 $('appearance').onchange = () => appearance($('appearance').value);
+function defaultOption(key) {
+    const record = S.status && S.status.operational_settings;
+    if (!record || !record.values || !Object.prototype.hasOwnProperty.call(record.values, key)) throw new Error('Reload workspace settings before starting new work.');
+    return record.values[key];
+}
+function settingsChanged() {
+    if (settingsBusy) return;
+    settingsDirty = true;
+    $('settings-state').textContent = 'Unsaved edits · Save applies the complete batch; Cancel keeps the saved values.';
+    $('settings-save').disabled = settingsBusy;
+    $('settings-cancel').disabled = settingsBusy;
+}
+function renderSettings() {
+    const body = clear($('settings-fields')), groups = new Map(); settingsInputs.clear();
+    $('settings-workspace').textContent = settingsRecord.workspace + ' · revision ' + settingsRecord.revision;
+    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark' };
+    for (const definition of settingsSchema.fields) {
+        let group = groups.get(definition.group);
+        if (!group) { group = el('fieldset', undefined, 'panel settings-group'); group.append(el('legend', definition.group)); groups.set(definition.group, group); body.append(group); }
+        const title = definition.label + (definition.unit ? ' · ' + definition.unit : ''), value = settingsRecord.values[definition.key];
+        let control;
+        if (definition.kind === 'choice') control = select(title, definition.choices.map(choice => [choice, definition.key === 'defaults.plan.codec' && choice === 'auto' ? 'Automatic compression heuristic' : labels[choice] || choice]), value);
+        else if (definition.kind === 'boolean') control = checkbox(title, value);
+        else control = field(title, value, definition.kind === 'string' ? 'text' : 'number');
+        control.input.setAttribute('aria-label', title);
+        control.input.setAttribute('data-setting-key', definition.key);
+        if (definition.kind === 'integer') control.input.step = '1';
+        if (definition.minimum !== null && definition.minimum !== undefined) control.input.min = String(definition.minimum);
+        if (definition.maximum !== null && definition.maximum !== undefined) control.input.max = String(definition.maximum);
+        control.input.addEventListener('input', settingsChanged); control.input.addEventListener('change', settingsChanged);
+        const row = el('div', undefined, 'setting-row');
+        row.append(control.label, el('p', definition.description, 'muted'), el('small', (settingsRecord.origins[definition.key] === 'workspace' ? 'Saved workspace default' : 'Built-in default') + ' · ' + definition.key, 'setting-origin'));
+        group.append(row); settingsInputs.set(definition.key, { input: control.input, definition });
+    }
+    settingsDirty = false;
+    $('settings-save').disabled = true; $('settings-cancel').disabled = true;
+    $('settings-state').textContent = 'Saved revision ' + settingsRecord.revision + '. Changes affect new work only.';
+}
+async function openSettings(reload = false) {
+    if (settingsBusy) return;
+    if (settingsRecord && !reload) return;
+    const ticket = beginRead('settings'); $('settings-state').textContent = 'Loading workspace settings…';
+    const results = await Promise.all([read('settings'), read('settings_schema')]);
+    if (!currentRead('settings', ticket)) return;
+    settingsRecord = results[0]; settingsSchema = results[1];
+    if (!settingsRecord || !settingsRecord.values || !settingsSchema || !Array.isArray(settingsSchema.fields)) throw new Error('The service did not return a supported settings document.');
+    if (S.status) S.status.operational_settings = settingsRecord;
+    renderSettings();
+}
+async function saveSettings() {
+    if (settingsBusy || !settingsDirty || !settingsRecord) return;
+    const changes = {}, workspace = workspaceVersion, revision = settingsRecord.revision;
+    for (const [key, control] of settingsInputs) {
+        let value = control.definition.kind === 'boolean' ? control.input.checked : control.input.value;
+        if (control.definition.kind === 'integer' || control.definition.kind === 'number') {
+            if (!String(value).trim()) throw new Error(control.definition.label + ' requires a numeric value.');
+            value = Number(value);
+            if (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value)) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');
+        }
+        if (value !== settingsRecord.values[key]) changes[key] = value;
+    }
+    settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true;
+    for (const control of settingsInputs.values()) control.input.disabled = true;
+    try {
+        const result = await work('settings_update', { changes, expected_revision: revision });
+        if (workspace !== workspaceVersion) return;
+        settingsRecord = result; if (S.status) S.status.operational_settings = result;
+        appearance(result.values['interface.appearance']); renderSettings();
+    } catch (error) {
+        if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
+        throw error;
+    } finally {
+        if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; }
+    }
+}
+$('settings-form').addEventListener('submit', async e => { e.preventDefault(); try { await saveSettings(); } catch (error) { $('settings-state').textContent = error.message + ' Your draft is retained. Review saved settings before retrying.'; } });
+$('settings-cancel').onclick = () => { if (!settingsBusy && settingsRecord) renderSettings(); };
+$('settings-reload').onclick = safe(() => openSettings(true));
+$('settings-check').onclick = safe(async () => {
+    const ticket = beginRead('settings-check'), body = clear($('settings-check-result')); $('settings-check').disabled = true;
+    body.append(el('p', 'Checking the saved Everything configuration…', 'muted'));
+    try {
+        const report = await read('settings_check', { tool: 'everything', root: $('settings-check-root').value.trim() || null });
+        if (!currentRead('settings-check', ticket)) return;
+        clear(body).append(el('h3', String(report.status).replace(/_/g, ' ')), el('p', report.reason || 'IPC/version evidence is available. Coverage and freshness remain unproven.'), exactRecord(report, 'Readiness evidence and unknowns'));
+    } catch (error) { if (currentRead('settings-check', ticket)) clear(body).append(el('p', error.message, 'error')); throw error; }
+    finally { if (currentRead('settings-check', ticket)) $('settings-check').disabled = false; }
+});
 async function refresh() {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
     if (!currentRead('refresh', ticket)) return;
     S.status = status; S.destinations = dest;
+    if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
     $('workspace-name').textContent = status.workspace; $('workspace-name').title = status.workspace;
     renderScans(); renderPlanSelector();
     if (S.scan) await tree();
     if (S.plan) await packages();
     if (S.view === 'archive') await archiveView();
+    if (S.view === 'settings' && !settingsRecord) await openSettings();
     planActions();
 }
 $('refresh').onclick = safe(refresh);
@@ -381,16 +474,20 @@ async function reviewAndRun(action, args, completed) {
     });
 }
 function renderScans() { const box = clear($('scan-list')); if (!S.scans.length) {
-    box.append(el('p', 'No recorded sources. Scan one directory to begin.', 'empty'));
+    box.append(el('p', 'No recorded sources. Connect a source disk and choose Scan a source. Add each disk separately, then select its observation when creating a shared plan.', 'empty'));
+    $('rescan-source').disabled = true;
     return;
 } const visible = S.scanRecord && S.scan === S.scanRecord.id && !S.scans.some(x => x.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans; for (const scan of visible) {
     const b = button('', async () => { S.scan = scan.id; S.node = null; S.treeOffset = 0; await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
     b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', size(scan.counts.eligible_bytes || 0)));
+    if (scan.started) b.append(el('small', 'Observed ' + scan.started));
+    if (scan.source_id) b.append(el('small', 'Source ' + scan.source_id, 'path'));
+    if (scan.provenance && scan.provenance.coverage) b.append(el('small', scan.provenance.coverage, 'review-note'));
     b.title = scan.root;
     box.append(b);
 } }
 async function tree() { if (!S.scan)
-    return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
+    return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord && S.scanRecord.id === scanId && S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; $('rescan-source').disabled = !S.scanRecord.source_id || !S.scanRecord.root; const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
     summary.append(el('span', text)); const rows = clear($('tree-rows')); for (const n of r.rows) {
     const tr = el('tr'), name = el('td');
     if (n.kind === 'directory')
@@ -401,38 +498,74 @@ async function tree() { if (!S.scan)
     rows.append(tr);
 } pager($('tree-pages'), r.total, S.treeOffset, 100, async (n) => { S.treeOffset = n; await tree(); }); await typesAndIssues(); }
 $('tree-up').onclick = safe(async () => { S.node = S.parent; S.treeOffset = 0; await tree(); });
-async function typesAndIssues() { if (!S.scan)
-    return; const ticket = beginRead('types'), scanId = S.scan; const [types, issues] = await Promise.all([read('types', { snapshot_id: scanId, limit: 1000 }), read('issues', { snapshot_id: scanId, limit: 100 })]); if (S.scan !== scanId || !currentRead('types', ticket)) return; const list = clear($('type-list')); list.append(el('h2', `${types.total} observed suffixes`)); if (types.total > types.rows.length) list.append(el('p', `Showing ${types.rows.length} of ${types.total}; use CLI pagination or the full scan export for the remainder.`, 'muted')); for (const t of types.rows) {
-    list.append(el('p', `${t.extension ? '.' + t.extension : '(no extension)'} · ${t.files.toLocaleString()} files · ${size(t.bytes)} · ${t.class}`));
-} const errors = clear($('issue-list')); errors.append(el('h2', 'Recorded issues')); const scan = S.scans.find(s => s.id === S.scan), count = scan ? scan.counts.issues || 0 : 0; if (count > issues.length) errors.append(el('p', `Showing ${issues.length} of ${count}; CLI and full scan export retain every issue.`, 'muted')); if (!issues.length)
-    errors.append(el('p', 'No acquisition issues recorded. This does not establish full filesystem-metadata fidelity.')); for (const i of issues) {
-    const p = el('p', `${i.code} · ${i.path} · ${i.detail}`, i.severity === 'error' ? 'error' : '');
-    errors.append(p);
-} }
-function newScan(snapshot = null) {
-    // DOM click events are not snapshot records.
+async function typesAndIssues() {
+    if (!S.scan) return;
+    const ticket = beginRead('types'), scanId = S.scan, key = workspaceVersion + ':' + scanId;
+    const immutable = S.scanRecord && ['COMPLETE', 'REVIEW', 'FAILED'].includes(S.scanRecord.state);
+    let pending = immutable && scanSummaryCache.get(key);
+    if (!pending) {
+        pending = Promise.all([read('types', { snapshot_id: scanId, limit: 1000 }), read('issues', { snapshot_id: scanId, limit: 100 })]);
+        if (immutable) {
+            scanSummaryCache.set(key, pending);
+            while (scanSummaryCache.size > 8) scanSummaryCache.delete(scanSummaryCache.keys().next().value);
+        }
+    }
+    let values;
+    try { values = await pending; }
+    catch (error) { if (scanSummaryCache.get(key) === pending) scanSummaryCache.delete(key); throw error; }
+    if (S.scan !== scanId || !currentRead('types', ticket)) return;
+    const types = values[0], issues = values[1], list = clear($('type-list'));
+    list.append(el('h2', `${types.total} observed suffixes`));
+    if (types.total > types.rows.length) list.append(el('p', `Showing ${types.rows.length} of ${types.total}; use CLI pagination or the full scan export for the remainder.`, 'muted'));
+    for (const t of types.rows) list.append(el('p', `${t.extension ? '.' + t.extension : '(no extension)'} · ${t.files.toLocaleString()} files · ${size(t.bytes)} · ${t.class}`));
+    const errors = clear($('issue-list')), count = S.scanRecord && S.scanRecord.counts.issues || 0;
+    errors.append(el('h2', 'Recorded issues'));
+    if (count > issues.length) errors.append(el('p', `Showing ${issues.length} of ${count}; CLI and full scan export retain every issue.`, 'muted'));
+    if (!issues.length) errors.append(el('p', 'No acquisition issues recorded. This does not establish full filesystem-metadata fidelity.'));
+    for (const issue of issues) errors.append(el('p', `${issue.code} · ${issue.path} · ${issue.detail}`, issue.severity === 'error' ? 'error' : ''));
+}
+function newScan(snapshot = null, source = null) {
     if (!snapshot || typeof snapshot.id !== 'string') snapshot = null;
-    const root = field('Source directory', snapshot ? snapshot.path : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)'),
-        backend = select('Acquisition', [['everything', 'Everything · required, no fallback'], ['filesystem', 'Filesystem · enumerate directly'], ['auto', 'Auto · report any fallback']], snapshot ? 'filesystem' : S.doctor && S.doctor.platform.startsWith('Windows') ? 'everything' : 'filesystem'),
-        frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''), es = field('es.exe path (Windows Everything only)'), instance = field('Everything instance', '1.5a'), hash = checkbox('Read every file now and record SHA-256 (slower)', false);
+    const workspace = workspaceVersion;
+    const root = field('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)', source ? source.label || '' : ''),
+        backend = select('Acquisition', [['filesystem', 'Filesystem · enumerate directly'], ['everything', 'Everything · required, no fallback'], ['auto', 'Auto · explicitly permit fallback']], snapshot ? 'filesystem' : defaultOption('defaults.scan.backend')),
+        frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''),
+        es = field('es.exe path (Windows Everything only)', defaultOption('tools.everything.executable')),
+        instance = field('Everything instance', defaultOption('tools.everything.instance')),
+        policy = select('Index coverage policy', [['report', 'Report unknown coverage'], ['require-complete', 'Require complete coverage · fail when unproven'], ['reconcile', 'Reconcile by filesystem traversal']], defaultOption('defaults.scan.index_policy')),
+        timeout = field('Indexed export timeout · seconds', defaultOption('defaults.scan.timeout'), 'number'),
+        hash = checkbox('Read every file now and record SHA-256 (slower)', defaultOption('defaults.scan.hash_files')),
+        mounts = checkbox('Traverse mounted filesystems below this root', defaultOption('defaults.scan.cross_mounts'));
+    if (source) { root.input.disabled = true; label.input.disabled = true; frozen.input.disabled = true; }
     function capabilities() {
         const owned = !!frozen.input.value.trim();
         if (owned) backend.input.value = 'filesystem';
-        backend.input.disabled = root.input.disabled = owned;
-        hash.input.disabled = backend.input.value !== 'filesystem';
-        if (hash.input.disabled) hash.input.checked = false;
-        es.input.disabled = instance.input.disabled = backend.input.value === 'filesystem';
+        backend.input.disabled = owned; root.input.disabled = owned || !!source;
+        const indexed = backend.input.value !== 'filesystem';
+        const traversing = !indexed || policy.input.value === 'reconcile';
+        hash.input.disabled = mounts.input.disabled = !traversing;
+        if (!traversing) { hash.input.checked = false; mounts.input.checked = false; }
+        es.input.disabled = instance.input.disabled = timeout.input.disabled = !indexed;
+        policy.input.disabled = !indexed;
     }
-    backend.input.addEventListener('change', capabilities); frozen.input.addEventListener('input', capabilities); capabilities();
-    dialog('Scan source', [root.label, inspectStorage(root.input, 'source'), frozen.label, label.label, backend.label, es.label, instance.label, hash.label, el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live filesystem scan is an observation. An explicit managed snapshot ID is revalidated and uses its recorded frozen path; Everything requires a running instance and the separate ES client.', 'muted')], 'Scan', async () => {
-        const snapshotId = frozen.input.value.trim();
+    backend.input.addEventListener('change', capabilities); policy.input.addEventListener('change', capabilities); frozen.input.addEventListener('input', capabilities); capabilities();
+    const context = source ? el('p', 'Source ' + source.source_id + '. This creates another observation; the selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note') : el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live scan is an observation. Everything requires explicit opt-in and cannot prove complete current index coverage.', 'muted');
+    dialog(source ? 'Rescan source' : 'Scan source', [context, root.label, inspectStorage(root.input, 'source'), frozen.label, label.label, backend.label, policy.label, es.label, instance.label, timeout.label, hash.label, mounts.label], 'Scan', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this scan in the current workspace.');
+        const snapshotId = frozen.input.value.trim(), seconds = Number(timeout.input.value);
         if (!snapshotId && !root.input.value.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
-        const args = { label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value, es: es.input.value || null, instance: instance.input.value, hash_files: hash.input.checked };
-        if (snapshotId) args.filesystem_snapshot_id = snapshotId; else args.root = root.input.value;
-        closeDialog(); await work('scan', args, async r => { S.scan = r.snapshot_id; S.node = null; view('sources'); renderScans(); await tree(); notice(`Scan complete · actual backend: ${r.backend} · ${r.counts.errors} errors · ${r.counts.excluded} excluded`); });
+        if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) throw new Error('Export timeout must be a whole number from 1 to 86400 seconds.');
+        const args = { label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value, index_policy: policy.input.value, es: es.input.value, instance: instance.input.value, timeout: seconds, hash_files: hash.input.checked, cross_mounts: mounts.input.checked };
+        if (source) args.source_id = source.source_id;
+        if (snapshotId) args.filesystem_snapshot_id = snapshotId; else args.root = source ? source.root : root.input.value;
+        closeDialog(); await work('scan', args, async result => { S.scan = result.snapshot_id; S.node = null; view('sources'); renderScans(); await tree(); notice(`Scan complete · actual backend: ${result.backend} · ${result.counts.errors} errors · ${result.counts.excluded} excluded`); });
     });
 }
-$('new-scan').onclick = () => newScan();
+$('new-scan').onclick = safe(() => newScan());
+$('rescan-source').onclick = safe(() => {
+    if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
+    newScan(null, Object.assign({}, S.scanRecord));
+});
 async function snapshotList(offset = 0) {
     const ticket = beginRead('snapshots'), result = await read('filesystem_snapshots', { limit: PAGE_SIZE, offset });
     if (!currentRead('snapshots', ticket)) return;
@@ -458,12 +591,12 @@ $('snapshot-create').onclick = () => {
         return reviewAndRun('snapshot_create', { source: source.input.value, output: output.input.value }, () => snapshotList());
     });
 };
-function newPlan() { const eligible = S.scans.filter(s => ['COMPLETE', 'REVIEW'].includes(s.state)); const chosen = el('div', undefined, 'object-checks'), checks = []; for (const s of eligible) {
+function newPlan() { const workspace = workspaceVersion, eligible = S.scans.filter(s => ['COMPLETE', 'REVIEW'].includes(s.state)); const chosen = el('div', undefined, 'object-checks'), checks = []; for (const s of eligible) {
     const c = checkbox(`${s.label} · ${s.root || 'Recorded root unavailable'} · ${size(s.counts.eligible_bytes)} · ${s.id}`, s.id === S.scan);
     checks.push([s, c]);
     chosen.append(c.label);
-} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', '10', 'number'), target = field('Target · GB', '100', 'number'), max = field('Maximum · GB', '200', 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], 'auto'), level = field('Compression level', '3', 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Automatic encoding uses recorded filename extensions: Zstandard requires at least 1 GB of text-class files and a 60% text share in the package; other groups use plain TAR. It does not inspect file contents or promise compression. Test compression reads bounded samples explicitly. A requested encoder is never silently replaced.', 'muted'), el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
-    throw new Error('Select at least one completed scan.'); const args = { snapshots, label: label.input.value, policy: { minimum: Math.round(Number(min.input.value) * 1e9), target: Math.round(Number(target.input.value) * 1e9), maximum: Math.round(Number(max.input.value) * 1e9), codec: codec.input.value, level: Number(level.input.value) } }; closeDialog(); await work('plan', args, async (r) => { S.plan = r.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); }); }); }
+} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', defaultOption('defaults.plan.minimum') / 1e9, 'number'), target = field('Target · GB', defaultOption('defaults.plan.target') / 1e9, 'number'), max = field('Maximum · GB', defaultOption('defaults.plan.maximum') / 1e9, 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], defaultOption('defaults.plan.codec')), level = field('Compression level', defaultOption('defaults.plan.level'), 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); const policyDefaults = {}; for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(policyDefaults.text_minimum) + ' of text-class files and a ' + Math.round(policyDefaults.text_fraction * 100) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.', 'muted'), el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.'); const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
+    throw new Error('Select at least one completed scan.'); const args = { snapshots, label: label.input.value, policy: Object.assign({}, policyDefaults, { minimum: Math.round(Number(min.input.value) * 1e9), target: Math.round(Number(target.input.value) * 1e9), maximum: Math.round(Number(max.input.value) * 1e9), codec: codec.input.value, level: Number(level.input.value) }) }; closeDialog(); await work('plan', args, async (r) => { S.plan = r.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); }); }); }
 $('new-plan').onclick = newPlan;
 $('use-plan').onclick = newPlan;
 function renderPlanSelector() {
@@ -696,7 +829,7 @@ function buildDialog(options = {}) {
     const planId = options.plan_id || S.plan;
     if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
     const workspace = workspaceVersion, output = field('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
-        preservation = preservationChoice('Preservation profile', options.preservation || $('report-preservation').value || 'logical-files-v1'), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? 0 : options.parity_percent), 'number'),
+        preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
         scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
@@ -1069,6 +1202,10 @@ async function activateWorkspace(path) {
         }
         switched = true;
         workspaceVersion++;
+        S.status = null;
+        scanSummaryCache.clear();
+        settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
+        for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result']) clear($(id));
         S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
         selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
         for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
@@ -1189,6 +1326,7 @@ async function start() {
     selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(pref.view || 'sources');
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
+    if (S.view === 'settings') await openSettings();
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.ready();
     schedulePolling(0);
 }
