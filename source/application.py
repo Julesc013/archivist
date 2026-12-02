@@ -35,6 +35,7 @@ from . import (
 )
 from .compat import require_runtime, runtime_capabilities
 from .progress import Progress
+from . import jobs
 from .store import Store, default_workspace
 from .util import (
     Problem,
@@ -49,7 +50,7 @@ from .util import (
     within,
 )
 
-READ_ACTIONS = frozenset(
+READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
     (
         "status",
         "sources",
@@ -91,7 +92,7 @@ READ_ACTIONS = frozenset(
         "preflight_rebind_build",
     )
 )
-WRITE_ACTIONS = frozenset(
+WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
     (
         "scan",
         "import_efu",
@@ -312,6 +313,8 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+        if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
+            return jobs.dispatch(self, action, args)
         p = progress or Progress()
         if action in READ_ACTIONS:
             with Store(self.workspace) as s:
@@ -320,14 +323,16 @@ class Application:
                     if action in configuration.CONFIGURABLE_ACTIONS
                     else args
                 )
-                return self._read(s, action, effective, p)
+                with p.sqlite(s.db):
+                    return self._read(s, action, effective, p)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
                 if action in configuration.CONFIGURABLE_ACTIONS:
                     args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
                 try:
-                    result = self._write(s, action, args, p)
+                    with p.sqlite(s.db):
+                        result = self._write(s, action, args, p)
                     s.finish(op, result=result)
                     return result
                 except BaseException as exc:

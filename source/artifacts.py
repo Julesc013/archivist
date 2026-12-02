@@ -106,7 +106,7 @@ def encoded_writer(path, codec, level, progress=None):
                     # owned child releases that write; finally always reaps it.
                     def watch_cancellation():
                         while not stop_monitor.wait(0.1):
-                            if progress.cancelled.is_set():
+                            if progress.cancelled.is_set() or progress.paused.is_set():
                                 try:
                                     if proc.poll() is None:
                                         proc.kill()

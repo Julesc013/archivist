@@ -3,19 +3,30 @@
 import json
 import concurrent.futures
 import threading
+import tempfile
 import time
 import unittest
 import urllib.parse
 import urllib.request
 from unittest import mock
+from pathlib import Path
 
 from test_core import Fixture
 from archivist.progress import Progress
 from archivist.web import Tasks, make_server
 from archivist.util import Problem
+from archivist.application import Application
 
 
 class ProgressLifecycleTests(unittest.TestCase):
+    def tasks(self, app):
+        # Fake payloads still exercise the real persistent queue contract.
+        temp = tempfile.TemporaryDirectory(prefix="archivist-jobs-test-")
+        self.addCleanup(temp.cleanup)
+        app.workspace = Path(temp.name) / "workspace"
+        Application(app.workspace)
+        return Tasks(app)
+
     def test_failed_observer_is_disabled_without_changing_work_or_cancellation(self):
         observer = mock.Mock(side_effect=RuntimeError("x" * 1000))
         progress = Progress(observer)
@@ -66,7 +77,7 @@ class ProgressLifecycleTests(unittest.TestCase):
             def call(self, action, arguments, progress):
                 return {"complete": True}
 
-        tasks = Tasks(ImmediateApplication())
+        tasks = self.tasks(ImmediateApplication())
         try:
             ident = tasks.submit("scan", {})
             tasks.items[ident]["future"].result(timeout=2)
@@ -86,7 +97,7 @@ class ProgressLifecycleTests(unittest.TestCase):
                     raise RuntimeError("Test worker was not released")
                 progress.check()
 
-        tasks = Tasks(WaitingApplication())
+        tasks = self.tasks(WaitingApplication())
         closer = None
         try:
             tasks.submit("scan", {})
@@ -137,7 +148,7 @@ class ProgressLifecycleTests(unittest.TestCase):
                 progress.check()
                 return {"complete": True}
 
-        tasks = Tasks(WaitingApplication())
+        tasks = self.tasks(WaitingApplication())
         try:
             tasks.submit("scan", {})
             self.assertTrue(entered.wait(timeout=2))

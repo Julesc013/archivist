@@ -1,7 +1,9 @@
 """Shared observable progress. A liveness pulse is not a promise of I/O progress."""
 
 from __future__ import annotations
+import contextlib
 import json
+import sqlite3
 import sys
 import threading
 import time
@@ -13,6 +15,7 @@ class Progress:
     def __init__(self, callback=None):
         self.callback = callback
         self.cancelled = threading.Event()
+        self.paused = threading.Event()
         self.lock = threading.RLock()
         self.started = time.monotonic()
         self.finished = None
@@ -31,12 +34,41 @@ class Progress:
                 "CANCELLED",
                 "Operation cancelled; committed packages are reusable and partials were retained",
             )
+        if self.paused.is_set():
+            raise Problem(
+                "PAUSED",
+                "Operation paused at a cooperative boundary; retained completed packages will "
+                "be checked on explicit retry and partial streams restart",
+            )
 
     def finish(self):
         """Freeze timing once work terminates; later polling must not extend a job."""
         with self.lock:
             if self.finished is None:
                 self.finished = time.monotonic()
+
+    @contextlib.contextmanager
+    def sqlite(self, connection):
+        """Bound SQLite VM work to the same cooperative stop flags as file I/O."""
+        failure = []
+
+        def interrupt():
+            try:
+                self.check()
+            except Problem as exc:
+                failure.append(exc)
+                return 1
+            return 0
+
+        connection.set_progress_handler(interrupt, 10000)
+        try:
+            yield
+        except sqlite3.OperationalError as exc:
+            if failure and "interrupt" in str(exc).lower():
+                raise failure[0] from exc
+            raise
+        finally:
+            connection.set_progress_handler(None, 0)
 
     def set_overall(self, done, total=None, unit="packages"):
         """Publish known job-level counts separately from active-step counters."""
@@ -135,6 +167,7 @@ class Progress:
                 "idle_seconds": round(stale, 2),
                 "path": self.path,
                 "cancel_requested": self.cancelled.is_set(),
+                "pause_requested": self.paused.is_set(),
                 "finished": self.finished is not None,
                 "overall": dict(self.overall) if self.overall is not None else None,
                 "package": dict(self.package) if self.package is not None else None,
@@ -173,8 +206,9 @@ class Progress:
 
 
 class ConsoleProgress:
-    def __init__(self, quiet=False):
+    def __init__(self, quiet=False, json_lines=False):
         self.quiet = quiet
+        self.json_lines = json_lines
         self.last = 0.0
         self.stop = threading.Event()
         self.progress = Progress(self.output)
@@ -187,6 +221,18 @@ class ConsoleProgress:
         if t - self.last < 1:
             return
         self.last = t
+        if self.json_lines:
+            print(
+                json.dumps(
+                    {"type": "progress", "time": now(), "progress": state},
+                    ensure_ascii=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ),
+                file=sys.stderr,
+                flush=True,
+            )
+            return
         done, total = state["done"], state["total"]
         fraction = min(1, done / total) if total else None
         bar = (

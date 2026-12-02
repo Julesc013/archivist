@@ -245,7 +245,13 @@ class Store:
         self.db.execute(
             "UPDATE operations SET state=?,updated=?,result=?,error=? WHERE id=?",
             (
-                "FAILED" if error else "COMPLETE",
+                (
+                    error["code"]
+                    if error and error.get("code") in ("CANCELLED", "PAUSED")
+                    else "FAILED"
+                    if error
+                    else "COMPLETE"
+                ),
                 now(),
                 canonical(result).decode() if result is not None else None,
                 canonical(error).decode() if error else None,
