@@ -64,6 +64,22 @@ a new immutable observation. Earlier observations and plan fingerprints remain
 unchanged. Neither a rescan nor a successful index query establishes a consistent
 point-in-time snapshot of a live filesystem.
 
+**ACQ-05.** `scan_diff(snapshot_id, target_snapshot_id, limit, offset)` compares
+the target baseline with the selected observation, requiring the same Source ID
+and completed states. It MUST NOT open source payloads or mutate either record.
+It reports added/removed paths, changed observed fields and unchanged metadata;
+recorded equal/different SHA-256 values are distinct from untested contents.
+Equal size/mtime alone MUST NOT be reported as content identity. A path absent
+from an observation is not proof that it is absent from the current source.
+
+The comparator streams two indexed directory walks in path-component order,
+retaining the requested change page (maximum 1,000 rows) and directory cursors
+instead of constructing two complete path maps. It is cancellable, has an
+explicit 1,024-level ancestry limit, and rejects incomplete/unreachable trees.
+Every page examines the complete recorded pair to report accurate totals;
+pagination is bounded output, not a constant-time operation. The GUI queues this
+metadata work with progress and offers only same-source baseline choices.
+
 ## Interface contract
 
 CLI `settings show`, `settings schema`, `settings set KEY VALUE [KEY VALUE …]`,

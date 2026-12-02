@@ -91,6 +91,11 @@ def parser():
     s = sub.add_parser("types")
     s.add_argument("snapshot_id")
     s.add_argument("--limit", type=int, default=1000)
+    s = sub.add_parser("scan-diff", help="Compare recorded observations of the same Source ID")
+    s.add_argument("snapshot_id", help="Later observation")
+    s.add_argument("target_snapshot_id", help="Earlier observation")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("issues")
     s.add_argument("snapshot_id")
     s.add_argument("--limit", type=int, default=1000)
@@ -727,6 +732,7 @@ def execute(argv):
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",
         "diff": "plan_diff",
+        "scan-diff": "scan_diff",
         "find": "recovery_find",
         "verify-replica": "replica_verify",
         "replica-history": "replica_history",

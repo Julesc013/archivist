@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'scan_diff'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -11,6 +11,7 @@ const submittedWork = new Map(), readVersions = {}, pendingLists = {};
 let settingsRecord = null, settingsSchema = null, settingsDirty = false, settingsBusy = false;
 const settingsInputs = new Map();
 const scanSummaryCache = new Map();
+let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
 const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
@@ -574,6 +575,7 @@ async function reviewAndRun(action, args, completed) {
 function renderScans() { const box = clear($('scan-list')); if (!S.scans.length) {
     box.append(el('p', 'No recorded sources. Connect a source disk and choose Scan a source. Add each disk separately, then select its observation when creating a shared plan.', 'empty'));
     $('rescan-source').disabled = true;
+    $('compare-source').disabled = true;
     return;
 } const visible = S.scanRecord && S.scan === S.scanRecord.id && !S.scans.some(x => x.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans; for (const scan of visible) {
     const b = button('', async () => { S.scan = scan.id; S.node = null; S.treeOffset = 0; await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
@@ -585,7 +587,7 @@ function renderScans() { const box = clear($('scan-list')); if (!S.scans.length)
     box.append(b);
 } }
 async function tree() { if (!S.scan)
-    return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord && S.scanRecord.id === scanId && S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; $('rescan-source').disabled = !S.scanRecord.source_id || !S.scanRecord.root; const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
+    return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord && S.scanRecord.id === scanId && S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; $('rescan-source').disabled = !S.scanRecord.source_id || !S.scanRecord.root; $('compare-source').disabled = !S.scanRecord.source_id; if (scanComparison && scanComparison.args.snapshot_id !== scanId) { scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages')); } const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
     summary.append(el('span', text)); const rows = clear($('tree-rows')); for (const n of r.rows) {
     const tr = el('tr'), name = el('td');
     if (n.kind === 'directory')
@@ -664,6 +666,31 @@ $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
     newScan(null, Object.assign({}, S.scanRecord));
 });
+async function scanDiff(args, offset = 0) {
+    const ticket = beginRead('scan-diff'), result = await work('scan_diff', Object.assign({}, args, { limit: PAGE_SIZE, offset }));
+    if (!currentRead('scan-diff', ticket) || S.scan !== args.snapshot_id) return;
+    scanComparison = { args: Object.assign({}, args), result };
+    const body = clear($('scan-comparison')), counts = result.counts;
+    $('observation-comparison').open = true;
+    body.append(el('p', `${counts.added} added · ${counts.removed} removed · ${counts.changed} changed metadata · ${counts.unchanged_metadata} unchanged metadata`));
+    body.append(el('p', 'Baseline ' + result.target_snapshot_id + ' → selected ' + result.snapshot_id, 'path'), el('p', result.basis, 'review-note'));
+    const evidence = { recorded_hash_equal: 'Recorded SHA-256 equal', recorded_hash_differs: 'Recorded SHA-256 differs', recorded_size_differs: 'Recorded size differs', contents_not_compared: 'Contents not compared', not_comparable_regular_files: 'Entry kinds are not comparable files', path_absent_from_later_observation: 'Absent from selected observation', path_absent_from_earlier_observation: 'Absent from baseline observation' };
+    body.append(reportTable(['Recorded path', 'Change', 'Fields', 'Content evidence', 'Details'], result.rows.map(row => [row.path || '/', row.change, row.fields.join(', ') || '—', evidence[row.content_evidence] || row.content_evidence, exactRecord(row, 'Before and after')])));
+    pager($('scan-comparison-pages'), result.total, offset, PAGE_SIZE, next => scanDiff(args, next));
+}
+function compareObservationDialog() {
+    const selected = S.scanRecord, workspace = workspaceVersion;
+    if (!selected || selected.id !== S.scan || !selected.source_id) throw new Error('Select a recorded source observation.');
+    const choices = S.scans.filter(record => record.source_id === selected.source_id && record.id !== selected.id && ['COMPLETE', 'REVIEW'].includes(record.state));
+    if (!choices.length) throw new Error('This source needs another completed observation. Rescan it or load older scans, then compare.');
+    const baseline = select('Baseline observation', choices.map(record => [record.id, (record.started || '') + ' · ' + record.backend + ' · ' + record.id]), choices[0].id);
+    dialog('Compare source observations', [el('p', 'Selected observation: ' + selected.id, 'path'), baseline.label, el('p', 'Reads recorded metadata only. It does not reopen disks or prove that equal size and modification time mean equal contents. Existing observations and plans remain unchanged.', 'muted')], 'Compare', async () => {
+        if (workspace !== workspaceVersion || S.scan !== selected.id) throw new Error('The workspace or source selection changed; reopen the comparison.');
+        const args = { snapshot_id: selected.id, target_snapshot_id: baseline.input.value };
+        closeDialog(); await scanDiff(args);
+    });
+}
+$('compare-source').onclick = safe(compareObservationDialog);
 async function snapshotList(offset = 0) {
     const ticket = beginRead('snapshots'), result = await read('filesystem_snapshots', { limit: PAGE_SIZE, offset });
     if (!currentRead('snapshots', ticket)) return;
@@ -1306,6 +1333,7 @@ async function activateWorkspace(path) {
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         scanSummaryCache.clear();
+        scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result']) clear($(id));
         S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;

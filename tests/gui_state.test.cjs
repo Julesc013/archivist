@@ -90,7 +90,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
@@ -831,6 +831,24 @@ async function check(name, fn) {
         h.node('appearance').value = 'dark'; h.node('appearance').onchange(); await flushPreferences(h);
         writes = h.requests.filter(row => row.url === '/api/preferences').map(row => JSON.parse(row.options.body));
         assert.equal(writes[1].appearance, 'dark');
+    });
+    await check('Observation comparison keeps one source identity and shows recorded evidence limits', async () => {
+        const h = harness(), selected = { id: 'scan-new', source_id: 'stable-source', state: 'COMPLETE', backend: 'filesystem' };
+        Object.assign(h.api.S, { scan: selected.id, scanRecord: selected, scans: [selected, { ...selected, id: 'scan-old' }, { ...selected, id: 'other', source_id: 'unrelated' }] });
+        h.respond(baseRead); h.respondWork((action, args) => { assert.equal(action, 'scan_diff'); return { ...args, counts: { added: 1, removed: 0, changed: 0, unchanged_metadata: 2 }, rows: [{ path: '<script>.txt', change: 'added', fields: [], content_evidence: 'path_absent_from_earlier_observation' }], total: 1, basis: 'Recorded observations only. Equal size/mtime does not prove equal contents.' }; });
+        h.api.compareObservationDialog(); assert.equal(input(h, 'Baseline observation').children.length, 1); assert.equal(input(h, 'Baseline observation').value, 'scan-old');
+        await submit(h); const request = posted(h, 'scan_diff')[0]; assert.deepEqual(request.args, { snapshot_id: 'scan-new', target_snapshot_id: 'scan-old', limit: 100, offset: 0 });
+        assert(h.node('scan-comparison').textContent.includes('does not prove equal contents')); assert(h.node('scan-comparison').textContent.includes('<script>.txt')); assert.equal(descendants(h.node('scan-comparison'), 'SCRIPT').length, 0);
+    });
+    await check('Late observation diff cannot replace the newly selected source report', async () => {
+        const h = harness(); let release; h.api.S.scan = 'scan-old-selection'; h.respond(baseRead); h.respondWork(() => new Promise(resolve => { release = resolve; }));
+        const pending = h.api.scanDiff({ snapshot_id: 'scan-old-selection', target_snapshot_id: 'baseline' }); await new Promise(resolve => setImmediate(resolve));
+        h.api.S.scan = 'scan-other'; release({ counts: { added: 0, removed: 0, changed: 0, unchanged_metadata: 1 }, rows: [], total: 0 }); await pending;
+        assert.equal(h.node('scan-comparison').textContent, '');
+    });
+    await check('A lone observation explains rescan or older-page choices without queuing a comparison', async () => {
+        const h = harness(), selected = { id: 'only', source_id: 'stable-source', state: 'COMPLETE' }; Object.assign(h.api.S, { scan: selected.id, scanRecord: selected, scans: [selected] });
+        await h.node('compare-source').onclick(); assert(h.node('notice').textContent.includes('Rescan it or load older scans')); assert.equal(h.requests.length, 0);
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

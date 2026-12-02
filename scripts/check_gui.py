@@ -323,6 +323,20 @@ def main():
                     )
                     first_scan = rescanned["id"]
                     passed("Rescan keeps one SourceID and an unchanged prior observation")
+                    page.locator("#compare-source").click()
+                    expect(page.get_by_label("Baseline observation", exact=True)).to_have_value(
+                        original_scan["id"]
+                    )
+                    page.get_by_role("button", name="Compare", exact=True).click()
+                    expect(page.locator("#scan-comparison")).to_contain_text(
+                        "0 added", timeout=15000
+                    )
+                    expect(page.locator("#scan-comparison")).to_contain_text(
+                        "Equal size/mtime does not prove equal contents"
+                    )
+                    passed(
+                        "GUI observation diff uses immutable records and exposes content-evidence limits"
+                    )
                     page.get_by_role("button", name="Scan a source…", exact=True).click()
                     page.get_by_label("Source directory", exact=True).fill(str(second_source))
                     page.get_by_label("Label (optional)", exact=True).fill("Second source disk")

@@ -26,6 +26,7 @@ from . import (
     media_profiles,
     tape_transport,
     transport_reader,
+    observation_diff,
     planning,
     preservation,
     recovery,
@@ -61,6 +62,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "status",
         "sources",
         "scans",
+        "scan_diff",
         "browse",
         "types",
         "issues",
@@ -148,6 +150,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
         "collection_allocate",
@@ -489,6 +492,10 @@ class Application:
                     (limit, offset),
                 )
             ]
+        if action == "scan_diff":
+            return observation_diff.compare(
+                s, a["snapshot_id"], a["target_snapshot_id"], p, limit=limit, offset=offset
+            )
         if action == "browse":
             scan = s.need("snapshots", a["snapshot_id"])
             parent = a.get("node_id")

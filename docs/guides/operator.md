@@ -27,6 +27,15 @@ hashes and costs an additional source read. It improves later change detection
 but cannot freeze a running application across multiple files. Keep source data
 available until artifacts have been built and independently checked.
 
+Use **Rescan source** to create a new observation for the same registered disk.
+**Compare observations** chooses another completed observation of that source and
+reports recorded differences without reopening the source. Load older scan pages
+if the desired baseline is not visible. CLI equivalents are
+`scan ROOT --source-id SOURCE_ID` and `scan-diff NEW_SCAN_ID BASELINE_SCAN_ID`.
+Equal size and modification time are not proof of equal bytes; the comparison
+distinguishes recorded hashes from metadata-only evidence. A report page is
+bounded, but computing its totals still walks both inventories.
+
 ## Plan: review grouping and media fit
 
 A plan keeps fitting subtrees together and records its decisions. Minimum and
