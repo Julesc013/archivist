@@ -35,6 +35,18 @@ extended to restore output on each of the six formats, observed metadata loss,
 read-only restore refusal and the explicit staging-reconnect workflow. The
 earlier candidate report does not establish these added checks.
 
+Candidate `50e159b825cce50f58cde0790ad8e44226eea549` passed the expanded
+filesystem and browser flows. Its Linux/Python 3.8 job exposed a timing-dependent
+test that rewrote a 20-byte source only after its entire approved chunk had been
+copied. That assertion depended on the filesystem exposing a changed timestamp;
+the copied bytes still matched the approved digest. The CI log did not record
+both timestamp pairs, and local repetitions did not reproduce the failure, so
+same-tick timestamp equality remains an inference rather than a measured claim.
+The corrected metadata-change fixture explicitly advances mtime by two seconds.
+A separate multi-chunk regression changes unread bytes while restoring mtime
+and requires the content digest to refuse publication. Production copy guards
+are unchanged; the release commit must pass both checks on the oldest host.
+
 ## Required exact-source gates
 
 | Gate | Required environment or result |

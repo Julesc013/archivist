@@ -237,18 +237,54 @@ class PublicationTests(Fixture):
 
     def test_source_change_cannot_be_reported_as_successful_copy(self):
         source, target, expected = self.payload()
+        before = source.stat()
         progress = Progress()
         original_advance = progress.advance
+        changed = []
 
         def tamper(amount, path=""):
             original_advance(amount, path)
             if progress.name == "Append missing copy bytes":
                 source.write_bytes(b"x" * expected["size"])
+                # The sole short chunk is already hashed. This test exercises
+                # the stat-change guard; fast same-size writes may otherwise
+                # retain both timestamps within one filesystem clock tick.
+                os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+                self.assertNotEqual(source.stat().st_mtime_ns, before.st_mtime_ns)
+                changed.append(True)
 
         progress.advance = tamper
         with self.assertRaises(Problem) as caught:
             publication.copy_object(source, target, expected, progress, self.context)
         self.assertEqual(caught.exception.code, "ARTIFACT_CHANGED")
+        self.assertTrue(changed)
+        self.assertFalse((self.output / "COMMIT.json").exists())
+
+    def test_unread_source_change_is_refused_by_the_approved_content_digest(self):
+        source, target, expected = self.payload(b"A" * (3 * CHUNK))
+        before = source.stat()
+        progress = Progress()
+        original_advance = progress.advance
+        changed = []
+
+        def tamper(amount, path=""):
+            original_advance(amount, path)
+            if progress.name == "Append missing copy bytes" and not changed:
+                # Change an unread suffix beyond the stream's read-ahead and
+                # restore mtime. The copied-content digest must reject this
+                # before relying on the source's post-read stat comparison.
+                with source.open("r+b") as stream:
+                    stream.seek(2 * CHUNK)
+                    stream.write(b"X")
+                os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+                changed.append(True)
+
+        progress.advance = tamper
+        with self.assertRaises(Problem) as caught:
+            publication.copy_object(source, target, expected, progress, self.context)
+        self.assertEqual(caught.exception.code, "COPY_HASH")
+        self.assertTrue(changed)
+        self.assertNotEqual(hashlib.sha256(target.read_bytes()).hexdigest(), expected["sha256"])
         self.assertFalse((self.output / "COMMIT.json").exists())
 
     def test_parent_replacement_during_copy_is_detected_without_touching_replacement(self):

@@ -55,6 +55,9 @@ in the published release receipt, not inferred from this changelog.
   reporting, read-only restore refusal, and standalone restoration after
   source/workspace removal. File-backed
   execution does not qualify a physical disk, controller or cartridge.
+- Separate deterministic post-read metadata-change and unread-payload mutation
+  regressions for LTFS publication. The latter restores the original modification
+  time and still requires the approved content digest to refuse the changed data.
 
 ### Fixed
 

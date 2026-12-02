@@ -18,6 +18,10 @@ or `planner` Python package is installed.
 | planning.py | Deterministic grouping, exact-once membership, immutable revisions and allocation |
 | capacity.py | Explicit package/kit/staging byte accounting |
 | artifacts.py | Source guards, encoders, committed package builds and archive-set publication |
+| build_rebind.py | Explicit full-readback staging reconnect with a recoverable marker/catalogue-location journal |
+| workflow_review.py | Checked continuation options from owned build markers and sealed catalogues |
+| storage_capabilities.py / storage_probe.py | Read-only storage observations and an approved owned write exercise using shared standalone primitives |
+| media_profiles.py / content_signatures.py | Sourced native-capacity references and bounded advisory header hints |
 | kit_publication.py | Staged recovery-kit transaction/journal and interrupted-update handling |
 | ltfs_publication.py | Explicit exclusive-copy ownership, checked prefix retry and commit-last publication |
 | preservation.py / parity.py | Optional bounded user-xattr capture and standard PAR2 sidecars |
@@ -52,6 +56,14 @@ copy envelope because its filesystem semantics differ. A durable immutable marke
 and per-object ownership records support append-only retries; the independent
 reader requires final bound commit evidence. Readers do not execute journal or helper data. Actual power-cut
 behaviour depends on qualified OS/filesystem/device durability semantics.
+
+Staging reconnect is another explicit two-resource transition. A workspace
+journal records the exact old/new mutable BUILD marker and catalogue record;
+full existing payload/parity readback precedes acceptance. Retry only recognizes
+the recorded marker/database states and repeats durability fences. Sealed
+catalogues, package bytes and recovery helpers are unchanged. Root/mount changes
+during a pending reconnect are refused, and missing historical generation
+anchors remain visible rather than being inferred from a valid archive.
 
 ## Deliberate limits
 
