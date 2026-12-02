@@ -32,6 +32,7 @@ from . import (
     snapshots,
     storage_capabilities,
     workflow_review,
+    volumes,
 )
 from .compat import require_runtime, runtime_capabilities
 from .progress import Progress
@@ -64,6 +65,8 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "plan_diff",
         "members",
         "destinations",
+        "volumes",
+        "volume_history",
         "builds",
         "replicas",
         "replica_history",
@@ -303,6 +306,14 @@ class Application:
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         with locked(self.workspace / ".initialise.lock"):
+            if (self.workspace / "workspace.sqlite").exists():
+                try:
+                    with Store(self.workspace, create=False):
+                        pass
+                    return
+                except Problem as exc:
+                    if exc.code != "WORKSPACE_MIGRATION":
+                        raise
             with locked(self.workspace / ".writer.lock"):
                 with Store(self.workspace, migrate=True):
                     pass
@@ -369,6 +380,10 @@ class Application:
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "volumes":
+            return volumes.records(s, limit=limit, offset=offset, progress=p)
+        if action == "volume_history":
+            return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
         if action == "status":
             counts = {
                 name: s.db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]

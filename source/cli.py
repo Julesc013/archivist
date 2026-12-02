@@ -69,7 +69,16 @@ def parser():
     s = sub.add_parser("list", help="List recorded objects")
     s.add_argument(
         "kind",
-        choices=["sources", "scans", "plans", "destinations", "builds", "replicas", "history"],
+        choices=[
+            "sources",
+            "scans",
+            "plans",
+            "destinations",
+            "volumes",
+            "builds",
+            "replicas",
+            "history",
+        ],
     )
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
@@ -205,6 +214,12 @@ def parser():
         "--note", default="", help="Operator context; not inferred proof of a physical reload"
     )
     s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "volume-history", help="List attachments of a physical medium across mount changes"
+    )
+    s.add_argument("volume_id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("replica-history", help="List separate replica verification events")
     s.add_argument("replica_id")
     s.add_argument("--limit", type=int, default=100)
@@ -569,6 +584,7 @@ def execute(argv):
         "find": "recovery_find",
         "verify-replica": "replica_verify",
         "replica-history": "replica_history",
+        "volume-history": "volume_history",
         "health": "drive_health",
         "snapshot-create": "snapshot_create",
         "snapshot-list": "filesystem_snapshots",

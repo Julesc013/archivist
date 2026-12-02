@@ -11,6 +11,19 @@ New normalized records represent physical volumes, attachment history, artifact
 locations, staging pools/reservations and durable jobs/attempts/events/steps.
 A destination path is an attachment location, not a globally unique medium ID.
 
+Registration records an attachment only after validating the durable medium
+marker and observed root/mount identity. Repeating an identical registration is
+idempotent. Reusing an endpoint for another medium retires the former attachment,
+not its medium identity or replica history. Reconnecting a former medium creates
+another attachment record. Every write requires the current attachment and
+marker to match. A marker still live at another independent path is a clone
+conflict, not proof of a second physical copy. Markers are application identifiers;
+they do not claim to be manufacturer hardware serial numbers.
+
+If a crash occurs after marker publication but before the catalogue transaction,
+the marker remains. A later registration validates and adopts that same ID into
+the transaction. It neither replaces the marker nor invents a different medium.
+
 Opening a schema-one workspace through the shared Application boundary obtains
 both initialization and writer locks. Before DDL, create a SQLite backup, perform
 integrity/reference checks and compare a streamed logical digest to the original.
