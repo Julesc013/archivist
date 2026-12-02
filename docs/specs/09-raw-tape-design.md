@@ -1,10 +1,10 @@
 # 09 — Raw tape, spanning and library control: design contract
 
-Status: **design delivered with 2.1; no raw-tape writer, spanning reader or
-robotics adapter is implemented or supported**. This document defines reviewable
-requirements and the implementation/qualification work still needed. Proposed
-record names are not registered formats and MUST NOT be emitted as if stable.
-Mounted LTFS in spec 08 is a separate implemented path.
+Status: **2.3 implementation in progress; standalone bounded transport reader
+implemented, native device qualification remains separate**. The on-media
+`ArchivistTransport*/1` records below describe ordinary TAR tape files. A
+file-backed image exercises this format without implying physical drive
+qualification. Mounted LTFS in spec 08 remains a separate implemented path.
 
 ## Goals and first implementation boundary
 
@@ -59,16 +59,19 @@ an encoded file does not recompress it or make compression estimates dependable.
 
 Record tape-file positions as evidence, not random-access offsets. The bootstrap
 need not predict the future terminal digest; a hash relationship can be completed
-only by later append-only records. A future format proposal must fix canonical
-encoding, length limits, record ordering, checksums and unknown-feature behavior
-before a writer exists. Repeat essential recovery material on every cartridge;
+only by later append-only records. The implemented version-1 record rules are
+fixed below; unknown required features fail closed. Repeat essential recovery
+material in every independent group on every cartridge;
 no cartridge's only catalogue may live on a different missing cartridge.
 
 The initial writer keeps each transport group within one cartridge. If an
 artifact cannot fit conservatively, planning refuses it or the operator builds
 smaller logical packages while the source is available. This is not arbitrary
 file fragmentation. Directory-metadata copies count on every volume that needs
-them, as in current media allocation.
+them. Charge each actual repeated recovery kit, group JSON, outer TAR headers,
+512-byte object padding, 10240-byte TAR record rounding, bootstrap and terminal
+files, adapter-specific filemark overhead and explicit reserve. The mounted
+filesystem allocator's once-per-medium kit cost is not a raw-transport budget.
 
 ## Spanning extension
 
@@ -94,11 +97,14 @@ success or silent omission.
 | Unbound | No trusted drive/medium pairing | Read-only discovery and explicit selection |
 | Identified | Stable drive and on-media identity | Read position/configuration and preflight |
 | Ready | Bound approval, exclusive drive, measured staged inputs | Begin one append-only group |
-| Writing | Current group, acknowledged byte range and last verified boundary | Finish group or enter uncertain state |
-| Group committed | Full group readback/hash and completed filemark boundary | Next group, planned media change or terminal record |
+| Writing | Current group, acknowledged bytes and last completed filemark boundary | Finish group or enter uncertain state |
+| Written | All planned group bytes acknowledged | Synchronize a filemark; not yet readback verified |
+| Synchronized | Filemark and buffer-flush acknowledgement | Next group or terminal record during the sequential write pass |
 | Needs medium | Confirmed complete boundary and expected next volume | Manual/library load followed by identity recheck |
 | Uncertain | Short write, early/late EOM, reset, timeout, cancellation or lost position | Read-only diagnosis; no automatic append/rewind/rewrite |
-| Volume closed | Terminal record and required synchronization completed | Separate unload/reload verification event |
+| Volume closed | Terminal record and required synchronization completed | Separate sequential readback pass |
+| Readback verified | Bootstrap, ordered groups, object bytes and terminal digests read back | Optional independent unload/reload verification |
+| Unload/reload verified | A distinct observed medium reload and successful readback | Record the exact drive/media/host evidence |
 
 The write call's byte count, drive buffers, filemark result and readback are
 separate observations. Define how each qualified driver reports early warning
@@ -140,3 +146,56 @@ Retain actual command/sense evidence and restored hashes. Run the independent
 reader on another installation with the catalogue database absent. Only then
 may the implementation claim its named hardware scope; no such pass exists in
 2.1's design deliverable.
+
+
+## Version-1 transport record contract
+
+`source/transport_reader.py` is independently executable as `READ_TAPE.py` on
+Python 3.8 or later. It imports no Archivist code and never executes an on-media
+helper. After extracting a complete group, use its ordinary sealed `RESTORE.py`
+to verify encoded payloads and restore files. Hashes detect inconsistent bytes;
+they do not authenticate the creator of an untrusted tape.
+
+Every tape file is an uncompressed ordinary PAX TAR. Bootstrap contains exactly
+`VOLUME.json`; each group contains `GROUP.json` first, followed by sorted
+`archive/<object>` files; terminal contains exactly `TERMINAL.json`. Only regular
+files are permitted in the outer TAR. Application-owned member names are ASCII
+and fit the USTAR name field; original filenames remain in encoded payloads.
+Local PAX `size` supports large artifacts; other PAX extensions, links, devices,
+sparse representations and unexpected headers are rejected. Two zero end
+blocks and zero-only remainder padding are required; concatenated hidden TARs
+are rejected. Ordinary TAR readers can extract the group without this reader.
+
+Records are canonical ASCII JSON with sorted keys, compact separators, no
+nonfinite/floating numbers and no duplicate keys. A record is at most 16 MiB;
+a group has at most 4096 objects; a volume has fewer than 100000 groups; each
+object is at most 256 TiB. Every record carries `required_features: []`; a
+nonempty or absent feature list is unsupported by the version-1 reader.
+
+| Record | Required binding |
+|---|---|
+| `ArchivistTransportVolume/1` | 32-character hexadecimal set and volume identities; positive volume sequence; ordered unique group IDs |
+| `ArchivistTransportGroup/1` | Ordered unique object paths, exact lengths and SHA-256; `group_id` is SHA-256 of canonical record excluding `group_id` |
+| `ArchivistTransportTerminal/1` | Volume/set/sequence; bootstrap tape-file SHA-256; ordered group IDs, tape-file positions, lengths and full TAR SHA-256; `state: COMPLETE` |
+
+A group must include ARCHIVE.json, SHA256SUMS, RESTORE.py and README.txt, all
+package receipts/manifests/payloads/sidecars and the selected directory metadata.
+The transport reader checks every object's digest and complete outer framing.
+The ordinary archive reader establishes decoded-member and preservation
+semantics separately. No complete terminal means an incomplete volume even
+when earlier fully verified groups remain independently recoverable.
+
+### File-backed device model
+
+A new image directory contains `DEVICE.json` (`ArchivistTapeImage/1`) and `tape/`.
+Tape files are `000000.tar`, `000001.tar`, and so on. A synchronized modeled
+filemark is an exclusive `NNNNNN.mark.json` with format
+`ArchivistTapeFilemark/1`, volume ID, position, length and SHA-256. A TAR without
+its complete filemark is an uncertain tail. Image directories never stand in
+for native devices; no path is guessed to be a drive. The reader uses an
+explicit expected volume ID when supplied and refuses replacement output.
+
+Software readback, native virtual tape, physical cartridge readback and an
+independent unload/reload remain separate evidence levels. An interrupted image
+is inspected read-only; the version-1 model never appends or truncates an
+existing image to recover capacity.

@@ -13,8 +13,7 @@ DELL_REFERENCE = (
 )
 LTO_REFERENCE = "https://www.lto.org/lto-generation-compatibility/"
 IBM_M8_REFERENCE = (
-    "https://www.ibm.com/docs/en/ts4300-tape-library"
-    "?topic=cartridges-lto-type-m-cartridge-m8"
+    "https://www.ibm.com/docs/en/ts4300-tape-library?topic=cartridges-lto-type-m-cartridge-m8"
 )
 LTO10_REFERENCE = "https://www.lto.org/lto-10/"
 FACTS_REVIEWED = "2026-12-02"
@@ -81,7 +80,9 @@ def compatibility(drive_generation, media_type, operation="write", recording_for
     if recording_format == "ltfs" and (
         drive_generation < 5 or media_type in {"lto" + str(i) for i in range(1, 5)}
     ):
-        result.update(status="incompatible", reason="LTFS requires a partition-capable LTO-5 or later stack")
+        result.update(
+            status="incompatible", reason="LTFS requires a partition-capable LTO-5 or later stack"
+        )
         return result
     compatible = media_type in _edges(drive_generation)[operation]
     result.update(
@@ -123,8 +124,13 @@ def profiles():
                 "label": (
                     "LTO-7 Type M (M8; LTO-8 drive only)"
                     if m["id"] == "lto7-m8"
-                    else "LTO-" + str(m["cartridge_generation"])
-                    + (" " + str(m["native_capacity"] // 10**12) + " TB" if m["cartridge_generation"] == 10 else "")
+                    else "LTO-"
+                    + str(m["cartridge_generation"])
+                    + (
+                        " " + str(m["native_capacity"] // 10**12) + " TB"
+                        if m["cartridge_generation"] == 10
+                        else ""
+                    )
                     + " (native)"
                 ),
                 "capacity": m["native_capacity"],
@@ -144,12 +150,27 @@ def profiles():
         ],
         "media_types": media_types,
         "recording_formats": [
-            {"id": "ltfs", "adapter": "mounted-filesystem", "state": "experimental", "physical_tape_qualified": False},
-            {"id": "archivist-raw-v1", "adapter": "sequential-transport", "state": "reader-first-development", "physical_tape_qualified": False},
+            {
+                "id": "ltfs",
+                "adapter": "mounted-filesystem",
+                "state": "experimental",
+                "physical_tape_qualified": False,
+            },
+            {
+                "id": "archivist-raw-v1",
+                "adapter": "sequential-transport",
+                "state": "reader-first-development",
+                "physical_tape_qualified": False,
+            },
         ],
         "drives": [
-            {"family": "lto", "generation": generation, "operations": _edges(generation),
-             "source_url": LTO_REFERENCE, "reviewed": FACTS_REVIEWED}
+            {
+                "family": "lto",
+                "generation": generation,
+                "operations": _edges(generation),
+                "source_url": LTO_REFERENCE,
+                "reviewed": FACTS_REVIEWED,
+            }
             for generation in range(1, 11)
         ],
         "basis": (

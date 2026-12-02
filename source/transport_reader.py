@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Independent reader for ArchivistTransport/1 file-backed tape images.
+
+Python 3.8+, standard library only. Tape files are ordinary PAX TAR files.
+This reader verifies transport bytes, never executes a supplied RESTORE.py,
+never opens a native device and never changes an input volume. Hashes establish
+consistency with supplied records, not authorship or authenticity.
+"""
+
+from __future__ import annotations
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import tarfile
+from pathlib import Path
+
+CHUNK = 1024 * 1024
+MAX_JSON = 16 * 1024 * 1024
+MAX_FILES = 100_000
+MAX_OBJECTS = 4096
+MAX_BYTES = 256 * 1024**4
+ZERO = b"\0" * 512
+FORMAT = "ArchivistTransport/1"
+
+
+class TransportError(Exception):
+    pass
+
+
+def check(ok, message):
+    if not ok:
+        raise TransportError(message)
+
+
+def canonical(value):
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("ascii")
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        check(key not in result, "Duplicate JSON key: " + key)
+        result[key] = value
+    return result
+
+
+def document(data):
+    check(len(data) <= MAX_JSON, "Transport record exceeds the bounded JSON limit")
+    try:
+        value = json.loads(
+            data.decode("ascii"),
+            object_pairs_hook=_unique,
+            parse_constant=lambda value: check(False, "Non-finite JSON number"),
+            parse_float=lambda value: check(
+                False, "Floating point is not permitted in transport records"
+            ),
+            parse_int=lambda value: (
+                int(value) if len(value) <= 20 else check(False, "Oversized JSON integer")
+            ),
+        )
+    except (UnicodeError, ValueError) as exc:
+        raise TransportError("Invalid transport JSON: " + str(exc)) from exc
+    check(isinstance(value, dict), "Transport record must be an object")
+    return value
+
+
+def number(value, maximum=MAX_BYTES):
+    check(type(value) is int and 0 <= value <= maximum, "Invalid bounded integer")
+    return value
+
+
+def identifier(value, length=64):
+    check(
+        isinstance(value, str) and re.fullmatch("[0-9a-f]{" + str(length) + "}", value) is not None,
+        "Invalid transport identity or checksum",
+    )
+    return value
+
+
+def safe_parts(name):
+    # Transport object names are application-owned ASCII paths. Original user
+    # filenames live inside the ordinary encoded payload and its member manifest.
+    check(
+        isinstance(name, str)
+        and len(name) <= 100
+        and re.fullmatch(r"[A-Za-z0-9_./-]+", name) is not None,
+        "Unsafe transport object path",
+    )
+    parts = name.split("/")
+    check(
+        all(part and part not in (".", "..") and not part.endswith(".") for part in parts),
+        "Unsafe transport path component",
+    )
+    reserved = (
+        {"CON", "PRN", "AUX", "NUL"}
+        | {"COM" + str(n) for n in range(1, 10)}
+        | {"LPT" + str(n) for n in range(1, 10)}
+    )
+    check(all(part.split(".")[0].upper() not in reserved for part in parts), "Reserved device name")
+    return parts
+
+
+def no_links(path, missing=False):
+    path = Path(os.path.abspath(str(path)))
+    for component in [*reversed(path.parents), path]:
+        try:
+            value = component.lstat()
+        except FileNotFoundError:
+            check(missing, "Missing path: " + str(component))
+            continue
+        check(
+            not stat.S_ISLNK(value.st_mode)
+            and not (getattr(value, "st_file_attributes", 0) & 0x400),
+            "Symlink or reparse point in transport path: " + str(component),
+        )
+    return path
+
+
+def read_record(path):
+    path = no_links(path)
+    check(
+        path.is_file() and path.stat().st_size <= MAX_JSON, "Missing or oversized transport record"
+    )
+    with path.open("rb") as stream:
+        return document(stream.read(MAX_JSON + 1))
+
+
+def feature_record(value, kind):
+    check(
+        value.get("format") == "ArchivistTransport" + kind + "/1", "Unknown transport record format"
+    )
+    check(value.get("required_features") == [], "Unknown or missing required transport features")
+
+
+class CountingReader:
+    """Bounded reader that handles positive short reads and hashes all framing."""
+
+    def __init__(self, stream, length, progress=None):
+        self.stream, self.length, self.progress = stream, number(length), progress
+        self.done = 0
+        self.sha = hashlib.sha256()
+
+    def read(self, count):
+        check(type(count) is int and 0 <= count <= CHUNK, "Unbounded transport read")
+        count = min(count, self.length - self.done)
+        if not count:
+            return b""
+        block = self.stream.read(count)
+        check(isinstance(block, bytes) and len(block) <= count, "Invalid transport read result")
+        self.done += len(block)
+        self.sha.update(block)
+        if self.progress:
+            self.progress("Read transport", self.done, self.length, "")
+        return block
+
+    def exact(self, count):
+        chunks = []
+        while count:
+            block = self.read(min(CHUNK, count))
+            check(block, "Truncated tape file")
+            chunks.append(block)
+            count -= len(block)
+        return b"".join(chunks)
+
+
+def _pax_size(data):
+    """Only local PAX size is needed; names stay within the USTAR name field."""
+    sizes = []
+    while data:
+        length_text, separator, _ = data.partition(b" ")
+        check(
+            separator and re.fullmatch(b"[1-9][0-9]{0,6}", length_text) is not None,
+            "Invalid bounded PAX record",
+        )
+        length = int(length_text)
+        check(len(length_text) + 3 <= length <= len(data), "Invalid PAX length")
+        entry, data = data[len(length_text) + 1 : length], data[length:]
+        check(entry.endswith(b"\n") and entry.startswith(b"size="), "Unsupported PAX extension")
+        digits = entry[5:-1]
+        check(re.fullmatch(b"[0-9]{1,16}", digits) is not None, "Invalid PAX size")
+        sizes.append(number(int(digits)))
+    check(len(sizes) == 1, "Duplicate or absent PAX size")
+    return sizes[0]
+
+
+def read_tar(stream, length, visit, progress=None):
+    """Read a tightly bounded subset of ordinary PAX TAR, without extractall."""
+    reader = CountingReader(stream, length, progress)
+    check(length >= 1024 and length % 512 == 0, "Invalid tape-file TAR length")
+    pending_size = None
+    count = 0
+    while True:
+        block = reader.exact(512)
+        if block == ZERO:
+            check(pending_size is None and reader.exact(512) == ZERO, "Incomplete TAR end marker")
+            while reader.done < reader.length:
+                check(
+                    not reader.exact(min(CHUNK, reader.length - reader.done)).strip(b"\0"),
+                    "Nonzero data after TAR end marker",
+                )
+            check(not stream.read(1), "Tape-file length differs from filemark")
+            return {"bytes": reader.done, "sha256": reader.sha.hexdigest(), "members": count}
+        try:
+            info = tarfile.TarInfo.frombuf(block, "ascii", "strict")
+        except (tarfile.TarError, UnicodeError, ValueError) as exc:
+            raise TransportError("Invalid transport TAR header: " + str(exc)) from exc
+        if info.type == tarfile.XHDTYPE:
+            check(
+                pending_size is None and 0 < info.size <= 1024, "Oversized or repeated PAX header"
+            )
+            pending_size = _pax_size(reader.exact(info.size))
+            check(not reader.exact((-info.size) % 512).strip(b"\0"), "Nonzero PAX padding")
+            continue
+        check(
+            info.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not info.linkname,
+            "Only ordinary transport files are permitted; links/devices/directories are rejected",
+        )
+        safe_parts(info.name)
+        size = number(info.size if pending_size is None else pending_size)
+        pending_size = None
+        count += 1
+        check(count <= MAX_OBJECTS + 1, "Too many objects in one transport group")
+        start = reader.done
+        visit(info.name, size, reader)
+        check(reader.done - start == size, "Transport visitor did not consume the exact member")
+        check(not reader.exact((-size) % 512).strip(b"\0"), "Nonzero object padding")
+
+
+def group_document(value):
+    feature_record(value, "Group")
+    ident = identifier(value.get("group_id"))
+    unsigned = {key: item for key, item in value.items() if key != "group_id"}
+    check(
+        hashlib.sha256(canonical(unsigned)).hexdigest() == ident,
+        "Group identity differs from its inventory",
+    )
+    objects = value.get("objects")
+    check(
+        isinstance(objects, list) and 1 <= len(objects) <= MAX_OBJECTS, "Invalid group object list"
+    )
+    names = []
+    for item in objects:
+        check(
+            isinstance(item, dict) and set(item) == {"path", "bytes", "sha256"},
+            "Invalid group object",
+        )
+        safe_parts(item["path"])
+        number(item["bytes"])
+        identifier(item["sha256"])
+        names.append(item["path"])
+    check(names == sorted(set(names)), "Group paths must be unique and sorted")
+    check(
+        {"ARCHIVE.json", "SHA256SUMS", "RESTORE.py", "README.txt"} <= set(names),
+        "Group lacks its complete recovery kit",
+    )
+    return value
+
+
+def read_tape_file(path, mark, kind, output=None, progress=None):
+    path = no_links(path)
+    check(
+        path.is_file() and path.stat().st_size == number(mark.get("bytes")),
+        "Tape-file length differs from filemark",
+    )
+    identifier(mark.get("sha256"))
+    control = [None]
+    objects = []
+    observed = []
+    group_dir = [None]
+
+    def visit(name, size, stream):
+        if control[0] is None:
+            check(
+                name == kind.upper() + ".json" and size <= MAX_JSON,
+                "Missing first transport control record",
+            )
+            control[0] = document(stream.exact(size))
+            feature_record(control[0], kind.title())
+            if kind == "group":
+                group_document(control[0])
+                objects.extend(control[0]["objects"])
+                if output is not None:
+                    group_dir[0] = output / (control[0]["group_id"] + ".partial")
+                    group_dir[0].mkdir(mode=0o700)
+            return
+        check(kind == "group" and len(observed) < len(objects), "Unexpected transport member")
+        expected = objects[len(observed)]
+        check(
+            name == "archive/" + expected["path"] and size == expected["bytes"],
+            "Transport object differs from the ordered inventory",
+        )
+        sha = hashlib.sha256()
+        target = None
+        try:
+            if group_dir[0] is not None:
+                target_path = group_dir[0].joinpath(*safe_parts(expected["path"]))
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                no_links(target_path, missing=True)
+                target = target_path.open("xb")
+            remaining = size
+            while remaining:
+                block = stream.exact(min(CHUNK, remaining))
+                sha.update(block)
+                if target is not None:
+                    target.write(block)
+                remaining -= len(block)
+            if target is not None:
+                target.flush()
+                os.fsync(target.fileno())
+        finally:
+            if target is not None:
+                target.close()
+        check(
+            sha.hexdigest() == expected["sha256"],
+            "Transport object checksum mismatch: " + expected["path"],
+        )
+        observed.append(name)
+
+    with path.open("rb") as source:
+        result = read_tar(source, mark["bytes"], visit, progress)
+    check(result["sha256"] == mark["sha256"], "Tape-file checksum differs from filemark")
+    check(
+        control[0] is not None and len(observed) == len(objects), "Incomplete transport inventory"
+    )
+    if group_dir[0] is not None:
+        final = output / control[0]["group_id"]
+        check(not final.exists(), "Refusing to replace a recovered group")
+        group_dir[0].rename(final)
+        result["output"] = str(final)
+    return {**result, "record": control[0]}
+
+
+def inspect_volume(path, expected_volume=None, output=None, progress=None):
+    """Verify complete marked groups; a damaged or missing tail stays incomplete.
+
+    Output, when supplied, must be a new directory. Earlier groups stay usable
+    after an interrupted tail. A bad bootstrap or wrong volume is a hard error.
+    """
+    root = no_links(path)
+    check(root.is_dir(), "Select a file-backed transport image directory, not a device")
+    device = read_record(root / "DEVICE.json")
+    check(device.get("format") == "ArchivistTapeImage/1", "Not an Archivist tape image")
+    volume_id = identifier(device.get("volume_id"), 32)
+    check(expected_volume is None or volume_id == expected_volume, "Wrong loaded volume identity")
+    tape = no_links(root / "tape")
+    names = list(tape.iterdir())
+    check(len(names) <= 2 * MAX_FILES, "Oversized tape-file inventory")
+    check(
+        all(re.fullmatch(r"[0-9]{6}\.(tar|mark\.json)", p.name) for p in names),
+        "Unrecognized tape-file tail",
+    )
+    numbers = sorted({int(p.name[:6]) for p in names})
+    check(numbers and numbers[0] == 0, "Missing bootstrap tape file")
+    extracted = None
+    if output is not None:
+        extracted = no_links(output, missing=True)
+        check(extracted.parent.is_dir(), "Recovery output parent must already exist")
+        check(
+            root != extracted and root not in extracted.parents and extracted not in root.parents,
+            "Recovery output and input image must be separate",
+        )
+        extracted.mkdir(mode=0o700)
+    report = {
+        "format": FORMAT,
+        "volume_id": volume_id,
+        "state": "INCOMPLETE",
+        "groups": [],
+        "issues": [],
+        "physical_tape_qualified": False,
+        "readback": "file-backed-model",
+        "unload_reload_verified": False,
+        "output": str(extracted) if extracted else None,
+    }
+    bootstrap = None
+    terminal = None
+    for expected_number, position in enumerate(numbers):
+        try:
+            check(position == expected_number, "Noncontiguous tape-file positions")
+            marker = read_record(tape / ("%06d.mark.json" % position))
+            check(
+                marker.get("format") == "ArchivistTapeFilemark/1"
+                and marker.get("position") == position
+                and marker.get("volume_id") == volume_id,
+                "Wrong filemark identity",
+            )
+            kind = (
+                "volume"
+                if position == 0
+                else ("group" if bootstrap and position <= len(bootstrap["groups"]) else "terminal")
+            )
+            item = read_tape_file(
+                tape / ("%06d.tar" % position),
+                marker,
+                kind,
+                extracted if kind == "group" else None,
+                progress,
+            )
+            record = item["record"]
+            if kind == "volume":
+                bootstrap = record
+                check(
+                    record.get("volume_id") == volume_id, "Bootstrap and medium identities differ"
+                )
+                identifier(record.get("set_id"), 32)
+                check(
+                    type(record.get("sequence")) is int and 1 <= record["sequence"] <= MAX_FILES,
+                    "Invalid volume sequence",
+                )
+                groups = record.get("groups")
+                check(
+                    isinstance(groups, list)
+                    and 1 <= len(groups) < MAX_FILES
+                    and len(groups) == len(set(groups)),
+                    "Invalid planned group list",
+                )
+                for ident in groups:
+                    identifier(ident)
+                report["bootstrap_sha256"] = item["sha256"]
+                report["set_id"], report["sequence"] = record["set_id"], record["sequence"]
+            elif kind == "group":
+                check(
+                    record["group_id"] == bootstrap["groups"][position - 1],
+                    "Wrong group at tape-file position",
+                )
+                report["groups"].append(
+                    {
+                        "group_id": record["group_id"],
+                        "tape_file": position,
+                        "bytes": item["bytes"],
+                        "sha256": item["sha256"],
+                        **({"output": item["output"]} if "output" in item else {}),
+                    }
+                )
+            else:
+                check(
+                    terminal is None
+                    and record.get("volume_id") == volume_id
+                    and record.get("set_id") == report["set_id"],
+                    "Wrong or repeated terminal record",
+                )
+                check(
+                    record.get("sequence") == report["sequence"],
+                    "Terminal volume sequence mismatch",
+                )
+                check(
+                    record.get("bootstrap_sha256") == report["bootstrap_sha256"],
+                    "Terminal bootstrap digest mismatch",
+                )
+                groups = [
+                    {k: v for k, v in item.items() if k != "output"} for item in report["groups"]
+                ]
+                check(
+                    record.get("groups") == groups
+                    and record.get("state") == "COMPLETE"
+                    and len(groups) == len(bootstrap["groups"]),
+                    "Terminal group inventory mismatch",
+                )
+                terminal = record
+                report["terminal_sha256"] = item["sha256"]
+        except (TransportError, FileNotFoundError) as exc:
+            if position == 0:
+                raise TransportError("Invalid bootstrap: " + str(exc)) from exc
+            report["issues"].append({"tape_file": position, "message": str(exc)})
+            break
+    if terminal is not None and not report["issues"]:
+        report["state"] = "READBACK_VERIFIED"
+    elif not report["issues"]:
+        report["issues"].append(
+            {"message": "No complete terminal inventory; no append is permitted"}
+        )
+    report["missing_group_ids"] = [
+        value
+        for value in bootstrap["groups"]
+        if value not in {item["group_id"] for item in report["groups"]}
+    ]
+    report["append_allowed"] = False
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", help="Explicit file-backed transport image directory")
+    parser.add_argument("--expected-volume")
+    parser.add_argument(
+        "--output", help="NEW output directory for complete independent archive groups"
+    )
+    args = parser.parse_args(argv)
+    try:
+        result = inspect_volume(args.image, args.expected_volume, args.output)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["state"] == "READBACK_VERIFIED" else 2
+    except (TransportError, OSError) as exc:
+        print("Transport recovery failed: " + str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
