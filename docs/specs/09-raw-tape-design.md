@@ -3,8 +3,8 @@
 Status: **2.3 implementation in progress; standalone bounded transport reader
 implemented, native device qualification remains separate**. The on-media
 `ArchivistTransport*/1` records below describe ordinary TAR tape files. A
-file-backed image exercises this format without implying physical drive
-qualification. Mounted LTFS in spec 08 remains a separate implemented path.
+file-backed writer and image model exercise this format without implying
+physical drive qualification. Mounted LTFS in spec 08 remains a separate implemented path.
 
 ## Goals and first implementation boundary
 
@@ -156,8 +156,9 @@ helper. After extracting a complete group, use its ordinary sealed `RESTORE.py`
 to verify encoded payloads and restore files. Hashes detect inconsistent bytes;
 they do not authenticate the creator of an untrusted tape.
 
-Every tape file is an uncompressed ordinary PAX TAR. Bootstrap contains exactly
-`VOLUME.json`; each group contains `GROUP.json` first, followed by sorted
+Every tape file is an uncompressed ordinary PAX TAR. Bootstrap contains
+`VOLUME.json` first, followed by a hash-listed README.txt and READ_TAPE.py; each
+group contains `GROUP.json` first, followed by sorted
 `archive/<object>` files; terminal contains exactly `TERMINAL.json`. Only regular
 files are permitted in the outer TAR. Application-owned member names are ASCII
 and fit the USTAR name field; original filenames remain in encoded payloads.

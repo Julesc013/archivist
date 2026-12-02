@@ -282,6 +282,27 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
             )
             control[0] = document(stream.exact(size))
             feature_record(control[0], kind.title())
+            if kind == "volume":
+                initial = control[0].get("bootstrap_objects", [])
+                check(
+                    isinstance(initial, list) and len(initial) <= 2,
+                    "Invalid bootstrap object inventory",
+                )
+                for item in initial:
+                    check(
+                        isinstance(item, dict)
+                        and set(item) == {"path", "bytes", "sha256"}
+                        and item["path"] in ("README.txt", "READ_TAPE.py"),
+                        "Unknown bootstrap object",
+                    )
+                    number(item["bytes"], MAX_JSON)
+                    identifier(item["sha256"])
+                check(
+                    [item["path"] for item in initial]
+                    == sorted(set(item["path"] for item in initial)),
+                    "Duplicate bootstrap object",
+                )
+                objects.extend(initial)
             if kind == "group":
                 group_document(control[0])
                 objects.extend(control[0]["objects"])
@@ -289,10 +310,14 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
                     group_dir[0] = output / (control[0]["group_id"] + ".partial")
                     group_dir[0].mkdir(mode=0o700)
             return
-        check(kind == "group" and len(observed) < len(objects), "Unexpected transport member")
+        check(
+            kind in ("group", "volume") and len(observed) < len(objects),
+            "Unexpected transport member",
+        )
         expected = objects[len(observed)]
         check(
-            name == "archive/" + expected["path"] and size == expected["bytes"],
+            name == ("archive/" if kind == "group" else "") + expected["path"]
+            and size == expected["bytes"],
             "Transport object differs from the ordered inventory",
         )
         sha = hashlib.sha256()

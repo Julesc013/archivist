@@ -1,0 +1,261 @@
+"""End-to-end complete-group transport with deterministic device faults."""
+
+import contextlib
+import io
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from test_core import Fixture, ROOT
+from archivist import cli, recovery, tape_transport, transport_reader
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem
+
+
+class TapeTransportTests(Fixture):
+    def prepare(self):
+        self.file("project-A/data.txt", b"first project " * 2000)
+        self.file("project-B/data.txt", b"second project " * 2000)
+        plan = self.plan(minimum=0, target=30000, maximum=60000)
+        built = self.build(plan)
+        media = [
+            {
+                "id": "cartridge-A",
+                "path": str(self.base / "tape-A"),
+                "capacity": 10_000_000,
+                "reserve": 1000,
+            }
+        ]
+        return built, media
+
+    def test_verified_staging_spans_complete_groups_with_exact_per_group_overhead(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            initial = tape_transport.preflight(store, [built["path"]], media)
+            groups = initial["volumes"][0]["groups"]
+            self.assertGreaterEqual(len(groups), 2)
+            maximum_group = max(g["bytes"] for g in groups)
+            for group in groups:
+                self.assertGreater(group["recovery_kit_bytes"], 0)
+                self.assertGreater(group["bytes"], group["object_bytes"])
+            small_media = [
+                {
+                    "id": "cartridge-" + str(i),
+                    "path": str(self.base / ("tape-" + str(i))),
+                    "capacity": maximum_group
+                    + initial["volumes"][0]["bootstrap_bytes"]
+                    + initial["volumes"][0]["terminal_bytes"],
+                    "reserve": 0,
+                }
+                for i in range(len(groups))
+            ]
+            review = tape_transport.preflight(store, [built["path"]], small_media)
+            self.assertEqual(sum(bool(v["groups"]) for v in review["volumes"]), len(groups))
+            result = tape_transport.write(store, [built["path"]], small_media, review["approval"])
+        self.assertEqual(result["state"], "TRANSPORT_READBACK_VERIFIED")
+        self.assertEqual(len(result["volumes"]), len(groups))
+        self.assertTrue(Path(built["path"]).exists())
+        for volume, expected in zip(result["volumes"], review["volumes"]):
+            used = sum(p.stat().st_size for p in (Path(volume["path"]) / "tape").glob("*.tar"))
+            self.assertEqual(used, expected["required_bytes"])
+            self.assertLessEqual(used, expected["capacity"])
+            output = self.base / ("restore-" + expected["id"])
+            readback = transport_reader.inspect_volume(volume["path"], output=output)
+            for group in readback["groups"]:
+                checked = recovery.run(group["output"])
+                self.assertEqual(checked["state"], "CONTENTS_VERIFIED")
+
+    def test_standalone_image_recovery_with_original_sources_and_workspace_absent(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            tape_transport.write(store, [built["path"]], media, review["approval"])
+        shutil.rmtree(self.source)
+        shutil.rmtree(self.workspace)
+        shutil.rmtree(Path(built["path"]))
+        image = Path(media[0]["path"])
+        output = self.base / "independent"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(image / "READ_TAPE.py"),
+                str(image),
+                "--output",
+                str(output),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        report = json.loads(result.stdout)
+        for group in report["groups"]:
+            path = Path(group["output"])
+            checked = subprocess.run(
+                [sys.executable, "-I", str(path / "RESTORE.py"), str(path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            self.assertEqual(checked.returncode, 0, checked.stderr.decode())
+
+    def test_end_of_medium_mid_group_retains_prior_groups_and_refuses_retry(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            first = review["volumes"][0]["groups"][0]["bytes"]
+            with self.assertRaises(Problem) as caught:
+                tape_transport.write(
+                    store,
+                    [built["path"]],
+                    media,
+                    review["approval"],
+                    _faults={
+                        "fail_after_bytes": review["volumes"][0]["bootstrap_bytes"] + first + 512
+                    },
+                )
+            self.assertEqual(caught.exception.code, "TAPE_UNCERTAIN")
+            readback = transport_reader.inspect_volume(media[0]["path"])
+            self.assertEqual(readback["state"], "INCOMPLETE")
+            self.assertEqual(len(readback["groups"]), 1)
+            with self.assertRaises(Problem) as refused:
+                tape_transport.preflight(store, [built["path"]], media)
+            self.assertEqual(refused.exception.code, "TAPE_EXISTING")
+        self.assertTrue(Path(built["path"]).exists())
+
+    def test_filemark_failure_never_marks_group_complete(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            with self.assertRaisesRegex(OSError, "filemark"):
+                tape_transport.write(
+                    store, [built["path"]], media, review["approval"], _faults={"filemark_at": 1}
+                )
+        readback = transport_reader.inspect_volume(media[0]["path"])
+        self.assertEqual(readback["state"], "INCOMPLETE")
+        self.assertEqual(readback["groups"], [])
+
+    def test_changed_approval_and_source_overlap_refuse_before_creating_image(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            tape_transport.preflight(store, [built["path"]], media)
+            with self.assertRaises(Problem) as caught:
+                tape_transport.write(store, [built["path"]], media, "0" * 64)
+            self.assertEqual(caught.exception.code, "APPROVAL")
+            self.assertFalse(Path(media[0]["path"]).exists())
+            media[0]["path"] = str(self.source / "unsafe")
+            with self.assertRaises(Problem) as caught:
+                tape_transport.preflight(store, [built["path"]], media)
+            self.assertEqual(caught.exception.code, "DEST_SOURCE")
+            self.assertFalse((self.source / "unsafe").exists())
+
+    def test_cancellation_before_start_writes_nothing(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            progress = Progress()
+            progress.cancelled.set()
+            with self.assertRaises(Problem) as caught:
+                tape_transport.write(store, [built["path"]], media, review["approval"], progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertFalse(Path(media[0]["path"]).exists())
+
+    def test_cli_and_application_share_preflight_write_inspect_and_recovery(self):
+        built, media = self.prepare()
+        media_file = self.base / "media.json"
+        media_file.write_text(json.dumps(media), encoding="utf-8")
+        arguments = ["--workspace", str(self.workspace), "--quiet", "--json"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            review = cli.execute(
+                arguments
+                + ["transport-plan", "--bundle", built["path"], "--media", str(media_file)]
+            )
+            result = cli.execute(
+                arguments
+                + [
+                    "transport-write",
+                    "--bundle",
+                    built["path"],
+                    "--media",
+                    str(media_file),
+                    "--yes",
+                ]
+            )
+            inspected = cli.execute(arguments + ["transport-inspect", media[0]["path"]])
+            restored = cli.execute(
+                arguments
+                + [
+                    "transport-read",
+                    media[0]["path"],
+                    "--output",
+                    str(self.base / "cli-read"),
+                    "--yes",
+                ]
+            )
+        self.assertEqual(review["operation"], "transport_write")
+        self.assertEqual(result["state"], "TRANSPORT_READBACK_VERIFIED")
+        self.assertEqual(inspected["state"], "READBACK_VERIFIED")
+        self.assertEqual(restored["state"], "ARCHIVE_GROUPS_VERIFIED")
+        history = self.app.call("history")
+        self.assertTrue(any(item["kind"] == "transport_write" for item in history))
+
+    def test_real_process_death_leaves_prior_synchronized_group_readable(self):
+        built, media = self.prepare()
+        script = """
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+from archivist import tape_transport
+from archivist.store import Store
+original = tape_transport.FileTape.filemark
+def exit_after_group(self, length, sha):
+    result = original(self, length, sha)
+    if self.position == 2:
+        os._exit(81)
+    return result
+tape_transport.FileTape.filemark = exit_after_group
+with Store(sys.argv[2]) as store:
+    bundles, media = json.loads(sys.argv[3]), json.loads(sys.argv[4])
+    review = tape_transport.preflight(store, bundles, media)
+    tape_transport.write(store, bundles, media, review['approval'])
+"""
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(ROOT),
+                str(self.workspace),
+                json.dumps([built["path"]]),
+                json.dumps(media),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        self.assertEqual(child.returncode, 81, child.stderr.decode())
+        report = transport_reader.inspect_volume(media[0]["path"])
+        self.assertEqual(report["state"], "INCOMPLETE")
+        self.assertEqual(len(report["groups"]), 1)
+        self.assertFalse(report["append_allowed"])
+
+    def test_cancel_during_write_retains_completed_boundary_without_a_terminal(self):
+        built, media = self.prepare()
+        progress = Progress()
+
+        def cancel_at_write(state):
+            if state["phase"] == "Write tape file" and state["done"]:
+                progress.cancelled.set()
+
+        progress.callback = cancel_at_write
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            with self.assertRaises(Problem) as caught:
+                tape_transport.write(store, [built["path"]], media, review["approval"], progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertTrue((Path(media[0]["path"]) / "tape/000000.tar").exists())
+        report = transport_reader.inspect_volume(media[0]["path"])
+        self.assertEqual(report["state"], "INCOMPLETE")
+        self.assertFalse(report["append_allowed"])

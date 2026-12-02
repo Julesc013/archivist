@@ -159,7 +159,7 @@ def profiles():
             {
                 "id": "archivist-raw-v1",
                 "adapter": "sequential-transport",
-                "state": "reader-first-development",
+                "state": "file-backed-transport",
                 "physical_tape_qualified": False,
             },
         ],

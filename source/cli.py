@@ -308,6 +308,41 @@ def parser():
         "migrate-v13", help="Read-only migration of old scans and supported plan membership"
     )
     s.add_argument("input")
+    for command in ("transport-plan", "transport-write"):
+        s = sub.add_parser(
+            command,
+            help="Plan/write complete archive groups to explicit file-backed sequential volumes",
+        )
+        s.add_argument("--bundle", dest="bundles", action="append", required=True)
+        s.add_argument(
+            "--media",
+            required=True,
+            help="JSON list of id, path, native byte capacity and reserve for each NEW image",
+        )
+        if command == "transport-write":
+            s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "transport-inspect",
+        help="Read-only independent transport image verification and tail reconciliation",
+    )
+    s.add_argument("image")
+    s.add_argument("--expected-volume")
+    s = sub.add_parser(
+        "transport-read",
+        help="Extract and verify complete independent archive groups into a NEW directory",
+    )
+    s.add_argument("image")
+    s.add_argument("--output", required=True)
+    s.add_argument("--expected-volume")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "media-compatibility",
+        help="Published operation-specific matrix; not attached-device qualification",
+    )
+    s.add_argument("--drive-generation", type=int, required=True)
+    s.add_argument("--media-type", required=True)
+    s.add_argument("--operation", default="write")
+    s.add_argument("--recording-format", default="ltfs")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
     s = sub.add_parser(
         "inspect-storage",
@@ -617,7 +652,14 @@ def execute(argv):
             args.pop("output")
             args.pop("format")
             command = "plan_review"
+    if command in ("transport-plan", "transport-write"):
+        args["media"] = json_read(Path(args["media"]))
     command = {
+        "transport-plan": "preflight_transport_write",
+        "transport-write": "transport_write",
+        "transport-inspect": "transport_inspect",
+        "transport-read": "transport_read",
+        "media-compatibility": "media_compatibility",
         "build-resume": "build_resume",
         "build-rebind": "rebind_build",
         "dest": "destination",
@@ -641,6 +683,8 @@ def execute(argv):
             "build",
             "rebind_build",
             "copy",
+            "transport_write",
+            "transport_read",
             "restore",
             "replica_verify",
             "snapshot_create",

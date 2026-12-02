@@ -22,6 +22,8 @@ from . import (
     inventory,
     ltfs_publication,
     media_profiles,
+    tape_transport,
+    transport_reader,
     planning,
     preservation,
     recovery,
@@ -91,6 +93,10 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "settings_check",
         "storage_inspect",
         "media_profiles",
+        "media_compatibility",
+        "preflight_transport_write",
+        "transport_inspect",
+        "preflight_transport_read",
         "build_resume",
         "preflight_rebind_build",
     )
@@ -107,6 +113,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "build",
         "rebind_build",
         "copy",
+        "transport_write",
+        "transport_read",
         "verify",
         "replica_verify",
         "export_review",
@@ -126,7 +134,16 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
     )
 )
 HEAVY_READ_ACTIONS = frozenset(
-    ("plan_review", "estimates", "duplicates", "recovery_find", "allocate")
+    (
+        "plan_review",
+        "estimates",
+        "duplicates",
+        "recovery_find",
+        "allocate",
+        "preflight_transport_write",
+        "transport_inspect",
+        "preflight_transport_read",
+    )
 )
 
 
@@ -406,6 +423,16 @@ class Application:
             return storage_capabilities.inspect_path(a["path"], role=a.get("role", "source"))
         if action == "media_profiles":
             return media_profiles.profiles()
+        if action == "media_compatibility":
+            return media_profiles.compatibility(**a)
+        if action == "preflight_transport_write":
+            return tape_transport.preflight(s, progress=p, **a)
+        if action == "transport_inspect":
+            return transport_reader.inspect_volume(
+                a["image"], a.get("expected_volume"), progress=p.recovery_callback()
+            )
+        if action == "preflight_transport_read":
+            return tape_transport.preflight_read(s, progress=p, **a)
         if action == "build_resume":
             return workflow_review.build_resume(s, a["build_id"], p)
         if action == "preflight_rebind_build":
@@ -865,6 +892,10 @@ class Application:
             return result
         if action == "copy":
             return destinations.copy(s, progress=p, **a)
+        if action == "transport_write":
+            return tape_transport.write(s, progress=p, **a)
+        if action == "transport_read":
+            return tape_transport.read(s, progress=p, **a)
         if action == "verify":
             return recovery.run(
                 a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
