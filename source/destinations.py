@@ -11,7 +11,14 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
-from . import archive_html, capacity, ltfs_publication, recovery
+from . import (
+    archive_html,
+    capacity,
+    ltfs_publication,
+    recovery,
+    storage_capabilities,
+    storage_probe,
+)
 from .artifacts import recovery_progress
 from .util import (
     CHUNK,
@@ -481,11 +488,27 @@ def partial_copy_credit(
     return {"package_bytes": package_bytes, "metadata_bytes": metadata_bytes}
 
 
-def copy_recipe(store, bundle, destination, packages, progress):
+def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id=None):
     root, index, refs = recovery.inspect(bundle, packages, recovery_progress(progress))
+    require(
+        expected_plan_id is None
+        or (isinstance(expected_plan_id, str) and expected_plan_id == index.get("plan_id")),
+        "COPY_PLAN_CHANGED",
+        "Selected archive set does not belong to the reviewed allocation plan",
+        expected_plan_id=expected_plan_id,
+        archive_plan_id=index.get("plan_id"),
+    )
     kit = recovery.validate_kit(root, index, progress=recovery_progress(progress))
     kit_footprint = capacity.recovery_kit_footprint(root)
     dest, path = check_destination(store, destination)
+    storage = storage_capabilities.inspect_path(path, "destination")
+    require(storage["read_only"] is not True, "DEST_READ_ONLY", "Destination volume is read-only")
+    require(
+        dest["kind"] == "ltfs" or "ltfs" not in str(storage["filesystem"]["driver"]).lower(),
+        "DEST_LTFS_KIND",
+        "Register mounted LTFS with its explicit experimental destination kind",
+    )
+    dest["max_file"] = storage_capabilities.effective_file_limit(dest["max_file"], storage)
     destination_boundaries(store, path)
     require(disjoint(root, path), "COPY_OVERLAP", "Archive set and destination must be separate")
     files = {}
@@ -595,10 +618,13 @@ def copy_recipe(store, bundle, destination, packages, progress):
         )
     review = {
         "operation": "copy",
+        "plan_id": index.get("plan_id"),
         "destination_id": destination,
         "destination_path": str(path),
         "destination_kind": dest["kind"],
         "identity": json.loads(dest["identity"]),
+        "storage_inspection": storage,
+        "effective_max_file_bytes": dest["max_file"],
         "archive_set": str(root),
         "build_id": index["build_id"],
         "packages": [r["package_id"] for r in refs],
@@ -620,8 +646,8 @@ def copy_recipe(store, bundle, destination, packages, progress):
     return review, root, index, refs, files, final, partial, kit
 
 
-def preflight_copy(store, bundle, destination, progress, packages=None):
-    return copy_recipe(store, bundle, destination, packages, progress)[0]
+def preflight_copy(store, bundle, destination, progress, packages=None, expected_plan_id=None):
+    return copy_recipe(store, bundle, destination, packages, progress, expected_plan_id)[0]
 
 
 def copy_file(source, target, expected, progress):
@@ -795,9 +821,9 @@ def check_copy_metadata(partial, dest, review, replacements=None, context=None):
     )
 
 
-def copy(store, bundle, destination, progress, approval, packages=None):
+def copy(store, bundle, destination, progress, approval, packages=None, expected_plan_id=None):
     review, root, index, refs, files, final, partial, kit = copy_recipe(
-        store, bundle, destination, packages, progress
+        store, bundle, destination, packages, progress, expected_plan_id
     )
     require(
         review["approval"] == approval,
@@ -806,6 +832,7 @@ def copy(store, bundle, destination, progress, approval, packages=None):
         required=review["approval"],
     )
     dest, path = check_destination(store, destination)
+    dest["max_file"] = review["effective_max_file_bytes"]
     with locked(path / ".ap20-write.lock"):
         check_destination(store, destination)
         if dest["kind"] == "ltfs":
@@ -832,6 +859,9 @@ def copy(store, bundle, destination, progress, approval, packages=None):
                 "catalogue_reconciled": reconciled,
                 "verification": result,
             }
+        storage_check = storage_probe.probe(path, "destination", progress)
+        progress.event("INFO", "DESTINATION_CAPABILITIES_CHECKED", **storage_check)
+        check_destination(store, destination)
         partial.mkdir(parents=True, exist_ok=True)
         marker = partial / "COPY.json"
         if marker.exists():
@@ -943,6 +973,7 @@ def copy(store, bundle, destination, progress, approval, packages=None):
             "replica_id": receipt["id"],
             "reused": False,
             "verification": result,
+            "storage_check": storage_check,
         }
 
 

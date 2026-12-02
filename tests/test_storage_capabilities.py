@@ -1,0 +1,205 @@
+"""Storage observations do not turn a filesystem name into a safety guarantee."""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_core import Fixture
+from archivist import recovery, storage_capabilities as storage
+from archivist.util import Problem
+
+
+class StorageCapabilityTests(Fixture):
+    def test_inspection_of_planned_output_is_read_only_and_bound_to_ancestor(self):
+        requested = self.base / "planned" / "archive"
+        before = sorted(str(path) for path in self.base.iterdir())
+        result = storage.inspect_path(requested, "staging")
+        self.assertEqual(result["existing_ancestor"], str(self.base.resolve()))
+        self.assertFalse(result["requested_exists"])
+        self.assertEqual(result["observation_scope"], "nearest_existing_ancestor")
+        self.assertIn("ANCESTOR_ONLY", [warning["code"] for warning in result["warnings"]])
+        self.assertEqual(result["atomic_no_replace"], "not_probed")
+        self.assertGreater(result["total_bytes"], 0)
+        self.assertEqual(before, sorted(str(path) for path in self.base.iterdir()))
+        self.assertNotIn("free_bytes", result["binding"])
+        self.assertNotIn("observed_at", result["binding"])
+        json.dumps(result)
+
+    def test_existing_file_and_invalid_role_are_not_directory_capabilities(self):
+        path = self.base / "regular"
+        path.write_bytes(b"content")
+        with self.assertRaises(Problem) as error:
+            storage.inspect_path(path)
+        self.assertEqual(error.exception.code, "STORAGE_DIR")
+        with self.assertRaises(Problem) as error:
+            storage.inspect_path(self.base, "erase")
+        self.assertEqual(error.exception.code, "STORAGE_ROLE")
+        with self.assertRaises(Problem):
+            storage.inspect_path("")
+
+    def test_link_path_is_not_followed_for_inspection(self):
+        link = self.base / "link"
+        try:
+            link.symlink_to(self.base, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest("Fixture host cannot create directory links: " + str(exc))
+        with self.assertRaises(Problem) as error:
+            storage.inspect_path(link)
+        self.assertEqual(error.exception.code, "LINK_PATH")
+
+    def test_linux_mountinfo_longest_component_and_escape_decoding(self):
+        table = self.base / "mountinfo"
+        table.write_text(
+            "10 1 8:1 / / rw,relatime - ext4 /dev/root rw\n"
+            "11 10 8:2 / /media/disk\\040one ro,nosuid - vfat /dev/sdb1 rw\n"
+            "12 10 8:3 / /media/disk\\040one-other rw - exfat /dev/sdc1 rw\n"
+            "13 11 8:4 /folder\\134name /media/disk\\040one/nested rw - ntfs3 /dev/sdd1 rw\n",
+            encoding="utf-8",
+        )
+        result = recovery._linux_filesystem("/media/disk one/files", "8:2", table)
+        self.assertEqual(result["driver"], "vfat")
+        self.assertEqual(result["mount_path"], "/media/disk one")
+        self.assertTrue(result["read_only"])
+        nested = recovery._linux_filesystem("/media/disk one/nested/files", "8:4", table)
+        self.assertEqual(nested["driver"], "ntfs3")
+        self.assertEqual(nested["mount_root"], "/folder\\name")
+        with self.assertRaisesRegex(ValueError, "identities disagree"):
+            recovery._linux_filesystem("/media/disk one/nested/files", "8:2", table)
+
+    def test_mountinfo_incomplete_or_oversized_data_cannot_be_a_support_claim(self):
+        table = self.base / "mountinfo"
+        table.write_text("incomplete mount row\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            recovery._linux_filesystem("/", mountinfo=table)
+        table.write_text("x" * 65537, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "bounded inspection"):
+            recovery._linux_filesystem("/", mountinfo=table)
+
+    def _native_facts(self, driver, readonly=False):
+        return {
+            "driver": driver,
+            "basis": "fixture-native-volume-query",
+            "mount_path": str(self.base),
+            "source": "fixture-volume",
+            "volume_id": "fixture-volume-identity",
+            "read_only": readonly,
+        }
+
+    def _facts_for_driver(self, driver, readonly=False):
+        with mock.patch.object(recovery.sys, "platform", "win32"), mock.patch.object(
+            recovery, "_windows_filesystem", return_value=self._native_facts(driver, readonly)
+        ):
+            return recovery.filesystem_facts(self.base)
+
+    def test_fat_family_has_exact_byte_limit_but_unknown_caps_are_not_invented(self):
+        for driver in ("FAT", "FAT32", "vfat", "msdos", "msdosfs"):
+            with self.subTest(driver=driver):
+                facts = self._facts_for_driver(driver)
+                self.assertEqual(facts["max_file_bytes"], 2**32 - 1)
+                self.assertFalse(facts["case_sensitive"])
+        for driver in ("exFAT", "NTFS", "ntfs3", "ext4", "btrfs", "xfs", "apfs"):
+            with self.subTest(driver=driver):
+                self.assertIsNone(self._facts_for_driver(driver)["max_file_bytes"])
+        self.assertEqual(self._facts_for_driver("ntfs3")["name"], "ntfs")
+        self.assertEqual(self._facts_for_driver("ntfs3")["driver"], "ntfs3")
+
+    def test_generic_fuseblk_is_not_inferred_to_be_ntfs(self):
+        facts = self._facts_for_driver("fuseblk")
+        self.assertEqual(facts["name"], "unknown")
+        self.assertEqual(facts["driver"], "fuseblk")
+        self.assertIsNone(facts["max_file_bytes"])
+        self.assertTrue(facts["issues"])
+
+    def test_missing_native_metadata_is_an_explicit_unknown(self):
+        with mock.patch.object(recovery.sys, "platform", "unsupported-fixture"):
+            facts = recovery.filesystem_facts(self.base)
+        self.assertEqual(facts["name"], "unknown")
+        self.assertEqual(facts["basis"], "unavailable")
+        self.assertIsNone(facts["max_file_bytes"])
+        self.assertTrue(facts["issues"])
+
+    def test_known_limits_cannot_be_overridden_by_larger_user_limits(self):
+        observed = {"max_file_bytes": 2**32 - 1}
+        self.assertEqual(storage.effective_file_limit(None, observed), 2**32 - 1)
+        self.assertEqual(storage.effective_file_limit(10**12, observed), 2**32 - 1)
+        self.assertEqual(storage.effective_file_limit(1024, observed), 1024)
+        self.assertEqual(storage.effective_file_limit(0, observed), 0)
+        self.assertIsNone(storage.effective_file_limit(None, {"max_file_bytes": None}))
+        with self.assertRaises(Problem):
+            storage.effective_file_limit(True, observed)
+
+    def test_exfat_and_read_only_volume_are_explained_without_blanket_support(self):
+        facts = self._facts_for_driver("exfat", readonly=True)
+        with mock.patch.object(recovery, "filesystem_facts", return_value=facts):
+            result = storage.inspect_path(self.base, "staging")
+        self.assertTrue(result["read_only"])
+        self.assertIsNone(result["max_file_bytes"])
+        codes = {item["code"] for item in result["warnings"]}
+        self.assertIn("READ_ONLY", codes)
+        self.assertIn("LIMITED_FILESYSTEM_METADATA", codes)
+        self.assertNotIn("FILE_SIZE_LIMIT", codes)
+
+    def test_changed_directory_during_inspection_is_refused(self):
+        real_identity = storage.root_identity(self.base)
+        changed = {**real_identity, "inode": "other"}
+        with mock.patch.object(storage, "root_identity", side_effect=[real_identity, changed]):
+            with self.assertRaises(Problem) as error:
+                storage.inspect_path(self.base)
+        self.assertEqual(error.exception.code, "STORAGE_CHANGED")
+
+    def test_current_native_host_query_has_a_named_basis(self):
+        result = storage.inspect_path(self.base)
+        if sys.platform not in ("win32", "darwin") and not sys.platform.startswith("linux"):
+            self.skipTest("No native inspection adapter on this host")
+        self.assertNotEqual(result["filesystem"]["basis"], "unavailable", result)
+        self.assertTrue(result["filesystem"]["driver"], result)
+        self.assertIsInstance(result["read_only"], bool)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin header ABI oracle requires macOS")
+    def test_darwin_native_statfs_layout_matches_compiler_headers(self):
+        compiler = shutil.which("cc")
+        if not compiler:
+            self.skipTest("Native Darwin header oracle requires an installed C compiler")
+        code = (
+            "#include <sys/mount.h>\n#include <stddef.h>\n#include <stdio.h>\n"
+            'int main(void) { printf("%zu %zu %zu %zu %zu %zu\\n", '
+            "sizeof(struct statfs), offsetof(struct statfs, f_fsid), "
+            "offsetof(struct statfs, f_flags), offsetof(struct statfs, f_fstypename), "
+            "offsetof(struct statfs, f_mntonname), offsetof(struct statfs, f_mntfromname)); "
+            "return 0; }\n"
+        )
+        with tempfile.TemporaryDirectory(dir=self.base) as temporary:
+            root = Path(temporary)
+            source, binary = root / "statfs.c", root / "statfs"
+            source.write_text(code, encoding="ascii")
+            subprocess.run(
+                [compiler, str(source), "-o", str(binary)],
+                check=True,
+                timeout=30,
+                capture_output=True,
+            )
+            result = subprocess.run(
+                [str(binary)], check=True, timeout=10, capture_output=True, text=True
+            )
+        structure = recovery._darwin_statfs_type()
+        expected = [
+            ctypes.sizeof(structure),
+            structure.fsid.offset,
+            structure.flags.offset,
+            structure.driver.offset,
+            structure.mount_path.offset,
+            structure.source.offset,
+        ]
+        self.assertEqual([int(value) for value in result.stdout.split()], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

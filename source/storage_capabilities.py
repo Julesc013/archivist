@@ -1,0 +1,149 @@
+"""Bounded read-only storage reports; detection is separate from write qualification."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+from . import recovery
+from .util import Problem, no_links, now, require, root_identity
+
+
+ROLES = frozenset(("source", "staging", "destination", "restore", "workspace"))
+NETWORK_DRIVERS = frozenset(("nfs", "nfs4", "cifs", "smbfs", "smb3", "fuse.sshfs"))
+
+
+def effective_file_limit(configured, report):
+    """A user limit may tighten a known native constraint, never relax it."""
+    require(
+        configured is None or (type(configured) is int and 0 <= configured < 2**63),
+        "CAPACITY",
+        "File-size limits must be nonnegative integer bytes",
+    )
+    native = report.get("max_file_bytes")
+    require(
+        native is None or (type(native) is int and 0 <= native < 2**63),
+        "STORAGE_REPORT",
+        "Invalid observed file-size constraint",
+    )
+    limits = [value for value in (configured, native) if value is not None]
+    return min(limits) if limits else None
+
+
+def inspect_path(path, role="source"):
+    """Inspect one named directory without creating files or discovering devices.
+
+    For a planned output the nearest existing ancestor is the observation target.
+    Such a result does not establish that an absent/removable source is online.
+    """
+    require(role in ROLES, "STORAGE_ROLE", "Unknown storage role", role=role)
+    require(
+        isinstance(path, (str, os.PathLike)) and bool(str(path)) and "\0" not in str(path),
+        "STORAGE_PATH",
+        "Storage inspection needs a nonempty directory path",
+    )
+    requested = no_links(Path(path), missing_ok=True)
+    ancestor = requested
+    try:
+        while not ancestor.exists():
+            require(ancestor != ancestor.parent, "STORAGE_PATH", "No existing path ancestor")
+            ancestor = ancestor.parent
+        require(ancestor.is_dir(), "STORAGE_DIR", "Storage inspection requires a directory")
+        identity = root_identity(ancestor)
+        facts = recovery.filesystem_facts(ancestor)
+        usage = shutil.disk_usage(ancestor)
+        require(
+            root_identity(ancestor) == identity,
+            "STORAGE_CHANGED",
+            "Directory identity changed during storage inspection; inspect again",
+        )
+    except OSError as exc:
+        raise Problem(
+            "STORAGE_IO", "Cannot inspect storage", path=str(ancestor), reason=str(exc)
+        ) from exc
+    filesystem = {
+        key: facts.get(key)
+        for key in (
+            "name",
+            "driver",
+            "basis",
+            "mount_path",
+            "mount_root",
+            "mount_id",
+            "source",
+            "volume_id",
+        )
+    }
+    warnings = []
+
+    def warning(code, message):
+        warnings.append({"code": code, "message": message})
+
+    exists = requested == ancestor
+    if not exists:
+        warning(
+            "ANCESTOR_ONLY",
+            "The requested directory does not exist. These facts describe its nearest existing ancestor, not a disconnected disk.",
+        )
+    for issue in facts["issues"]:
+        warning("INSPECTION_INCOMPLETE", issue)
+    if facts["name"] == "unknown":
+        warning(
+            "FILESYSTEM_UNKNOWN", "Filesystem format is unknown; no format support is inferred."
+        )
+    if facts["read_only"] is True and role != "source":
+        warning("READ_ONLY", "This mounted volume is read-only and cannot serve this output role.")
+    if facts["max_file_bytes"] is not None:
+        warning(
+            "FILE_SIZE_LIMIT",
+            "FAT-family files are limited to at most 4,294,967,295 bytes. Large packages require another staging/destination filesystem or smaller packages; individual files are never silently split.",
+        )
+    if facts["name"] in ("fat", "fat12", "fat16", "fat32", "exfat"):
+        warning(
+            "LIMITED_FILESYSTEM_METADATA",
+            "This format does not provide the baseline POSIX ownership/link/xattr semantics. Ordinary file bytes remain separate from filesystem metadata preservation; successful flushes do not prove power-loss recovery.",
+        )
+    if facts.get("network") or str(facts["driver"]).lower() in NETWORK_DRIVERS:
+        warning(
+            "NETWORK_FILESYSTEM",
+            "Network storage needs separate locking, identity, reconnect and durability qualification; the filesystem name alone does not establish them.",
+        )
+    if "ltfs" in str(facts["driver"]).lower():
+        warning(
+            "LTFS_PROTOCOL",
+            "Mounted LTFS requires the explicit experimental LTFS destination and commit protocol. It is not a staging or evidence-database disk.",
+        )
+    if role == "source":
+        warning(
+            "LOGICAL_FILES_ONLY",
+            "A mounted readable source exposes logical file bytes. ACLs, ADS, EFS, link topology and sparse allocation are not preserved by the baseline profile.",
+        )
+    report = {
+        "requested_path": str(requested),
+        "existing_ancestor": str(ancestor),
+        "requested_exists": exists,
+        "observation_scope": "existing_directory" if exists else "nearest_existing_ancestor",
+        "observed_at": now(),
+        "role": role,
+        "identity": identity,
+        "filesystem": filesystem,
+        "read_only": facts["read_only"],
+        "free_bytes": usage.free,
+        "total_bytes": usage.total,
+        "max_file_bytes": facts["max_file_bytes"],
+        "name_max": facts["name_max"],
+        "case_sensitive": facts["case_sensitive"],
+        "xattrs": "runtime_api_only"
+        if all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr"))
+        else "unavailable",
+        "atomic_no_replace": "not_probed",
+        "warnings": warnings,
+        "support_boundary": "Read-only OS observations, not a filesystem certification or drive/media identification. Write capability, available capacity and identity must be checked at execution; no physical durability guarantee is inferred.",
+    }
+    report["binding"] = {
+        "existing_ancestor": report["existing_ancestor"],
+        "identity": identity,
+        "filesystem": filesystem,
+    }
+    return report

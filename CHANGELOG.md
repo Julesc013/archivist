@@ -4,6 +4,78 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.2.0] — 2026-12-02
+
+Focus: multiple heterogeneous source disks, one retained staging disk and an
+explicit disk-to-mounted-LTFS handoff. New operations make this a minor release;
+it includes correctness fixes to the 2.1 execution paths. This entry describes
+implemented behavior. Exact successful native gates and artifact identities are
+in the published release receipt, not inferred from this changelog.
+
+### Added
+
+- Read-only `inspect-storage` / shared `storage_inspect`, usable without creating
+  a workspace. Reports actual containing mount/volume, filesystem driver,
+  read-only state, capacity, known individual-file limits, unknowns and the
+  distinction between an existing directory and a missing path's ancestor.
+  Linux mountinfo, Windows volume APIs and the guarded macOS statfs ABI share
+  primitives with standalone recovery; a filesystem name is not a hardware claim.
+- Known FAT-family file limits automatically constrain build/copy/restore.
+  A manually configured maximum can tighten a native limit, never relax it.
+  Compressed output estimates do not assume savings to authorize oversized files.
+- A small owned write-capability exercise before expensive disk output, including
+  exclusive creation/refusal, actual readback, file/directory flush where
+  available, and no-replace directory publication/refusal. The standalone reader
+  uses the same implementation. Read-only reviews remain read-only; mounted
+  LTFS keeps its distinct commit protocol.
+- GUI build selection by explicit source or exact package IDs, complete paged
+  selection, and Continue build using checked recorded options. Visible source
+  roots and storage inspection separate source, staging and replica roles.
+- A measured allocation-to-copy handoff retains the complete package selection
+  and binds it to the expected plan; estimated/missing payloads do not become a
+  copy command. Fresh destination approval is still mandatory.
+- `media-profiles` offers LTO-5 through LTO-9 native-capacity references, including
+  LTO-7 at 6 TB decimal. No hardware-compression multiplier, format/mount command
+  or device-support claim is implied.
+- Explicit compression samples now report bounded header signatures, including
+  renamed compressed data, alongside actual codec round trips. Unknown content
+  stays unknown; no recursive unpacking or automatic plan change occurs.
+- Native qualification runner for owned FAT32, exFAT, NTFS, ext4, XFS and Btrfs
+  loop filesystems. Release preparation requires exact-source reports for mixed
+  sources, three codecs, interrupted copies, no-replace behavior, read-only
+  remount and standalone restoration after source/workspace removal. File-backed
+  execution does not qualify a physical disk, controller or cartridge.
+
+### Fixed
+
+- Bind build approval to the actual existing staging ancestor and filesystem
+  identity, then recheck the created output and publication boundaries. Replacing
+  a directory at the same pathname no longer preserves a prior write approval.
+- Preserve the original build/worker exception when interruption records,
+  rollback or operation-journal persistence also fail; retain secondary errors.
+- Reject known read-only output and accidental use of a mounted LTFS path through
+  ordinary disk build/copy/restore before payload writing.
+- Require the expected plan at the allocation-to-copy boundary, preventing a
+  stale handoff from silently selecting another valid archive at the same path.
+- Restoration reads back applied modification times and, when requested, ordinary
+  mode bits. Filesystem rounding or limited modes are reported as actual metadata
+  loss with bounded examples, separately from explicitly discarded xattrs. Byte
+  verification is not presented as proof that every metadata value was reproduced.
+
+### Compatibility and boundaries
+
+- Python 3.8/SQLite 3.31 application floor, ES5 bootstrap, ES2017 full interface,
+  existing schema and valid AP20 archive formats remain unchanged. Old sealed
+  standalone readers are preserved; upgrading the application does not rewrite
+  existing archive helpers.
+- FAT32 remains a usable source. Its individual-file limit makes the default
+  large staging packages unsuitable; use another staging filesystem or explicitly
+  smaller packages. Files are not silently split across packages or cartridges.
+- Baseline metadata, POSIX user-xattrs, Btrfs snapshots, optional PAR2 and
+  experimental Linux mounted LTFS retain their named limits. ACLs, ADS, EFS,
+  other snapshot adapters, raw tape, robotics and encryption are not silently
+  enabled. Physical LTO qualification still requires the actual setup.
+
 ## [2.1.0] — 2026-12-02
 
 Consolidates the bounded capabilities previously scheduled across 2.1–2.6.

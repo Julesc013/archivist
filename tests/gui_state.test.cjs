@@ -71,7 +71,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, copyDialog, renderScans, newPlan})', context);
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
 function descendants(element, tag) {
@@ -569,6 +569,95 @@ async function check(name, fn) {
         h.api.replicaVerifyDialog({ id: 'replica-one', path: '/replica' }); await submit(h); await submit(h);
         assert(h.node('notice').textContent.includes('PAR2 protection is degraded')); assert.equal(h.node('notice').className, 'error');
         assert(h.node('dialog-body').textContent.includes('Degraded PAR2 protection')); assert(h.node('dialog-body').textContent.includes('repair sidecars still need attention'));
+    });
+    await check('Storage inspection describes unknown capability without granting write permission', async () => {
+        const h = harness(); h.api.destDialog(); input(h, 'Destination directory').value = '/new/output';
+        h.respond(url => { assert.equal(readAction(url), 'storage_inspect'); assert.equal(readArgs(url).role, 'destination'); return { requested_path: '/new/output', existing_ancestor: '/new', observation_scope: 'nearest_existing_ancestor', filesystem: { name: 'unknown', basis: 'unavailable' }, read_only: null, free_bytes: 4096, max_file_bytes: null, warnings: [{ code: 'UNKNOWN_FS', message: 'No filesystem-specific claim.' }], support_boundary: 'No publication test was performed.' }; });
+        await descendants(h.node('dialog-body'), 'BUTTON').find(item => item.textContent === 'Inspect storage').listeners.click[0]();
+        const text = h.node('dialog-body').textContent;
+        assert(text.includes('Unknown · no limit has been established')); assert(text.includes('nearest existing ancestor')); assert(text.includes('No publication test was performed')); assert.equal(input(h, 'Maximum file size · GB (optional)').value, ''); assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('Changing a storage path discards a delayed inspection for the previous disk', async () => {
+        const h = harness(); h.api.newScan(); const path = input(h, 'Source directory'); path.value = '/old'; let release;
+        h.respond(() => new Promise(resolve => { release = resolve; }));
+        const pending = descendants(h.node('dialog-body'), 'BUTTON').find(item => item.textContent === 'Inspect storage').listeners.click[0]();
+        await new Promise(resolve => setImmediate(resolve)); path.value = '/new'; path.listeners.input.forEach(listener => listener());
+        release({ requested_path: '/old', filesystem: { name: 'vfat' }, read_only: false, max_file_bytes: 4294967295 }); await pending;
+        assert(!h.node('dialog-body').textContent.includes('vfat')); assert(!h.node('dialog-body').textContent.includes('/old')); assert.equal(posted(h, 'scan').length, 0);
+    });
+    await check('Observed timestamp loss is distinct from accepted xattr loss after verified contents', async () => {
+        const h = harness(); h.api.showRecovery({ state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 10, metadata_loss: true, xattrs_discarded: false, metadata_application: { state: 'DEGRADED', timestamps_checked: 1, timestamp_mismatches: 1, modes_checked: 0, mode_mismatches: 0, examples: [{ path: '<unsafe>.txt', field: 'mtime_ns', expected: 1001, observed: 1000 }], examples_omitted: 2 } });
+        assert(h.node('recovery-result').textContent.includes('could not reproduce every recorded timestamp')); assert(!h.node('recovery-result').textContent.includes('Metadata loss accepted:')); assert(h.node('recovery-result').textContent.includes('<unsafe>.txt')); assert(h.node('recovery-result').textContent.includes('2 further metadata differences')); assert(h.node('notice').textContent.includes('metadata loss')); assert.equal(h.node('notice').className, 'error');
+    });
+    await check('Per-source builds collect every package page and do not select an offline source implicitly', async () => {
+        const h = harness(); h.api.S.plan = plan.id; const all = Array.from({ length: 101 }, (_, i) => ({ ...fullPackage, id: 'P' + String(i + 1).padStart(6, '0') }));
+        h.respond(url => {
+            if (readAction(url) !== 'packages') return baseRead(url);
+            const a = readArgs(url);
+            if (!a.snapshot_id) return { plan, sources: [{ snapshot_id: 'scan-one', label: 'Disk A', root: '/disk-a' }, { snapshot_id: 'scan-offline', label: 'Disk B', root: '/unplugged-b' }], packages: all.slice(0, 1), total: 101 };
+            assert.equal(a.snapshot_id, 'scan-one'); return { plan, packages: all.slice(a.offset, a.offset + a.limit), total: all.length };
+        });
+        h.respondWork((action, args) => ({ approval: 'source-review', packages: args.packages, output: args.output }));
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/staging'; const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0]();
+        assert.equal(input(h, 'Build source scan-one').checked, false); assert.equal(input(h, 'Build source scan-offline').checked, false);
+        input(h, 'Build source scan-one').checked = true; await submit(h);
+        const args = posted(h, 'preflight_build')[0].args; assert.equal(args.packages.length, 101); assert.equal(args.packages[100], 'P000101'); assert.equal(posted(h, 'build').length, 0);
+        assert.equal(h.requests.filter(r => readAction(r.url) === 'packages' && readArgs(r.url).snapshot_id === 'scan-one').length, 2);
+    });
+    await check('Truncated or duplicated source package pages never become a partial build request', async () => {
+        for (const broken of ['short', 'duplicate']) {
+            const h = harness(); let page = 0;
+            h.respond(() => ({ plan, total: 2, packages: page++ === 0 ? [fullPackage] : broken === 'short' ? [] : [fullPackage] }));
+            await assert.rejects(h.api.sourcePackageSelection(plan.id, ['scan-one'], () => true), broken === 'short' ? /ended early/ : /duplicate/);
+            assert.equal(posted(h, 'preflight_build').length, 0);
+        }
+    });
+    await check('A changed source choice while pagination is pending stops before build preflight', async () => {
+        const h = harness(); h.api.S.plan = plan.id; let release;
+        h.respond(url => readArgs(url).snapshot_id ? new Promise(resolve => { release = resolve; }) : { plan, packages: [], total: 1, sources: [{ snapshot_id: 'scan-one', label: 'A', root: '/a' }] });
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0](); input(h, 'Build source scan-one').checked = true;
+        const pending = submit(h); await new Promise(resolve => setImmediate(resolve)); input(h, 'Build source scan-one').checked = false; release({ plan, total: 1, packages: [fullPackage] }); await pending;
+        assert(h.node('dialog-error').textContent.includes('build review changed')); assert.equal(posted(h, 'preflight_build').length, 0);
+    });
+    await check('Empty explicit package scope cannot silently become an all-source build', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; input(h, 'Build scope').value = 'packages';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('at least one package ID')); assert.equal(h.requests.length, 0);
+    });
+    await check('Continue build restores checked path and metadata options without starting work', async () => {
+        const h = harness(); h.api.S.plan = plan.id;
+        h.respond(url => readAction(url) === 'build_resume' ? { build_id: 'build-one', plan_id: plan.id, path: '/staging/old', preservation: 'posix-user-xattrs-v1', parity_percent: 7, completed_package_ids: ['P000001'], state: 'PARTIAL_PLAN' } : baseRead(url));
+        await h.api.resumeBuild({ id: 'build-one', plan_id: plan.id, path: '/staging/old' });
+        assert.equal(input(h, 'Staging output directory').value, '/staging/old'); assert.equal(input(h, 'Preservation profile').value, 'posix-user-xattrs-v1'); assert.equal(input(h, 'PAR2 redundancy (%) · 0 disables').value, '7');
+        assert(h.node('dialog-body').textContent.includes('not reverified their payload bytes')); assert.equal(posted(h, 'build').length, 0); assert.equal(posted(h, 'preflight_build').length, 0);
+    });
+    await check('Continue build rejects changed identity instead of guessing default settings', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(() => ({ build_id: 'different', plan_id: plan.id, path: '/staging/old', preservation: 'logical-files-v1', parity_percent: 0 }));
+        await assert.rejects(h.api.resumeBuild({ id: 'build-one', plan_id: plan.id, path: '/staging/old' }), /checked settings/); assert.equal(posted(h, 'build').length, 0);
+    });
+    await check('Measured media handoff retains all metadata IDs and the original plan through copy review', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];
+        h.node('media-count').value = '1'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5';
+        h.respond(baseRead); h.respondWork((action, args) => action === 'allocate' ? { media: [{ id: 'Medium 1', capacity: 6000000000000, reserve: 300000000000, used: 12000, packages: ['P000001', 'P000101'] }], unallocated: [], measurement: { basis: 'measured', bundle: '/sealed/build' } } : { approval: 'copy-review', ...args });
+        await h.node('fit-media').onclick(); const copy = descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…'); assert(copy); await copy.listeners.click[0]();
+        assert(input(h, 'Archive-set directory').disabled); assert(input(h, 'Package IDs (optional)').disabled);
+        input(h, 'Archive-set directory').value = '/tampered'; input(h, 'Package IDs (optional)').value = ''; await submit(h);
+        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/sealed/build'); assert.deepEqual(args.packages, ['P000001', 'P000101']); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
+        await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.packages, ['P000001', 'P000101']); assert.equal(posted(h, 'copy')[0].args.expected_plan_id, plan.id);
+    });
+    await check('Registering the first destination preserves a pending exact medium selection', async () => {
+        const h = harness(); h.api.S.plan = plan.id; const dest = { id: 'dest-one', label: 'A', kind: 'disk', path: '/copy', enabled: true };
+        h.respond(url => readAction(url) === 'destinations' ? [dest] : baseRead(url)); h.respondWork((action, args) => action === 'destination' ? dest : { approval: 'review', ...args });
+        h.api.copyDialog('/sealed', { plan_id: plan.id, medium: 'Medium 2', packages: ['P000002', 'P000003'] });
+        assert.equal(h.node('dialog-title').textContent, 'Register destination'); input(h, 'Destination directory').value = '/copy'; await submit(h);
+        assert.equal(h.node('dialog-title').textContent, 'Copy verified artifacts'); assert.equal(input(h, 'Package IDs (optional)').value, 'P000002, P000003'); await submit(h); assert.deepEqual(posted(h, 'preflight_copy')[0].args.packages, ['P000002', 'P000003']);
+    });
+    await check('Estimated media does not offer an executable copy handoff and changed settings invalidate measured handoffs', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
+        let basis = 'mixed'; h.respond(baseRead); h.respondWork(() => ({ media: [{ id: 'M', capacity: 100000000000, reserve: 0, used: 1024, packages: ['P000001'] }], unallocated: [], measurement: { basis, bundle: '/build' } }));
+        await h.node('fit-media').onclick(); assert(!descendants(h.node('allocation-results'), 'BUTTON').some(item => item.textContent === 'Copy this medium…'));
+        basis = 'measured'; await h.node('fit-media').onclick(); const old = descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…'); assert(old);
+        h.node('media-capacity').value = '200'; h.node('media-capacity').listeners.input.forEach(listener => listener()); assert.equal(h.node('allocation-results').textContent, ''); await old.listeners.click[0]();
+        assert(h.node('notice').textContent.includes('allocation changed')); assert.equal(posted(h, 'preflight_copy').length, 0);
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

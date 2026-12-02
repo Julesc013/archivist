@@ -64,11 +64,30 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "GUI selected PAR2 creation and sealed the actual generated sidecars",
         "GUI preservation and restoration retain actual binary user xattrs",
         "Missing real parity sidecar stays visible in replica completion and history",
+        "Named source storage inspection reports observed filesystem evidence",
+        "New staging path inspection distinguishes its existing ancestor",
+        "Explicit first-source build succeeds while the other source is offline",
+        "Continue build retains metadata options and completes one staging set from another disk",
+        "Measured media selection reaches copy with every package and its original plan binding",
     )
 )
 
 LTFS_RESUME_CHECK = (
     "native FUSE cancellation resumes only a verified owned prefix without replacing its inode"
+)
+
+REQUIRED_FILESYSTEMS = frozenset(("fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"))
+REQUIRED_FILESYSTEM_CHECKS = frozenset(
+    (
+        "native-filesystem-observed",
+        "mixed-source-scan",
+        "staging-build-readback",
+        "disk-copy-readback",
+        "interrupted-copy-resume",
+        "existing-output-no-replace",
+        "read-only-remount",
+        "independent-cleanroom-restore",
+    )
 )
 
 
@@ -157,6 +176,45 @@ def browser_evidence(row, engine, *, fallback=False):
         and binding.get("unexpected_destination_created") is False,
         "Native browser stale-tab workspace binding or write-refusal evidence is incomplete",
     )
+    staging = row.get("multi_source_staging")
+    handoff = row.get("media_copy_handoff")
+    require(
+        isinstance(staging, dict) and isinstance(handoff, dict),
+        "Native browser multi-source handoff evidence is missing",
+    )
+    initial, final = staging.get("initial_packages"), staging.get("final_packages")
+    require(
+        staging.get("status") == "PASS"
+        and staging.get("sources") == 2
+        and staging.get("other_source_offline_each_build") is True
+        and staging.get("first_state") == "PARTIAL_PLAN"
+        and staging.get("final_state") == "COMPLETE"
+        and staging.get("same_staging_directory") is True
+        and staging.get("preservation_retained") is True
+        and staging.get("parity_percent_retained") == row["parity_percent"]
+        and isinstance(initial, list)
+        and isinstance(final, list)
+        and bool(initial)
+        and all(isinstance(item, str) for item in initial + final)
+        and len(initial) == len(set(initial))
+        and len(final) == len(set(final))
+        and set(initial) < set(final),
+        "Native browser multi-source staging evidence is incomplete",
+    )
+    ids = handoff.get("package_ids")
+    require(
+        handoff.get("status") == "PASS"
+        and handoff.get("measured_selection") is True
+        and handoff.get("preserved_source_path") is True
+        and handoff.get("copy_state") == "COPY_READBACK"
+        and isinstance(handoff.get("expected_plan_id"), str)
+        and bool(handoff["expected_plan_id"])
+        and isinstance(ids, list)
+        and all(isinstance(item, str) for item in ids)
+        and len(ids) == len(set(ids))
+        and set(ids) == set(final),
+        "Native browser measured media handoff evidence is incomplete",
+    )
     checks = row.get("checks")
     require(
         isinstance(checks, list) and row.get("count") == len(checks),
@@ -183,7 +241,13 @@ def browser_evidence(row, engine, *, fallback=False):
 def extension_evidence(inputs, commit):
     """Require native integrations, not fixture tests presented as hardware evidence."""
     result = {}
-    for name, minimum_checks in (("everything", 5), ("btrfs", 12), ("ltfs", 10), ("scaling", 0)):
+    for name, minimum_checks in (
+        ("everything", 5),
+        ("btrfs", 12),
+        ("ltfs", 10),
+        ("filesystems", 1),
+        ("scaling", 0),
+    ):
         paths = list((inputs / ("extension-" + name)).rglob(name + ".json"))
         require(len(paths) == 1, "Expected exactly one " + name + " extension report")
         row = read(paths[0])
@@ -290,6 +354,67 @@ def extension_evidence(inputs, commit):
                 ),
                 "LTFS native cancellation/resume identity or byte accounting is incomplete",
             )
+        elif name == "filesystems":
+            require(
+                row.get("format") == "ArchivistFilesystemQualification/1"
+                and row.get("success") is True
+                and row.get("cleanup_complete") is True
+                and row.get("cleanup_errors") == []
+                and row.get("physical_media_qualification") == "NOT_PERFORMED"
+                and type(row.get("uid")) is int
+                and row["uid"] > 0
+                and type(row.get("effective_uid")) is int
+                and row["effective_uid"] > 0,
+                "Filesystem native qualification, cleanup or ordinary-user boundary is incomplete",
+            )
+            filesystems = row.get("filesystems")
+            require(
+                isinstance(filesystems, list)
+                and len(filesystems) == len(REQUIRED_FILESYSTEMS)
+                and all(isinstance(item, dict) for item in filesystems)
+                and {item.get("format") for item in filesystems} == REQUIRED_FILESYSTEMS,
+                "Filesystem qualification requires each of the six declared native formats",
+            )
+            for item in filesystems:
+                expected_drivers = {
+                    "fat32": {"vfat"},
+                    "ntfs": {"ntfs3", "fuseblk", "fuse.ntfs-3g"},
+                }.get(item["format"], {item["format"]})
+                native = item.get("initial_inspection", {}).get("filesystem", {})
+                tools = item.get("tool_provenance", {})
+                require(
+                    item.get("driver") in expected_drivers
+                    and native.get("driver") == item.get("driver")
+                    and native.get("basis") == "/proc/self/mountinfo"
+                    and isinstance(tools.get("sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", tools["sha256"])
+                    and tools.get("format_command", {}).get("returncode") == 0
+                    and tools.get("package_version", {}).get("returncode") == 0,
+                    "Filesystem formatter or observed driver provenance is incomplete",
+                )
+                checks = item.get("checks", [])
+                require(
+                    isinstance(checks, list) and all(isinstance(check, dict) for check in checks),
+                    "Filesystem checks are malformed",
+                )
+                check_names = [check.get("name") for check in checks]
+                required = REQUIRED_FILESYSTEM_CHECKS | (
+                    {"fat-file-limit-preflight"} if item["format"] == "fat32" else set()
+                )
+                require(
+                    item.get("state") == "PASS"
+                    and isinstance(item.get("driver"), str)
+                    and bool(item["driver"])
+                    and len(check_names) == len(set(check_names))
+                    and required <= set(check_names)
+                    and all(check.get("status") == "PASS" for check in checks)
+                    and item.get("readonly_inspection", {}).get("read_only") is True
+                    and item.get("codecs") == {"none": "PASS", "gzip": "PASS", "zstd": "PASS"}
+                    and bool(item.get("tool_provenance")),
+                    "Filesystem "
+                    + item["format"]
+                    + " lacks completed codec, copy, remount or recovery evidence",
+                )
         else:
             runs = row.get("runs", [])
             require(

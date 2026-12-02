@@ -1,0 +1,147 @@
+"""The native mount harness cannot format devices or clean through live mounts."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_core  # noqa: F401 -- portable package bootstrap
+from archivist.util import Problem
+
+
+path = Path(__file__).resolve().parents[1] / "scripts" / "qualify_filesystems.py"
+spec = importlib.util.spec_from_file_location("qualify_filesystems", path)
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+
+
+@unittest.skipUnless(hasattr(os, "getuid"), "POSIX image ownership requires POSIX")
+class FilesystemQualificationTests(unittest.TestCase):
+    def test_formatter_target_refuses_directory_wrong_size_and_symlink(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaises(Problem):
+                fixture.image_identity(root)
+            image = root / "owned.image"
+            image.write_bytes(b"not a fixture image")
+            with self.assertRaises(Problem):
+                fixture.image_identity(image)
+            with image.open("r+b") as stream:
+                stream.truncate(fixture.IMAGE_BYTES)
+            identity = fixture.image_identity(image)
+            self.assertEqual(identity, (image.stat().st_dev, image.stat().st_ino))
+            link = root / "link.image"
+            link.symlink_to(image)
+            with self.assertRaises(Problem):
+                fixture.image_identity(link)
+
+    def test_remount_refuses_replaced_image_before_running_mount(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "owned.image"
+            with image.open("xb") as stream:
+                stream.truncate(fixture.IMAGE_BYTES)
+            original = fixture.image_identity(image)
+            image.rename(root / "original-retained.image")
+            with image.open("xb") as stream:
+                stream.truncate(fixture.IMAGE_BYTES)
+            target = root / "mount"
+            with mock.patch.object(fixture, "elevated") as mount:
+                with self.assertRaises(Problem) as error:
+                    fixture.mount_image(image, original, target, "ext4", {}, readonly=True)
+            self.assertEqual(error.exception.code, "FIXTURE_IMAGE")
+            mount.assert_not_called()
+            self.assertFalse(target.exists())
+
+    def test_cleanroom_refuses_available_original_sources(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            with mock.patch.object(fixture, "command") as command:
+                with self.assertRaises(Problem) as error:
+                    fixture.cleanroom_restore(
+                        root / "bundle",
+                        root / "restore",
+                        {},
+                        {},
+                        {},
+                        workspace=root / "absent-workspace",
+                        sources=[source],
+                    )
+            self.assertEqual(error.exception.code, "FIXTURE_CLEANROOM")
+            command.assert_not_called()
+
+    @unittest.skipUnless(fixture.sys.platform.startswith("linux"), "Linux mount harness")
+    def test_failed_format_retains_primary_error_and_cleans_owned_directory(self):
+        with tempfile.TemporaryDirectory() as parent:
+            with mock.patch.object(
+                fixture.os, "geteuid", return_value=os.getuid()
+            ), mock.patch.object(
+                fixture, "make_image", side_effect=RuntimeError("injected format failure")
+            ), mock.patch.object(fixture.shutil, "which", return_value="/fixture/zstd"):
+                result = fixture.qualify(parent)
+            self.assertEqual(result["state"], "FAIL")
+            self.assertEqual(result["error"]["message"], "injected format failure")
+            self.assertTrue(result["cleanup_complete"])
+            self.assertEqual(result["cleanup_errors"], [])
+            self.assertEqual(list(Path(parent).iterdir()), [])
+
+    @unittest.skipUnless(fixture.sys.platform.startswith("linux"), "Linux mount harness")
+    def test_failed_unmount_never_recursively_deletes_active_mount(self):
+        with tempfile.TemporaryDirectory() as parent:
+            image = Path(parent) / "dummy"
+            image.write_bytes(b"owned fake image")
+            with mock.patch.object(
+                fixture.os, "geteuid", return_value=os.getuid()
+            ), mock.patch.object(
+                fixture, "make_image", return_value=(image, (1, 2))
+            ), mock.patch.object(fixture, "mount_type", return_value="vfat"), mock.patch.object(
+                fixture, "mount_image", side_effect=RuntimeError("primary mount failure")
+            ), mock.patch.object(fixture, "mounted_at", return_value=True), mock.patch.object(
+                fixture, "elevated", side_effect=RuntimeError("unmount unavailable")
+            ), mock.patch.object(fixture.shutil, "which", return_value="/fixture/zstd"):
+                result = fixture.qualify(parent)
+            self.assertEqual(result["error"]["message"], "primary mount failure")
+            self.assertFalse(result["cleanup_complete"])
+            self.assertTrue(Path(result["retained_fixture"]).is_dir())
+            self.assertTrue(
+                any("Refusing recursive cleanup" in item for item in result["cleanup_errors"])
+            )
+            # The mount observation above is a test double, not an actual mount.
+            fixture.shutil.rmtree(result["retained_fixture"])
+
+    @unittest.skipUnless(fixture.sys.platform.startswith("linux"), "Linux mount harness")
+    def test_unmounted_but_attached_image_is_retained(self):
+        def make_image(base, name, record):
+            image = base / (name + ".image")
+            with image.open("xb") as stream:
+                stream.truncate(fixture.IMAGE_BYTES)
+            return image, fixture.image_identity(image)
+
+        with tempfile.TemporaryDirectory() as parent:
+            attached = mock.Mock(stdout='{"loopdevices":[{"name":"owned-test-loop"}]}')
+            with mock.patch.object(
+                fixture.os, "geteuid", return_value=os.getuid()
+            ), mock.patch.object(fixture, "make_image", side_effect=make_image), mock.patch.object(
+                fixture, "mount_type", return_value="vfat"
+            ), mock.patch.object(
+                fixture, "mount_image", side_effect=RuntimeError("primary mount failure")
+            ), mock.patch.object(fixture, "mounted_at", return_value=False), mock.patch.object(
+                fixture, "elevated", return_value=attached
+            ), mock.patch.object(fixture.shutil, "which", return_value="/fixture/zstd"):
+                result = fixture.qualify(parent)
+            self.assertEqual(result["error"]["message"], "primary mount failure")
+            self.assertFalse(result["cleanup_complete"])
+            self.assertTrue(Path(result["retained_fixture"]).is_dir())
+            self.assertTrue(any("loop association" in item for item in result["cleanup_errors"]))
+            # No real mount or loop device was created by this guard regression.
+            fixture.shutil.rmtree(result["retained_fixture"])
+
+
+if __name__ == "__main__":
+    unittest.main()

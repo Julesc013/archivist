@@ -45,10 +45,10 @@ function reportTable(headers, rows) {
     rows.forEach(values => { const row = el('tr'); values.forEach(value => { const cell = el('td'); if (value !== null && typeof value === 'object') cell.append(value); else cell.textContent = value === undefined || value === null ? '—' : String(value); row.append(cell); }); body.append(row); });
     table.append(head, body); scroll.append(table); return scroll;
 }
-function packageIds(value) {
+function packageIds(value, limit = 1000) {
     const ids = value.trim().split(/[\s,]+/).filter(Boolean);
     if (ids.some(id => !/^P\d{6,}$/.test(id))) throw new Error('Package IDs must look like P000001, separated by commas or spaces.');
-    if (ids.length > 1000) throw new Error('Choose at most 1,000 package IDs in one request.');
+    if (ids.length > limit) throw new Error('Choose at most ' + limit.toLocaleString() + ' package IDs in one request.');
     return Array.from(new Set(ids));
 }
 function optionalBytes(value, label) {
@@ -58,6 +58,45 @@ function optionalBytes(value, label) {
     return bytes;
 }
 function preservationChoice(title, value = 'logical-files-v1') { return select(title, [['logical-files-v1', 'Ordinary files and paths'], ['posix-user-xattrs-v1', 'Ordinary files + POSIX user xattrs']], value); }
+function storageReport(record) {
+    const panel = el('section', undefined, 'storage-observation'), fs = record.filesystem || {}, facts = el('dl', undefined, 'review-facts');
+    panel.append(el('h3', 'Storage observations'));
+    const rows = [
+        ['Requested path', record.requested_path],
+        ['Observed directory', record.existing_ancestor],
+        ['Filesystem', fs.name || 'unknown'],
+        ['Evidence', fs.basis || 'unknown'],
+        ['Read-only mount', record.read_only === true ? 'Yes' : record.read_only === false ? 'No · write access is checked during the operation' : 'Unknown'],
+        ['Available bytes', record.free_bytes === null || record.free_bytes === undefined ? 'Unknown' : size(record.free_bytes)],
+        ['Individual file limit', record.max_file_bytes === null || record.max_file_bytes === undefined ? 'Unknown · no limit has been established' : size(record.max_file_bytes)]
+    ];
+    for (const [label, value] of rows) if (value !== undefined && value !== null) facts.append(el('dt', label), el('dd', value));
+    panel.append(facts);
+    if (record.observation_scope === 'nearest_existing_ancestor') panel.append(el('p', 'This path does not exist yet. The observation describes its nearest existing ancestor; execution rechecks the actual output location.', 'review-note'));
+    for (const warning of record.warnings || []) panel.append(el('p', warning.code + ': ' + warning.message, 'review-note'));
+    panel.append(el('p', record.support_boundary || 'Read-only filesystem information does not establish publication, write permission, metadata fidelity or hardware durability.', 'muted'));
+    panel.append(exactRecord(record, 'Exact storage evidence'));
+    return panel;
+}
+function inspectStorage(input, role) {
+    const panel = el('div', undefined, 'storage-inspector'), result = el('div'); let version = 0;
+    result.setAttribute('aria-live', 'polite');
+    const inspect = button('Inspect storage', async () => {
+        const path = input.value.trim(), requestVersion = ++version, workspace = workspaceVersion, opened = dialogVersion;
+        if (!path) throw new Error('Enter a path before inspecting storage.');
+        inspect.disabled = true; clear(result).append(el('p', 'Reading filesystem information…', 'muted'));
+        try {
+            const record = await read('storage_inspect', { path, role });
+            if (requestVersion !== version || workspace !== workspaceVersion || opened !== dialogVersion || path !== input.value.trim()) return;
+            clear(result).append(storageReport(record));
+            if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(result);
+        } catch (error) {
+            if (requestVersion === version && workspace === workspaceVersion && opened === dialogVersion) clear(result).append(el('p', error.message, 'error'));
+        } finally { if (requestVersion === version) inspect.disabled = false; }
+    });
+    input.addEventListener('input', () => { version++; inspect.disabled = false; clear(result); });
+    panel.append(inspect, result); return panel;
+}
 function badge(value) { return el('span', value, 'badge ' + (value === 'BLOCKED' || value === 'FAILED' ? 'blocked' : value === 'REVIEW' || value === 'SMALL' || value === 'INTERRUPTED' ? 'review' : 'ready')); }
 function planLabel(p) {
     const created = (p.created || '').replace('T', ' ').replace('Z', ' UTC');
@@ -84,7 +123,7 @@ function clearPackage() {
     planActions();
 }
 function selectPlan(id) {
-    beginRead('packages'); beginRead('members'); beginRead('plan-report');
+    beginRead('packages'); beginRead('members'); beginRead('plan-report'); beginRead('allocation');
     S.report = null;
     S.plan = id || null; S.planRecord = null; S.packages = [];
     S.selected.clear(); S.packageOffset = 0; clearPackage();
@@ -316,6 +355,7 @@ function reviewSpaces(action, review) {
         panels.append(el('p', 'Verification context: ' + String(review.kind || 'readback').replace(/_/g, ' ') + '. Reconnection and independent readback labels are operator declarations, not proof of a physical tape reload.', 'muted'));
         if (review.root_identity_changed) panels.append(el('p', 'The operating system identity changed. The registered medium marker and original copy receipt were checked; this does not rebind the destination for writes.', 'muted'));
     }
+    if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
     return panels;
 }
@@ -338,7 +378,7 @@ function renderScans() { const box = clear($('scan-list')); if (!S.scans.length)
     return;
 } const visible = S.scanRecord && S.scan === S.scanRecord.id && !S.scans.some(x => x.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans; for (const scan of visible) {
     const b = button('', async () => { S.scan = scan.id; S.node = null; S.treeOffset = 0; await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
-    b.append(el('strong', scan.label || scan.id), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', size(scan.counts.eligible_bytes || 0)));
+    b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', size(scan.counts.eligible_bytes || 0)));
     b.title = scan.root;
     box.append(b);
 } }
@@ -377,7 +417,7 @@ function newScan(snapshot = null) {
         es.input.disabled = instance.input.disabled = backend.input.value === 'filesystem';
     }
     backend.input.addEventListener('change', capabilities); frozen.input.addEventListener('input', capabilities); capabilities();
-    dialog('Scan source', [root.label, frozen.label, label.label, backend.label, es.label, instance.label, hash.label, el('p', 'A live filesystem scan is an observation. An explicit managed snapshot ID is revalidated and uses its recorded frozen path; Everything requires a running instance and the separate ES client.', 'muted')], 'Scan', async () => {
+    dialog('Scan source', [root.label, inspectStorage(root.input, 'source'), frozen.label, label.label, backend.label, es.label, instance.label, hash.label, el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live filesystem scan is an observation. An explicit managed snapshot ID is revalidated and uses its recorded frozen path; Everything requires a running instance and the separate ES client.', 'muted')], 'Scan', async () => {
         const snapshotId = frozen.input.value.trim();
         if (!snapshotId && !root.input.value.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
         const args = { label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value, es: es.input.value || null, instance: instance.input.value, hash_files: hash.input.checked };
@@ -412,10 +452,10 @@ $('snapshot-create').onclick = () => {
     });
 };
 function newPlan() { const eligible = S.scans.filter(s => ['COMPLETE', 'REVIEW'].includes(s.state)); const chosen = el('div', undefined, 'object-checks'), checks = []; for (const s of eligible) {
-    const c = checkbox(`${s.label} · ${size(s.counts.eligible_bytes)} · ${s.id}`, s.id === S.scan);
+    const c = checkbox(`${s.label} · ${s.root || 'Recorded root unavailable'} · ${size(s.counts.eligible_bytes)} · ${s.id}`, s.id === S.scan);
     checks.push([s, c]);
     chosen.append(c.label);
-} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', '10', 'number'), target = field('Target · GB', '100', 'number'), max = field('Maximum · GB', '200', 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], 'auto'), level = field('Compression level', '3', 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
+} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', '10', 'number'), target = field('Target · GB', '100', 'number'), max = field('Maximum · GB', '200', 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], 'auto'), level = field('Compression level', '3', 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Automatic encoding uses recorded filename extensions: Zstandard requires at least 1 GB of text-class files and a 60% text share in the package; other groups use plain TAR. It does not inspect file contents or promise compression. Test compression reads bounded samples explicitly. A requested encoder is never silently replaced.', 'muted'), el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
     throw new Error('Select at least one completed scan.'); const args = { snapshots, label: label.input.value, policy: { minimum: Math.round(Number(min.input.value) * 1e9), target: Math.round(Number(target.input.value) * 1e9), maximum: Math.round(Number(max.input.value) * 1e9), codec: codec.input.value, level: Number(level.input.value) } }; closeDialog(); await work('plan', args, async (r) => { S.plan = r.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); }); }); }
 $('new-plan').onclick = newPlan;
 $('use-plan').onclick = newPlan;
@@ -510,7 +550,13 @@ $('move-members').onclick = safe(async () => {
 });
 $('sample-codec').onclick = safe(async () => { if (!S.package)
     throw new Error('Select a payload package.'); const planId = S.plan, packageId = S.package; dialog('Read compression samples', el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.'), 'Read and test', async () => { closeDialog(); await work('sample', { plan_id: planId, package_id: packageId }, r => { if (S.plan !== planId || S.package !== packageId) { notice('Sample complete for ' + packageId + '. Select that package to run a fresh sample.'); return; } const out = clear($('sample-results')); out.append(el('h2', 'Measured sample only')); for (const v of r.results)
-    out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`)); out.append(el('p', r.basis, 'muted')); }); }); });
+    out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`)); out.append(el('p', r.basis, 'muted'));
+    if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
+        out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
+        if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
+        out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
+    }
+    }); }); });
 $('media-preset').onchange = () => { $('media-capacity').value = $('media-preset').value; };
 function mediaSettings() {
     const count = Number($('media-count').value), capacity = Math.round(Number($('media-capacity').value) * 1e9), reserve = Math.round(capacity * Number($('media-reserve').value) / 100);
@@ -573,7 +619,11 @@ async function planReport(action, offset = 0) {
 $('review-plan').onclick = safe(() => planReport('plan_review'));
 $('estimate-plan').onclick = safe(() => planReport('estimates'));
 $('duplicate-plan').onclick = safe(() => planReport('duplicates'));
-for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).addEventListener('change', invalidatePlanReport);
+for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) {
+    $(id).addEventListener('change', invalidatePlanReport);
+    const invalidateAllocation = () => { beginRead('allocation'); clear($('allocation-results')); };
+    $(id).addEventListener('change', invalidateAllocation); $(id).addEventListener('input', invalidateAllocation);
+}
 $('report-bundle').addEventListener('input', invalidatePlanReport);
 $('export-review').onclick = safe(() => {
     const args = reportArgs('plan_review', S.report && S.report.action === 'plan_review' ? S.report.args.offset : 0), workspace = workspaceVersion;
@@ -602,19 +652,105 @@ $('fit-media').onclick = safe(async () => { if (!S.plan)
     if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
     if (m.replicated_metadata_package_ids && m.replicated_metadata_package_ids.length) panel.append(el('p', 'Metadata also present on other media: ' + m.replicated_metadata_package_ids.join(', ') + '. Each physical copy is charged.', 'muted'));
     if (m.missing_metadata_package_ids && m.missing_metadata_package_ids.length) panel.append(el('p', `Directory metadata also needed: ${m.missing_metadata_package_ids.join(', ')}. This medium does not yet have a complete recovery selection.`, 'error'));
+    if (r.measurement && r.measurement.basis === 'measured' && r.measurement.bundle && m.packages.length && m.packages.length <= BUILD_SELECTION_LIMIT && !(m.missing_metadata_package_ids && m.missing_metadata_package_ids.length)) {
+        panel.append(button('Copy this medium…', () => {
+            if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
+            return copyDialog(r.measurement.bundle, { plan_id: planId, packages: m.packages.slice(), medium: m.id });
+        }), el('p', 'Hands this exact selection to copy review. Choose the currently mounted destination; the medium number is a planning label, not a detected cartridge.', 'muted'));
+    } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated or oversized GUI selections remain planning evidence.', 'muted'));
     out.append(panel);
 } if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note')); if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
-function buildDialog() {
-    if (!S.plan) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
-    const planId = S.plan, output = field('Staging output directory', '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
-        preservation = preservationChoice('Preservation profile', $('report-preservation').value || 'logical-files-v1'), parity = field('PAR2 redundancy (%) · 0 disables', '0', 'number');
+const BUILD_SELECTION_LIMIT = 10000;
+async function sourcePackageSelection(planId, snapshotIds, isCurrent) {
+    const selected = new Set();
+    for (const snapshotId of snapshotIds) {
+        let offset = 0, expected = null;
+        do {
+            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
+            const page = await read('packages', { plan_id: planId, snapshot_id: snapshotId, limit: PAGE_SIZE, offset });
+            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
+            if (!Number.isInteger(page.total) || page.total < 0 || !Array.isArray(page.packages) || !page.plan || page.plan.id !== planId) throw new Error('The source package listing was incomplete. No build was submitted.');
+            if (expected === null) expected = page.total;
+            if (expected !== page.total || selected.size + expected - offset > BUILD_SELECTION_LIMIT) throw new Error('Source selection changed or exceeds the 10,000-package GUI limit. Use the CLI for a larger exact selection; no partial list was submitted.');
+            if (!page.packages.length && offset < expected) throw new Error('The source package listing ended early. No build was submitted.');
+            for (const item of page.packages) {
+                if (item.snapshot_id !== snapshotId || !/^P\d{6,}$/.test(item.id) || selected.has(item.id)) throw new Error('A source package listing contained a duplicate or mismatched member. No build was submitted.');
+                selected.add(item.id);
+            }
+            offset += page.packages.length;
+            if (offset > expected) throw new Error('The source package listing exceeded its stated total. No build was submitted.');
+        } while (offset < expected);
+    }
+    if (!selected.size) throw new Error('The chosen sources have no packages to build.');
+    return Array.from(selected);
+}
+function buildDialog(options = {}) {
+    if (!options || typeof options !== 'object' || options.type) options = {};
+    const planId = options.plan_id || S.plan;
+    if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
+    const workspace = workspaceVersion, output = field('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
+        preservation = preservationChoice('Preservation profile', options.preservation || $('report-preservation').value || 'logical-files-v1'), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? 0 : options.parity_percent), 'number'),
+        scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
+        chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
+        scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
+    let sourceChecks = null, sourceLoad = null, opened;
     parity.input.min = '0'; parity.input.max = '100'; parity.input.step = '1';
-    dialog('Build archive set', [el('p', `Plan: ${planId}`), output.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', () => {
+    function current() { return workspace === workspaceVersion && opened === dialogVersion && S.plan === planId; }
+    function loadSources() {
+        if (sourceChecks) return Promise.resolve();
+        if (sourceLoad) return sourceLoad;
+        clear(chosen).append(el('p', 'Loading recorded source observations…', 'muted'));
+        sourceLoad = read('packages', { plan_id: planId, limit: 1 }).then(result => {
+            if (!current()) return;
+            if (!Array.isArray(result.sources) || !result.sources.length) throw new Error('No source observations were returned for this plan.');
+            sourceChecks = []; clear(chosen);
+            for (const source of result.sources) {
+                const choice = checkbox(`${source.label} · ${source.root} · ${source.snapshot_id}`, false);
+                choice.input.setAttribute('aria-label', 'Build source ' + source.snapshot_id);
+                sourceChecks.push([source.snapshot_id, choice]); chosen.append(choice.label);
+            }
+            chosen.append(el('p', 'These are recorded locations, not an availability test. Select only the observations you intend to build now; preflight checks their current identity and contents.', 'muted'));
+        }).then(() => { sourceLoad = null; }, error => { sourceLoad = null; if (current()) clear(chosen).append(el('p', error.message, 'error')); throw error; });
+        return sourceLoad;
+    }
+    function showScope() {
+        chosen.hidden = scope.input.value !== 'sources'; ids.label.hidden = scope.input.value !== 'packages';
+        if (!chosen.hidden) return loadSources();
+        return Promise.resolve();
+    }
+    scope.input.addEventListener('change', safe(showScope));
+    const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
+    dialog('Build archive set', [resumeNote, output.label, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+        if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
         if (!output.input.value.trim()) throw new Error('Enter the staging output directory.');
-        return reviewAndRun('build', { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: percent });
+        const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: percent };
+        if (scope.input.value === 'packages') {
+            args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
+            if (!args.packages.length) throw new Error('Enter at least one package ID, or explicitly choose all sources.');
+        } else if (scope.input.value === 'sources') {
+            await loadSources();
+            if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
+            const snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]);
+            if (!snapshots.length) throw new Error('Select at least one source observation, or explicitly choose all sources.');
+            const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
+            const chosenKey = choiceKey();
+            args.packages = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
+        } else if (scope.input.value !== 'all') throw new Error('Choose a supported build scope.');
+        if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
+        return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
     });
+    opened = dialogVersion; showScope();
+}
+async function resumeBuild(build) {
+    const workspace = workspaceVersion, opened = dialogVersion, selectedPlan = S.plan;
+    const settings = await read('build_resume', { build_id: build.id });
+    if (workspace !== workspaceVersion || opened !== dialogVersion || selectedPlan !== S.plan) throw new Error('The workspace or selection changed. Choose Continue build again.');
+    if (!settings || settings.build_id !== build.id || settings.plan_id !== build.plan_id || settings.path !== build.path || typeof settings.preservation !== 'string' || !Number.isInteger(settings.parity_percent)) throw new Error('The service did not return checked settings for this build.');
+    selectPlan(settings.plan_id); await packages();
+    if (workspace !== workspaceVersion || opened !== dialogVersion || S.plan !== settings.plan_id) throw new Error('The workspace or plan changed. Choose Continue build again.');
+    buildDialog(settings);
 }
 $('open-build').onclick = buildDialog;
 $('build-plan').onclick = buildDialog;
@@ -622,7 +758,7 @@ function renderBuilds() { const rows = clear($('build-rows')); for (const b of S
     const tr = el('tr'), state = el('td');
     state.append(badge(b.state));
     const actions = el('td');
-    actions.append(button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+    actions.append(button('Continue build…', () => resumeBuild(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
     tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions);
     rows.append(tr);
 } if (!S.builds.length) {
@@ -651,13 +787,13 @@ async function archiveView() {
     dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty')); for (const d of S.destinations)
     dests.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`)); const hist = clear($('history-list')); for (const h of history)
     hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : '')); }
-function destDialog() {
+function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
-    dialog('Register destination', [path.label, label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Creates a small identity marker and records the optional barcode or disk ID. It never formats, erases or operates a tape drive or robot.', 'muted')], 'Register', async () => {
+    dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Creates a small identity marker and records the optional barcode or disk ID. It never formats, erases or operates a tape drive or robot.', 'muted')], 'Register', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         const args = { path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked };
         for (const key of ['capacity', 'max_file', 'reserve']) if (args[key] !== null && (!Number.isSafeInteger(args[key]) || args[key] < 0)) throw new Error('Capacity, file size and reserve must be nonnegative exact byte amounts.');
-        closeDialog(); await work('destination', args);
+        closeDialog(); await work('destination', args, typeof completed === 'function' ? completed : null);
     });
 }
 $('new-destination').onclick = destDialog;
@@ -716,22 +852,43 @@ $('drive-health').onclick = () => {
         });
     });
 };
-function copyDialog(bundle) { if (!S.destinations.length) {
-    destDialog();
-    return;
-} const dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id), source = field('Archive-set directory', bundle), packages = field('Package IDs (optional)', '', 'text', 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.'); dialog('Copy verified artifacts', [source.label, dest.label, packages.label, el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, paste its complete selection, including directory metadata. A fresh readback follows copying; tape finalization and independent offline verification remain separate.', 'muted')], 'Review copy', () => { const ids = packages.input.value.trim().split(/[\s,]+/).filter(Boolean); if (ids.some(id => !/^P\d{6,}$/.test(id))) throw new Error('Package IDs must look like P000001, separated by commas or spaces.'); const args = { bundle: source.input.value, destination: dest.input.value }; if (ids.length) args.packages = Array.from(new Set(ids)); return reviewAndRun('copy', args); }); }
+function copyDialog(bundle, selection = null) {
+    if (selection && (!selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
+    if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
+    const workspace = workspaceVersion, dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.kind} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id),
+        source = field('Archive-set directory', bundle), packages = field('Package IDs (optional)', selection ? selection.packages.join(', ') : '', 'text', 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
+    if (selection) source.input.disabled = packages.input.disabled = true;
+    const context = selection ? el('p', `${selection.medium}: ${selection.packages.length} package IDs including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
+    dialog('Copy verified artifacts', [context, source.label, dest.label, packages.label, el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted')], 'Review copy', () => {
+        if (workspace !== workspaceVersion || selection && S.plan !== selection.plan_id) throw new Error('Plan or workspace changed. Reopen the copy selection.');
+        if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
+        const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT), args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
+        if (ids.length) args.packages = ids;
+        if (selection) args.expected_plan_id = selection.plan_id;
+        return reviewAndRun('copy', args, async () => { view('archive'); await archiveView(); });
+    });
+}
 function showRecovery(r) {
     const out = clear($('recovery-result'));
     out.append(el('h2', r.state), el('p', `${r.packages} packages · ${r.members} members · ${size(r.logical_bytes)}`));
     if (r.output) out.append(el('p', r.output, 'path'));
     if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
-    if (r.metadata_loss) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
+    const applied = r.metadata_application;
+    if (r.xattrs_discarded || r.metadata_loss && !applied) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
+    if (applied && applied.state !== 'NOT_REQUESTED') {
+        out.append(el('h3', 'Destination metadata observations'), el('p', `State: ${applied.state} · ${applied.timestamps_checked || 0} timestamps checked, ${applied.timestamp_mismatches || 0} different · ${applied.modes_checked || 0} ordinary permission modes checked, ${applied.mode_mismatches || 0} different.`, 'muted'));
+        if (applied.state === 'DEGRADED') out.append(el('p', 'File contents passed verification, but the destination could not reproduce every recorded timestamp or ordinary permission mode exactly. These differences are reported separately from any deliberately discarded user attributes.', 'error'));
+        if (Array.isArray(applied.examples) && applied.examples.length) out.append(reportTable(['Path', 'Metadata field', 'Recorded', 'Observed'], applied.examples.map(item => [item.path, item.field, item.expected, item.observed])));
+        if (applied.examples_omitted) out.append(el('p', `${applied.examples_omitted} further metadata differences are counted but omitted from the bounded examples.`, 'muted'));
+        if (applied.boundary) out.append(el('p', applied.boundary, 'muted'));
+    }
     if (r.parity_state === 'DEGRADED') out.append(el('p', 'PAR2 protection is degraded: a sidecar is missing or corrupt. Intact payload contents passed this run, but repair protection is incomplete. Keep the exact evidence and repair the sidecars before copying.', 'error'));
     else if (r.parity_state === 'VERIFIED') out.append(el('p', 'PAR2 sidecar lengths and SHA-256 hashes verified. This does not test a hypothetical future repair.', 'muted'));
     else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
     if (r.publication_state && r.publication_state !== 'NOT_REQUIRED') out.append(el('p', 'Replica publication: ' + r.publication_state, r.publication_state === 'COMMITTED' ? 'muted' : 'error'));
     out.append(exactRecord(r, 'Exact verification and preservation evidence'));
-    notice(r.state + (r.metadata_loss ? ' · user-xattr metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
+    if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(out);
+    notice(r.state + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
 }
 function clearRecoverySelection() {
     S.recoveryPackages = null;
@@ -744,6 +901,7 @@ function resetRecoverySearch() {
     $('use-recovery-matches').disabled = true;
     for (const id of ['recovery-search-summary', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
 }
+$('restore-storage-inspector').append(inspectStorage($('recover-output'), 'restore'));
 function setRecoverySource(path) { $('recover-source').value = path; resetRecoverySearch(); }
 $('recover-source').addEventListener('input', resetRecoverySearch);
 function invalidateRecoverySearch() {

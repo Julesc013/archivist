@@ -10,6 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from .artifacts import source_check
+from .content_signatures import inspect_prefix
 from .util import canonical, now, regular_source, require, uid
 
 
@@ -63,6 +64,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
     )
     root = Path(src["root"])
     samples = []
+    signatures = []
     data = bytearray()
     # Deterministic large-file sample, with start/middle/end positions. It remains
     # a purposive sample, not a statistical confidence interval or an exact TAR.
@@ -85,6 +87,14 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
                     break
                 stream.seek(offset)
                 block = stream.read(min(take, max_bytes - len(data)))
+                if offset == 0:
+                    signatures.append(
+                        {
+                            "path": relative,
+                            "extension_class": node["class"],
+                            **inspect_prefix(block),
+                        }
+                    )
                 data.extend(block)
                 samples.append({"path": relative, "offset": offset, "bytes": len(block)})
                 progress.advance(len(block), relative)
@@ -168,6 +178,8 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
         "sample_bytes": len(data),
         "sample_sha256": original,
         "positions": samples,
+        "content_signatures": signatures,
+        "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
         "basis": "Largest 16 files; bounded start/middle/end windows concatenated. NOT the complete package, not a probability sample, not a guarantee. No settings changed.",
         "memory_peak_measured": False,

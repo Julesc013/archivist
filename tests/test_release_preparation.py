@@ -73,6 +73,26 @@ class ReleasePreparationTests(unittest.TestCase):
                     "stale_task_queued": False,
                     "unexpected_destination_created": False,
                 },
+                "multi_source_staging": {
+                    "status": "PASS",
+                    "sources": 2,
+                    "other_source_offline_each_build": True,
+                    "first_state": "PARTIAL_PLAN",
+                    "final_state": "COMPLETE",
+                    "initial_packages": ["P000001"],
+                    "final_packages": ["P000001", "P000002"],
+                    "same_staging_directory": True,
+                    "preservation_retained": True,
+                    "parity_percent_retained": 5,
+                },
+                "media_copy_handoff": {
+                    "status": "PASS",
+                    "measured_selection": True,
+                    "package_ids": ["P000001", "P000002"],
+                    "expected_plan_id": "synthetic-plan",
+                    "preserved_source_path": True,
+                    "copy_state": "COPY_READBACK",
+                },
                 "count": len(names),
                 "checks": [{"check": name, "result": "PASS"} for name in names],
             }
@@ -202,6 +222,49 @@ class ReleasePreparationTests(unittest.TestCase):
             },
         )
         write(
+            "extension-filesystems/filesystems.json",
+            {
+                "state": "PASS",
+                "format": "ArchivistFilesystemQualification/1",
+                "success": True,
+                "cleanup_complete": True,
+                "cleanup_errors": [],
+                "physical_media_qualification": "NOT_PERFORMED",
+                "uid": 1000,
+                "effective_uid": 1000,
+                "checks": ["synthetic mixed-source gate fixture"],
+                "filesystems": [
+                    {
+                        "format": name,
+                        "state": "PASS",
+                        "driver": {"fat32": "vfat", "ntfs": "ntfs3"}.get(name, name),
+                        "initial_inspection": {
+                            "filesystem": {
+                                "driver": {"fat32": "vfat", "ntfs": "ntfs3"}.get(name, name),
+                                "basis": "/proc/self/mountinfo",
+                            }
+                        },
+                        "readonly_inspection": {"read_only": True},
+                        "tool_provenance": {
+                            "fixture": True,
+                            "sha256": "d" * 64,
+                            "format_command": {"returncode": 0},
+                            "package_version": {"returncode": 0},
+                        },
+                        "codecs": {"none": "PASS", "gzip": "PASS", "zstd": "PASS"},
+                        "checks": [
+                            {"name": check, "status": "PASS"}
+                            for check in sorted(
+                                prepare_release.REQUIRED_FILESYSTEM_CHECKS
+                                | ({"fat-file-limit-preflight"} if name == "fat32" else set())
+                            )
+                        ],
+                    }
+                    for name in sorted(prepare_release.REQUIRED_FILESYSTEMS)
+                ],
+            },
+        )
+        write(
             "extension-scaling/scaling.json",
             {
                 "state": "PASS",
@@ -283,7 +346,7 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertFalse((root / "out").exists())
 
     def test_each_native_extension_is_required(self):
-        for name in ("everything", "btrfs", "ltfs", "scaling"):
+        for name in ("everything", "btrfs", "ltfs", "filesystems", "scaling"):
             with self.subTest(extension=name), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 inputs, commit = self.fixture(root)
@@ -421,6 +484,46 @@ class ReleasePreparationTests(unittest.TestCase):
                     )
                 self.assertFalse((root / "out").exists())
 
+    def test_native_browser_handoff_cannot_hide_omitted_sources_or_copy_packages(self):
+        for section, key, value in (
+            ("multi_source_staging", "other_source_offline_each_build", False),
+            ("multi_source_staging", "parity_percent_retained", 0),
+            ("multi_source_staging", "final_packages", ["P000001"]),
+            ("media_copy_handoff", "package_ids", ["P000001"]),
+            ("media_copy_handoff", "preserved_source_path", False),
+        ):
+            with self.subTest(section=section, key=key), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "browser-firefox/native/gui-validation.json"
+                row = json.loads(path.read_text())
+                row[section][key] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "staging evidence|handoff evidence"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_filesystem_pass_cannot_hide_missing_codec_or_remount(self):
+        for field, value in (
+            ("codecs", {"none": "PASS"}),
+            ("readonly_inspection", {"read_only": False}),
+            ("checks", []),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-filesystems/filesystems.json"
+                row = json.loads(path.read_text())
+                row["filesystems"][0][field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "lacks completed codec"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
     def test_native_summary_must_reconcile_with_completed_test_records(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -446,6 +549,7 @@ class ReleasePreparationTests(unittest.TestCase):
             "extension-everything/extension-validation/everything.json",
             "extension-btrfs/btrfs.json",
             "extension-ltfs/ltfs.json",
+            "extension-filesystems/filesystems.json",
             "extension-scaling/scaling.json",
         )
         for report in reports:
@@ -476,6 +580,9 @@ class ReleasePreparationTests(unittest.TestCase):
             ("btrfs", "cleanup_complete", False, "cleanup"),
             ("ltfs", "dummy_io", True, "physical tape"),
             ("ltfs", "physical_tape_qualification", "PASS", "physical tape"),
+            ("filesystems", "cleanup_complete", False, "cleanup"),
+            ("filesystems", "filesystems", [], "six declared native formats"),
+            ("filesystems", "physical_media_qualification", "PASS", "boundary"),
             ("scaling", "million_only", False, "million-entry"),
             ("scaling", "source_unchanged_during_run", False, "source identity"),
             ("scaling", "working_tree_still_matches_tested_snapshot", False, "source identity"),
@@ -661,7 +768,8 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertEqual(receipt["source_commit"], commit)
             self.assertEqual(receipt["physical_tape_qualification"], "NOT_PERFORMED")
             self.assertEqual(
-                set(receipt["extension_qualifications"]), {"everything", "btrfs", "ltfs", "scaling"}
+                set(receipt["extension_qualifications"]),
+                {"everything", "btrfs", "ltfs", "filesystems", "scaling"},
             )
             out = root / "out"
             sealed = set()

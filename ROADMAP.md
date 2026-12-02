@@ -5,7 +5,28 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
-## 2.1.0 — consolidated release
+## 2.2.0 — checked multi-disk staging and media handoff
+
+The immediate workflow is several mounted source disks, one large retained
+staging disk, verified disk replicas and an explicit experimental Linux LTFS
+destination. New operations and capability reporting make this a minor release;
+the release also includes the discovered correctness repairs.
+
+| Workstream | 2.2 implementation | Required evidence |
+|---|---|---|
+| Storage inspection | Read-only containing-volume/driver/read-only/capacity/name-limit facts, known FAT cap, unknowns retained | Linux parsing, native Windows volume APIs, native macOS ABI oracle and current filesystem reports |
+| Safe output | Bound staging ancestor, all recorded source roots protected, early owned write/no-replace exercise, shared standalone restore limits | Replaced/disconnected path regressions, ENOSPC/cancellation/cleanup, real process-exit recovery |
+| Multi-disk GUI | Explicit source/package selection and checked Continue build | Real two-source build with the other disk offline on each pass; one completed staging set |
+| Media handoff | Native-capacity LTO presets and measured allocation-to-copy selection/plan binding | No estimated selection becomes an executable handoff; fresh destination review |
+| Content evidence | Bounded header hints alongside explicit actual codec experiments | Renamed compressed-file fixture, unknown/binary/text boundaries, immutable plan settings |
+| Native filesystem exercise | FAT32, exFAT, NTFS, ext4, XFS, Btrfs on owned images | Each format: source/staging/copy, all three codecs, interruption/resume, readonly remount and independent restore |
+
+The exact release receipt, rather than this plan, establishes completed gates.
+No disk-image test establishes controller power-loss behavior or physical LTO
+reliability. Physical tape qualification still needs the identified unit, host
+adapter, OS, LTFS driver, firmware and cartridge.
+
+## 2.1.0 — published consolidated release
 
 The 2026-12-02 decision brings the bounded implementation work formerly spread
 across 2.1–2.6 into **one 2.1.0 release**. Grouping and preservation remain explicit;
@@ -57,7 +78,7 @@ Valid sealed helpers in existing sets are never silently rewritten during an
 application upgrade. Wider type coverage is incremental and must not create a
 parallel model whose values drift from the live SQLite/manifest evidence.
 
-## Further 2.x scope
+## After 2.2: capability extensions with their own acceptance gates
 
 Additional compatible work can ship as a minor release after its own evidence
 exists: more native snapshot adapters, additional explicit preservation profiles,
@@ -90,7 +111,7 @@ mistaken for a baseline archive.
 
 ## Evidence and version rules
 
-`source/__init__.py` owns product version `2.1.0` and its Python package version.
+`source/__init__.py` owns product version `2.2.0` and its Python package version.
 Product SemVer, SQLite schema, archive formats and operation contracts are
 separate. Historical `20.0.0-eval.1` is input lineage, not a newer release in this
 repository. The original MIT notice, `.ap20` transfer format and existing valid

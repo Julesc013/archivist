@@ -73,6 +73,8 @@ def main():
     browser_version = None
     preference_ordering = {"status": "NOT_RUN"}
     workspace_binding = {"status": "NOT_RUN"}
+    multi_source_staging = {"status": "NOT_RUN"}
+    media_copy_handoff = {"status": "NOT_RUN"}
     with tempfile.TemporaryDirectory(prefix="archivist-browser-") as t:
         base = Path(t)
         source = base / "Source"
@@ -91,6 +93,9 @@ def main():
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)
         (source / "Empty").mkdir()
+        second_source = base / "Second Disk"
+        second_source.mkdir()
+        (second_source / "second-source.txt").write_bytes(b"Another source disk.\n" * 20)
         app = PreferenceDelayApplication(base / "workspace")
         server = make_server(app, 0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -179,9 +184,33 @@ def main():
                     )
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+                    page.get_by_role("button", name="Inspect storage", exact=True).click()
+                    expect(page.locator("#dialog-body .storage-observation")).to_contain_text(
+                        "Storage observations", timeout=15000
+                    )
+                    expect(page.locator("#dialog-body .storage-observation")).to_contain_text(
+                        str(source)
+                    )
+                    passed("Named source storage inspection reports observed filesystem evidence")
                     page.get_by_role("button", name="Scan", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                     passed("Filesystem scan via GUI calls the actual acquisition code")
+                    first_scan = next(
+                        scan["id"] for scan in app.call("scans") if Path(scan["root"]) == source
+                    )
+                    page.get_by_role("button", name="Scan a source…", exact=True).click()
+                    page.get_by_label("Source directory", exact=True).fill(str(second_source))
+                    page.get_by_label("Label (optional)", exact=True).fill("Second source disk")
+                    page.get_by_label("Acquisition", exact=True).select_option("filesystem")
+                    page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+                    page.get_by_role("button", name="Scan", exact=True).click()
+                    expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
+                    expect(page.locator("#scan-list")).to_contain_text(str(second_source))
+                    second_scan = next(
+                        scan["id"]
+                        for scan in app.call("scans")
+                        if Path(scan["root"]) == second_source
+                    )
                     # Reproduce the observed preference/task lock overlap without
                     # mocking either API response or weakening the backend lock.
                     app.hold_preferences.set()
@@ -189,6 +218,8 @@ def main():
                     assert app.preferences_started.wait(10), "Settings write did not start"
                     preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Create plan…", exact=True).click()
+                    for checkbox in page.locator("#dialog-body .object-checks input").all():
+                        checkbox.check()
                     page.get_by_label("Minimum goal · GB", exact=True).fill("0")
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
@@ -296,6 +327,20 @@ def main():
                     page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True).fill(
                         str(a.parity_percent)
                     )
+                    second_offline = base / "Second Disk offline"
+                    second_source.rename(second_offline)
+                    page.get_by_label("Build scope", exact=True).select_option("sources")
+                    first_choice = page.get_by_label("Build source " + first_scan, exact=True)
+                    expect(first_choice).not_to_be_checked()
+                    expect(
+                        page.get_by_label("Build source " + second_scan, exact=True)
+                    ).not_to_be_checked()
+                    first_choice.check()
+                    page.get_by_role("button", name="Inspect storage", exact=True).click()
+                    expect(page.locator("#dialog-body .storage-observation")).to_contain_text(
+                        "nearest existing ancestor", timeout=15000
+                    )
+                    passed("New staging path inspection distinguishes its existing ancestor")
                     page.get_by_role("button", name="Review build", exact=True).click()
                     expect(
                         page.get_by_role(
@@ -309,10 +354,53 @@ def main():
                     ).to_be_visible()
                     page.get_by_role("button", name="Confirm build", exact=True).click()
                     expect(page.locator("#notice")).to_have_text(
-                        re.compile(r"^build: COMPLETE"), timeout=30000
+                        re.compile(r"^build: PARTIAL_PLAN"), timeout=30000
                     )
                     expect(page.locator("#notice")).not_to_have_class(
                         re.compile(r"(^|\s)error(\s|$)")
+                    )
+                    partial_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                    first_packages = {ref["package_id"] for ref in partial_index["packages"]}
+                    assert first_packages
+                    passed("Explicit first-source build succeeds while the other source is offline")
+                    second_offline.rename(second_source)
+                    first_offline = base / "Source offline"
+                    source.rename(first_offline)
+                    page.get_by_role("button", name="Continue build…", exact=True).first.click()
+                    expect(page.get_by_label("Staging output directory", exact=True)).to_have_value(
+                        str(base / "build"), timeout=15000
+                    )
+                    expect(page.get_by_label("Preservation profile", exact=True)).to_have_value(
+                        "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
+                    )
+                    expect(
+                        page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True)
+                    ).to_have_value(str(a.parity_percent))
+                    page.get_by_label("Build scope", exact=True).select_option("sources")
+                    page.get_by_label("Build source " + second_scan, exact=True).check()
+                    page.get_by_role("button", name="Review build", exact=True).click()
+                    page.get_by_role("button", name="Confirm build", exact=True).click()
+                    expect(page.locator("#notice")).to_have_text(
+                        re.compile(r"^build: COMPLETE"), timeout=30000
+                    )
+                    first_offline.rename(source)
+                    complete_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                    complete_packages = {ref["package_id"] for ref in complete_index["packages"]}
+                    assert first_packages < complete_packages
+                    multi_source_staging = {
+                        "status": "PASS",
+                        "sources": 2,
+                        "other_source_offline_each_build": True,
+                        "first_state": "PARTIAL_PLAN",
+                        "final_state": "COMPLETE",
+                        "initial_packages": sorted(first_packages),
+                        "final_packages": sorted(complete_packages),
+                        "same_staging_directory": True,
+                        "preservation_retained": True,
+                        "parity_percent_retained": a.parity_percent,
+                    }
+                    passed(
+                        "Continue build retains metadata options and completes one staging set from another disk"
                     )
                     passed("Build preflight, explicit confirmation and real TAR/gzip verification")
                     built_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
@@ -346,11 +434,38 @@ def main():
                     page.get_by_label("Cartridge barcode or disk ID (optional)", exact=True).fill(
                         "GUI-DISK-001"
                     )
+                    page.get_by_role("button", name="Inspect storage", exact=True).click()
+                    expect(page.locator("#dialog-body .storage-observation")).to_contain_text(
+                        str(base / "disk"), timeout=15000
+                    )
                     page.get_by_role("button", name="Register", exact=True).click()
                     expect(page.locator("#destination-list")).to_contain_text(
                         "Backup disk", timeout=15000
                     )
-                    page.get_by_role("button", name="Copy…", exact=True).first.click()
+                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    page.get_by_label("Report preservation profile", exact=True).select_option(
+                        "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
+                    )
+                    page.get_by_label("Built archive-set directory (optional)", exact=True).fill(
+                        str(base / "build")
+                    )
+                    page.get_by_role("button", name="Calculate fit", exact=True).click()
+                    page.get_by_role("button", name="Copy this medium…", exact=True).click()
+                    expect(
+                        page.locator("#dialog-body").get_by_label(
+                            "Archive-set directory", exact=True
+                        )
+                    ).to_be_disabled()
+                    expect(page.get_by_label("Package IDs (optional)", exact=True)).to_be_disabled()
+                    expected_copy_ids = sorted(complete_packages)
+                    assert (
+                        sorted(
+                            page.get_by_label("Package IDs (optional)", exact=True)
+                            .input_value()
+                            .split(", ")
+                        )
+                        == expected_copy_ids
+                    )
                     page.get_by_role("button", name="Review copy", exact=True).click()
                     expect(
                         page.get_by_role(
@@ -360,6 +475,25 @@ def main():
                     page.get_by_role("button", name="Confirm copy", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "copy: COPY_READBACK", timeout=30000
+                    )
+                    copy_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "copy" and entry["state"] == "COMPLETE"
+                    )
+                    copy_arguments = copy_operation["arguments"]
+                    assert sorted(copy_arguments["packages"]) == expected_copy_ids
+                    assert copy_arguments["expected_plan_id"] == complete_index["plan_id"]
+                    media_copy_handoff = {
+                        "status": "PASS",
+                        "measured_selection": True,
+                        "package_ids": expected_copy_ids,
+                        "expected_plan_id": copy_arguments["expected_plan_id"],
+                        "preserved_source_path": copy_arguments["bundle"] == str(base / "build"),
+                        "copy_state": copy_operation["result"]["state"],
+                    }
+                    passed(
+                        "Measured media selection reaches copy with every package and its original plan binding"
                     )
                     passed("Destination registration, identity review, copy and decoded readback")
                     replicas = list((base / "disk" / "AP20-archives").glob("replica-*"))
@@ -448,7 +582,11 @@ def main():
                         "Recovery from copied artifacts through GUI; no original DB required by reader"
                     )
                     index = json.loads((replicas[0] / "ARCHIVE.json").read_text())
-                    ns = index["sources"][0]["namespace"]
+                    ns = next(
+                        item["namespace"]
+                        for item in index["sources"]
+                        if item["snapshot_id"] == first_scan
+                    )
                     expected = {
                         x.relative_to(source).as_posix(): x.read_bytes()
                         for x in source.rglob("*")
@@ -461,6 +599,14 @@ def main():
                         if x.is_file()
                     }
                     assert actual == expected and (restored / "Empty").is_dir()
+                    second_ns = next(
+                        item["namespace"]
+                        for item in index["sources"]
+                        if item["snapshot_id"] == second_scan
+                    )
+                    assert (base / "restored" / second_ns / "second-source.txt").read_bytes() == (
+                        second_source / "second-source.txt"
+                    ).read_bytes()
                     if a.user_xattrs:
                         assert (
                             os.getxattr(restored / "loose.txt", "user.archivist-gui")
@@ -684,6 +830,8 @@ def main():
                         "user_xattrs_requested": a.user_xattrs,
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
+                        "multi_source_staging": multi_source_staging,
+                        "media_copy_handoff": media_copy_handoff,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

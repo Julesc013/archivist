@@ -15,7 +15,7 @@ import threading
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from . import __version__, capacity, kit_publication, parity
+from . import __version__, capacity, kit_publication, parity, storage_capabilities, storage_probe
 from . import preservation as preservation_profiles
 from . import recovery
 from .planning import Policy, finalize
@@ -38,6 +38,26 @@ from .util import (
 )
 
 EXTENSIONS = {"none": ".tar", "gzip": ".tar.gz", "zstd": ".tar.zst"}
+
+
+def staging_location(path):
+    """Bind the existing ancestor, including when the planned set is absent."""
+    ancestor = no_links(Path(path), missing_ok=True)
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    require(ancestor.is_dir(), "STAGING_PARENT", "Staging ancestor is not a directory")
+    return {"path": str(ancestor), "identity": root_identity(ancestor)}
+
+
+def check_staging_location(binding):
+    """A removed drive or replaced directory cannot redirect approved writes."""
+    path = no_links(Path(binding["path"]))
+    require(
+        path.is_dir() and root_identity(path) == binding["identity"],
+        "STAGING_CHANGED",
+        "Staging directory identity changed; reconnect the intended disk and review retained partials",
+        path=str(path),
+    )
 
 
 class CountWriter:
@@ -251,6 +271,7 @@ def preflight_build(
     parity.check_options(parity_percent)
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
+    output_location = staging_location(output.parent)
     requested = set(packages or [])
     all_packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan_id,))
     known = {p["id"] for p in all_packages}
@@ -297,7 +318,7 @@ def preflight_build(
     )
     # Every known source constrains output placement, even when another source
     # is intentionally offline for a partial build. Missing roots need no I/O.
-    for src in sources:
+    for src in store.rows("SELECT DISTINCT root FROM sources"):
         root = no_links(Path(src["root"]), missing_ok=True)
         require(
             disjoint(root, output),
@@ -356,6 +377,33 @@ def preflight_build(
             "OUTPUT_OPTIONS",
             "Existing build has different preservation or parity options; choose a new output",
         )
+        if "staging_location" in state:
+            saved_location = state["staging_location"]
+            require(
+                isinstance(saved_location, dict)
+                and isinstance(saved_location.get("path"), str)
+                and isinstance(saved_location.get("identity"), dict),
+                "STAGING_BINDING",
+                "Build has an invalid staging identity record",
+            )
+            anchor = no_links(Path(saved_location["path"]))
+            require(
+                within(output.parent, anchor),
+                "STAGING_BINDING",
+                "Build staging identity is not an ancestor of its output",
+            )
+            # Retain the original anchor when this build created intermediate
+            # directories. Retry must not demand approval merely for its own
+            # durable progress; replacing that original anchor still refuses.
+            output_location = saved_location
+    check_staging_location(output_location)
+    storage = storage_capabilities.inspect_path(output_location["path"], "staging")
+    require(storage["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
+    require(
+        "ltfs" not in str(storage["filesystem"]["driver"]).lower(),
+        "STAGING_LTFS",
+        "Build on a staging disk, then use the mounted-LTFS copy protocol",
+    )
     consistency = source_consistency(store, sources, progress)
     parent = output
     while not parent.exists():
@@ -378,6 +426,32 @@ def preflight_build(
         preservation,
         metadata_review["package_bytes"] if metadata_review else None,
     )
+    file_limit = storage_capabilities.effective_file_limit(None, storage)
+    largest_estimate = 0
+    for package in remaining:
+        footprint = capacity.estimated_footprint(package)
+        extra = metadata_review["package_bytes"].get(package["id"], 0) if metadata_review else 0
+        encoded = footprint["artifact_bytes"] + extra
+        # Never authorize a FAT-family build by predicting compression savings.
+        # This remains a conservative forecast, not a guarantee about an encoder.
+        if package["codec"] != "none":
+            encoded += encoded // 100 + 65536
+        manifest = footprint["manifest_bytes"] + extra
+        largest = max(
+            encoded,
+            manifest,
+            parity.estimate_bytes(encoded + manifest, parity_percent),
+            footprint["receipt_bytes"],
+        )
+        largest_estimate = max(largest_estimate, largest)
+        require(
+            file_limit is None or largest <= file_limit,
+            "STAGING_FILE_LIMIT",
+            "Estimated package objects exceed the staging filesystem's per-file limit; choose a capable disk or smaller packages",
+            package=package["id"],
+            estimated_largest_file_bytes=largest,
+            max_file_bytes=file_limit,
+        )
     need = staging["required_bytes"]
     free = shutil.disk_usage(parent).free
     require(
@@ -398,6 +472,11 @@ def preflight_build(
         "plan_id": plan_id,
         "plan_fingerprint": plan["fingerprint"],
         "output": str(output),
+        "staging_location": output_location,
+        "storage_inspection": storage,
+        "storage_binding": storage["binding"],
+        "effective_max_file_bytes": file_limit,
+        "estimated_largest_file_bytes": largest_estimate,
         "packages": [p["id"] for p in selected],
         "estimated_required_bytes": need,
         "capacity_breakdown": staging,
@@ -420,7 +499,14 @@ def preflight_build(
         k: v
         for k, v in summary.items()
         if k
-        not in ("estimated_required_bytes", "capacity_breakdown", "free_bytes", "kit_publication")
+        not in (
+            "estimated_required_bytes",
+            "capacity_breakdown",
+            "free_bytes",
+            "kit_publication",
+            "storage_inspection",
+            "estimated_largest_file_bytes",
+        )
     }
     summary["approval"] = digest(binding)
     return summary
@@ -439,9 +525,12 @@ def build_package(
     rebound=False,
     preservation=preservation_profiles.BASE,
     parity_percent=0,
+    output_guard=None,
 ):
     preservation_profiles.check_profile(preservation)
     parity.check_options(parity_percent)
+    if output_guard is not None:
+        output_guard()
     temp = folder.with_name("." + folder.name + ".partial-" + uuid.uuid4().hex[:8])
     temp.mkdir(parents=True, mode=0o700)
     artifact = temp / ("payload" + EXTENSIONS[package["codec"]])
@@ -643,9 +732,13 @@ def build_package(
     }
     recovery.verify_package(temp, ref, progress=recovery_progress(progress))
     recovery.sidecar_status(temp, local, progress=recovery_progress(progress), required=True)
+    if output_guard is not None:
+        output_guard()
     receipt["verification"] = "DECODE_VERIFIED"
     atomic_json(temp / "receipt.json", receipt)
     fsync_dir(temp)
+    if output_guard is not None:
+        output_guard()
     require(not folder.exists(), "PACKAGE_EXISTS", "Package output appeared; refusing overwrite")
     recovery.publish_new(temp, folder)
     fsync_dir(folder.parent)
@@ -713,7 +806,27 @@ def build(
         )
     plan = store.need("plans", plan_id)
     policy = Policy(**json.loads(plan["policy"]))
+    check_staging_location(review["staging_location"])
+    storage_check = storage_probe.probe(review["staging_location"]["path"], "staging", progress)
+    progress.event("INFO", "STAGING_CAPABILITIES_CHECKED", **storage_check)
+    check_staging_location(review["staging_location"])
     output.mkdir(parents=True, exist_ok=True)
+    output_location = staging_location(output)
+    expected_build_id = None
+
+    def check_output():
+        check_staging_location(review["staging_location"])
+        check_staging_location(output_location)
+        if expected_build_id is not None:
+            current = json_read(no_links(output / "BUILD.json"))
+            require(
+                current.get("id") == expected_build_id
+                and current.get("plan_fingerprint") == plan["fingerprint"],
+                "STAGING_CHANGED",
+                "Staging build marker changed; refusing writes to a replacement directory",
+            )
+
+    check_output()
     marker = output / "BUILD.json"
     if marker.exists():
         state = json_read(marker)
@@ -727,9 +840,11 @@ def build(
             "state": "RUNNING",
             "preservation": preservation,
             "parity_percent": parity_percent,
+            "staging_location": review["staging_location"],
         }
         atomic_json(marker, state)
     build_id = state["id"]
+    expected_build_id = build_id
     store.db.execute(
         "INSERT INTO builds VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated=excluded.updated,detail=excluded.detail",
         (
@@ -756,6 +871,7 @@ def build(
         progress.set_overall(0, len(review["packages"]), "built and verified packages")
         for position, pid in enumerate(review["packages"], 1):
             progress.check()
+            check_output()
             progress.set_package(pid, position, len(review["packages"]))
             p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
             src = sources[p["snapshot_id"]]
@@ -813,9 +929,11 @@ def build(
                     json.loads(src["identity"]).get("rebound", False),
                     preservation,
                     parity_percent,
+                    output_guard=check_output,
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
             source_consistency(store, [src], progress)
+            check_output()
             publish_bundle(
                 output,
                 store,
@@ -833,6 +951,7 @@ def build(
         # the durable completion fence, never convert a committed build later.
         progress.set_package(None)
         progress.check()
+        check_output()
         state["state"] = (
             "COMPLETE" if len(refs) == json.loads(plan["counts"])["packages"] else "PARTIAL_PLAN"
         )
@@ -857,16 +976,33 @@ def build(
             "packages": len(refs),
             "verified_package_ids": list(review["packages"]),
             "catalogue_sha256": hash_file(output / "ARCHIVE.json"),
+            "storage_check": storage_check,
         }
     except BaseException as exc:
         state["state"] = "INTERRUPTED"
         state["error"] = str(exc)
-        atomic_json(marker, state)
-        store.db.execute(
-            "UPDATE builds SET state='INTERRUPTED',updated=?,detail=? WHERE id=?",
-            (now(), canonical({"error": str(exc)}).decode(), build_id),
-        )
-        store.commit()
+        cleanup_errors = []
+        try:
+            # Do not write an interruption marker onto a replacement disk.
+            check_output()
+            atomic_json(marker, state)
+        except BaseException as cleanup:
+            cleanup_errors.append("Staging interruption record: " + str(cleanup))
+        try:
+            store.db.execute(
+                "UPDATE builds SET state='INTERRUPTED',updated=?,detail=? WHERE id=?",
+                (
+                    now(),
+                    canonical({"error": str(exc), "cleanup_errors": cleanup_errors}).decode(),
+                    build_id,
+                ),
+            )
+            store.commit()
+        except BaseException as cleanup:
+            cleanup_errors.append("Workspace interruption record: " + str(cleanup))
+        if cleanup_errors:
+            exc.build_cleanup_errors = cleanup_errors
+            progress.event("WARN", "BUILD_INTERRUPTION_RECORD_FAILED", errors=cleanup_errors)
         raise
 
 

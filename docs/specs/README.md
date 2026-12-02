@@ -1,6 +1,6 @@
 # Archivist 2 contracts
 
-These contracts define the **2.1.0 implementation**, retaining the 2.0 baseline.
+These contracts define the **2.2.0 implementation**, retaining the 2.0/2.1 baseline.
 Specs 09 and 10 are unimplemented design contracts. A requirement is not evidence of
 passing qualification: consult [validation](../validation/README.md) and the
 [root acceptance backlog](../../TODO.md) together.
@@ -17,6 +17,7 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [08 Publication and qualification](08-publication-and-qualification.md) | Mounted-LTFS commit protocol and release-evidence rules |
 | [09 Raw tape and libraries — design only](09-raw-tape-design.md) | Proposed media state, spanning, robotics and qualification |
 | [10 Encryption — design only](10-encryption-design.md) | Proposed external format, custody, exposure and independent recovery |
+| [11 Storage capabilities](11-storage-capabilities.md) | Read-only observations, safe output, multi-disk continuation and measured media handoff |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;

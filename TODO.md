@@ -1,7 +1,8 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. The 2026-12-02 delivery decision consolidates
-the previously planned 2.1 through 2.6 capabilities into **2.1.0**.
+This is the canonical current backlog. The first 2026-12-02 delivery consolidated
+the previously planned 2.1 through 2.6 capabilities into **2.1.0**. The next
+delivery targets the concrete multi-disk → retained staging → LTO workflow in **2.2.0**.
 [ROADMAP.md](ROADMAP.md) describes that scope. Historical `docs/BACKLOG.md` points here.
 For published v2.1.0, its [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.1.0/release-receipt.json)
 identifies the authoritative commit, workflow and completed gates. The
@@ -43,6 +44,40 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 | AP-036 | P1 | Implemented | Browser bootstrap gives useful fallback diagnostics; full app targets ES2017 and optional native dialog support |
 | AP-037 | P0 | Implemented | Blocked zstd encoding, metadata hashing and allocation honor cancellation; child processes are reaped |
 | AP-038 | P1 | Implemented | Progress observer failures are isolated and visible rather than corrupting operation state |
+
+## 2.2 workflow and safety work
+
+Implementation and qualification remain separate. The current release receipt
+must contain passing exact-source evidence; the entries below do not close a
+physical hardware boundary.
+
+| ID | Priority | Deliverable | Acceptance |
+|---|---|---|---|
+| AP-050 | P0 | Build output identity and global source separation | Replaced staging ancestor invalidates approval; all recorded source roots including offline/non-plan sources remain protected |
+| AP-051 | P1 | Shared read-only filesystem inspection | Native mount/volume evidence, explicit ancestor-only/unknown state, known FAT maximum, no implicit device discovery or workspace creation |
+| AP-052 | P0 | Output limits and early write-capability checks | Reject readonly/wrong-LTFS/oversized objects before payload I/O; owned exclusive-create/no-replace/flush/readback with safe cleanup; standalone reader uses same code |
+| AP-053 | P1 | Six native filesystem workflows | Required image-backed FAT32/exFAT/NTFS/ext4/XFS/Btrfs report, all codecs, copy interruption/resume, readonly remount and source/workspace-independent recovery |
+| AP-054 | P1 | Multi-source staging GUI and measured copy handoff | Explicit complete source selection, exact stored resume options, offline unrelated sources, one completed staged set, full allocation IDs and expected plan |
+| AP-055 | P1 | Native media presets and bounded content hints | LTO-7 uses 6 TB native; signature hints/unknowns are advisory and never authorize predicted capacity savings |
+| AP-056 | P0 | Primary failure and audit continuity | Worker failure survives failed rollback/journal/interruption-state persistence with secondary failure retained |
+
+## Remaining scope that 2.2 does not pretend to close
+
+- **Physical Dell/LTO-7 qualification:** exact model/HBA/driver/firmware/media,
+  first pilot copy, finalization, unload/reload and independent readback. Requires
+  the actual connected hardware; software fixtures cover a different boundary.
+- **Additional preservation profiles:** ACLs, NTFS ADS/EFS, ownership, hard links,
+  sparse extents and additional xattr namespaces. Baseline logical files are not
+  a filesystem image, and these need explicit reader/restore contracts.
+- **Other snapshot adapters:** VSS/APFS/LVM/ZFS and multi-volume application
+  consistency. Btrfs's existing single-subvolume adapter does not imply these.
+- **Raw tape/spanning, robotics and encryption:** accepted design contracts
+  still need implementations and independent reader/hardware/key-custody gates.
+- **Additional environments:** native desktop Windows 10/11, other OS/filesystem
+  driver versions, NAS/network reconnection/locking and specific RAID/USB bridges.
+- **Durability and accessibility:** controlled power-loss/fault-injection on
+  named storage, actual tape throughput/retention checks, and assistive-technology
+  operator studies. A passing ordinary write check cannot substitute for them.
 
 ## Release and support gates
 

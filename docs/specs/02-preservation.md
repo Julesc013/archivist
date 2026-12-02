@@ -7,6 +7,14 @@ paths, empty directories, recorded modification times and ordinary permission
 bits where the destination platform supports them. Restore applies modes only
 with explicit `--permissions`; platform limitations remain visible.
 
+In 2.2, recovery observes actual post-application timestamps and requested
+ordinary modes for files and directories. A successful file-byte restore may
+report quantization/limited-mode differences in `metadata_application`, with
+bounded examples, exact omitted counts and `metadata_loss: true`. This is
+separate from `xattrs_discarded`. Requested chmod/utime failures still refuse
+publication; required xattrs still require exact values unless explicitly
+discarded. Nanosecond example values use decimal strings for exact browser display.
+
 **PRES-02.** Treat links/reparse points, special files, unreadable entries,
 unsupported attributes and nonportable/colliding names according to the scanner's
 explicit issue/exclusion ledger. Never silently dereference a link, rename a

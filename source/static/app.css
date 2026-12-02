@@ -482,6 +482,43 @@ td .link {
   background:#fff;
   background:var(--surface)
 }
+.workflow-help {
+  max-width:1100px;
+  border-left:3px solid #175caa;
+  border-left-color:var(--accent);
+  padding:10px 14px;
+  margin:0 0 16px;
+  background:#fff;
+  background:var(--surface)
+}
+.storage-inspector>button {
+  margin-bottom:8px
+}
+.storage-observation {
+  border:1px solid #d3d9e0;
+  border-color:var(--rule);
+  border-radius:5px;
+  padding:12px;
+  margin:8px 0 12px;
+  background:#fff;
+  background:var(--surface)
+}
+.storage-observation h3 {
+  font-size:14px;
+  margin:0 0 8px
+}
+.storage-observation p+ p,.storage-observation details {
+  margin-top:8px
+}
+.build-source-choices {
+  max-height:32vh;
+  overflow:auto;
+  padding-right:8px
+}
+.build-source-choices .check {
+  overflow-wrap:break-word;
+  overflow-wrap:anywhere
+}
 .revision-note {
   display:flex;
   flex-wrap:wrap;

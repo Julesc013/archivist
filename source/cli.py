@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
+from . import media_profiles, storage_capabilities
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
 
@@ -269,6 +270,21 @@ def parser():
     )
     s.add_argument("input")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
+    s = sub.add_parser(
+        "inspect-storage",
+        help="Read-only filesystem and capacity inspection; does not create a workspace",
+    )
+    s.add_argument("path")
+    s.add_argument(
+        "--role",
+        choices=["source", "staging", "destination", "restore", "workspace"],
+        default="source",
+    )
+    sub.add_parser("media-profiles", help="Show nominal native tape capacities; no device access")
+    s = sub.add_parser(
+        "build-resume", help="Review recorded build options without reading source disks"
+    )
+    s.add_argument("build_id")
     sub.add_parser("status")
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
@@ -425,6 +441,14 @@ def execute(argv):
         result = diagnose_runtime(global_args.workspace)
         print_result(result, global_args.json)
         return result
+    if command in ("inspect-storage", "media-profiles"):
+        result = (
+            storage_capabilities.inspect_path(args["path"], role=args["role"])
+            if command == "inspect-storage"
+            else media_profiles.profiles()
+        )
+        print_result(result, global_args.json)
+        return result
     app = Application(global_args.workspace)
     if command == "shell":
         return shell(app, global_args.quiet)
@@ -464,6 +488,7 @@ def execute(argv):
             args.pop("format")
             command = "plan_review"
     command = {
+        "build-resume": "build_resume",
         "dest": "destination",
         "import-efu": "import_efu",
         "migrate-v13": "migrate",

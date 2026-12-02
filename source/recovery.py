@@ -26,6 +26,7 @@ import tempfile
 import unicodedata
 import uuid
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
 from pathlib import Path
 
 CHUNK = 1024 * 1024
@@ -235,6 +236,59 @@ def apply_xattrs(path, values):
         raise RecoveryError("Cannot restore user xattrs on this filesystem: " + str(exc)) from exc
 
 
+class MetadataApplication:
+    """Bounded observation of metadata actually applied to restored objects."""
+
+    def __init__(self, permissions=False):
+        self.permissions = bool(permissions)
+        self.timestamps_checked = self.timestamp_mismatches = 0
+        self.modes_checked = self.mode_mismatches = 0
+        self.examples = []
+        self.examples_omitted = 0
+
+    def record(self, name, kind, field, expected, observed):
+        if len(self.examples) < 20:
+            self.examples.append(
+                {
+                    "path": name,
+                    "kind": kind,
+                    "field": field,
+                    # JSON/JavaScript numbers cannot exactly hold epoch ns.
+                    "expected": str(expected) if field == "mtime_ns" else expected,
+                    "observed": str(observed) if field == "mtime_ns" else observed,
+                }
+            )
+        else:
+            self.examples_omitted += 1
+
+    def observe(self, actual, name, kind, mtime, mode):
+        self.timestamps_checked += 1
+        if actual.st_mtime_ns != mtime:
+            self.timestamp_mismatches += 1
+            self.record(name, kind, "mtime_ns", mtime, actual.st_mtime_ns)
+        if self.permissions:
+            self.modes_checked += 1
+            requested, observed = mode & 0o777, actual.st_mode & 0o777
+            if requested != observed:
+                self.mode_mismatches += 1
+                self.record(name, kind, "mode", requested, observed)
+
+    def result(self):
+        return {
+            "state": "DEGRADED"
+            if self.timestamp_mismatches or self.mode_mismatches
+            else "VERIFIED",
+            "timestamps_checked": self.timestamps_checked,
+            "timestamp_mismatches": self.timestamp_mismatches,
+            "permissions_requested": self.permissions,
+            "modes_checked": self.modes_checked,
+            "mode_mismatches": self.mode_mismatches,
+            "examples": list(self.examples),
+            "examples_omitted": self.examples_omitted,
+            "boundary": "Observed restored modification times and explicitly requested ordinary mode bits; file contents and exact user-xattr preservation are checked separately",
+        }
+
+
 def parts(path):
     check(
         isinstance(path, str) and path and len(path.encode("utf-8")) <= 32768, "Invalid member path"
@@ -312,6 +366,226 @@ def no_links(path, missing=False):
     return path
 
 
+def _mount_escape(value):
+    """Decode only the four escapes emitted in Linux mountinfo path fields."""
+    return re.sub(
+        r"\\(040|011|012|134)",
+        lambda match: {"040": " ", "011": "\t", "012": "\n", "134": "\\"}[match[1]],
+        value,
+    )
+
+
+def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo"):
+    """Read this process's mount namespace; do not inspect any block device."""
+    best = None
+    consumed = 0
+    with open(mountinfo, "r", encoding="utf-8", errors="surrogateescape") as stream:
+        while True:
+            line = stream.readline(65537)
+            if not line:
+                break
+            consumed += len(line.encode("utf-8", "surrogateescape"))
+            if len(line) > 65536 or consumed > 8 * 1024 * 1024:
+                raise ValueError("Mount information exceeds the bounded inspection limit")
+            left, separator, right = line.rstrip("\n").partition(" - ")
+            fields, tail = left.split(), right.split()
+            if not separator or len(fields) < 6 or len(tail) < 3:
+                raise ValueError("Malformed mount information")
+            mounted = _mount_escape(fields[4])
+            if not mounted.startswith("/"):
+                raise ValueError("Mount path is not absolute")
+            if path != mounted and not path.startswith(mounted.rstrip("/") + "/"):
+                continue
+            if best is None or len(mounted) >= len(best["mount_path"]):
+                options = set(fields[5].split(",")) | set(tail[2].split(","))
+                best = {
+                    "driver": tail[0],
+                    "basis": "/proc/self/mountinfo",
+                    "mount_path": mounted,
+                    "mount_id": fields[0],
+                    "mount_root": _mount_escape(fields[3]),
+                    "source": _mount_escape(tail[1]),
+                    "volume_id": fields[2],
+                    "read_only": "ro" in options,
+                }
+    if best is None:
+        raise ValueError("No containing mount was reported")
+    if device is not None and best["volume_id"] != device:
+        raise ValueError("Mount and path device identities disagree; inspect again")
+    return best
+
+
+def _windows_filesystem(path):
+    """Query only the volume containing this explicit directory."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_path = kernel.GetVolumePathNameW
+    get_path.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    get_path.restype = wintypes.BOOL
+    root = ctypes.create_unicode_buffer(32768)
+    if not get_path(str(path), root, len(root)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    get_info = kernel.GetVolumeInformationW
+    get_info.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+    ]
+    get_info.restype = wintypes.BOOL
+    label, driver = ctypes.create_unicode_buffer(1024), ctypes.create_unicode_buffer(256)
+    serial, length, flags = wintypes.DWORD(), wintypes.DWORD(), wintypes.DWORD()
+    if not get_info(
+        root.value,
+        label,
+        len(label),
+        ctypes.byref(serial),
+        ctypes.byref(length),
+        ctypes.byref(flags),
+        driver,
+        len(driver),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    drive_type = kernel.GetDriveTypeW
+    drive_type.argtypes, drive_type.restype = [wintypes.LPCWSTR], wintypes.UINT
+    return {
+        "driver": driver.value,
+        "basis": "GetVolumePathNameW/GetVolumeInformationW",
+        "mount_path": root.value,
+        "source": None,
+        "volume_id": "%08x" % serial.value,
+        "read_only": bool(flags.value & 0x00080000),  # FILE_READ_ONLY_VOLUME
+        "name_max": {"value": length.value, "unit": "UTF-16 code units"},
+        "network": drive_type(root.value) == 4,  # DRIVE_REMOTE, not a hardware type.
+    }
+
+
+def _darwin_statfs_type():
+    """Public XNU __DARWIN_STRUCT_STATFS64 ABI, not a guessed Linux statfs."""
+    import ctypes
+
+    class Statfs64(ctypes.Structure):
+        _fields_ = [
+            ("block_size", ctypes.c_uint32),
+            ("io_size", ctypes.c_int32),
+            ("blocks", ctypes.c_uint64),
+            ("free_blocks", ctypes.c_uint64),
+            ("available_blocks", ctypes.c_uint64),
+            ("files", ctypes.c_uint64),
+            ("free_files", ctypes.c_uint64),
+            ("fsid", ctypes.c_int32 * 2),
+            ("owner", ctypes.c_uint32),
+            ("type", ctypes.c_uint32),
+            ("flags", ctypes.c_uint32),
+            ("subtype", ctypes.c_uint32),
+            ("driver", ctypes.c_char * 16),
+            ("mount_path", ctypes.c_char * 1024),
+            ("source", ctypes.c_char * 1024),
+            ("extended_flags", ctypes.c_uint32),
+            ("reserved", ctypes.c_uint32 * 7),
+        ]
+
+    return Statfs64
+
+
+def _darwin_filesystem(path):
+    import ctypes
+    import platform
+
+    if ctypes.sizeof(ctypes.c_void_p) != 8 or platform.machine() not in ("x86_64", "arm64"):
+        raise ValueError("Filesystem inspection has no qualified Darwin ABI on this architecture")
+    structure = _darwin_statfs_type()
+    if ctypes.sizeof(structure) != 2168:
+        raise ValueError("Unexpected Darwin statfs64 ABI size")
+    libc = ctypes.CDLL(None, use_errno=True)
+    query = getattr(libc, "statfs$INODE64", None)
+    if query is None and platform.machine() == "arm64":
+        query = getattr(libc, "statfs", None)
+    if query is None:
+        raise ValueError("The public Darwin statfs64 entry point is unavailable")
+    query.argtypes, query.restype = [ctypes.c_char_p, ctypes.POINTER(structure)], ctypes.c_int
+    value = structure()
+    if query(os.fsencode(path), ctypes.byref(value)) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    return {
+        "driver": os.fsdecode(value.driver),
+        "basis": "Darwin statfs64",
+        "mount_path": os.fsdecode(value.mount_path),
+        "source": os.fsdecode(value.source),
+        "volume_id": "%08x:%08x" % tuple(item & 0xFFFFFFFF for item in value.fsid),
+        "read_only": bool(value.flags & 1),  # MNT_RDONLY
+    }
+
+
+def filesystem_facts(path):
+    """Read-only mount facts shared by the application and standalone recovery.
+
+    No filesystem name proves write, locking, metadata or durability semantics.
+    Unknown driver metadata stays unknown; it never means unlimited capacity.
+    The caller supplies an existing directory, after normal path validation.
+    """
+    path = no_links(Path(path))
+    check(path.is_dir(), "Filesystem inspection requires an existing directory")
+    result = {
+        "name": "unknown",
+        "driver": None,
+        "basis": "unavailable",
+        "mount_path": None,
+        "mount_id": None,
+        "source": None,
+        "volume_id": None,
+        "read_only": None,
+        "max_file_bytes": None,
+        "name_max": None,
+        "case_sensitive": None,
+        "issues": [],
+    }
+    try:
+        if sys.platform.startswith("linux"):
+            device = path.stat().st_dev
+            result.update(
+                _linux_filesystem(str(path), "%s:%s" % (os.major(device), os.minor(device)))
+            )
+        elif sys.platform == "win32":
+            result.update(_windows_filesystem(path))
+        elif sys.platform == "darwin":
+            result.update(_darwin_filesystem(path))
+        else:
+            raise ValueError("No native filesystem inspection adapter for this platform")
+        driver = str(result["driver"] or "").lower()
+        names = {"vfat": "fat", "msdos": "fat", "msdosfs": "fat", "ntfs3": "ntfs"}
+        result["name"] = names.get(driver, driver or "unknown")
+        if driver in ("fat", "fat12", "fat16", "fat32", "vfat", "msdos", "msdosfs"):
+            result["max_file_bytes"] = 2**32 - 1
+            result["case_sensitive"] = False
+        elif driver == "exfat":
+            result["case_sensitive"] = False
+        # Generic fuseblk does not identify the filesystem or NTFS driver.
+        if driver == "fuseblk":
+            result["name"] = "unknown"
+            result["issues"].append("FUSE block mount does not identify its filesystem format")
+    except (OSError, ValueError, AttributeError) as exc:
+        result["issues"].append(str(exc))
+    if hasattr(os, "statvfs"):
+        try:
+            volume = os.statvfs(path)
+            if hasattr(os, "ST_RDONLY"):
+                readonly = bool(volume.f_flag & os.ST_RDONLY)
+                result["read_only"] = result["read_only"] is True or readonly
+            if volume.f_namemax > 0:
+                result["name_max"] = {"value": volume.f_namemax, "unit": "bytes"}
+        except OSError as exc:
+            result["issues"].append("statvfs: " + str(exc))
+    return result
+
+
 def publish_new(source, destination):
     """Atomic no-replace publication, or fail closed with the partial retained.
 
@@ -353,6 +627,154 @@ def publish_new(source, destination):
                 "Filesystem does not support atomic no-replace publication; partial output retained"
             )
         raise OSError(code, os.strerror(code), str(destination))
+
+
+def directory_identity(path):
+    current = no_links(Path(path)).stat()
+    return {"device": str(current.st_dev), "inode": str(current.st_ino), "platform": sys.platform}
+
+
+def sync_directory(path):
+    if os.name != "nt":
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def probe_storage(path, role="restore", progress=None):
+    """Exercise only a new owned directory before expensive output writes.
+
+    Shared by the application and this standalone reader. This checks current
+    filesystem APIs, not power-loss durability or physical drive/media health.
+    """
+    check(role in ("staging", "destination", "restore"), "Unknown storage-check role")
+    root = no_links(Path(path))
+    check(root.is_dir(), "Storage check needs an existing directory")
+    facts = filesystem_facts(root)
+    check(facts["read_only"] is not True, "Storage volume is read-only")
+    check(
+        "ltfs" not in str(facts["driver"]).lower(),
+        "Mounted LTFS needs its exclusive-copy protocol, not a disk storage check",
+    )
+    identity = directory_identity(root)
+    owned = None
+    owned_identity = None
+    completed = []
+    known = set()
+
+    def guard():
+        pulse(progress, "Check storage capabilities", 0, None, str(root))
+        check(
+            directory_identity(root) == identity,
+            "Storage directory identity changed during its capability check",
+        )
+        if owned is not None:
+            check(
+                directory_identity(owned) == owned_identity,
+                "Owned storage-check directory changed; it was not adopted or removed",
+            )
+
+    def remember(item):
+        known.add(item.relative_to(owned).as_posix())
+        return item
+
+    def cleanup():
+        nonlocal owned
+        if owned is None:
+            return
+        # Cancellation does not skip cleanup; changed identities still refuse it.
+        check(directory_identity(root) == identity, "Storage changed before cleanup")
+        check(
+            directory_identity(owned) == owned_identity,
+            "Owned storage check changed before cleanup",
+        )
+        present = []
+        for current, directories, files in os.walk(owned, followlinks=False):
+            for name in directories + files:
+                item = no_links(Path(current) / name)
+                check(
+                    item.relative_to(owned).as_posix() in known,
+                    "Unexpected entry in owned storage check; directory retained: " + str(item),
+                )
+                present.append(item)
+        for item in sorted(present, key=lambda entry: len(entry.parts), reverse=True):
+            if item.is_dir():
+                item.rmdir()
+            else:
+                item.unlink()
+        owned.rmdir()
+        owned = None
+        sync_directory(root)
+
+    try:
+        guard()
+        owned = Path(tempfile.mkdtemp(prefix=".archivist-storage-check-", dir=str(root)))
+        owned_identity = directory_identity(owned)
+        guard()
+        data = (b"Archivist bounded storage check\n" * 2048)[:65536]
+        payload = remember(owned / "object")
+        with payload.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        guard()
+        check(payload.read_bytes() == data, "Storage check readback differed")
+        completed.extend(("exclusive-create", "file-flush", "file-readback"))
+        try:
+            with payload.open("xb"):
+                pass
+        except FileExistsError:
+            completed.append("exclusive-create-refuses-existing")
+        else:
+            raise RecoveryError("Filesystem replaced an exclusively created test file")
+        guard()
+        candidate = remember(owned / "candidate")
+        existing = remember(owned / "existing")
+        candidate.mkdir()
+        existing.mkdir()
+        # An empty existing directory catches ordinary overwriting rename.
+        try:
+            publish_new(candidate, existing)
+        except FileExistsError:
+            completed.append("no-replace-refuses-existing-directory")
+        else:
+            raise RecoveryError("Filesystem replaced an existing test directory")
+        guard()
+        check(candidate.is_dir() and existing.is_dir(), "No-replace changed the test objects")
+        published = remember(owned / "published")
+        publish_new(candidate, published)
+        check(
+            not candidate.exists() and published.is_dir(),
+            "Storage publication did not produce its expected directory",
+        )
+        completed.append("no-replace-publishes-new-directory")
+        for directory in (existing, published, owned, root):
+            guard()
+            sync_directory(directory)
+        completed.append("directory-flush" if os.name != "nt" else "windows-publication-api")
+        guard()
+        cleanup()
+        return {
+            "state": "PASSED",
+            "role": role,
+            "path": str(root),
+            "identity": identity,
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "checks": completed,
+            "sample_bytes": len(data),
+            "sample_sha256": hashlib.sha256(data).hexdigest(),
+            "cleanup_complete": True,
+            "boundary": "Current filesystem API/readback exercise; no power-loss, drive-health or physical-media qualification",
+        }
+    except BaseException as primary:
+        try:
+            cleanup()
+        except BaseException as secondary:
+            primary.storage_probe_cleanup_error = str(secondary)
+            primary.storage_probe_retained_path = str(owned) if owned is not None else None
+        raise
 
 
 def located(root, path):
@@ -1031,12 +1453,16 @@ def verify_package(
     permissions=False,
     check_hash=True,
     discard_xattrs=False,
+    _metadata_application=None,
 ):
     r, artifact, manifest = validate_receipt(root, reference, progress, hash_payload=check_hash)
     expected = iter(manifest_rows(manifest))
     count = done = 0
     profile = r.get("preservation", BASE_PROFILE)
     xattrs_count = excluded_xattrs = 0
+    own_metadata_report = output is not None and _metadata_application is None
+    if own_metadata_report:
+        _metadata_application = MetadataApplication(permissions)
     with decoded(artifact, r["codec"], r["tar_bytes"]) as raw:
         with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
             # Prevent tarfile from retaining millions of previously read TarInfo objects.
@@ -1100,6 +1526,9 @@ def verify_package(
                         if permissions:
                             os.chmod(dst, row["mode"] & 0o777)
                         os.utime(dst, ns=(row["mtime_ns"], row["mtime_ns"]))
+                        _metadata_application.observe(
+                            os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
+                        )
                         os.fsync(sink.fileno())
                 finally:
                     if sink:
@@ -1109,7 +1538,7 @@ def verify_package(
     check(
         count == r["member_count"] and done == r["logical_bytes"], "Verified member totals differ"
     )
-    return {
+    result = {
         "package_id": r["package_id"],
         "artifact_sha256": r["artifact_sha256"],
         "members": count,
@@ -1129,6 +1558,9 @@ def verify_package(
         },
         "parity": sidecar_status(root, r, progress),
     }
+    if own_metadata_report:
+        result["metadata_application"] = _metadata_application.result()
+    return result
 
 
 def run(
@@ -1141,6 +1573,7 @@ def run(
     *,
     _pending_copy=None,
     _output_parent_identity=None,
+    _max_file_bytes=None,
 ):
     check(
         _pending_copy is None or output is None,
@@ -1148,14 +1581,13 @@ def run(
     )
     output = no_links(Path(output), missing=True) if output is not None else None
     parent_identity = None
+    destination_filesystem = None
+    maximum_file = None
+    storage_check = None
+    metadata_application = MetadataApplication(permissions) if output is not None else None
 
     def destination_identity(path):
-        current = no_links(path).stat()
-        return {
-            "device": str(current.st_dev),
-            "inode": str(current.st_ino),
-            "platform": sys.platform,
-        }
+        return directory_identity(path)
 
     def check_parent():
         check(
@@ -1171,6 +1603,25 @@ def run(
             _output_parent_identity is None or parent_identity == _output_parent_identity,
             "Restore destination parent differs from the approved identity",
         )
+        destination_filesystem = filesystem_facts(output.parent)
+        check(
+            destination_filesystem["read_only"] is not True,
+            "Restore destination volume is read-only",
+        )
+        check(
+            "ltfs" not in str(destination_filesystem["driver"]).lower(),
+            "Restore into an ordinary disk directory, not a mounted LTFS volume",
+        )
+        check(
+            _max_file_bytes is None or (type(_max_file_bytes) is int and _max_file_bytes >= 0),
+            "Invalid restore file-size limit",
+        )
+        limits = [
+            value
+            for value in (_max_file_bytes, destination_filesystem["max_file_bytes"])
+            if value is not None
+        ]
+        maximum_file = min(limits) if limits else None
     root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
     if output:
         check(
@@ -1184,10 +1635,19 @@ def run(
             receipts, total, members = prepare_paths(root, refs, db, progress)
             if output:
                 check_parent()
+                largest = (
+                    db.execute("SELECT MAX(size) FROM paths WHERE kind='file'").fetchone()[0] or 0
+                )
+                check(
+                    maximum_file is None or largest <= maximum_file,
+                    "An expanded file exceeds the restore filesystem's per-file limit; choose a capable destination",
+                )
                 check(
                     shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
                     "Insufficient restore space for expanded logical bytes",
                 )
+                storage_check = probe_storage(output.parent, "restore", progress)
+                check_parent()
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)
                 partial_identity = destination_identity(partial)
@@ -1207,6 +1667,7 @@ def run(
                         partial,
                         permissions,
                         discard_xattrs=discard_xattrs,
+                        _metadata_application=metadata_application,
                     )
                 )
             if partial:
@@ -1232,6 +1693,13 @@ def run(
                             if permissions:
                                 os.chmod(dst, mode & 0o777)
                             os.utime(dst, ns=(mtime, mtime))
+                            metadata_application.observe(
+                                os.fstat(fd) if fd is not None else dst.stat(),
+                                path,
+                                "directory",
+                                mtime,
+                                mode,
+                            )
                         if fd is not None:
                             os.fsync(fd)
                     finally:
@@ -1262,6 +1730,16 @@ def run(
             return {
                 "state": "RESTORED_VERIFIED" if output else "CONTENTS_VERIFIED",
                 "output": str(output) if output else None,
+                "destination_filesystem": destination_filesystem,
+                "storage_check": storage_check,
+                "metadata_application": metadata_application.result()
+                if metadata_application
+                else {"state": "NOT_REQUESTED"},
+                "xattrs_discarded": bool(
+                    output
+                    and discard_xattrs
+                    and any(item["preservation"] == XATTR_PROFILE for item in results)
+                ),
                 "packages": len(results),
                 "members": members,
                 "logical_bytes": total,
@@ -1276,8 +1754,14 @@ def run(
                 "results": results,
                 "metadata_loss": bool(
                     output
-                    and discard_xattrs
-                    and any(item["preservation"] == XATTR_PROFILE for item in results)
+                    and (
+                        metadata_application.timestamp_mismatches
+                        or metadata_application.mode_mismatches
+                        or (
+                            discard_xattrs
+                            and any(item["preservation"] == XATTR_PROFILE for item in results)
+                        )
+                    )
                 ),
                 "parity_state": "DEGRADED"
                 if any(item["parity"]["state"] == "DEGRADED" for item in results)

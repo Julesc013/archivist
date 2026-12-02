@@ -27,11 +27,19 @@ different capacity, packing or recovery semantics.
 | filesystem_snapshots | optional limit/offset | Recorded snapshot states; current availability not assumed |
 | preflight_snapshot_remove / snapshot_remove | snapshot_id; approval for execution | Delete only the validated owned snapshot/container |
 | doctor | optional workspace | Runtime and optional-tool capabilities without creating or opening a workspace |
+| storage_inspect | path, optional role=source/staging/destination/restore/workspace | Read-only volume/driver/capacity/known-limit facts; no implicit device discovery or writes |
+| media_profiles | none | Nominal native LTO capacities; no hardware qualification or compressed-capacity assumption |
+| build_resume | build_id | Checked marker/plan/available catalogue and exact recorded build options; payload_verified=false |
 
 Build/preflight additionally accept `preservation` and `parity_percent`; their
 defaults preserve format-1 behavior. Restore/preflight accept `discard_xattrs`,
 which is explicit acceptance of the extended profile's attribute loss. Source
 scan accepts `filesystem_snapshot_id` for a validated owned snapshot.
+Copy/preflight additionally accept `expected_plan_id` for a checked allocation
+handoff. A different archive plan at the selected bundle path is refused.
+Build/copy/restore reviews include `storage_inspection`; changing free space or
+observation time does not change approval identity, but actual identity and
+native constraints are rechecked. See spec 11 for output and scope contracts.
 
 Default page 100, maximum 1,000. Recovery search also accepts `kind`, `min_bytes`,
 `max_bytes` and `package_ids` as search filters. These are distinct from the
@@ -47,6 +55,7 @@ reports the additional members that extraction will include, with decoder needs.
 CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
 `duplicates`, `calibrate`, `verify-replica`, `replica-history`, `health`,
 `snapshot-create`, `snapshot-list`, `snapshot-remove` and `list replicas`.
+The storage workflow adds `inspect-storage`, `media-profiles` and `build-resume`.
 `--json` writes escaped JSON to stdout; structured errors use stderr. Success
 exits 0, operational errors exit 2, keyboard interruption exits 130. Help/version
 and `doctor` must not create a workspace. A remembered offline workspace is

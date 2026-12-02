@@ -19,6 +19,7 @@ from . import (
     health,
     inventory,
     ltfs_publication,
+    media_profiles,
     planning,
     preservation,
     recovery,
@@ -26,6 +27,8 @@ from . import (
     review as reviews,
     sampling,
     snapshots,
+    storage_capabilities,
+    workflow_review,
 )
 from .compat import require_runtime, runtime_capabilities
 from .progress import Progress
@@ -75,6 +78,9 @@ READ_ACTIONS = frozenset(
         "preflight_restore",
         "allocate",
         "preferences",
+        "storage_inspect",
+        "media_profiles",
+        "build_resume",
     )
 )
 WRITE_ACTIONS = frozenset(
@@ -306,7 +312,11 @@ class Application:
                     s.finish(op, result=result)
                     return result
                 except BaseException as exc:
-                    s.db.rollback()
+                    secondary = []
+                    try:
+                        s.db.rollback()
+                    except Exception as cleanup:
+                        secondary.append({"step": "rollback", "error": str(cleanup)})
                     error = (
                         exc.record()
                         if isinstance(exc, Problem)
@@ -315,7 +325,15 @@ class Application:
                     if hasattr(exc, "kit_recovery_error"):
                         error["kit_recovery_error"] = exc.kit_recovery_error
                     error["events"] = list(p.events)[-50:]
-                    s.finish(op, error=error)
+                    try:
+                        s.finish(op, error=error)
+                    except Exception as journal:
+                        secondary.append({"step": "journal", "error": str(journal)})
+                    if secondary:
+                        exc.operation_journal_errors = secondary
+                        if isinstance(exc, Problem):
+                            exc.detail["operation_journal_errors"] = secondary
+                        p.event("WARN", "OPERATION_JOURNAL_INCOMPLETE", errors=secondary)
                     raise
 
     def _read(self, s, action, a, p):
@@ -339,6 +357,12 @@ class Application:
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }
+        if action == "storage_inspect":
+            return storage_capabilities.inspect_path(a["path"], role=a.get("role", "source"))
+        if action == "media_profiles":
+            return media_profiles.profiles()
+        if action == "build_resume":
+            return workflow_review.build_resume(s, a["build_id"], p)
         if action == "sources":
             return [
                 decoded_record(r, ["identity"])
@@ -770,7 +794,7 @@ class Application:
                 required=review["approval"],
             )
             self.restore_boundaries(s, Path(review["output"]))
-            return recovery.run(
+            result = recovery.run(
                 a["bundle"],
                 a["output"],
                 a.get("packages"),
@@ -778,7 +802,11 @@ class Application:
                 bool(a.get("permissions")),
                 discard_xattrs=bool(a.get("discard_xattrs")),
                 _output_parent_identity=review["output_parent_identity"],
+                _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
             )
+            if result.get("storage_check"):
+                p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
+            return result
         if action == "export":
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":
@@ -861,12 +889,36 @@ class Application:
             "RESTORE_OVERLAP",
             "Restore output must not overlap the archive set",
         )
-        total = members = 0
+        storage = storage_capabilities.inspect_path(output.parent, role="restore")
+        require(
+            "ltfs" not in str(storage["filesystem"].get("driver") or "").lower(),
+            "RESTORE_LTFS",
+            "Restore needs a disk filesystem; use the explicit LTFS copy workflow for tape replicas",
+        )
+        require(
+            storage["read_only"] is not True,
+            "RESTORE_READ_ONLY",
+            "Restore destination is mounted read-only",
+        )
+        total = members = largest_member = 0
         for ref in refs:
             progress.check()
-            receipt, _, _ = recovery.validate_receipt(root, ref, callback, hash_payload=False)
+            receipt, _, manifest = recovery.validate_receipt(
+                root, ref, callback, hash_payload=False
+            )
             total += receipt["logical_bytes"]
             members += receipt["member_count"]
+            if storage["max_file_bytes"] is not None:
+                for member in recovery.manifest_rows(manifest):
+                    progress.check()
+                    largest_member = max(largest_member, member["size"])
+        require(
+            storage["max_file_bytes"] is None or largest_member <= storage["max_file_bytes"],
+            "RESTORE_FILE_LIMIT",
+            "An archived file exceeds this restore filesystem's file-size limit; choose another destination. Files are not split.",
+            largest_member_bytes=largest_member,
+            max_file_bytes=storage["max_file_bytes"],
+        )
         require(
             shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
             "RESTORE_SPACE",
@@ -878,6 +930,7 @@ class Application:
             "catalogue_sha256": hash_file(root / "ARCHIVE.json", progress),
             "output": str(output),
             "output_parent_identity": root_identity(output.parent),
+            "storage_binding": storage["binding"],
             "packages": [r["package_id"] for r in refs],
             "logical_bytes": total,
             "members": members,
@@ -888,4 +941,7 @@ class Application:
         }
         progress.check()
         value["approval"] = digest(value)
+        # Changing free space or the time of an observation does not authorize a
+        # different output. Fresh review/execution still recheck both constraints.
+        value["storage_inspection"] = storage
         return value

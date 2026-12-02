@@ -1,6 +1,6 @@
 # Archivist
 
-**2.1.0 — directory-first archives with independent recovery.**
+**2.2.0 — multiple source disks, checked staging, independent recovery.**
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -15,7 +15,38 @@ interpreters, operating systems, browsers and artifacts. A successful disk test
 does not qualify tape hardware. Mounted LTFS is explicitly experimental; raw tape,
 robotics and optical burning are outside this release.
 
-## What 2.1 adds
+## Start with several disks and one staging drive
+
+Use the [multi-disk to tape guide](docs/guides/multi-disk-to-tape.md) for the
+FAT/FAT32, exFAT, NTFS, ext4/XFS and Btrfs workflow. Readable mounted ordinary
+files are the source contract; full filesystem metadata is a separate profile.
+An unknown filesystem is reported as unknown, not guessed from a drive letter.
+
+```sh
+python3 archivist.py inspect-storage /path/to/source --role source
+python3 archivist.py inspect-storage /path/to/staging --role staging
+python3 archivist.py media-profiles
+```
+
+These commands do not create a workspace or write test files. Fresh build/copy/
+restore reviews include actual mount facts and known file-size limits. After
+approval, disk operations first exercise exclusive creation, flush, readback and
+no-replace publication in a small owned directory, then remove it. A passing
+exercise is evidence about current API behavior, not a power-loss guarantee.
+
+In the GUI, select source disks explicitly in **Build scope**. Continue an
+existing build using its recorded preservation/parity choices; disconnected
+unselected sources do not block the selected build. Completed packages remain
+on staging. A measured media allocation can hand its exact package selection
+to Copy; final destination review remains required.
+
+LTO-7's preset is **6,000,000,000,000 bytes native**, before reserve and filesystem
+overhead. It does not assume advertised compressed capacity. An external Dell
+unit still needs its actual supported host connection, driver and LTFS mount;
+Archivist does not format a tape or turn a device path into a mounted filesystem.
+Mounted-LTFS publication remains experimental and Linux-only.
+
+## Features retained from 2.1
 
 The previously separate 2.1–2.6 work is consolidated into this release. Each
 extension has a specific scope; the [qualification record](docs/validation/README.md)
