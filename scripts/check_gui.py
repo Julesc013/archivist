@@ -7,6 +7,7 @@ Browser sandboxing stays enabled. A blocked launch is reported, never bypassed.
 """
 
 import argparse
+import hashlib
 import importlib.metadata
 import os
 import platform
@@ -74,9 +75,11 @@ def main():
     preference_ordering = {"status": "NOT_RUN"}
     workspace_binding = {"status": "NOT_RUN"}
     multi_source_staging = {"status": "NOT_RUN"}
+    staging_reconnect = {"status": "NOT_RUN"}
     media_copy_handoff = {"status": "NOT_RUN"}
     with tempfile.TemporaryDirectory(prefix="archivist-browser-") as t:
         base = Path(t)
+        staging = base / "build"
         source = base / "Source"
         source.mkdir()
         for path, data in [
@@ -318,9 +321,7 @@ def main():
                         "Allocation adapter selection charges LTFS publication overhead separately from native capacity"
                     )
                     page.get_by_role("button", name="Build this plan…", exact=True).click()
-                    page.get_by_label("Staging output directory", exact=True).fill(
-                        str(base / "build")
-                    )
+                    page.get_by_label("Staging output directory", exact=True).fill(str(staging))
                     page.get_by_label("Preservation profile", exact=True).select_option(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
                     )
@@ -359,16 +360,112 @@ def main():
                     expect(page.locator("#notice")).not_to_have_class(
                         re.compile(r"(^|\s)error(\s|$)")
                     )
-                    partial_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                    partial_index = json.loads((staging / "ARCHIVE.json").read_text())
                     first_packages = {ref["package_id"] for ref in partial_index["packages"]}
                     assert first_packages
                     passed("Explicit first-source build succeeds while the other source is offline")
                     second_offline.rename(second_source)
                     first_offline = base / "Source offline"
                     source.rename(first_offline)
+                    partial_build = next(
+                        build for build in app.call("builds") if build["path"] == str(staging)
+                    )
+                    original_staging = staging
+                    committed_objects = {
+                        item.relative_to(staging).as_posix(): hashlib.sha256(
+                            item.read_bytes()
+                        ).hexdigest()
+                        for item in staging.rglob("*")
+                        if item.is_file() and item.name != "BUILD.json"
+                    }
+                    original_marker = (staging / "BUILD.json").read_bytes()
+                    staging = base / "Reconnected staging" / "archive-set"
+                    staging.parent.mkdir()
+                    original_staging.rename(staging)
+                    page.get_by_role("button", name="Continue build…", exact=True).first.click()
+                    expect(page.locator("#notice")).to_have_class(
+                        re.compile(r"(^|\s)error(\s|$)"), timeout=15000
+                    )
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    builds_before_reconnect = submitted_actions.count("build")
+                    page.get_by_role("button", name="Reconnect staging…", exact=True).first.click()
+                    expect(
+                        page.get_by_label("Current staging archive-set directory", exact=True)
+                    ).to_have_value(str(original_staging))
+                    page.get_by_label("Current staging archive-set directory", exact=True).fill(
+                        str(staging)
+                    )
+                    page.get_by_role("button", name="Review reconnection", exact=True).click()
+                    expect(
+                        page.get_by_role(
+                            "heading", name="Staging directory to reconnect", exact=True
+                        )
+                    ).to_be_visible(timeout=15000)
+                    expect(page.locator("#dialog-body")).to_contain_text(str(original_staging))
+                    expect(page.locator("#dialog-body")).to_contain_text(str(staging))
+                    expect(page.locator("#dialog-title")).to_be_in_viewport()
+                    expect(page.locator("#dialog-close")).to_be_focused()
+                    assert submitted_actions.count("rebind_build") == 0
+                    assert (staging / "BUILD.json").read_bytes() == original_marker
+                    assert next(
+                        build for build in app.call("builds") if build["id"] == partial_build["id"]
+                    )["path"] == str(original_staging)
+                    page.screenshot(path=str(out / "staging-reconnect-review.png"), full_page=True)
+                    page.get_by_role(
+                        "button", name="Confirm staging reconnection", exact=True
+                    ).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Staging reconnected", timeout=30000
+                    )
+                    rebound_build = next(
+                        build for build in app.call("builds") if build["id"] == partial_build["id"]
+                    )
+                    reconnect_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "rebind_build" and entry["state"] == "COMPLETE"
+                    )
+                    reconnect_result = reconnect_operation["result"]
+                    assert rebound_build["path"] == str(staging)
+                    assert rebound_build["plan_id"] == partial_build["plan_id"]
+                    assert reconnect_operation["arguments"]["path"] == str(staging)
+                    assert reconnect_operation["arguments"]["build_id"] == partial_build["id"]
+                    assert reconnect_result["state"] == "STAGING_REBOUND"
+                    assert reconnect_result["packages_verified"] == len(first_packages)
+                    assert submitted_actions.count("build") == builds_before_reconnect
+                    assert all(
+                        hashlib.sha256((staging / name).read_bytes()).hexdigest() == digest
+                        for name, digest in committed_objects.items()
+                    )
+                    assert not source.exists() and not original_staging.exists()
+                    staging_reconnect = {
+                        "status": "PASS",
+                        "build_id": partial_build["id"],
+                        "plan_id": partial_build["plan_id"],
+                        "old_path": str(original_staging),
+                        "path": str(staging),
+                        "source_offline": True,
+                        "ordinary_continue_refused": True,
+                        "review_read_only": True,
+                        "review_started_at_top": True,
+                        "explicit_confirmation": True,
+                        "build_not_started": True,
+                        "state": reconnect_result["state"],
+                        "packages_verified": reconnect_result["packages_verified"],
+                        "encoded_bytes_verified": reconnect_result["encoded_bytes_verified"],
+                        "catalogue_sha256": reconnect_result["catalogue_sha256"],
+                        "catalogue_unchanged": reconnect_result["catalogue_sha256"]
+                        == committed_objects["ARCHIVE.json"],
+                        "committed_objects_unchanged": True,
+                        "committed_object_count": len(committed_objects),
+                    }
+                    assert staging_reconnect["catalogue_unchanged"]
+                    passed(
+                        "Explicit staging reconnect verifies a relocated partial set before continuation"
+                    )
                     page.get_by_role("button", name="Continue build…", exact=True).first.click()
                     expect(page.get_by_label("Staging output directory", exact=True)).to_have_value(
-                        str(base / "build"), timeout=15000
+                        str(staging), timeout=15000
                     )
                     expect(page.get_by_label("Preservation profile", exact=True)).to_have_value(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
@@ -384,9 +481,10 @@ def main():
                         re.compile(r"^build: COMPLETE"), timeout=30000
                     )
                     first_offline.rename(source)
-                    complete_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                    complete_index = json.loads((staging / "ARCHIVE.json").read_text())
                     complete_packages = {ref["package_id"] for ref in complete_index["packages"]}
                     assert first_packages < complete_packages
+                    assert complete_index["build_id"] == partial_build["id"]
                     multi_source_staging = {
                         "status": "PASS",
                         "sources": 2,
@@ -395,7 +493,12 @@ def main():
                         "final_state": "COMPLETE",
                         "initial_packages": sorted(first_packages),
                         "final_packages": sorted(complete_packages),
-                        "same_staging_directory": True,
+                        "same_archive_set": True,
+                        "same_staging_directory": False,
+                        "staging_relocated_after_first_build": True,
+                        "build_id": partial_build["id"],
+                        "initial_staging_path": str(original_staging),
+                        "final_staging_path": str(staging),
                         "preservation_retained": True,
                         "parity_percent_retained": a.parity_percent,
                     }
@@ -403,9 +506,9 @@ def main():
                         "Continue build retains metadata options and completes one staging set from another disk"
                     )
                     passed("Build preflight, explicit confirmation and real TAR/gzip verification")
-                    built_index = json.loads((base / "build" / "ARCHIVE.json").read_text())
+                    built_index = json.loads((staging / "ARCHIVE.json").read_text())
                     built_receipts = [
-                        json.loads((base / "build" / ref["receipt"]).read_text())
+                        json.loads((staging / ref["receipt"]).read_text())
                         for ref in built_index["packages"]
                     ]
                     assert all(
@@ -447,7 +550,7 @@ def main():
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
                     )
                     page.get_by_label("Built archive-set directory (optional)", exact=True).fill(
-                        str(base / "build")
+                        str(staging)
                     )
                     page.get_by_role("button", name="Calculate fit", exact=True).click()
                     page.get_by_role("button", name="Copy this medium…", exact=True).click()
@@ -489,7 +592,7 @@ def main():
                         "measured_selection": True,
                         "package_ids": expected_copy_ids,
                         "expected_plan_id": copy_arguments["expected_plan_id"],
-                        "preserved_source_path": copy_arguments["bundle"] == str(base / "build"),
+                        "preserved_source_path": copy_arguments["bundle"] == str(staging),
                         "copy_state": copy_operation["result"]["state"],
                     }
                     passed(
@@ -831,6 +934,7 @@ def main():
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
                         "multi_source_staging": multi_source_staging,
+                        "staging_reconnect": staging_reconnect,
                         "media_copy_handoff": media_copy_handoff,
                         "failure": failure,
                         "checks": records,

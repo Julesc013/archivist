@@ -285,6 +285,12 @@ def parser():
         "build-resume", help="Review recorded build options without reading source disks"
     )
     s.add_argument("build_id")
+    s = sub.add_parser(
+        "build-rebind", help="Verify and explicitly reconnect a moved or remounted staging set"
+    )
+    s.add_argument("build_id")
+    s.add_argument("--path", required=True)
+    s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
@@ -489,6 +495,7 @@ def execute(argv):
             command = "plan_review"
     command = {
         "build-resume": "build_resume",
+        "build-rebind": "rebind_build",
         "dest": "destination",
         "import-efu": "import_efu",
         "migrate-v13": "migrate",
@@ -506,6 +513,7 @@ def execute(argv):
     with ConsoleProgress(global_args.quiet) as progress:
         if command in (
             "build",
+            "rebind_build",
             "copy",
             "restore",
             "replica_verify",

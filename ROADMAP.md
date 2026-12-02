@@ -17,9 +17,10 @@ the release also includes the discovered correctness repairs.
 | Storage inspection | Read-only containing-volume/driver/read-only/capacity/name-limit facts, known FAT cap, unknowns retained | Linux parsing, native Windows volume APIs, native macOS ABI oracle and current filesystem reports |
 | Safe output | Bound staging ancestor, all recorded source roots protected, early owned write/no-replace exercise, shared standalone restore limits | Replaced/disconnected path regressions, ENOSPC/cancellation/cleanup, real process-exit recovery |
 | Multi-disk GUI | Explicit source/package selection and checked Continue build | Real two-source build with the other disk offline on each pass; one completed staging set |
+| Staging reconnect | Explicit full-readback rebind after a move or changed mount identity, recoverable marker/catalogue journal | Offline-source relocation, unchanged committed bytes, stale-approval/tamper refusal and interrupted transaction retry |
 | Media handoff | Native-capacity LTO presets and measured allocation-to-copy selection/plan binding | No estimated selection becomes an executable handoff; fresh destination review |
 | Content evidence | Bounded header hints alongside explicit actual codec experiments | Renamed compressed-file fixture, unknown/binary/text boundaries, immutable plan settings |
-| Native filesystem exercise | FAT32, exFAT, NTFS, ext4, XFS, Btrfs on owned images | Each format: source/staging/copy, all three codecs, interruption/resume, readonly remount and independent restore |
+| Native filesystem exercise | FAT32, exFAT, NTFS, ext4, XFS, Btrfs on owned images | Each format: source/staging/copy/restore output, all three codecs, actual metadata observations, interruption/resume, readonly remount/refusal and independent restore |
 
 The exact release receipt, rather than this plan, establishes completed gates.
 No disk-image test establishes controller power-loss behavior or physical LTO

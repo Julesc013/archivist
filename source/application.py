@@ -13,6 +13,7 @@ from . import __version__
 from . import (
     analytics,
     artifacts,
+    build_rebind,
     catalogue,
     destinations,
     evidence,
@@ -81,6 +82,7 @@ READ_ACTIONS = frozenset(
         "storage_inspect",
         "media_profiles",
         "build_resume",
+        "preflight_rebind_build",
     )
 )
 WRITE_ACTIONS = frozenset(
@@ -93,6 +95,7 @@ WRITE_ACTIONS = frozenset(
         "bind",
         "destination",
         "build",
+        "rebind_build",
         "copy",
         "verify",
         "replica_verify",
@@ -363,6 +366,8 @@ class Application:
             return media_profiles.profiles()
         if action == "build_resume":
             return workflow_review.build_resume(s, a["build_id"], p)
+        if action == "preflight_rebind_build":
+            return build_rebind.preflight(s, progress=p, **a)
         if action == "sources":
             return [
                 decoded_record(r, ["identity"])
@@ -589,6 +594,8 @@ class Application:
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "rebind_build":
+            return build_rebind.run(s, progress=p, **a)
         if action == "scan":
             frozen = None
             if a.get("filesystem_snapshot_id"):

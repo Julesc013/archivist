@@ -71,7 +71,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, copyDialog, renderScans, newPlan})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan})', context);
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
 function descendants(element, tag) {
@@ -633,6 +633,39 @@ async function check(name, fn) {
     await check('Continue build rejects changed identity instead of guessing default settings', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(() => ({ build_id: 'different', plan_id: plan.id, path: '/staging/old', preservation: 'logical-files-v1', parity_percent: 0 }));
         await assert.rejects(h.api.resumeBuild({ id: 'build-one', plan_id: plan.id, path: '/staging/old' }), /checked settings/); assert.equal(posted(h, 'build').length, 0);
+    });
+    await check('Reconnect staging reviews the explicitly chosen build and path before an approved update', async () => {
+        const h = harness(), build = { id: 'build-one', plan_id: plan.id, path: '/staging/old', state: 'PARTIAL_PLAN' }; h.api.S.builds = [build]; h.respond(baseRead);
+        h.respondWork((action, args) => action === 'preflight_rebind_build' ? { operation: 'rebind_build', build_id: args.build_id, plan_id: plan.id, old_path: build.path, path: args.path, package_count: 2, encoded_bytes_to_verify: 4096, completed_package_ids: ['P000001', 'P000002'], approval: 'reconnect-review' } : { state: 'STAGING_REBOUND', build_id: args.build_id, path: args.path, packages_verified: 2 });
+        h.api.renderBuilds(); const reconnect = descendants(h.node('build-rows'), 'BUTTON').find(item => item.textContent === 'Reconnect staging…'); assert(reconnect); await reconnect.listeners.click[0]();
+        const path = input(h, 'Current staging archive-set directory'); assert.equal(path.value, '/staging/old'); assert.equal(h.requests.length, 0);
+        path.value = '/reconnected/archive-set'; await submit(h);
+        assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(h.node('dialog-title').textContent, 'Review staging reconnection');
+        const review = h.node('dialog-body').textContent; assert(review.includes('/staging/old')); assert(review.includes('/reconnected/archive-set')); assert(review.includes('checks identity and metadata only')); assert(review.includes('2 committed packages'));
+        path.value = '/unreviewed/path'; await submit(h);
+        assert.deepEqual(posted(h, 'rebind_build')[0].args, { build_id: build.id, path: '/reconnected/archive-set', approval: 'reconnect-review' });
+        assert.equal(posted(h, 'build').length, 0); assert.equal(posted(h, 'preflight_build').length, 0); assert(h.node('notice').textContent.includes('2 packages read back'));
+    });
+    await check('Read-only reviews focus their top control instead of jumping to final confirmation', async () => {
+        const h = harness(); h.api.dialog('Review staging reconnection', new Element('section'), 'Confirm staging reconnection', () => {});
+        assert.equal(h.document.activeElement, h.node('dialog-close'));
+        assert.notEqual(h.document.activeElement, h.node('dialog-submit'));
+    });
+    await check('Reconnect review discloses a missing catalogue anchor and the fixed identity of a pending retry', async () => {
+        const h = harness(); h.respond(baseRead);
+        h.respondWork(() => ({ operation: 'rebind_build', build_id: 'build-one', plan_id: plan.id, old_path: '/staging/old', path: '/staging/current', package_count: 2, encoded_bytes_to_verify: 4096, catalogue_anchor_state: 'WORKSPACE_DIGEST_NOT_RECORDED', pending_rebind: { id: 'rebind-one' }, approval: 'reconnect-review' }));
+        h.api.rebindBuildDialog({ id: 'build-one', plan_id: plan.id, path: '/staging/old' }); input(h, 'Current staging archive-set directory').value = '/staging/current'; await submit(h);
+        const review = h.node('dialog-body').textContent;
+        assert(review.includes('no recorded catalogue digest proving this is the latest generation')); assert(review.includes('Full readback validates the selected sealed set')); assert(review.includes('partial or interrupted state remains explicit'));
+        assert(review.includes('Retry requires the same observed target identity')); assert(review.includes('another remount changes that identity, reconnection is refused'));
+        assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(posted(h, 'build').length, 0);
+    });
+    await check('Empty reconnect path and failed ownership review cannot update or start a build', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => { throw new Error('The directory belongs to a different build.'); });
+        h.api.rebindBuildDialog({ id: 'build-one', plan_id: plan.id, path: '/staging/old' }); input(h, 'Current staging archive-set directory').value = ' ';
+        await submit(h); assert.equal(h.requests.length, 0); assert(h.node('dialog-error').textContent.includes('Enter the current'));
+        input(h, 'Current staging archive-set directory').value = '/different/build'; await submit(h);
+        assert.equal(posted(h, 'preflight_rebind_build').length, 1); assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(posted(h, 'build').length, 0); assert(h.node('notice').textContent.includes('different build'));
     });
     await check('Measured media handoff retains all metadata IDs and the original plan through copy review', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];

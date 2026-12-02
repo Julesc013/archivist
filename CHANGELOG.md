@@ -33,6 +33,12 @@ in the published release receipt, not inferred from this changelog.
 - GUI build selection by explicit source or exact package IDs, complete paged
   selection, and Continue build using checked recorded options. Visible source
   roots and storage inspection separate source, staging and replica roles.
+- Explicit **Reconnect staging** / `build-rebind` for moved or remounted sealed
+  builds, including partial sets. A read-only review binds the recorded build,
+  plan, sealed contents and requested location. Approved execution fully verifies
+  existing packages and parity before journalling marker/catalogue updates;
+  earlier approvals are invalidated. Source disks need not be online, and sealed
+  helpers and committed archive bytes are preserved.
 - A measured allocation-to-copy handoff retains the complete package selection
   and binds it to the expected plan; estimated/missing payloads do not become a
   copy command. Fresh destination approval is still mandatory.
@@ -45,7 +51,9 @@ in the published release receipt, not inferred from this changelog.
 - Native qualification runner for owned FAT32, exFAT, NTFS, ext4, XFS and Btrfs
   loop filesystems. Release preparation requires exact-source reports for mixed
   sources, three codecs, interrupted copies, no-replace behavior, read-only
-  remount and standalone restoration after source/workspace removal. File-backed
+  remount, restoration onto each writable filesystem with actual metadata-loss
+  reporting, read-only restore refusal, and standalone restoration after
+  source/workspace removal. File-backed
   execution does not qualify a physical disk, controller or cartridge.
 
 ### Fixed
@@ -62,6 +70,9 @@ in the published release receipt, not inferred from this changelog.
   ordinary disk build/copy/restore before payload writing.
 - Require the expected plan at the allocation-to-copy boundary, preventing a
   stale handoff from silently selecting another valid archive at the same path.
+- Open long read-only GUI reviews at their heading and location details instead
+  of scrolling directly to the bottom confirmation control; editable forms
+  retain first-field focus and modal keyboard behavior.
 - Restoration reads back applied modification times and, when requested, ordinary
   mode bits. Filesystem rounding or limited modes are reported as actual metadata
   loss with bounded examples, separately from explicitly discarded xattrs. Byte

@@ -266,41 +266,140 @@ def no_replace_check(mount, record):
     passed(record, "existing-output-no-replace")
 
 
-def cleanroom_restore(bundle, destination, expected, namespaces, report, *, workspace, sources):
-    require(
-        not workspace.exists() and not any(source.exists() for source in sources),
-        "FIXTURE_CLEANROOM",
-        "Original workspace or recorded source path remains available",
-    )
-    result = command(
-        [
-            sys.executable,
-            "-I",
-            "-S",
-            str(bundle / "RESTORE.py"),
-            str(bundle),
-            "--to",
-            str(destination),
-        ],
-        timeout=120,
-    )
+def restore_command(bundle, destination, *, permissions=False, allow_failure=False):
+    arguments = [
+        sys.executable,
+        "-I",
+        "-S",
+        str(bundle / "RESTORE.py"),
+        str(bundle),
+        "--to",
+        str(destination),
+    ]
+    if permissions:
+        arguments.append("--permissions")
+    return command(arguments, timeout=120, allow_failure=allow_failure)
+
+
+def verify_restored_tree(destination, expected, namespaces):
+    expected_files, expected_directories = {}, set()
     for name, members in expected.items():
         root = destination / namespaces[name]
-        require((root / "Empty").is_dir(), "FIXTURE_RESTORE", "Restored empty directory is missing")
+        expected_directories.update((namespaces[name], namespaces[name] + "/Empty"))
         for relative, digest in members.items():
             path = root.joinpath(*relative.split("/"))
+            member = path.relative_to(destination).as_posix()
+            expected_files[member] = digest
+            expected_directories.update(
+                ancestor.relative_to(destination).as_posix()
+                for ancestor in path.parents
+                if destination in ancestor.parents
+            )
             require(
                 path.is_file() and hash_file(path) == digest,
                 "FIXTURE_RESTORE",
                 "Restored bytes differ",
                 path=str(path),
             )
+    actual_files, actual_directories = set(), set()
+    for path in destination.rglob("*"):
+        require(not path.is_symlink(), "FIXTURE_RESTORE", "Restore unexpectedly contains a link")
+        relative = path.relative_to(destination).as_posix()
+        if path.is_dir():
+            actual_directories.add(relative)
+        else:
+            require(path.is_file(), "FIXTURE_RESTORE", "Restore contains a special file")
+            actual_files.add(relative)
+    require(
+        actual_files == set(expected_files) and actual_directories == expected_directories,
+        "FIXTURE_RESTORE",
+        "Restored tree has missing or unexpected files/directories",
+        missing_files=sorted(set(expected_files) - actual_files),
+        unexpected_files=sorted(actual_files - set(expected_files)),
+        missing_directories=sorted(expected_directories - actual_directories),
+        unexpected_directories=sorted(actual_directories - expected_directories),
+    )
+    return {"files": len(actual_files), "directories": len(actual_directories)}
+
+
+def native_restore_output(bundle, destination, expected, namespaces, report):
+    """Exercise actual destination semantics and retain observed metadata losses."""
+    result = restore_command(bundle, destination, permissions=True)
+    restored = json.loads(result.stdout)
+    metadata = restored.get("metadata_application", {})
+    require(
+        restored.get("state") == "RESTORED_VERIFIED"
+        and metadata.get("state") in ("VERIFIED", "DEGRADED")
+        and metadata.get("permissions_requested") is True
+        and metadata.get("timestamps_checked", 0) > 0
+        and metadata.get("modes_checked", 0) > 0
+        and type(restored.get("metadata_loss")) is bool,
+        "FIXTURE_RESTORE",
+        "Native restore must report observed timestamps and explicitly requested permissions",
+    )
+    require(
+        restored["metadata_loss"] == (metadata["state"] == "DEGRADED"),
+        "FIXTURE_RESTORE",
+        "Baseline restore metadata-loss summary disagrees with actual observations",
+    )
+    tree = verify_restored_tree(destination, expected, namespaces)
+    passed(
+        report,
+        "native-restore-output",
+        isolated_python=True,
+        permissions_requested=True,
+        restored_state=restored["state"],
+        restored_tree=tree,
+        destination_filesystem=restored["destination_filesystem"],
+        metadata_application=metadata,
+        metadata_loss=restored["metadata_loss"],
+        command=result.record(),
+    )
+
+
+def readonly_restore_refusal(bundle, mounted, report):
+    destination = mounted / "read-only-restore-refused"
+    before = sorted(path.name for path in mounted.iterdir())
+    require(not destination.exists(), "FIXTURE_RESTORE", "Read-only restore target already exists")
+    result = restore_command(bundle, destination, permissions=True, allow_failure=True)
+    expected_error = "ERROR: Restore destination volume is read-only"
+    require(
+        result.returncode == 1 and expected_error in result.stderr,
+        "FIXTURE_RESTORE",
+        "Read-only restore did not refuse at the destination preflight boundary",
+        evidence=result.record(),
+    )
+    require(
+        not destination.exists() and before == sorted(path.name for path in mounted.iterdir()),
+        "FIXTURE_RESTORE",
+        "Refused read-only restore created or changed destination entries",
+    )
+    passed(
+        report,
+        "read-only-restore-refusal",
+        isolated_python=True,
+        output_created=False,
+        directory_entries_unchanged=True,
+        error_message=expected_error,
+        command=result.record(),
+    )
+
+
+def cleanroom_restore(bundle, destination, expected, namespaces, report, *, workspace, sources):
+    require(
+        not workspace.exists() and not any(source.exists() for source in sources),
+        "FIXTURE_CLEANROOM",
+        "Original workspace or recorded source path remains available",
+    )
+    result = restore_command(bundle, destination)
+    tree = verify_restored_tree(destination, expected, namespaces)
     passed(
         report,
         "independent-cleanroom-restore",
         isolated_python=True,
         sources_at_recorded_paths=False,
         workspace_exists=False,
+        restored_tree=tree,
         command=result.record(),
     )
 
@@ -478,6 +577,9 @@ def qualify(parent):
             )
             copied = copy_with_interruption(app, work / "staging", destination, row)
             copies[name] = copied.relative_to(mounted)
+            native_restore_output(
+                work / "staging", mounted / "restored-output", expected, namespaces, row
+            )
             if name == "fat32":
                 require(
                     row["initial_inspection"]["max_file_bytes"] == 2**32 - 1,
@@ -532,6 +634,7 @@ def qualify(parent):
             passed(
                 row, "read-only-remount", original_source_path_absent=True, observed_read_only=True
             )
+            readonly_restore_refusal(mounted / copies[name], mounted, row)
             cleanroom_restore(
                 mounted / copies[name],
                 work / ("restore-" + name),

@@ -15,6 +15,7 @@ CLI:     python3 archivist.py --help
 Check:   python3 archivist.py doctor
 Storage: python3 archivist.py inspect-storage PATH --role staging
 Media:   python3 archivist.py media-profiles
+Reconnect staging: python3 archivist.py --workspace PATH build-rebind BUILD_ID --path ARCHIVE_SET
 
 Keep sources, evidence workspace, staging, replicas and restore output separate.
 Choose --backend filesystem explicitly if you do not want Everything on Windows.

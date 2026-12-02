@@ -105,6 +105,35 @@ until the plan is complete. Restarting the browser service does not automaticall
 resume work. CLI `build-resume BUILD_ID` shows the recorded options; the normal
 `build` command with those options performs the reviewed continuation.
 
+If the staging disk is moved or reconnects with a different OS identity, ordinary
+continuation refuses the old binding. In the build list choose **Reconnect
+staging**, enter the archive-set directory on the actual disk, and review the
+old/new paths and verification size. The equivalent CLI operation is:
+
+```sh
+python3 archivist.py --workspace /local/evidence build-rebind BUILD_ID --path /media/reconnected-staging/archive-set
+```
+
+After confirmation it verifies the existing sealed packages and parity without
+needing the original source disks, then records the new location through a
+recoverable transaction. It preserves the catalogue, payloads and sealed
+standalone helper. Reconnect does not start a build: choose Continue afterward
+and obtain a fresh build approval. A pending reconnect can be retried with the
+same operation after resolving its reported failure. Do not edit `BUILD.json`
+or a transaction journal manually. Unknown/unsealed contents or an obsolete
+partial copy cannot be accepted as the current build. Already completed sets
+can be verified, copied and independently restored at another path without
+rebinding them for further building.
+
+The review exposes a missing workspace generation digest when an interrupted
+build did not retain one. Full readback proves the selected set's recorded bytes;
+it cannot establish that this is the newest historical partial copy without
+that anchor. Its partial/interrupted state stays visible. A pending reconnect
+also binds its observed storage identity: process/flush failures can be retried,
+but another changed-identity remount during that transaction is refused and its
+evidence retained. This is not automatic reconciliation across arbitrary disk
+replacement. The sealed files remain independently verifiable and recoverable.
+
 An individual file is never silently divided. A file or package larger than the
 chosen hard maximum needs a deliberate plan change. A package too large for a
 cartridge remains unallocated; raw-tape spanning is not implemented.

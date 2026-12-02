@@ -163,7 +163,8 @@ function checkbox(title, value = false) { const label = el('label', undefined, '
 let onSubmit = null, submitBusy = false, dialogVersion = 0, dialogReturnFocus = null;
 function dialogOpen() { return $('dialog').hasAttribute('open'); }
 function focusDialog() {
-    const target = $('dialog-body').querySelector('input:not(:disabled), select:not(:disabled), button:not(:disabled)') || $('dialog-submit');
+    // A read-only review starts at its heading, not scrolled to its final confirmation.
+    const target = $('dialog-body').querySelector('input:not(:disabled), select:not(:disabled), button:not(:disabled)') || $('dialog-close');
     (target.hidden ? $('dialog-close') : target).focus();
 }
 function dialog(title, body, submit = 'Continue', handler = null) {
@@ -354,6 +355,12 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Replica readback', review.path, null, null, 'Reads and checks this recorded copy. Its original copy receipt is unchanged; a separate verification event is recorded.'));
         panels.append(el('p', 'Verification context: ' + String(review.kind || 'readback').replace(/_/g, ' ') + '. Reconnection and independent readback labels are operator declarations, not proof of a physical tape reload.', 'muted'));
         if (review.root_identity_changed) panels.append(el('p', 'The operating system identity changed. The registered medium marker and original copy receipt were checked; this does not rebind the destination for writes.', 'muted'));
+    } else if (action === 'rebind_build') {
+        panels.append(spaceReview('Previously recorded staging location', review.old_path, null, null, 'This location belongs to the selected build. Reconnection updates its ownership marker and workspace record after verifying the existing archive contents.'));
+        panels.append(spaceReview('Staging directory to reconnect', review.path, null, null, 'The review checks identity and metadata only. Confirmation reads back and decodes every committed package before updating the staging location. It does not build additional packages.'));
+        panels.append(el('p', `Readback required: ${review.package_count} committed packages · ${size(review.encoded_bytes_to_verify)} encoded bytes. Continue build requires a fresh review afterward.`, 'review-note'));
+        if (review.catalogue_anchor_state === 'WORKSPACE_DIGEST_NOT_RECORDED') panels.append(el('p', 'The workspace has no recorded catalogue digest proving this is the latest generation. Full readback validates the selected sealed set; its partial or interrupted state remains explicit.', 'review-note'));
+        if (review.pending_rebind) panels.append(el('p', 'An owned reconnection transaction is pending. Retry requires the same observed target identity. If another remount changes that identity, reconnection is refused; the pending transaction is not rebound to a different target.', 'review-note'));
     }
     if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
@@ -364,8 +371,8 @@ async function reviewAndRun(action, args, completed) {
     const r = await work('preflight_' + action, args);
     if (workspace !== workspaceVersion) return;
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification' })[action] || action;
-    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', r.packages && r.packages.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection' })[action] || action;
+    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', r.packages && r.packages.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined) facts.append(el('dt', title), el('dd', value));
     }
     dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
@@ -752,13 +759,24 @@ async function resumeBuild(build) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || S.plan !== settings.plan_id) throw new Error('The workspace or plan changed. Choose Continue build again.');
     buildDialog(settings);
 }
+function rebindBuildDialog(build) {
+    const workspace = workspaceVersion, buildId = build.id, path = field('Current staging archive-set directory', build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
+    dialog('Reconnect staging', [el('p', `Selected build: ${buildId}`, 'review-note'), el('p', `Recorded location: ${build.path}`, 'path'), path.label, inspectStorage(path.input, 'staging'), el('p', 'Use this when the staging disk has been remounted or its archive-set directory has moved. Review is read-only; confirmation verifies all committed contents before recording the new location. Source disks may remain disconnected. Additional packages require a separate Continue build review.', 'muted')], 'Review reconnection', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this reconnection.');
+        if (!path.input.value.trim()) throw new Error('Enter the current staging archive-set directory.');
+        return reviewAndRun('rebind_build', { build_id: buildId, path: path.input.value }, async result => {
+            view('archive'); await archiveView();
+            notice(`Staging reconnected · ${result.packages_verified} packages read back. Use Continue build to review additional packages.`);
+        });
+    });
+}
 $('open-build').onclick = buildDialog;
 $('build-plan').onclick = buildDialog;
 function renderBuilds() { const rows = clear($('build-rows')); for (const b of S.builds) {
     const tr = el('tr'), state = el('td');
     state.append(badge(b.state));
     const actions = el('td');
-    actions.append(button('Continue build…', () => resumeBuild(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+    actions.append(button('Continue build…', () => resumeBuild(b)), button('Reconnect staging…', () => rebindBuildDialog(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
     tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions);
     rows.append(tr);
 } if (!S.builds.length) {

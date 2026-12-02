@@ -40,6 +40,12 @@ unselected sources do not block the selected build. Completed packages remain
 on staging. A measured media allocation can hand its exact package selection
 to Copy; final destination review remains required.
 
+If a staging disk is moved or remounted with a changed identity, use **Reconnect
+staging** or `build-rebind BUILD_ID --path PATH`. This is a separate reviewed
+operation: it reads back the existing sealed set before recording the new
+location, preserves committed archive bytes and invalidates earlier approvals.
+Ordinary Continue does not silently adopt a replacement at the old path.
+
 LTO-7's preset is **6,000,000,000,000 bytes native**, before reserve and filesystem
 overhead. It does not assume advertised compressed capacity. An external Dell
 unit still needs its actual supported host connection, driver and LTFS mount;

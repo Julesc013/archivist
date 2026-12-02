@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
+import json
 import os
 import tempfile
 import unittest
@@ -21,6 +23,97 @@ spec.loader.exec_module(fixture)
 
 @unittest.skipUnless(hasattr(os, "getuid"), "POSIX image ownership requires POSIX")
 class FilesystemQualificationTests(unittest.TestCase):
+    def _restored_fixture(self, root):
+        (root / "disk" / "Project").mkdir(parents=True)
+        (root / "disk" / "Empty").mkdir()
+        (root / "disk" / "Project" / "note.txt").write_bytes(b"retained bytes")
+        expected = {"source": {"Project/note.txt": hashlib.sha256(b"retained bytes").hexdigest()}}
+        return expected, {"source": "disk"}
+
+    def _command_result(self, *, stdout="", stderr="", returncode=0):
+        record = {"stdout": stdout, "stderr": stderr, "returncode": returncode}
+        return mock.Mock(**record, record=mock.Mock(return_value=record))
+
+    def test_native_restore_retains_observed_metadata_loss(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "restored"
+            expected, namespaces = self._restored_fixture(destination)
+            metadata = {
+                "state": "DEGRADED",
+                "permissions_requested": True,
+                "timestamps_checked": 4,
+                "timestamp_mismatches": 1,
+                "modes_checked": 4,
+                "mode_mismatches": 1,
+                "examples": [{"field": "mode", "expected": 0o644, "observed": 0o600}],
+            }
+            result = self._command_result(
+                stdout=json.dumps(
+                    {
+                        "state": "RESTORED_VERIFIED",
+                        "metadata_application": metadata,
+                        "metadata_loss": True,
+                        "destination_filesystem": {"name": "fixture-fat", "driver": "fixture"},
+                    }
+                )
+            )
+            row = {}
+            with mock.patch.object(fixture, "restore_command", return_value=result) as command:
+                fixture.native_restore_output(
+                    root / "bundle", destination, expected, namespaces, row
+                )
+            command.assert_called_once_with(root / "bundle", destination, permissions=True)
+            check = row["checks"][0]
+            self.assertEqual(check["name"], "native-restore-output")
+            self.assertEqual(check["metadata_application"], metadata)
+            self.assertTrue(check["metadata_loss"])
+            self.assertEqual(check["restored_tree"], {"files": 1, "directories": 3})
+
+    def test_restore_tree_rejects_missing_empty_directory_and_unexpected_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expected, namespaces = self._restored_fixture(root)
+            empty = root / "disk" / "Empty"
+            empty.rmdir()
+            with self.assertRaises(Problem) as error:
+                fixture.verify_restored_tree(root, expected, namespaces)
+            self.assertEqual(error.exception.code, "FIXTURE_RESTORE")
+            empty.mkdir()
+            (empty / "unexpected").write_bytes(b"not in the archive")
+            with self.assertRaises(Problem):
+                fixture.verify_restored_tree(root, expected, namespaces)
+
+    def test_readonly_restore_requires_preflight_refusal_without_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = self._command_result(
+                returncode=1, stderr="ERROR: Restore destination volume is read-only\n"
+            )
+            row = {}
+            with mock.patch.object(fixture, "restore_command", return_value=result):
+                fixture.readonly_restore_refusal(root / "bundle", root, row)
+            self.assertEqual(row["checks"][0]["name"], "read-only-restore-refusal")
+            self.assertFalse(row["checks"][0]["output_created"])
+
+            def changed_entries(*args, **kwargs):
+                (root / ".unexpected-partial").mkdir()
+                return result
+
+            with mock.patch.object(fixture, "restore_command", side_effect=changed_entries):
+                with self.assertRaises(Problem) as error:
+                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+            self.assertIn("created or changed", str(error.exception))
+
+    def test_readonly_restore_unrelated_failure_is_not_qualification(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = self._command_result(returncode=1, stderr="ERROR: archive is missing\n")
+            with mock.patch.object(fixture, "restore_command", return_value=result):
+                with self.assertRaises(Problem) as error:
+                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+            self.assertIn("preflight boundary", str(error.exception))
+
     def test_formatter_target_refuses_directory_wrong_size_and_symlink(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -81,9 +81,34 @@ class ReleasePreparationTests(unittest.TestCase):
                     "final_state": "COMPLETE",
                     "initial_packages": ["P000001"],
                     "final_packages": ["P000001", "P000002"],
-                    "same_staging_directory": True,
+                    "same_archive_set": True,
+                    "same_staging_directory": False,
+                    "staging_relocated_after_first_build": True,
+                    "build_id": "synthetic-build",
+                    "initial_staging_path": "/synthetic/old-staging",
+                    "final_staging_path": "/synthetic/new-staging",
                     "preservation_retained": True,
                     "parity_percent_retained": 5,
+                },
+                "staging_reconnect": {
+                    "status": "PASS",
+                    "state": "STAGING_REBOUND",
+                    "build_id": "synthetic-build",
+                    "plan_id": "synthetic-plan",
+                    "old_path": "/synthetic/old-staging",
+                    "path": "/synthetic/new-staging",
+                    "source_offline": True,
+                    "ordinary_continue_refused": True,
+                    "review_read_only": True,
+                    "review_started_at_top": True,
+                    "explicit_confirmation": True,
+                    "build_not_started": True,
+                    "catalogue_unchanged": True,
+                    "committed_objects_unchanged": True,
+                    "packages_verified": 1,
+                    "encoded_bytes_verified": 100,
+                    "committed_object_count": 10,
+                    "catalogue_sha256": "e" * 64,
                 },
                 "media_copy_handoff": {
                     "status": "PASS",
@@ -221,6 +246,40 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
             },
         )
+
+        def filesystem_check(name, check):
+            value = {"name": check, "status": "PASS"}
+            if check == "native-restore-output":
+                value.update(
+                    isolated_python=True,
+                    permissions_requested=True,
+                    restored_state="RESTORED_VERIFIED",
+                    restored_tree={"files": 1, "directories": 1},
+                    destination_filesystem={
+                        "driver": {"fat32": "vfat", "ntfs": "ntfs3"}.get(name, name)
+                    },
+                    metadata_application={
+                        "state": "VERIFIED",
+                        "permissions_requested": True,
+                        "timestamps_checked": 2,
+                        "timestamp_mismatches": 0,
+                        "modes_checked": 2,
+                        "mode_mismatches": 0,
+                    },
+                    metadata_loss=False,
+                    command={"returncode": 0},
+                )
+            elif check == "read-only-restore-refusal":
+                message = "ERROR: Restore destination volume is read-only"
+                value.update(
+                    isolated_python=True,
+                    output_created=False,
+                    directory_entries_unchanged=True,
+                    error_message=message,
+                    command={"returncode": 1, "stderr": message},
+                )
+            return value
+
         write(
             "extension-filesystems/filesystems.json",
             {
@@ -253,7 +312,7 @@ class ReleasePreparationTests(unittest.TestCase):
                         },
                         "codecs": {"none": "PASS", "gzip": "PASS", "zstd": "PASS"},
                         "checks": [
-                            {"name": check, "status": "PASS"}
+                            filesystem_check(name, check)
                             for check in sorted(
                                 prepare_release.REQUIRED_FILESYSTEM_CHECKS
                                 | ({"fat-file-limit-preflight"} if name == "fat32" else set())
@@ -491,6 +550,9 @@ class ReleasePreparationTests(unittest.TestCase):
             ("multi_source_staging", "final_packages", ["P000001"]),
             ("media_copy_handoff", "package_ids", ["P000001"]),
             ("media_copy_handoff", "preserved_source_path", False),
+            ("staging_reconnect", "catalogue_unchanged", False),
+            ("staging_reconnect", "packages_verified", 0),
+            ("staging_reconnect", "review_read_only", False),
         ):
             with self.subTest(section=section, key=key), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -499,7 +561,9 @@ class ReleasePreparationTests(unittest.TestCase):
                 row = json.loads(path.read_text())
                 row[section][key] = value
                 path.write_text(json.dumps(row))
-                with self.assertRaisesRegex(ValueError, "staging evidence|handoff evidence"):
+                with self.assertRaisesRegex(
+                    ValueError, "staging evidence|handoff evidence|reconnect evidence"
+                ):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
@@ -519,6 +583,30 @@ class ReleasePreparationTests(unittest.TestCase):
                 row["filesystems"][0][field] = value
                 path.write_text(json.dumps(row))
                 with self.assertRaisesRegex(ValueError, "lacks completed codec"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_filesystem_restore_must_expose_actual_metadata_and_readonly_refusal(self):
+        for name, field, value in (
+            ("native-restore-output", "metadata_loss", True),
+            ("native-restore-output", "destination_filesystem", {"driver": "unobserved"}),
+            ("native-restore-output", "metadata_application", {}),
+            ("read-only-restore-refusal", "output_created", True),
+            ("read-only-restore-refusal", "command", {"returncode": 1, "stderr": "unrelated"}),
+        ):
+            with self.subTest(name=name, field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "extension-filesystems/filesystems.json"
+                row = json.loads(path.read_text())
+                check = next(
+                    item for item in row["filesystems"][0]["checks"] if item["name"] == name
+                )
+                check[field] = value
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "restore"):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )

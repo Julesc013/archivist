@@ -27,15 +27,23 @@ spelling with its long name. Those identity assertions compare both canonical
 paths; they do not relax the product's reparse-point or replacement checks.
 These findings require fresh native qualification on the corrected commit.
 
+Candidate `45e17f6b14984b89fd8285c5171af0607ffed841` passed the native
+six-filesystem workflow, including the actual Btrfs device mismatch. That report
+covered three-codec staging on each format, copy/retry and clean-room recovery
+from read-only remounts onto the runner's ext4 disk. Qualification was then
+extended to restore output on each of the six formats, observed metadata loss,
+read-only restore refusal and the explicit staging-reconnect workflow. The
+earlier candidate report does not establish these added checks.
+
 ## Required exact-source gates
 
 | Gate | Required environment or result |
 |---|---|
 | Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon |
 | Native browser tasks | Chromium, Firefox, WebKit and Chromium dialog fallback; actual service, xattrs/PAR2 and source/staging/copy/restore operations |
-| New GUI handoffs | Two explicitly selected source disks, other source offline for each build, checked continuation of one staged set, measured allocation-to-copy with complete IDs/plan binding |
+| New GUI handoffs | Two explicitly selected source disks, other source offline for each build, checked continuation and explicit verified reconnect of one staged set, measured allocation-to-copy with complete IDs/plan binding |
 | Storage primitives | Actual no-replace/exclusive-create/refusal/flush/readback, changed-location and capacity regressions, standalone helper reuse; macOS C-header statfs ABI oracle |
-| Native filesystem workflows | Six owned loop images: FAT32, exFAT, NTFS with its actual driver, ext4, XFS, Btrfs; per-format three-codec staging, copy/resume, readonly remount, independent restore |
+| Native filesystem workflows | Six owned loop images: FAT32, exFAT, NTFS with its actual driver, ext4, XFS, Btrfs; per-format three-codec staging, copy/resume, restore output with observed metadata, readonly remount/refusal, independent restore |
 | Existing native extensions | Live Everything; kernel Btrfs snapshot lifecycle; actual LTFS file-backend FUSE with pinned upstream permission fix; million-entry synthetic EFU benchmark |
 | Distribution and code | Repeated identical portable builds, isolated portable/wheel/sdist launches and recovery, Python 3.8 build floor, Ruff, ES5/ES2017 parsing, narrow strict typing |
 

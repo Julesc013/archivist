@@ -272,6 +272,7 @@ def preflight_build(
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
     output_location = staging_location(output.parent)
+    staging_rebind_id = None
     requested = set(packages or [])
     all_packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan_id,))
     known = {p["id"] for p in all_packages}
@@ -366,6 +367,10 @@ def preflight_build(
             "Existing output is not an owned compatible build; choose a new directory",
         )
         state = json_read(marker)
+        from . import build_rebind
+
+        build_rebind.require_idle(store, state.get("id"))
+        staging_rebind_id = state.get("staging_rebind_id")
         require(
             state.get("plan_fingerprint") == plan["fingerprint"],
             "OUTPUT_PLAN",
@@ -473,6 +478,7 @@ def preflight_build(
         "plan_fingerprint": plan["fingerprint"],
         "output": str(output),
         "staging_location": output_location,
+        "staging_rebind_id": staging_rebind_id,
         "storage_inspection": storage,
         "storage_binding": storage["binding"],
         "effective_max_file_bytes": file_limit,

@@ -30,6 +30,7 @@ different capacity, packing or recovery semantics.
 | storage_inspect | path, optional role=source/staging/destination/restore/workspace | Read-only volume/driver/capacity/known-limit facts; no implicit device discovery or writes |
 | media_profiles | none | Nominal native LTO capacities; no hardware qualification or compressed-capacity assumption |
 | build_resume | build_id | Checked marker/plan/available catalogue and exact recorded build options; payload_verified=false |
+| preflight_rebind_build / rebind_build | build_id, path; approval for execution | Explicit reconnect of an owned sealed staging set; full readback before recoverable marker/catalogue rebinding |
 
 Build/preflight additionally accept `preservation` and `parity_percent`; their
 defaults preserve format-1 behavior. Restore/preflight accept `discard_xattrs`,
@@ -55,7 +56,9 @@ reports the additional members that extraction will include, with decoder needs.
 CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
 `duplicates`, `calibrate`, `verify-replica`, `replica-history`, `health`,
 `snapshot-create`, `snapshot-list`, `snapshot-remove` and `list replicas`.
-The storage workflow adds `inspect-storage`, `media-profiles` and `build-resume`.
+The storage workflow adds `inspect-storage`, `media-profiles`, `build-resume`
+and `build-rebind`. Reconnect has its own read-only review and confirmation;
+ordinary continuation never implicitly adopts a new staging identity.
 `--json` writes escaped JSON to stdout; structured errors use stderr. Success
 exits 0, operational errors exit 2, keyboard interruption exits 130. Help/version
 and `doctor` must not create a workspace. A remembered offline workspace is

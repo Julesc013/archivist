@@ -60,9 +60,16 @@ physical hardware boundary.
 | AP-054 | P1 | Multi-source staging GUI and measured copy handoff | Explicit complete source selection, exact stored resume options, offline unrelated sources, one completed staged set, full allocation IDs and expected plan |
 | AP-055 | P1 | Native media presets and bounded content hints | LTO-7 uses 6 TB native; signature hints/unknowns are advisory and never authorize predicted capacity savings |
 | AP-056 | P0 | Primary failure and audit continuity | Worker failure survives failed rollback/journal/interruption-state persistence with secondary failure retained |
+| AP-057 | P0 | Explicit staging reconnect | Read-only identity review, full available-package/parity readback, guarded recoverable marker/catalogue update, unchanged committed archive bytes, old approval invalidation |
+| AP-058 | P1 | Native restore destinations | Restore onto each of the six filesystems with exact bytes/directories, observed timestamp/mode differences, and read-only refusal without creating output |
 
 ## Remaining scope that 2.2 does not pretend to close
 
+- **Interrupted reconnect across another remount:** a pending staging reconnect
+  journal remains bound to the reviewed target identity. Another changed-identity
+  remount refuses with evidence retained; an explicit journal-rebase/rollback
+  protocol needs its own acceptance work. Missing generation anchors are disclosed
+  and cannot prove that a selected partial set is the newest historical copy.
 - **Physical Dell/LTO-7 qualification:** exact model/HBA/driver/firmware/media,
   first pilot copy, finalization, unload/reload and independent readback. Requires
   the actual connected hardware; software fixtures cover a different boundary.

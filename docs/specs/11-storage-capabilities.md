@@ -66,3 +66,26 @@ costs; no 2.5:1 hardware-compression gain is assumed. Profiles neither identify
 hardware nor authorize writes. Explicit bounded content-header hints complement
 actual compression samples; they never decode arbitrary nested files, validate
 entire formats, mutate plans or claim guaranteed compression ratios.
+
+**FLOW-04.** A moved or remounted staging set MAY be explicitly reconnected.
+The read-only review MUST bind the known workspace build, immutable plan, owned
+marker, current sealed catalogue/receipts and proposed root/parent identity.
+Source roots and the workspace remain protected. A valid but stale partial copy
+MUST NOT be mistaken for a later recorded build. Unknown or unsealed contents,
+pending unrelated publication and contradictory identity MUST block adoption.
+Review MUST disclose that full payload readback is still required.
+If an interrupted record lacks a generation digest, review MUST disclose that
+readback validates the selected set without establishing that it is the latest
+historical partial copy. It MUST NOT promote incomplete coverage to COMPLETE.
+
+Approved reconnect MUST read back every available package and required parity,
+then revalidate identity before changing ownership records. The marker and
+catalogue-path transition MUST have a durable, validated recovery journal;
+ordinary build MUST refuse a pending reconnect. Retained candidate files MUST
+be owned regular single-link objects whose identity and bytes are checked before
+reuse. A failed/terminated transition remains retryable only from recognized
+states, preserves the primary failure and never rewrites the sealed helper or
+committed archive bytes. A reconnect invalidates earlier build approvals.
+A pending journal remains bound to its observed root/mount identity. A second
+changed-identity remount MUST refuse rather than silently rebase that journal;
+retained sealed archive bytes remain independently readable.

@@ -69,6 +69,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Explicit first-source build succeeds while the other source is offline",
         "Continue build retains metadata options and completes one staging set from another disk",
         "Measured media selection reaches copy with every package and its original plan binding",
+        "Explicit staging reconnect verifies a relocated partial set before continuation",
     )
 )
 
@@ -87,6 +88,8 @@ REQUIRED_FILESYSTEM_CHECKS = frozenset(
         "existing-output-no-replace",
         "read-only-remount",
         "independent-cleanroom-restore",
+        "native-restore-output",
+        "read-only-restore-refusal",
     )
 )
 
@@ -189,7 +192,9 @@ def browser_evidence(row, engine, *, fallback=False):
         and staging.get("other_source_offline_each_build") is True
         and staging.get("first_state") == "PARTIAL_PLAN"
         and staging.get("final_state") == "COMPLETE"
-        and staging.get("same_staging_directory") is True
+        and staging.get("same_archive_set") is True
+        and staging.get("same_staging_directory") is False
+        and staging.get("staging_relocated_after_first_build") is True
         and staging.get("preservation_retained") is True
         and staging.get("parity_percent_retained") == row["parity_percent"]
         and isinstance(initial, list)
@@ -200,6 +205,47 @@ def browser_evidence(row, engine, *, fallback=False):
         and len(final) == len(set(final))
         and set(initial) < set(final),
         "Native browser multi-source staging evidence is incomplete",
+    )
+    reconnect = row.get("staging_reconnect")
+    require(isinstance(reconnect, dict), "Native browser staging reconnect evidence is missing")
+    require(
+        reconnect.get("status") == "PASS"
+        and reconnect.get("state") == "STAGING_REBOUND"
+        and isinstance(reconnect.get("build_id"), str)
+        and bool(reconnect["build_id"])
+        and reconnect["build_id"] == staging.get("build_id")
+        and isinstance(reconnect.get("plan_id"), str)
+        and bool(reconnect["plan_id"])
+        and reconnect["plan_id"] == handoff.get("expected_plan_id")
+        and isinstance(reconnect.get("old_path"), str)
+        and bool(reconnect["old_path"])
+        and isinstance(reconnect.get("path"), str)
+        and bool(reconnect["path"])
+        and reconnect["old_path"] != reconnect["path"]
+        and reconnect["old_path"] == staging.get("initial_staging_path")
+        and reconnect["path"] == staging.get("final_staging_path")
+        and all(
+            reconnect.get(key) is True
+            for key in (
+                "source_offline",
+                "ordinary_continue_refused",
+                "review_read_only",
+                "review_started_at_top",
+                "explicit_confirmation",
+                "build_not_started",
+                "catalogue_unchanged",
+                "committed_objects_unchanged",
+            )
+        )
+        and type(reconnect.get("packages_verified")) is int
+        and reconnect["packages_verified"] == len(initial)
+        and type(reconnect.get("encoded_bytes_verified")) is int
+        and reconnect["encoded_bytes_verified"] > 0
+        and type(reconnect.get("committed_object_count")) is int
+        and reconnect["committed_object_count"] >= len(initial)
+        and isinstance(reconnect.get("catalogue_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", reconnect["catalogue_sha256"]),
+        "Native browser staging reconnect evidence is incomplete or changed committed data",
     )
     ids = handoff.get("package_ids")
     require(
@@ -414,6 +460,53 @@ def extension_evidence(inputs, commit):
                     "Filesystem "
                     + item["format"]
                     + " lacks completed codec, copy, remount or recovery evidence",
+                )
+                by_name = {check["name"]: check for check in checks}
+                restored = by_name["native-restore-output"]
+                metadata = restored.get("metadata_application", {})
+                counts = restored.get("restored_tree", {})
+                require(
+                    restored.get("isolated_python") is True
+                    and restored.get("permissions_requested") is True
+                    and restored.get("restored_state") == "RESTORED_VERIFIED"
+                    and restored.get("destination_filesystem", {}).get("driver") == item["driver"]
+                    and type(counts.get("files")) is int
+                    and counts["files"] > 0
+                    and type(counts.get("directories")) is int
+                    and counts["directories"] > 0
+                    and metadata.get("permissions_requested") is True
+                    and metadata.get("state") in ("VERIFIED", "DEGRADED")
+                    and type(restored.get("metadata_loss")) is bool
+                    and restored["metadata_loss"] == (metadata["state"] == "DEGRADED")
+                    and restored.get("command", {}).get("returncode") == 0,
+                    "Filesystem restore-output evidence is incomplete or hides metadata loss",
+                )
+                for checked, mismatches in (
+                    ("timestamps_checked", "timestamp_mismatches"),
+                    ("modes_checked", "mode_mismatches"),
+                ):
+                    require(
+                        type(metadata.get(checked)) is int
+                        and metadata[checked] == counts["files"] + counts["directories"]
+                        and type(metadata.get(mismatches)) is int
+                        and 0 <= metadata[mismatches] <= metadata[checked],
+                        "Filesystem restore metadata observations do not cover the restored tree",
+                    )
+                require(
+                    restored["metadata_loss"]
+                    == bool(metadata["timestamp_mismatches"] or metadata["mode_mismatches"]),
+                    "Filesystem restore metadata-loss counts contradict their summary",
+                )
+                refused = by_name["read-only-restore-refusal"]
+                require(
+                    refused.get("isolated_python") is True
+                    and refused.get("output_created") is False
+                    and refused.get("directory_entries_unchanged") is True
+                    and refused.get("command", {}).get("returncode") == 1
+                    and refused.get("error_message")
+                    == "ERROR: Restore destination volume is read-only"
+                    and refused["error_message"] in refused["command"].get("stderr", ""),
+                    "Filesystem read-only restore refusal lacks the expected no-write evidence",
                 )
         else:
             runs = row.get("runs", [])

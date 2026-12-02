@@ -13,6 +13,38 @@ from archivist.util import Problem
 
 
 class WorkflowV22Tests(Fixture):
+    def test_cli_reconnects_verified_staging_without_original_sources(self):
+        self.file("project/readme.txt", b"recover without the original disk")
+        built = self.build()
+        original = Path(built["path"])
+        helper = (original / "RESTORE.py").read_bytes()
+        catalogue = (original / "ARCHIVE.json").read_bytes()
+        parent = self.base / "reconnected-staging"
+        parent.mkdir()
+        relocated = parent / "archive-set"
+        original.rename(relocated)
+        self.source.rename(self.base / "source-offline")
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = cli.execute(
+                [
+                    "--workspace",
+                    str(self.workspace),
+                    "--quiet",
+                    "--json",
+                    "build-rebind",
+                    built["build_id"],
+                    "--path",
+                    str(relocated),
+                    "--yes",
+                ]
+            )
+        self.assertEqual(result["state"], "STAGING_REBOUND")
+        self.assertEqual(Path(result["path"]).resolve(), relocated.resolve())
+        self.assertEqual((relocated / "RESTORE.py").read_bytes(), helper)
+        self.assertEqual((relocated / "ARCHIVE.json").read_bytes(), catalogue)
+        resumed = self.app.call("build_resume", {"build_id": built["build_id"]})
+        self.assertEqual(Path(resumed["path"]).resolve(), relocated.resolve())
+
     def test_resume_options_are_read_from_owned_marker_with_sources_offline(self):
         self.file("project/readme.txt", b"keep the full project")
         built = self.build()
