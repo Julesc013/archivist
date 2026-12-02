@@ -147,8 +147,21 @@ def get_pool(store, ident):
     require(row is not None, "STAGING_POOL", "Unknown staging pool")
     row["policy"] = json.loads(row["policy"])
     row["members"] = store.rows(
-        "SELECT * FROM staging_members WHERE pool_id=? ORDER BY volume_id", (ident,)
+        "SELECT m.*,d.label AS destination_label,d.path AS destination_path "
+        "FROM staging_members m JOIN destinations d ON d.id=m.volume_id "
+        "WHERE m.pool_id=? ORDER BY m.volume_id",
+        (ident,),
     )
+    for member in row["members"]:
+        # Keep platform path handling in the shared backend. A historical member
+        # can outlive its old mount path; reading it never silently rebinds it.
+        try:
+            member["subdir"] = (
+                Path(member["root"]).relative_to(Path(member["destination_path"])).as_posix()
+            )
+        except ValueError:
+            member["subdir"] = None
+        member["needs_rebind"] = member["subdir"] is None or not member["enabled"]
     return row
 
 
