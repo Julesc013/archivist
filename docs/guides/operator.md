@@ -9,12 +9,15 @@ build.
 ## Sources: establish what was observed
 
 Run `python3 archivist.py doctor` before the first job. It reports runtime and
-actual tool capability. On Windows the default scanner requires Everything;
-choose `scan ROOT --backend filesystem` explicitly for the filesystem backend.
+actual tool capability. Filesystem traversal is the default on every OS;
+Everything requires an explicit `--backend everything` or saved opt-in.
 A tool being present is not evidence of successful live Everything IPC. Set the
 explicit ES path and `--instance` to the running instance when defaults do not
 match; the shipped instance default is `1.5a`. See
 [Windows acquisition](everything-windows.md) for setup and failure checks.
+The [Settings guide](settings.md) explains shared defaults, atomic edits and
+explicit overrides. Rescan with `--source-id SOURCE_ID` to retain source identity
+while producing another immutable observation.
 For an explicitly frozen source, [the Btrfs guide](extensions.md) describes owned
 snapshot creation, scanning, consistency boundaries and guarded removal.
 

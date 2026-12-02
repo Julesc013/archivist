@@ -55,8 +55,8 @@ particular FAT variant solely from Linux's `vfat` or macOS's `msdos` driver name
 
 Add each source root with a meaningful label, such as a physical disk label and
 project family. In the GUI the source root stays visible. Choose **Filesystem**
-for ordinary mounted directories; Windows' required Everything default remains
-available as an explicit alternative to filesystem traversal.
+for ordinary mounted directories; it is the default on every OS. Everything
+remains an explicit opt-in alternative with reported index-coverage limitations.
 
 ```sh
 python3 archivist.py --workspace /local/evidence scan /media/source-A --label Disk-A --backend filesystem --hash-files

@@ -22,7 +22,27 @@ def parser():
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
-    s = sub.add_parser("scan", help="Record a source; Windows defaults to required Everything")
+    settings = sub.add_parser("settings", help="Inspect or atomically change workspace defaults")
+    setting_commands = settings.add_subparsers(dest="settings_command", required=True)
+    setting_commands.add_parser("show", help="Show effective values, origins and revision")
+    setting_commands.add_parser("schema", help="Show supported typed fields and defaults")
+    s = setting_commands.add_parser("set", help="Save one or more KEY VALUE pairs atomically")
+    s.add_argument("values", nargs="+")
+    s.add_argument(
+        "--revision", type=int, help="Reject a save unless this revision is still current"
+    )
+    s = setting_commands.add_parser("reset", help="Reset chosen keys or all workspace defaults")
+    s.add_argument("keys", nargs="*")
+    s.add_argument("--all", action="store_true")
+    s.add_argument("--revision", type=int)
+    s = setting_commands.add_parser("check", help="Explicit bounded optional-tool readiness check")
+    s.add_argument("tool", choices=["everything"])
+    s.add_argument("--root", help="Check this source's availability and bounded IPC query")
+    s.add_argument("--es")
+    s.add_argument("--instance")
+    s = sub.add_parser(
+        "scan", help="Record a source; filesystem traversal is the default on every OS"
+    )
     s.add_argument("root", nargs="?")
     s.add_argument(
         "--filesystem-snapshot",
@@ -33,10 +53,15 @@ def parser():
     s.add_argument("--source-id")
     s.add_argument("--backend", choices=["everything", "filesystem", "auto"])
     s.add_argument("--es")
-    s.add_argument("--instance", default="1.5a")
-    s.add_argument("--timeout", type=int, default=1800)
-    s.add_argument("--hash-files", action="store_true")
-    s.add_argument("--cross-mounts", action="store_true")
+    s.add_argument("--instance")
+    s.add_argument("--timeout", type=int)
+    s.add_argument("--index-policy", choices=["report", "require-complete", "reconcile"])
+    hashing = s.add_mutually_exclusive_group()
+    hashing.add_argument("--hash-files", dest="hash_files", action="store_true", default=None)
+    hashing.add_argument("--no-hash-files", dest="hash_files", action="store_false")
+    mounts = s.add_mutually_exclusive_group()
+    mounts.add_argument("--cross-mounts", dest="cross_mounts", action="store_true", default=None)
+    mounts.add_argument("--no-cross-mounts", dest="cross_mounts", action="store_false")
     s = sub.add_parser("import-efu", help="Import a frozen Everything EFU/CSV export")
     s.add_argument("input")
     s.add_argument("--root", required=True)
@@ -62,14 +87,14 @@ def parser():
     s = sub.add_parser("plan", help="Create an immutable directory-first proposal")
     s.add_argument("snapshots", nargs="+")
     s.add_argument("--label", default="Archive plan")
-    s.add_argument("--minimum", type=bytes_value, default=10_000_000_000)
-    s.add_argument("--target", type=bytes_value, default=100_000_000_000)
-    s.add_argument("--maximum", type=bytes_value, default=200_000_000_000)
-    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"], default="auto")
-    s.add_argument("--level", type=int, default=3)
-    s.add_argument("--outer-depth", type=int, default=4)
-    s.add_argument("--keep-whole", type=bytes_value, default=0)
-    s.add_argument("--merge-below", type=bytes_value, default=0)
+    s.add_argument("--minimum", type=bytes_value)
+    s.add_argument("--target", type=bytes_value)
+    s.add_argument("--maximum", type=bytes_value)
+    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"])
+    s.add_argument("--level", type=int)
+    s.add_argument("--outer-depth", type=int)
+    s.add_argument("--keep-whole", type=bytes_value)
+    s.add_argument("--merge-below", type=bytes_value)
     s = sub.add_parser("packages")
     s.add_argument("plan_id")
     s.add_argument("--limit", type=int, default=100)
@@ -131,12 +156,10 @@ def parser():
     s.add_argument(
         "--preservation",
         choices=["logical-files-v1", "posix-user-xattrs-v1"],
-        default="logical-files-v1",
     )
     s.add_argument(
         "--parity-percent",
         type=int,
-        default=0,
         help="Optional PAR2 redundancy percentage (0 disables it)",
     )
     s.add_argument("--yes", action="store_true")
@@ -462,6 +485,46 @@ def execute(argv):
         from .web import serve
 
         return serve(app, port=args["port"], open_browser=not args["no_browser"])
+    if command == "settings":
+        method = args.pop("settings_command")
+        if method in ("show", "schema", "check"):
+            command = {"show": "settings", "schema": "settings_schema", "check": "settings_check"}[
+                method
+            ]
+        else:
+            revision = args.pop("revision")
+            if revision is None:
+                revision = app.call("settings")["revision"]
+            if method == "set":
+                values = args.pop("values")
+                require(len(values) % 2 == 0, "SETTINGS_ARGUMENTS", "Provide KEY VALUE pairs")
+                changes = {}
+                for index in range(0, len(values), 2):
+                    key, value = values[index : index + 2]
+                    require(
+                        key not in changes,
+                        "SETTINGS_ARGUMENTS",
+                        "A setting may occur only once",
+                        key=key,
+                    )
+                    try:
+                        changes[key] = json.loads(value)
+                    except ValueError:
+                        changes[key] = value
+                args = {"changes": changes, "expected_revision": revision}
+                command = "settings_update"
+            else:
+                reset_all = args.pop("all")
+                require(
+                    bool(args["keys"]) != reset_all,
+                    "SETTINGS_ARGUMENTS",
+                    "Choose explicit keys or --all",
+                )
+                args = {
+                    "expected_revision": revision,
+                    **({} if reset_all else {"keys": args["keys"]}),
+                }
+                command = "settings_reset"
     if command == "plan":
         names = (
             "minimum",
@@ -473,7 +536,9 @@ def execute(argv):
             "keep_whole",
             "merge_below",
         )
-        args["policy"] = {k: args.pop(k) for k in names}
+        args["policy"] = {
+            key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
+        }
     elif command == "list":
         command = args.pop("kind")
     elif command == "edit":
@@ -510,6 +575,7 @@ def execute(argv):
         "snapshot-remove": "snapshot_remove",
     }.get(command, command)
     yes = args.pop("yes", False)
+    args = app.resolve_arguments(command, args)
     with ConsoleProgress(global_args.quiet) as progress:
         if command in (
             "build",

@@ -18,6 +18,7 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [09 Raw tape and libraries — design only](09-raw-tape-design.md) | Proposed media state, spanning, robotics and qualification |
 | [10 Encryption — design only](10-encryption-design.md) | Proposed external format, custody, exposure and independent recovery |
 | [11 Storage capabilities](11-storage-capabilities.md) | Read-only observations, safe output, multi-disk continuation and measured media handoff |
+| [12 Settings and acquisition](12-settings-and-acquisition.md) | Typed atomic defaults, revision checks, immutable job options and explicit indexed coverage policy |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;

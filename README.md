@@ -158,10 +158,13 @@ or after the subcommand. Handled operational failures use JSON on stderr and
 exit 2. Argument-parser errors use ordinary text; interruption exits 130.
 See the [operator guide](docs/guides/operator.md) and [operation contract](docs/specs/06-operations.md).
 
-Windows defaults to required Everything acquisition. Choose `--backend filesystem`
-explicitly for ordinary traversal. Finding `es.exe` does not establish that
-Everything's service, instance or index is usable; live acquisition checks that
-separately. Frozen EFU import works without the live Windows service.
+Filesystem traversal is the default on every OS. Everything requires an explicit
+saved or per-job choice; finding `es.exe` does not enable it. This intentionally
+changes 2.2's omitted-backend behavior on Windows. Existing explicit backend
+flags and immutable observations retain their meaning. Use `settings show` to
+review defaults and `settings check everything --root PATH` for bounded readiness
+evidence. An IPC reply does not prove index coverage or freshness. Frozen EFU
+import works without the live Windows service. See [Settings](docs/guides/settings.md).
 
 ## Media planning and capacity
 
