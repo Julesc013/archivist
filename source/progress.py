@@ -16,6 +16,7 @@ class Progress:
         self.callback = callback
         self.cancelled = threading.Event()
         self.paused = threading.Event()
+        self.control_poll = None
         self.lock = threading.RLock()
         self.started = time.monotonic()
         self.finished = None
@@ -29,6 +30,12 @@ class Progress:
         self.package = None
 
     def check(self):
+        if self.control_poll is not None:
+            request = self.control_poll()
+            if request == "CANCEL":
+                self.cancelled.set()
+            elif request == "PAUSE":
+                self.paused.set()
         if self.cancelled.is_set():
             raise Problem(
                 "CANCELLED",

@@ -571,6 +571,12 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
+    if command == "jobs" and args["job_command"] in ("pause", "cancel"):
+        result = Application.request_job_control(
+            global_args.workspace, args["job_id"], args["job_command"]
+        )
+        print_result(result, global_args.json)
+        return result
     app = Application(global_args.workspace)
     if command == "jobs":
         observed_command = args["job_command"]

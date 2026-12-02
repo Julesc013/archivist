@@ -51,8 +51,20 @@ specified by the workspace import contract. Closing a browser tab does not cance
 a job. Graceful service shutdown requests cancellation and waits for owned workers;
 it cannot promise a bounded wait for a blocked kernel/device call.
 
-**JOB-05.** Pause/cancel controls are committed and observable by another CLI or
-browser client. A queued control prevents claim. A running control is cooperative:
+**JOB-05.** Pause/cancel controls are durable and observable by another CLI or
+browser client. Acceptance first atomically writes and flushes a bounded inbox
+record beneath the guarded workspace. It binds the job ID, immutable intent
+digest and control generation; resume increments the generation so an earlier
+request cannot stop a later attempt. Each inbox contains at most one pause and
+one cancel request, with request IDs and timestamps, and is limited to 16 KiB.
+A small published binding allows a stop request even while SQLite is exclusively
+locked. That binding conveys no execution authority. The normal database remains
+the source of execution state; a readable current row takes precedence over the
+binding. Controls are subsequently imported idempotently into typed SQL control
+receipts and lifecycle events. Importing evidence revokes local execution
+authority for every historical job; a fresh local submission is required.
+
+A queued control prevents claim. A running control is cooperative:
 the job remains `RUNNING` until its worker actually returns. Cancellation takes
 precedence over a later pause request. Existing committed packages and owned
 partials are retained. Pausing does not promise continuation at an arbitrary
@@ -95,9 +107,12 @@ release has no automatic audit-history deletion or storage reclamation policy.
 **JOB-09.** Progress observers cannot override payload results. SQL VM work uses
 the same cooperative cancellation flags as file loops; cancellation handlers are
 removed before cleanup and journaling. Pause/cancel terminates and reaps the owned
-zstd process when a pipe would otherwise stay blocked. SQLite lock waits and OS
-I/O can delay control delivery; the UI must retain “requested” until it observes
-a stopped worker. Current counters describe their named active phase and unit;
+zstd process when a pipe would otherwise stay blocked. The worker polls its inbox
+at most once per 100 ms from cooperative checkpoints, independently of SQLite;
+SQL audit import uses short lock waits and retries after the payload transaction
+unwinds. The CLI's stop-only application entry does not require a new SQLite
+connection merely to accept the control. OS I/O can still delay observation; the
+UI must retain “requested” until it observes a stopped worker. Current counters describe their named active phase and unit;
 they are not interchangeable source, compressed and destination byte totals.
 
 ## Shared operations and CLI

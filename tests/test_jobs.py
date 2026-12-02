@@ -101,6 +101,215 @@ class JobTests(Fixture):
         replacement = Coordinator(self.app)
         replacement.close()
 
+    def test_rollback_journal_scan_build_and_busy_progress_are_safe(self):
+        from archivist.compat import workspace_journal_mode
+
+        self.file("rollback.txt", b"safe rollback journal" * 100)
+        with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+            self.assertEqual(workspace_journal_mode(), "delete")
+            app = Application(self.base / "rollback-workspace")
+            journal = Journal(app.workspace)
+            scan_job = journal.enqueue(
+                app, "scan", {"root": str(self.source), "backend": "filesystem"}
+            )
+            coordinator = Coordinator(app)
+            try:
+                scan = self.wait(app, scan_job["id"])["result"]
+                plan = app.call(
+                    "plan",
+                    {
+                        "snapshots": [scan["snapshot_id"]],
+                        "policy": {
+                            "minimum": 0,
+                            "target": 2_000_000,
+                            "maximum": 4_000_000,
+                            "codec": "none",
+                        },
+                    },
+                )
+                args = {"plan_id": plan["id"], "output": str(self.base / "rollback-build")}
+                args["approval"] = app.call("preflight_build", args)["approval"]
+                build = journal.enqueue(app, "build", args)
+                row = self.wait(app, build["id"])
+                self.assertFalse(
+                    any(
+                        event["code"] == "PROGRESS_OBSERVER_FAILED"
+                        for event in row["progress"]["events"]
+                    )
+                )
+                self.assertEqual(row["result"]["state"], "COMPLETE")
+            finally:
+                coordinator.close()
+            with Store(app.workspace) as store:
+                self.assertEqual(store.db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+                self.assertEqual(store.db.execute("PRAGMA synchronous").fetchone()[0], 2)
+                self.assertEqual(store.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_new_client_can_cancel_a_real_writer_in_another_process(self):
+        script = """
+import sys, time
+from pathlib import Path
+from archivist.application import Application
+from archivist.jobs import Coordinator
+app=Application(Path(sys.argv[1]))
+def payload(store, action, args, progress):
+    progress.phase('Controlled writer fixture')
+    print('RUNNING', flush=True)
+    while True:
+        progress.check()
+        time.sleep(0.01)
+app._write=payload
+coordinator=Coordinator(app)
+try:
+    ident=coordinator.submit('scan', {'root':sys.argv[2], 'backend':'filesystem'})
+    print(ident, flush=True)
+    while coordinator.busy():
+        time.sleep(0.02)
+finally:
+    coordinator.close()
+"""
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, str(self.workspace), str(self.source)],
+            cwd=str(ROOT),
+            env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            lines = [process.stdout.readline().strip(), process.stdout.readline().strip()]
+            self.assertIn("RUNNING", lines)
+            ident = next(line for line in lines if line.startswith("task-"))
+            independent_client = Application(self.workspace)
+            self.assertTrue(
+                independent_client.call("job_cancel", {"job_id": ident})["cancel_requested"]
+            )
+            _, error = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 0, error)
+            self.assertEqual(
+                independent_client.call("job", {"job_id": ident})["state"], "CANCELLED"
+            )
+            self.assertEqual(independent_client.call("history")[0]["state"], "CANCELLED")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+    def test_cli_control_interrupts_exclusive_sql_without_waiting_for_its_transaction(self):
+        script = """
+import sys, time, sqlite3
+from pathlib import Path
+sqlite3.sqlite_version_info=(3,40,1)
+from archivist.application import Application
+from archivist.jobs import Coordinator
+app=Application(Path(sys.argv[1]))
+def payload(store, action, args, progress):
+    store.db.execute('BEGIN EXCLUSIVE')
+    print('EXCLUSIVE', flush=True)
+    store.db.execute('WITH RECURSIVE n(x) AS (SELECT 0 UNION ALL SELECT x+1 FROM n '
+                     'WHERE x<1000000000) SELECT sum(x) FROM n').fetchone()
+app._write=payload
+coordinator=Coordinator(app)
+try:
+    ident=coordinator.submit('scan', {'root':sys.argv[2], 'backend':'filesystem'})
+    print(ident, flush=True)
+    while coordinator.busy():
+        time.sleep(0.02)
+finally:
+    coordinator.close()
+"""
+        workspace = self.base / "exclusive-workspace"
+        environment = dict(os.environ, PYTHONPATH=str(ROOT))
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, str(workspace), str(self.source)],
+            cwd=str(ROOT),
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            lines = [process.stdout.readline().strip(), process.stdout.readline().strip()]
+            self.assertIn("EXCLUSIVE", lines)
+            ident = next(line for line in lines if line.startswith("task-"))
+            control_script = (
+                "import sqlite3; sqlite3.sqlite_version_info=(3,40,1); "
+                "from archivist.cli import main; main()"
+            )
+            started = time.monotonic()
+            control = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    control_script,
+                    "--workspace",
+                    str(workspace),
+                    "--json",
+                    "jobs",
+                    "cancel",
+                    ident,
+                ],
+                cwd=str(ROOT),
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertTrue(json.loads(control.stdout)["cancel_requested"])
+            self.assertLess(time.monotonic() - started, 3)
+            _, error = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 0, error)
+            with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+                app = Application(workspace)
+                row = app.call("job", {"job_id": ident})
+                self.assertEqual(row["state"], "CANCELLED")
+                self.assertEqual(row["error"]["code"], "CANCELLED")
+                self.assertEqual(app.call("history")[0]["state"], "CANCELLED")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+    def test_inbox_survives_uncommitted_sql_and_stale_generation_cannot_cancel_retry(self):
+        with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+            app = Application(self.base / "inbox-workspace")
+            journal = Journal(app.workspace)
+            row = journal.enqueue(app, "scan", {"root": str(self.source), "backend": "filesystem"})
+            journal.claim(row["id"], "terminated-fixture")
+            with Store(app.workspace) as writer:
+                writer.db.execute("BEGIN EXCLUSIVE")
+                accepted = journal.control(row["id"], "CANCEL")
+                self.assertEqual(accepted["acceptance"], "DURABLE_INBOX")
+                self.assertLess(journal.inbox_path(row["id"]).stat().st_size, 16384)
+                writer.db.rollback()
+            coordinator = Coordinator(app)
+            try:
+                stopped = self.wait(app, row["id"], ("INTERRUPTED",))
+                self.assertEqual(stopped["control_generation"], 1)
+                app.call("job_resume", {"job_id": row["id"]})
+                done = self.wait(app, row["id"])
+                self.assertEqual(done["control_generation"], 2)
+                self.assertEqual(done["attempt_count"], 2)
+                events = app.call("job_events", {"job_id": row["id"]})["events"]
+                self.assertEqual(sum(event["kind"] == "CANCEL_REQUESTED" for event in events), 1)
+            finally:
+                coordinator.close()
+
+    def test_imported_jobs_cannot_regain_execution_authority_by_resume(self):
+        row = self.enqueue_scan()
+        exported = self.base / "jobs.ap20"
+        imported = self.base / "imported-jobs"
+        self.app.call("export", {"output": str(exported)})
+        self.app.call("import", {"input": str(exported), "output": str(imported)})
+        app = Application(imported)
+        saved = app.call("job", {"job_id": row["id"]})
+        self.assertFalse(saved["local_authority"])
+        with self.assertRaises(Problem) as error:
+            app.call("job_resume", {"job_id": row["id"]})
+        self.assertEqual(error.exception.code, "JOB_REVIEW")
+        self.assertIn("new local job", str(error.exception))
+
     def test_real_process_death_is_interrupted_and_never_replayed(self):
         job = self.enqueue_scan()
         script = """

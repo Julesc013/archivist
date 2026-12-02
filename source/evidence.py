@@ -254,6 +254,9 @@ def import_workspace(source, destination, progress):
                 db.execute("UPDATE staging_reservations SET state='RELEASED',updated=?", (now(),))
                 db.execute("UPDATE artifact_locations SET state='HISTORICAL'")
                 db.execute(
+                    "UPDATE jobs SET local_authority=0,control_generation=control_generation+1,control=NULL"
+                )
+                db.execute(
                     "UPDATE jobs SET state='INTERRUPTED',control=NULL,wait_reason='Imported evidence requires a new local submission' "
                     "WHERE state IN ('QUEUED','RUNNING','WAITING','PAUSED')"
                 )

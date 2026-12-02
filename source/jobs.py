@@ -9,12 +9,25 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import json
+import re
 import secrets
 import sqlite3
 import threading
+import time
 from .progress import Progress
 from .store import Store
-from .util import Problem, canonical, digest, locked, now, require, uid
+from .util import (
+    Problem,
+    atomic_json,
+    canonical,
+    digest,
+    json_read,
+    locked,
+    no_links,
+    now,
+    require,
+    uid,
+)
 
 READ_ACTIONS = frozenset(("jobs", "job", "job_events", "job_reconcile"))
 CONTROL_ACTIONS = frozenset(("job_submit", "job_cancel", "job_pause", "job_resume"))
@@ -83,10 +96,198 @@ class Journal:
 
     @contextlib.contextmanager
     def connection(self, impatient=False):
-        with Store(self.workspace, create=False) as store:
-            if impatient:
-                store.db.execute("PRAGMA busy_timeout=30")
+        with Store(self.workspace, create=False, busy_timeout=30 if impatient else 10000) as store:
             yield store
+
+    @contextlib.contextmanager
+    def control_lock(self):
+        deadline = time.monotonic() + 2
+        while True:
+            holder = locked(self.workspace / ".job-controls.lock")
+            try:
+                holder.__enter__()
+                break
+            except Problem as exc:
+                if exc.code != "BUSY" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            holder.__exit__(None, None, None)
+
+    @staticmethod
+    def generation(row):
+        return row["control_generation"]
+
+    def inbox_path(self, ident):
+        require(
+            re.fullmatch(r"task-[0-9a-f]{16}", ident) is not None, "JOB", "Invalid job identifier"
+        )
+        return no_links(self.workspace / "job-controls" / (ident + ".json"), missing_ok=True)
+
+    def binding_path(self, ident):
+        return self.inbox_path(ident).with_suffix(".binding.json")
+
+    def publish_binding(self, row):
+        value = {
+            key: row[key]
+            for key in (
+                "id",
+                "intent_digest",
+                "control_generation",
+                "attempt_count",
+                "state",
+                "control",
+            )
+        }
+        value["format"] = "ArchivistJobControlBinding/1"
+        path = no_links(self.binding_path(row["id"]), missing_ok=True)
+        atomic_json(path, value)
+
+    def control_binding(self, ident):
+        path = no_links(self.binding_path(ident), missing_ok=True)
+        cached = None
+        if path.exists():
+            row = json_read(path, limit=4096)
+            require(
+                isinstance(row, dict)
+                and row.get("format") == "ArchivistJobControlBinding/1"
+                and row.get("id") == ident
+                and isinstance(row.get("intent_digest"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", row["intent_digest"]) is not None
+                and type(row.get("control_generation")) is int
+                and row["control_generation"] > 0
+                and type(row.get("attempt_count")) is int
+                and row["attempt_count"] >= 0
+                and row.get("state") in ACTIVE + STOPPED,
+                "JOB_CONTROL_CORRUPT",
+                "Invalid control binding",
+            )
+            cached = row
+        try:
+            with self.connection(impatient=True) as store:
+                row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                require(row is not None, "JOB", "Unknown job", job_id=ident)
+                return row
+        except sqlite3.OperationalError as exc:
+            if cached and ("locked" in str(exc).lower() or "busy" in str(exc).lower()):
+                return cached
+            raise
+
+    def inbox(self, row, generation=None):
+        path = self.inbox_path(row["id"])
+        if not path.exists():
+            return None
+        data = json_read(path, limit=16384)
+        require(
+            isinstance(data, dict)
+            and data.get("format") == "ArchivistJobControl/1"
+            and data.get("job_id") == row["id"]
+            and data.get("intent_digest") == row["intent_digest"]
+            and type(data.get("generation")) is int
+            and isinstance(data.get("requests"), list)
+            and 1 <= len(data["requests"]) <= 2,
+            "JOB_CONTROL_CORRUPT",
+            "Job control inbox is not bound to its immutable intent",
+        )
+        requests = data["requests"]
+        require(
+            all(
+                isinstance(item, dict)
+                and item.get("request") in ("PAUSE", "CANCEL")
+                and isinstance(item.get("created"), str)
+                and isinstance(item.get("id"), str)
+                and re.fullmatch(r"control-[0-9a-f]{16}", item["id"]) is not None
+                for item in requests
+            )
+            and len({item["request"] for item in requests}) == len(requests),
+            "JOB_CONTROL_CORRUPT",
+            "Invalid or duplicate job control records",
+        )
+        expected = self.generation(row) if generation is None else generation
+        return data if data["generation"] == expected else None
+
+    @staticmethod
+    def inbox_request(data):
+        return (
+            ("CANCEL" if any(item["request"] == "CANCEL" for item in data["requests"]) else "PAUSE")
+            if data
+            else None
+        )
+
+    def poller(self, row, generation):
+        previous = [0.0, None]
+
+        def poll():
+            stamp = time.monotonic()
+            if stamp - previous[0] >= 0.1:
+                previous[:] = [stamp, self.inbox_request(self.inbox(row, generation))]
+            return previous[1]
+
+        return poll
+
+    def apply_inbox(self, store, row):
+        """Import accepted controls after obtaining a short SQLite write transaction."""
+        data = self.inbox(row)
+        if not data:
+            return row
+        for item in data["requests"]:
+            if store.one(
+                "SELECT request_id FROM job_control_receipts WHERE request_id=?", (item["id"],)
+            ):
+                continue
+            store.db.execute(
+                "INSERT INTO job_control_receipts VALUES(?,?,?,?,?,?)",
+                (
+                    item["id"],
+                    row["id"],
+                    data["generation"],
+                    item["request"],
+                    item["created"],
+                    now(),
+                ),
+            )
+            self.event(
+                store,
+                row["id"],
+                item["request"] + "_REQUESTED",
+                {
+                    "request_id": item["id"],
+                    "generation": data["generation"],
+                    "accepted": item["created"],
+                    "transport": "DURABLE_INBOX",
+                },
+            )
+        request = self.inbox_request(data)
+        accepted = row["state"] in ACTIVE or (
+            request == "CANCEL" and row["state"] in ("PAUSED", "WAITING")
+        )
+        if accepted:
+            state = (
+                row["state"]
+                if row["state"] == "RUNNING"
+                else ("CANCELLED" if request == "CANCEL" else "PAUSED")
+            )
+            progress = json.loads(row["progress"])
+            progress.update(
+                cancel_requested=request == "CANCEL", pause_requested=request == "PAUSE"
+            )
+            if state != "RUNNING":
+                progress.update(finished=True, eta_seconds=None)
+            store.db.execute(
+                "UPDATE jobs SET state=?,control=?,updated=?,completed=?,progress=? WHERE id=?",
+                (
+                    state,
+                    request,
+                    now(),
+                    now() if state != "RUNNING" else None,
+                    _json(progress),
+                    row["id"],
+                ),
+            )
+            return store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
+        return row
 
     @staticmethod
     def event(store, ident, kind, data=None, attempt=None):
@@ -112,6 +313,7 @@ class Journal:
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             require(row is not None, "JOB", "Unknown job", job_id=ident)
             row = self.decode(row)
+            self.overlay_control(row)
             row["attempts"] = store.rows(
                 "SELECT * FROM job_attempts WHERE job_id=? ORDER BY ordinal DESC LIMIT 100",
                 (ident,),
@@ -132,13 +334,27 @@ class Journal:
     def list(self, limit=100, offset=0):
         _page(limit, offset)
         with self.connection() as store:
-            return [
+            rows = [
                 self.decode(row, detail=False)
                 for row in store.rows(
                     "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
                     (limit, offset),
                 )
             ]
+            for row in rows:
+                self.overlay_control(row)
+            return rows
+
+    def overlay_control(self, row):
+        if row["state"] in ACTIVE:
+            request = self.inbox_request(self.inbox(row))
+            if request:
+                row["control"] = request
+                row["cancel_requested"] = request == "CANCEL"
+                row["pause_requested"] = request == "PAUSE"
+                row["progress"].update(
+                    cancel_requested=request == "CANCEL", pause_requested=request == "PAUSE"
+                )
 
     def events(self, ident, after=0, limit=100):
         _page(limit, after)
@@ -216,13 +432,35 @@ class Journal:
             )
             self.event(store, ident, "QUEUED", {"intent_digest": fingerprint})
             store.db.commit()
-        return self.show(ident)
+        row = self.show(ident)
+        with self.control_lock():
+            # A coordinator may already have claimed it; publish current binding.
+            with self.connection() as store:
+                self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+        return row
 
     def claim(self, ident, owner):
-        with self.connection() as store:
+        with self.control_lock(), self.connection(impatient=True) as store:
             store.db.execute("BEGIN IMMEDIATE")
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             if row is None or row["state"] != "QUEUED":
+                return None
+            if not row["local_authority"]:
+                error = {
+                    "code": "IMPORTED_JOB",
+                    "message": "Imported evidence requires an explicitly reviewed new local submission",
+                }
+                store.db.execute(
+                    "UPDATE jobs SET state='INTERRUPTED',error=?,updated=? WHERE id=?",
+                    (_json(error), now(), ident),
+                )
+                self.event(store, ident, "AUTHORITY_REVOKED", error)
+                store.db.commit()
+                return None
+            row = self.apply_inbox(store, row)
+            if row["state"] != "QUEUED":
+                store.db.commit()
+                self.publish_binding(row)
                 return None
             attempt, ordinal, timestamp = uid("attempt"), row["attempt_count"] + 1, now()
             store.db.execute(
@@ -237,12 +475,15 @@ class Journal:
             )
             self.event(store, ident, "RUNNING", {"ordinal": ordinal, "owner": owner}, attempt)
             store.db.commit()
+            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
             return attempt
 
     def recover(self):
         """Called only after acquiring exclusive coordinator ownership."""
-        with self.connection() as store:
+        with self.control_lock(), self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
+            for row in store.rows("SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING')"):
+                self.apply_inbox(store, row)
             for row in store.rows("SELECT id,progress FROM jobs WHERE state='RUNNING'"):
                 error = {
                     "code": "INTERRUPTED",
@@ -269,6 +510,8 @@ class Journal:
                 )
                 self.event(store, row["id"], "INTERRUPTED", error)
             store.db.commit()
+            for row in store.rows("SELECT * FROM jobs WHERE state IN ('QUEUED','INTERRUPTED')"):
+                self.publish_binding(row)
 
     def checkpoint(self, ident, attempt, state):
         """Best-effort progress. A busy payload transaction must not be stalled."""
@@ -332,44 +575,59 @@ class Journal:
 
     def control(self, ident, request):
         require(request in ("CANCEL", "PAUSE"), "JOB_CONTROL", "Unknown job control")
-        with self.connection() as store:
-            store.db.execute("BEGIN IMMEDIATE")
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
-            require(row is not None, "JOB", "Unknown job", job_id=ident)
+        # This lock serializes tiny inbox writes/queue-generation changes only.
+        # It never spans payload work and requires no SQLite write transaction.
+        with self.control_lock():
+            row = self.control_binding(ident)
+            data = self.inbox(row)
+            existing = self.inbox_request(data) or row["control"]
             accepted = row["state"] in ACTIVE or (
                 request == "CANCEL" and row["state"] in ("PAUSED", "WAITING")
             )
-            if row["control"] == "CANCEL" and request == "PAUSE":
+            if existing == "CANCEL" and request == "PAUSE":
                 accepted = False
-            if accepted:
-                state = row["state"]
-                progress = json.loads(row["progress"])
-                if state != "RUNNING":
-                    state = "CANCELLED" if request == "CANCEL" else "PAUSED"
-                    progress.update(finished=True, eta_seconds=None)
-                progress.update(
-                    cancel_requested=request == "CANCEL", pause_requested=request == "PAUSE"
-                )
-                store.db.execute(
-                    "UPDATE jobs SET state=?,control=?,updated=?,completed=?,progress=? WHERE id=?",
-                    (
-                        state,
-                        request,
-                        now(),
-                        now() if state != "RUNNING" else None,
-                        _json(progress),
-                        ident,
-                    ),
-                )
-                if row["control"] != request:
-                    self.event(store, ident, request + "_REQUESTED", {"state": state})
-                store.db.commit()
-            return {
-                "id": ident,
-                "state": state if accepted else row["state"],
-                "cancel_requested": accepted and request == "CANCEL",
-                "pause_requested": accepted and request == "PAUSE",
+            if not accepted:
+                return {
+                    "id": ident,
+                    "state": row["state"],
+                    "cancel_requested": False,
+                    "pause_requested": False,
+                }
+            data = data or {
+                "format": "ArchivistJobControl/1",
+                "job_id": ident,
+                "intent_digest": row["intent_digest"],
+                "generation": self.generation(row),
+                "requests": [],
             }
+            if not any(item["request"] == request for item in data["requests"]):
+                data["requests"].append(
+                    {"id": uid("control"), "request": request, "created": now()}
+                )
+                atomic_json(self.inbox_path(ident), data)
+        # Acceptance is durable in the inbox already. Importing its SQL audit may
+        # wait until a held payload transaction observes the request and unwinds.
+        try:
+            with self.connection(impatient=True) as store:
+                store.db.execute("BEGIN IMMEDIATE")
+                current = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                self.apply_inbox(store, current)
+                store.db.commit()
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+        return {
+            "id": ident,
+            "state": row["state"]
+            if row["state"] == "RUNNING"
+            else "CANCELLED"
+            if request == "CANCEL"
+            else "PAUSED",
+            "cancel_requested": request == "CANCEL",
+            "pause_requested": request == "PAUSE",
+            "control_generation": data["generation"],
+            "acceptance": "DURABLE_INBOX",
+        }
 
     def requested(self, ident):
         with self.connection() as store:
@@ -377,8 +635,9 @@ class Journal:
             return row["control"] if row else "CANCEL"
 
     def finish(self, ident, attempt, state, progress, result=None, error=None):
-        with self.connection() as store:
+        with self.control_lock(), self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
+            self.apply_inbox(store, store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
             store.db.execute(
                 "UPDATE jobs SET state=?,updated=?,completed=?,progress=?,result=?,error=?,"
                 "wait_reason=? WHERE id=?",
@@ -403,6 +662,7 @@ class Journal:
             )
             self.event(store, ident, state, {"error": error}, attempt)
             store.db.commit()
+            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
 
     def reconcile(self, app, ident):
         row = self.show(ident)
@@ -418,6 +678,12 @@ class Journal:
             "guidance": "Retry is explicit. Completed owned packages are checked by the "
             "operation's existing recovery protocol; partial streams restart.",
         }
+        if not row["local_authority"]:
+            report["may_retry"] = False
+            report["guidance"] = (
+                "Imported evidence has no local execution authority. Review "
+                "and submit a new local job; recorded approvals cannot be reused."
+            )
         if row["action"] in APPROVED and report["may_retry"]:
             args = dict(row["arguments"])
             approval = args.pop("approval", None)
@@ -446,9 +712,10 @@ class Journal:
     def resume(self, app, ident):
         report = self.reconcile(app, ident)
         require(report["may_retry"], "JOB_REVIEW", report["guidance"], reconciliation=report)
-        with self.connection() as store:
+        with self.control_lock(), self.connection(impatient=True) as store:
             store.db.execute("BEGIN IMMEDIATE")
-            current = store.one("SELECT state,attempt_count FROM jobs WHERE id=?", (ident,))
+            current = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            current = self.apply_inbox(store, current)
             require(
                 current["state"] == report["state"]
                 and current["attempt_count"] == report["attempt_count"],
@@ -460,12 +727,13 @@ class Journal:
             ).fetchone()[0]
             require(count < 16, "QUEUE_FULL", "Queue limit reached")
             store.db.execute(
-                "UPDATE jobs SET state='QUEUED',control=NULL,updated=?,completed=NULL,error=NULL,"
+                "UPDATE jobs SET state='QUEUED',control=NULL,control_generation=control_generation+1,updated=?,completed=NULL,error=NULL,"
                 "wait_reason=NULL,progress=? WHERE id=?",
                 (now(), _json(Progress().state()), ident),
             )
             self.event(store, ident, "REQUEUED", {"previous_attempts": report["attempt_count"]})
             store.db.commit()
+            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
         return self.show(ident)
 
 
@@ -561,7 +829,7 @@ class Coordinator:
                 if self.closed:
                     return
                 try:
-                    with self.journal.connection() as store:
+                    with self.journal.connection(impatient=True) as store:
                         rows = store.rows(
                             "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
                         )
@@ -570,7 +838,12 @@ class Coordinator:
                     for ident, record in list(self.items.items()):
                         if record["future"].done():
                             continue
-                        request = self.journal.requested(ident)
+                        control_row = record.get("control_row")
+                        request = (
+                            self.journal.inbox_request(self.journal.inbox(control_row))
+                            if control_row
+                            else None
+                        )
                         if request:
                             if request == "CANCEL":
                                 record["progress"].cancelled.set()
@@ -595,8 +868,10 @@ class Coordinator:
         p.callback = lambda state: journal.checkpoint(record["id"], attempt, state)
         result, error, terminal = None, None, "COMPLETE"
         try:
-            p.check()
             row = journal.show(record["id"])
+            p.control_poll = journal.poller(row, row["control_generation"])
+            record["control_row"] = row
+            p.check()
             result = record["app"].call(row["action"], args, p)
         except BaseException as exc:
             error = _error(exc)

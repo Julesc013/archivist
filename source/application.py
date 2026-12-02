@@ -341,6 +341,15 @@ class Application:
                 with Store(self.workspace, migrate=True):
                     pass
 
+    @staticmethod
+    def request_job_control(workspace, job_id, action):
+        """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
+        require_runtime()
+        require(action in ("pause", "cancel"), "JOB_CONTROL", "Only stop requests are accepted")
+        root = no_links(Path(workspace or default_workspace()))
+        require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
+        return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
+
     def call(self, action, arguments=None, progress=None):
         require(
             action in READ_ACTIONS | WRITE_ACTIONS, "ACTION", "Unknown operation", action=action

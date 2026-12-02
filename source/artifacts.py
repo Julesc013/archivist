@@ -20,6 +20,7 @@ from . import preservation as preservation_profiles
 from . import recovery
 from .planning import Policy, finalize
 from .util import (
+    Problem,
     CHUNK,
     atomic_json,
     canonical,
@@ -106,7 +107,12 @@ def encoded_writer(path, codec, level, progress=None):
                     # owned child releases that write; finally always reaps it.
                     def watch_cancellation():
                         while not stop_monitor.wait(0.1):
-                            if progress.cancelled.is_set() or progress.paused.is_set():
+                            stopping = False
+                            try:
+                                progress.check()
+                            except Problem:
+                                stopping = True
+                            if stopping:
                                 try:
                                     if proc.poll() is None:
                                         proc.kill()

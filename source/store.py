@@ -91,8 +91,13 @@ def remember_workspace(path):
 
 
 class Store:
-    def __init__(self, workspace: str | Path, create=True, *, migrate=False):
+    def __init__(self, workspace: str | Path, create=True, *, migrate=False, busy_timeout=10000):
         require_runtime()
+        require(
+            type(busy_timeout) is int and 0 <= busy_timeout <= 60000,
+            "SQLITE_TIMEOUT",
+            "Invalid SQLite busy timeout",
+        )
         self.root = no_links(Path(workspace), missing_ok=create)
         if create:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -100,11 +105,11 @@ class Store:
         new = not path.exists()
         require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
         require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
-        self.db = sqlite3.connect(path, timeout=10)
+        self.db = sqlite3.connect(path, timeout=busy_timeout / 1000)
         try:
             self.db.row_factory = sqlite3.Row
             configure_sqlite(self.db)
-            self.db.execute("PRAGMA busy_timeout=10000")
+            self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=FILE")
             self.db.execute("PRAGMA cache_size=-8192")
             if new:

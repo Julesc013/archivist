@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS jobs (
  updated TEXT NOT NULL,
  completed TEXT,
  attempt_count INTEGER NOT NULL DEFAULT 0,
+ control_generation INTEGER NOT NULL DEFAULT 1 CHECK(control_generation>=1),
+ local_authority INTEGER NOT NULL DEFAULT 1 CHECK(local_authority IN (0,1)),
  progress TEXT NOT NULL DEFAULT '{}',
  result TEXT,
  error TEXT,
@@ -58,4 +60,12 @@ CREATE TABLE IF NOT EXISTS job_events (
 );
 CREATE INDEX IF NOT EXISTS job_events_job_cursor ON job_events(job_id,cursor);
 CREATE INDEX IF NOT EXISTS job_steps_attempt ON job_steps(attempt_id,ordinal);
+CREATE TABLE IF NOT EXISTS job_control_receipts (
+ request_id TEXT PRIMARY KEY,
+ job_id TEXT NOT NULL REFERENCES jobs(id),
+ generation INTEGER NOT NULL,
+ request TEXT NOT NULL CHECK(request IN ('PAUSE','CANCEL')),
+ created TEXT NOT NULL,
+ audited TEXT NOT NULL
+);
 """
