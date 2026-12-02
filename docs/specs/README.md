@@ -20,7 +20,7 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [11 Storage capabilities](11-storage-capabilities.md) | Read-only observations, safe output, multi-disk continuation and measured media handoff |
 | [12 Settings and acquisition](12-settings-and-acquisition.md) | Typed atomic defaults, revision checks, immutable job options and explicit indexed coverage policy |
 | [13 Workspace evolution](13-workspace-evolution.md) | Verified schema migration, media attachments and imported authority revocation |
-| [13 Durable local jobs](13-durable-jobs.md) | Persistent intent, attempts, ownership, event cursors, explicit restart reconciliation and CLI/HTTP parity |
+| [14 Durable local jobs](14-durable-jobs.md) | Persistent intent, attempts, ownership, event cursors, explicit restart reconciliation and CLI/HTTP parity |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;

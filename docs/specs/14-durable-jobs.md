@@ -1,4 +1,4 @@
-# 13 — Durable local jobs and progress
+# 14 — Durable local jobs and progress
 
 This contract describes job protocol 1 in Archivist 2.3. The workspace schema
 version is independent of the job protocol and sealed archive formats. An old
