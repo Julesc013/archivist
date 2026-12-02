@@ -18,7 +18,17 @@ from .util import canonical, now, require
 DOCUMENT_KEY = "operational_settings_v1"
 FORMAT = "ArchivistSettings/1"
 PREFERENCE_KEYS = ("appearance", "view", "selected_plan", "selected_snapshot")
-CONFIGURABLE_ACTIONS = frozenset(("scan", "plan", "build", "preflight_build"))
+CONFIGURABLE_ACTIONS = frozenset(
+    (
+        "scan",
+        "plan",
+        "build",
+        "preflight_build",
+        "staging_allocate",
+        "staging_build",
+        "preflight_staging_build",
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -382,7 +392,13 @@ def resolve(store, action, arguments):
             if setting.startswith("defaults.plan."):
                 option(policy, setting.rsplit(".", 1)[1], setting)
         Policy(**policy).validate()
-    elif action in ("build", "preflight_build"):
+    elif action in (
+        "build",
+        "preflight_build",
+        "staging_allocate",
+        "staging_build",
+        "preflight_staging_build",
+    ):
         for key in ("preservation", "parity_percent"):
             option(result, key, "defaults.build." + key)
     return {"arguments": result, "settings_revision": settings["revision"], "origins": origins}

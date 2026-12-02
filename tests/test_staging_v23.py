@@ -1,0 +1,145 @@
+"""Retained multi-disk staging with current identity and shared-space accounting."""
+
+import json
+from pathlib import Path
+from unittest import mock
+
+from test_core import Fixture
+from archivist import build_service, staging
+from archivist.util import Problem
+
+
+class StagingPoolTests(Fixture):
+    def plan_and_pool(self):
+        self.file("first.txt", b"a" * 100000)
+        first = self.scan()
+        root = self.base / "source-two"
+        root.mkdir()
+        (root / "second.txt").write_bytes(b"b" * 100000)
+        second = self.app.call("scan", {"root": str(root), "backend": "filesystem"})
+        plan = self.app.call(
+            "plan",
+            {
+                "snapshots": [first["snapshot_id"], second["snapshot_id"]],
+                "policy": {"minimum": 0, "target": 2000000, "maximum": 4000000, "codec": "none"},
+            },
+        )
+        disks = [
+            self.app.call("destination", {"path": str(self.base / name), "label": name})
+            for name in ("disk-a", "disk-b")
+        ]
+        pool = self.app.call(
+            "staging_pool_save",
+            {"label": "Working disks", "members": [{"destination_id": d["id"]} for d in disks]},
+        )
+        packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+        one = next(p["id"] for p in packages if p["kind"] == "data")
+        quote = self.app.call(
+            "staging_allocate", {"pool_id": pool["id"], "plan_id": plan["id"], "packages": [one]}
+        )
+        cap = quote["placements"][0]["used"] + 8192
+        for disk in disks:
+            self.app.call(
+                "destination", {"path": disk["path"], "label": disk["label"], "capacity": cap}
+            )
+        return plan, pool, disks
+
+    @staticmethod
+    def distinct_domains(report):
+        """Model distinct attached filesystems; all payload I/O is real temp-disk I/O."""
+        return "disk-a" if "disk-a" in report["requested_path"] else "disk-b"
+
+    def test_real_same_filesystem_paths_do_not_multiply_capacity(self):
+        plan, pool, _ = self.plan_and_pool()
+        report = self.app.call("staging_allocate", {"pool_id": pool["id"], "plan_id": plan["id"]})
+        self.assertTrue(report["unallocated"])
+        self.assertEqual(len(report["remaining_by_capacity_domain"]), 1)
+
+    def test_two_capacity_domains_build_and_independently_verify_complete_sets(self):
+        with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
+            plan, pool, _ = self.plan_and_pool()
+            args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+            review = self.app.call("preflight_staging_build", args)
+            self.assertEqual(len(review["placements"]), 2)
+            result = self.app.call("staging_build", {**args, "approval": review["approval"]})
+            self.assertEqual(result["state"], "VERIFIED")
+            self.assertEqual(len(result["sets"]), 2)
+            for item in result["sets"]:
+                checked = self.app.call("verify", {"bundle": item["path"]})
+                self.assertEqual(checked["state"], "CONTENTS_VERIFIED")
+            self.assertEqual(
+                {r["state"] for r in self.app.call("staging_reservations")}, {"VERIFIED"}
+            )
+            self.assertEqual(len(self.app.call("artifact_locations", {"plan_id": plan["id"]})), 4)
+            # Verified stages remain usable when the original disks are removed.
+            self.source.rename(self.base / "offline-first")
+            (self.base / "source-two").rename(self.base / "offline-second")
+            review = self.app.call("preflight_staging_build", args)
+            self.assertTrue(all(not row["build_packages"] for row in review["placements"]))
+            again = self.app.call("staging_build", {**args, "approval": review["approval"]})
+            self.assertEqual(again["state"], "VERIFIED")
+
+    def test_interruption_keeps_pins_and_resumes_without_overwriting_verified_bytes(self):
+        with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
+            plan, pool, _ = self.plan_and_pool()
+            args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+            review = self.app.call("preflight_staging_build", args)
+            original = build_service.build
+            count = [0]
+
+            def interrupt(store, progress, **kw):
+                count[0] += 1
+                if count[0] == 2:
+                    raise Problem("CANCELLED", "Injected interruption before second disk")
+                return original(store, progress, **kw)
+
+            with mock.patch.object(build_service, "build", interrupt):
+                self.assert_problem(
+                    "CANCELLED", "staging_build", {**args, "approval": review["approval"]}
+                )
+            before = self.app.call("staging_reservations")
+            self.assertEqual({r["state"] for r in before}, {"VERIFIED", "FAILED"})
+            fresh = self.app.call("preflight_staging_build", args)
+            self.assertEqual(
+                [(r["volume_id"], r["packages"]) for r in fresh["placements"]],
+                [(r["volume_id"], r["packages"]) for r in review["placements"]],
+            )
+            finished = self.app.call("staging_build", {**args, "approval": fresh["approval"]})
+            self.assertEqual(finished["state"], "VERIFIED")
+            self.assertEqual(len(before), len(self.app.call("staging_reservations")))
+
+    def test_changed_pool_revision_refuses_old_build_approval(self):
+        with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
+            plan, pool, disks = self.plan_and_pool()
+            args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+            review = self.app.call("preflight_staging_build", args)
+            self.app.call(
+                "staging_pool_save",
+                {
+                    "pool_id": pool["id"],
+                    "expected_revision": pool["revision"],
+                    "label": "Changed",
+                    "members": [{"destination_id": d["id"]} for d in disks],
+                },
+            )
+            self.assert_problem(
+                "APPROVAL", "staging_build", {**args, "approval": review["approval"]}
+            )
+            self.assertTrue(
+                all(not (Path(d["path"]) / "Archivist-staging").exists() for d in disks)
+            )
+
+    def test_release_changes_reservations_only_and_requires_valid_state(self):
+        with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
+            plan, pool, _ = self.plan_and_pool()
+            args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+            review = self.app.call("preflight_staging_build", args)
+            result = self.app.call("staging_build", {**args, "approval": review["approval"]})
+            roots = [Path(item["path"]) for item in result["sets"]]
+            hashes = [json.loads((root / "ARCHIVE.json").read_text()) for root in roots]
+            ids = [r["id"] for r in self.app.call("staging_reservations")]
+            released = self.app.call("staging_release", {"reservation_ids": ids})
+            self.assertFalse(released["files_deleted"])
+            self.assertEqual(
+                hashes, [json.loads((root / "ARCHIVE.json").read_text()) for root in roots]
+            )

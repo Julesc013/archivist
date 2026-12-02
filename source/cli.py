@@ -381,6 +381,29 @@ def parser():
     s.add_argument("--path", required=True)
     s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser("staging", help="Configure and execute retained multi-disk staging")
+    stage_commands = s.add_subparsers(dest="staging_command", required=True)
+    stage_commands.add_parser("list", help="List explicit staging pools")
+    command = stage_commands.add_parser("save", help="Atomically save a pool definition JSON")
+    command.add_argument("definition")
+    command = stage_commands.add_parser("reservations", help="List durable space claims")
+    command.add_argument("--pool-id")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    command = stage_commands.add_parser(
+        "release", help="Release space claims without deleting archives"
+    )
+    command.add_argument("reservation_ids", nargs="+")
+    for name in ("allocate", "build"):
+        command = stage_commands.add_parser(name)
+        command.add_argument("pool_id")
+        command.add_argument("plan_id")
+        command.add_argument("--packages", nargs="+")
+        command.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+        command.add_argument("--parity-percent", type=int)
+        if name == "build":
+            command.add_argument("--accept-exclusions", action="store_true")
+            command.add_argument("--yes", action="store_true")
     s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
     job_commands = s.add_subparsers(dest="job_command", required=True)
     command = job_commands.add_parser("list", help="List durable job history")
@@ -675,6 +698,19 @@ def execute(argv):
             command = "plan_review"
     if command in ("transport-plan", "transport-write"):
         args["media"] = json_read(Path(args["media"]))
+    if command == "staging":
+        operation = args.pop("staging_command")
+        if operation == "save":
+            args = json_read(Path(args["definition"]))
+            require(isinstance(args, dict), "STAGING_POOL", "Pool definition must be an object")
+        command = {
+            "list": "staging_pools",
+            "save": "staging_pool_save",
+            "allocate": "staging_allocate",
+            "build": "staging_build",
+            "reservations": "staging_reservations",
+            "release": "staging_release",
+        }[operation]
     command = {
         "transport-plan": "preflight_transport_write",
         "transport-write": "transport_write",
@@ -705,6 +741,7 @@ def execute(argv):
     with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
         if command in (
             "build",
+            "staging_build",
             "rebind_build",
             "copy",
             "transport_write",

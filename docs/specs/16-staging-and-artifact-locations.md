@@ -36,10 +36,41 @@ approval. A changed source, destination, selected plan, capacity or file-size
 limit must still be checked at execution. The algorithm is deterministic
 first-fit decreasing and does not claim global optimality.
 
+## Retained staging pools
+
+Pools contain 1–64 explicitly registered disk destinations and relative staging
+subdirectories. Saving a pool validates every member before one catalogue
+transaction; updates require the current revision. No directories are created by
+allocation or preflight. Mounted LTFS is a replica destination, not staging.
+
+Allocation groups each payload with its complete directory-metadata closure and
+uses conservative uncompressed/PAX, manifest, codec-expansion and requested parity
+bounds. Every used set that needs writes carries staging headroom. Native limits,
+configured capacities and reserves constrain placement; two paths on the same
+observed filesystem share one free-space budget. Outstanding reservations for
+other plans are deducted once per capacity domain. File-size limits cannot be
+relaxed by user settings or assumed compression gains.
+
+Before work begins, commit all selected placement reservations. Interrupted
+payloads stay pinned to their reviewed disk; an offline pinned member does not
+cause silent relocation. Each build uses the same service as a direct build.
+Each package is independently published and read back using the existing format.
+After an interruption, fresh review may reuse sealed packages only with full
+readback. Already completed sets can be reverified with the original source
+disks offline. Unknown files or changed identities are not adopted.
+
+The initial policy is retained staging: no automatic eviction or source deletion.
+Releasing reservations removes space claims and placement pins only; it never
+removes an archive or grants permission to overwrite its directory. A later
+destructive retention policy needs separate replica and ownership evidence.
+
 ## Evidence
 
 `test_artifact_locations_v23.py` exercises two source disks built into separate
 partial staging sets, aggregation into one destination, actual copy/readback of
 both groups, unavailable staging, repeated recovery-kit costs and corrupted
-payload refusal during external registration. Staging pool placement and
-retention policy are specified below as those execution increments land.
+payload refusal during external registration. `test_staging_v23.py` exercises
+same-filesystem accounting, separate capacity-domain models with real build and
+readback I/O, interrupted reservations and stable retry, changed revision refusal,
+original-source removal and nondestructive reservation release. Domain models
+do not claim physically separate drive qualification.

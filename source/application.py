@@ -34,6 +34,7 @@ from . import (
     sampling,
     settings as configuration,
     snapshots,
+    staging,
     storage_capabilities,
     workflow_review,
     volumes,
@@ -73,6 +74,10 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "volume_history",
         "artifact_locations",
         "collection_allocate",
+        "staging_pools",
+        "staging_reservations",
+        "staging_allocate",
+        "preflight_staging_build",
         "builds",
         "replicas",
         "replica_history",
@@ -115,6 +120,9 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "bind",
         "destination",
         "register_artifacts",
+        "staging_pool_save",
+        "staging_release",
+        "staging_build",
         "build",
         "rebind_build",
         "copy",
@@ -140,6 +148,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "staging_allocate",
+        "preflight_staging_build",
         "collection_allocate",
         "plan_review",
         "estimates",
@@ -418,6 +428,14 @@ class Application:
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
         if action == "artifact_locations":
             return artifact_locations.listing(s, a.get("plan_id"), limit=limit, offset=offset)
+        if action == "staging_pools":
+            return staging.pools(s, limit=limit, offset=offset)
+        if action == "staging_reservations":
+            return staging.reservations(s, a.get("pool_id"), limit=limit, offset=offset)
+        if action == "staging_allocate":
+            return staging.allocate(s, progress=p, **a)
+        if action == "preflight_staging_build":
+            return staging.preflight(s, progress=p, **a)
         if action == "collection_allocate":
             return artifact_locations.allocate(
                 s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
@@ -900,6 +918,12 @@ class Application:
             return destinations.register(s, **a)
         if action == "register_artifacts":
             return artifact_locations.register(s, progress=p, **a)
+        if action == "staging_pool_save":
+            return staging.save_pool(s, **a)
+        if action == "staging_release":
+            return staging.release_reservations(s, a["reservation_ids"])
+        if action == "staging_build":
+            return staging.build(s, progress=p, **a)
         if action == "build":
             return build_service.build(s, progress=p, **a)
         if action == "copy":

@@ -36,6 +36,7 @@ STOPPED = ("COMPLETE", "FAILED", "CANCELLED", "PAUSED", "WAITING", "INTERRUPTED"
 APPROVED = frozenset(
     (
         "build",
+        "staging_build",
         "copy",
         "restore",
         "rebind_build",

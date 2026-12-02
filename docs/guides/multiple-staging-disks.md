@@ -1,0 +1,49 @@
+# Stage one archive plan across several disks
+
+Register each staging disk with the normal `dest` command, then use its returned
+destination ID in a pool definition. Registration writes only Archivist's marker;
+it does not format, erase or mount a disk. Use paths outside sources and the
+workspace. LTFS is a later replica destination.
+
+```json
+{
+  "label": "Archive staging",
+  "members": [
+    {"destination_id": "dest-ID-FOR-DISK-A", "subdir": "Archivist-staging", "reserve": 10000000000},
+    {"destination_id": "dest-ID-FOR-DISK-B", "subdir": "Archivist-staging", "reserve": 10000000000}
+  ]
+}
+```
+
+The IDs above are placeholders for your actual registration results. Save the
+definition as `pool.json`, then use the printed pool and plan IDs:
+
+```sh
+python archivist.py staging save pool.json
+python archivist.py staging list
+python archivist.py staging allocate POOL_ID PLAN_ID
+python archivist.py staging build POOL_ID PLAN_ID
+```
+
+`build` shows current preflight and asks for confirmation in a terminal. Scripts
+may pass `--yes` after reviewing their exact paths. CLI and GUI call the same
+operations. `--packages P000001 P000003` restricts work explicitly and includes
+the corresponding directory metadata. Preservation and parity use the shared
+workspace defaults unless explicitly overridden.
+
+The result lists independently recoverable sets on each disk. It also records
+reservations so an interruption cannot silently move an unfinished package to a
+different disk. Re-run a fresh review to continue. Completed sets are read back
+before reuse; the original source disk is needed only for packages still to build.
+Staging does not mean that a separate replica has been verified.
+
+After staging, `allocate-collection PLAN_ID --media media.json` measures every
+available partial set. Each target medium receives explicit copy groups with its
+source set and complete package IDs. Copy each group through ordinary copy
+preflight; keep all resulting recovery kits. Every group's metadata, parity and
+kit bytes are included in the allocation. An offline staging disk contributes
+no available package capacity until it is reconnected.
+
+Inspect space claims with `staging reservations --pool-id POOL_ID`. To abandon
+placement claims, use `staging release RESERVATION_ID ...`. That command deletes
+no files. Existing archive directories remain protected from overwrite.

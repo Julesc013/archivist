@@ -86,7 +86,7 @@ CREATE TABLE staging_reservations (
  detail TEXT NOT NULL,
  FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
 );
-CREATE UNIQUE INDEX active_package_reservation ON staging_reservations(pool_id,plan_id,package_id)
+CREATE UNIQUE INDEX active_package_reservation ON staging_reservations(pool_id,plan_id,package_id,volume_id)
  WHERE state IN ('RESERVED','BUILDING');
 """
 
