@@ -13,7 +13,9 @@ from . import __version__
 from . import (
     acquisition,
     analytics,
+    artifact_locations,
     artifacts,
+    build_service,
     build_rebind,
     catalogue,
     destinations,
@@ -69,6 +71,8 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "destinations",
         "volumes",
         "volume_history",
+        "artifact_locations",
+        "collection_allocate",
         "builds",
         "replicas",
         "replica_history",
@@ -110,6 +114,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "revert",
         "bind",
         "destination",
+        "register_artifacts",
         "build",
         "rebind_build",
         "copy",
@@ -135,6 +140,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "collection_allocate",
         "plan_review",
         "estimates",
         "duplicates",
@@ -401,6 +407,12 @@ class Application:
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
+        if action == "artifact_locations":
+            return artifact_locations.listing(s, a.get("plan_id"), limit=limit, offset=offset)
+        if action == "collection_allocate":
+            return artifact_locations.allocate(
+                s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
+            )
         if action == "status":
             counts = {
                 name: s.db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
@@ -877,19 +889,10 @@ class Application:
             }
         if action == "destination":
             return destinations.register(s, **a)
+        if action == "register_artifacts":
+            return artifact_locations.register(s, progress=p, **a)
         if action == "build":
-            result = artifacts.build(s, progress=p, **a)
-            try:
-                result["compression_measurements"] = analytics._record_verified_build(s, result, p)
-            except Exception as exc:
-                # A verified artifact remains completed if optional calibration
-                # persistence fails. The helper rolls back its own savepoint.
-                warning = {"state": "UNAVAILABLE", "reason": str(exc)}
-                if hasattr(exc, "calibration_cleanup_error"):
-                    warning["cleanup_error"] = str(exc.calibration_cleanup_error)
-                result["compression_measurements"] = warning
-                p.event("WARN", "CALIBRATION_UNAVAILABLE", **warning)
-            return result
+            return build_service.build(s, progress=p, **a)
         if action == "copy":
             return destinations.copy(s, progress=p, **a)
         if action == "transport_write":

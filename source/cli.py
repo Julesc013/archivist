@@ -132,6 +132,21 @@ def parser():
         choices=["logical-files-v1", "posix-user-xattrs-v1"],
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
+    s = sub.add_parser("artifact-locations", help="List previously verified package locations")
+    s.add_argument("--plan-id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s = sub.add_parser(
+        "register-artifacts", help="Verify an existing set before cataloguing its locations"
+    )
+    s.add_argument("bundle")
+    s.add_argument("--packages", nargs="*")
+    s = sub.add_parser(
+        "allocate-collection", help="Fit measured packages from all available staging sets"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--media", required=True)
+    s.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
@@ -641,7 +656,7 @@ def execute(argv):
         require(set(changes) <= {"codec_changes", "merge", "move"}, "CHANGES", "Unknown edit field")
         args.update(changes)
         command = "revise"
-    elif command == "allocate":
+    elif command in ("allocate", "allocate-collection"):
         args["media"] = json_read(Path(args["media"]))
     elif command == "review":
         if args.get("media"):
@@ -661,6 +676,9 @@ def execute(argv):
         "transport-read": "transport_read",
         "media-compatibility": "media_compatibility",
         "build-resume": "build_resume",
+        "artifact-locations": "artifact_locations",
+        "register-artifacts": "register_artifacts",
+        "allocate-collection": "collection_allocate",
         "build-rebind": "rebind_build",
         "dest": "destination",
         "import-efu": "import_efu",
