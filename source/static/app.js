@@ -216,6 +216,7 @@ $('dialog-form').addEventListener('submit', async (e) => {
 });
 function pager(container, total, offset, step, fn) { clear(container); container.append(el('span', total ? `${offset + 1}–${Math.min(total, offset + step)} of ${total.toLocaleString()}` : '0 records')); const prev = button('Previous', () => fn(Math.max(0, offset - step))), next = button('Next', () => fn(offset + step)); prev.disabled = offset === 0; next.disabled = offset + step >= total; container.append(prev, next); }
 let preferenceTimer = null, preferenceWrite = null, preferencePending = false;
+let appearancePending = false;
 let pendingSubmissions = 0, preferenceFailure = null, workspaceSwitching = false;
 function preferenceDiagnostic(error, workspace) {
     if (workspace !== workspaceVersion) return;
@@ -236,7 +237,8 @@ function savePreferences() {
     if (!preferencePending || preferenceWrite || pendingSubmissions || workspaceSwitching || S.active || serviceStopped) return;
     preferencePending = false;
     const workspace = workspaceVersion;
-    const values = { view: S.view, appearance: S.appearance, selected_plan: S.plan, selected_snapshot: S.scan };
+    const values = { view: S.view, selected_plan: S.plan, selected_snapshot: S.scan };
+    if (appearancePending) { values.appearance = S.appearance; appearancePending = false; }
     // Keep the actual in-flight request so foreground work can drain it once.
     // Failed settings remain visible; they never trigger a user-work retry.
     const pending = request('/api/preferences', values).then(
@@ -254,10 +256,10 @@ function prefs() {
     preferencePending = true;
     schedulePreferences();
 }
-function appearance(value) { S.appearance = value; if (value === 'system')
+function appearance(value, persist = true) { S.appearance = value; if (value === 'system')
     document.documentElement.removeAttribute('data-appearance');
 else
-    document.documentElement.dataset.appearance = value; $('appearance').value = value; prefs(); }
+    document.documentElement.dataset.appearance = value; $('appearance').value = value; if (persist) { appearancePending = true; prefs(); } }
 function view(name) { S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false')); prefs(); }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(async () => { view(b.dataset.view); if (S.view === 'archive')
     await archiveView(); if (S.view === 'settings') await openSettings(); if (S.view === 'jobs') await openJobs(); }));
@@ -305,6 +307,9 @@ async function openSettings(reload = false) {
     if (settingsBusy) return;
     if (settingsRecord && !reload) return;
     const ticket = beginRead('settings'); $('settings-state').textContent = 'Loading workspace settings…';
+    if (appearancePending && !preferenceWrite) savePreferences();
+    if (preferenceWrite) await preferenceWrite;
+    if (!currentRead('settings', ticket)) return;
     const results = await Promise.all([read('settings'), read('settings_schema')]);
     if (!currentRead('settings', ticket)) return;
     settingsRecord = results[0]; settingsSchema = results[1];
@@ -330,7 +335,7 @@ async function saveSettings() {
         const result = await work('settings_update', { changes, expected_revision: revision });
         if (workspace !== workspaceVersion) return;
         settingsRecord = result; if (S.status) S.status.operational_settings = result;
-        appearance(result.values['interface.appearance']); renderSettings();
+        appearance(result.values['interface.appearance'], false); renderSettings();
     } catch (error) {
         if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
         throw error;
@@ -444,6 +449,7 @@ async function refresh() {
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
     if (!currentRead('refresh', ticket)) return;
     S.status = status; S.destinations = dest;
+    if (!appearancePending && !preferenceWrite && status.operational_settings) appearance(status.operational_settings.values['interface.appearance'], false);
     if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
     $('workspace-name').textContent = status.workspace; $('workspace-name').title = status.workspace;
@@ -1295,6 +1301,7 @@ async function activateWorkspace(path) {
         switched = true;
         workspaceVersion++;
         S.status = null;
+        appearancePending = false;
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
@@ -1418,7 +1425,7 @@ async function polling() {
 }
 async function start() {
     const [doctor] = await Promise.all([read('doctor'), refresh()]); S.doctor = doctor; renderEnvironment();
-    const pref = S.status.preferences; appearance(pref.appearance || 'system');
+    const pref = S.status.preferences; appearance(pref.appearance || 'system', false);
     S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;
     selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(pref.view || 'sources');
     if (S.scan) await tree(); if (S.plan) await packages();

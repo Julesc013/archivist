@@ -161,6 +161,12 @@ class OperationalSettingsTests(Fixture):
         self.assertEqual(settings["values"]["interface.appearance"], "light")
         self.assertEqual(settings["values"]["defaults.scan.backend"], "filesystem")
 
+    def test_unchanged_appearance_preference_does_not_invalidate_a_settings_draft(self):
+        before = self.app.call("settings")
+        self.app.call("set_preferences", {"appearance": "system", "view": "settings"})
+        self.assertEqual(self.app.call("settings")["revision"], before["revision"])
+        self.save({"defaults.scan.timeout": 15}, revision=before["revision"])
+
     def test_rescan_keeps_source_and_prior_observation_immutable(self):
         self.file("before.txt", b"first")
         first = self.scan()

@@ -823,5 +823,14 @@ async function check(name, fn) {
         const h = harness(); h.respond(() => { throw new Error('Network lost after acceptance'); });
         await assert.rejects(h.api.controlJob('job-one', 'cancel'), /may already have been accepted/); assert.equal(h.requests.length, 1);
     });
+    await check('Navigation preferences cannot overwrite an appearance changed by another settings client', async () => {
+        const h = harness(); h.respond(() => ({}));
+        h.api.prefs(); await flushPreferences(h);
+        let writes = h.requests.filter(row => row.url === '/api/preferences').map(row => JSON.parse(row.options.body));
+        assert.equal(writes.length, 1); assert.equal(writes[0].appearance, undefined);
+        h.node('appearance').value = 'dark'; h.node('appearance').onchange(); await flushPreferences(h);
+        writes = h.requests.filter(row => row.url === '/api/preferences').map(row => JSON.parse(row.options.body));
+        assert.equal(writes[1].appearance, 'dark');
+    });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -985,12 +985,14 @@ class Application:
                     )
             values = [(key, canonical(value).decode()) for key, value in a.items()]
             if "appearance" in a:
-                configuration.update(
-                    s,
-                    {"interface.appearance": a["appearance"]},
-                    configuration.read(s)["revision"],
-                    commit=False,
-                )
+                current = configuration.read(s)
+                if current["values"]["interface.appearance"] != a["appearance"]:
+                    configuration.update(
+                        s,
+                        {"interface.appearance": a["appearance"]},
+                        current["revision"],
+                        commit=False,
+                    )
             s.db.executemany(
                 "INSERT INTO settings VALUES (?,?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
