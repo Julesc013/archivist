@@ -90,7 +90,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
@@ -782,6 +782,46 @@ async function check(name, fn) {
         h.api.buildDialog(); assert.equal(input(h, 'Preservation profile').value, 'posix-user-xattrs-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 5);
         h.api.buildDialog({ preservation: 'logical-files-v1', parity_percent: 0 }); assert.equal(input(h, 'Preservation profile').value, 'logical-files-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 0);
         h.api.newPlan(); assert.equal(input(h, 'Encoding').value, 'gzip'); assert.equal(Number(input(h, 'Target · GB').value), 50); assert(h.node('dialog-body').textContent.includes('80% text share'));
+    });
+    await check('Persistent Jobs displays waiting and interrupted work without replaying it', async () => {
+        const h = harness(), rows = [{ id: 'job-wait', action: 'build', state: 'WAITING', wait_reason: { message: 'Reconnect source disk' }, attempt_count: 1, settings_revision: 2 }, { id: 'job-crash', action: 'copy', state: 'INTERRUPTED', attempt_count: 2, settings_revision: 1 }];
+        h.respond(url => { assert.equal(readAction(url), 'jobs'); return rows; });
+        await h.api.openJobs(0); assert(h.node('jobs-list').textContent.includes('Reconnect source disk')); assert(h.node('jobs-list').textContent.includes('interrupted')); assert(h.node('jobs-list').textContent.includes('settings revision 2'));
+        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Review recovery…').length, 2); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+    });
+    await check('Retry requires a concrete recovery review before its separate resume request', async () => {
+        const h = harness(), controls = [];
+        h.respond((url, options) => { if (url === '/api/job-control') { const value = JSON.parse(options.body); controls.push(value); return value.action === 'reconcile' ? { may_retry: true, guidance: 'Owned partial verified; unchanged approval', state: 'PAUSED' } : { state: 'QUEUED' }; } return readAction(url) === 'jobs' ? [] : baseRead(url); });
+        await h.api.reviewJobRetry('job-one'); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }]); assert(h.node('dialog-body').textContent.includes('Owned partial verified'));
+        await submit(h); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }, { id: 'job-one', action: 'resume' }]); assert(h.node('notice').textContent.includes('new attempt'));
+    });
+    await check('Failed reconciliation exposes the reason and provides no executable retry', async () => {
+        const h = harness(); h.respond(url => url === '/api/job-control' ? { may_retry: false, guidance: 'Destination identity changed; request a new preflight.' } : []);
+        await h.api.reviewJobRetry('job-one'); assert(h.node('dialog-body').textContent.includes('Destination identity changed')); assert.equal(h.node('dialog-submit').hidden, true); assert.equal(h.requests.filter(r => r.url === '/api/job-control').length, 1);
+    });
+    await check('Pause request remains visibly running until a safe checkpoint is recorded', async () => {
+        const h = harness(), progress = { phase: 'Encoding', done: 1, total: 5, unit: 'bytes', elapsed_seconds: 2, idle_seconds: 0, events: [], pause_requested: true };
+        h.respond(url => url === '/api/job-control' ? { state: 'RUNNING', pause_requested: true } : [{ id: 'job-one', action: 'build', state: 'RUNNING', control: 'PAUSE', progress }]);
+        await h.api.controlJob('job-one', 'pause'); assert(h.node('jobs-list').textContent.includes('Running · pause requested')); assert(h.node('notice').textContent.includes('Current recorded state: RUNNING'));
+        h.api.renderProgress({ id: 'job-one', action: 'build', state: 'RUNNING', progress }); assert.equal(h.node('pause-task').disabled, true); assert.equal(h.api.S.active, 'job-one');
+    });
+    await check('Paused and resource-waiting jobs release foreground promises without implicit retries', async () => {
+        for (const state of ['PAUSED', 'WAITING', 'INTERRUPTED']) {
+            const h = harness(), progress = { phase: state, done: 1, total: null, unit: 'items', elapsed_seconds: 1, idle_seconds: 20, events: [] }, task = { id: 'stopped', action: 'build', state, progress }; let rejected;
+            h.api.waitingTasks.set(task.id, { reject: error => { rejected = error; }, resolve() { throw new Error('Stopped job must not be reported complete'); } });
+            h.respond(url => url === '/api/tasks' ? [task] : task); await h.api.polling();
+            assert(rejected.message.includes('Open Jobs')); assert.equal(h.api.waitingTasks.size, 0); assert.equal(h.api.S.active, null); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+        }
+    });
+    await check('Job details and event pagination read bounded evidence without controls', async () => {
+        const h = harness(); h.respond(url => readAction(url) === 'job' ? { id: 'job-one', action: 'scan', state: 'COMPLETE', attempts: [{ ordinal: 1, state: 'COMPLETE', started: 'before', completed: 'after' }] } : { events: [{ created: 'now', kind: 'CHECKPOINT', data: { phase: 'Inventory' } }], next_cursor: 101, has_more: !readArgs(url).after });
+        await h.api.showJob('job-one'); assert.equal(h.node('job-details').hidden, false); assert(h.node('job-attempts').textContent.includes('COMPLETE'));
+        const next = descendants(h.node('job-event-pages'), 'BUTTON').find(node => node.textContent === 'Next events'); await next.listeners.click[0]();
+        const pages = h.requests.filter(row => readAction(row.url) === 'job_events'); assert.equal(pages.length, 2); assert.equal(readArgs(pages[0].url).limit, 100); assert.equal(readArgs(pages[1].url).after, 101); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+    });
+    await check('Unconfirmed job controls show uncertainty and are never automatically repeated', async () => {
+        const h = harness(); h.respond(() => { throw new Error('Network lost after acceptance'); });
+        await assert.rejects(h.api.controlJob('job-one', 'cancel'), /may already have been accepted/); assert.equal(h.requests.length, 1);
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

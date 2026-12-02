@@ -11,6 +11,8 @@ const submittedWork = new Map(), readVersions = {}, pendingLists = {};
 let settingsRecord = null, settingsSchema = null, settingsDirty = false, settingsBusy = false;
 const settingsInputs = new Map();
 const scanSummaryCache = new Map();
+let jobRows = [], jobOffset = 0, selectedJob = null;
+const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
 function beginRead(key) { readVersions[key] = (readVersions[key] || 0) + 1; return { version: readVersions[key], workspace: workspaceVersion }; }
@@ -258,7 +260,7 @@ else
     document.documentElement.dataset.appearance = value; $('appearance').value = value; prefs(); }
 function view(name) { S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false')); prefs(); }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(async () => { view(b.dataset.view); if (S.view === 'archive')
-    await archiveView(); if (S.view === 'settings') await openSettings(); }));
+    await archiveView(); if (S.view === 'settings') await openSettings(); if (S.view === 'jobs') await openJobs(); }));
 $('appearance').onchange = () => appearance($('appearance').value);
 function defaultOption(key) {
     const record = S.status && S.status.operational_settings;
@@ -279,7 +281,8 @@ function renderSettings() {
     for (const definition of settingsSchema.fields) {
         let group = groups.get(definition.group);
         if (!group) { group = el('fieldset', undefined, 'panel settings-group'); group.append(el('legend', definition.group)); groups.set(definition.group, group); body.append(group); }
-        const title = definition.label + (definition.unit ? ' · ' + definition.unit : ''), value = settingsRecord.values[definition.key];
+        const uniqueLabels = { 'interface.appearance': 'Workspace appearance', 'defaults.build.preservation': 'Default preservation profile', 'defaults.plan.level': 'Default compression level' };
+        const title = (uniqueLabels[definition.key] || definition.label) + (definition.unit ? ' · ' + definition.unit : ''), value = settingsRecord.values[definition.key];
         let control;
         if (definition.kind === 'choice') control = select(title, definition.choices.map(choice => [choice, definition.key === 'defaults.plan.codec' && choice === 'auto' ? 'Automatic compression heuristic' : labels[choice] || choice]), value);
         else if (definition.kind === 'boolean') control = checkbox(title, value);
@@ -348,6 +351,94 @@ $('settings-check').onclick = safe(async () => {
     } catch (error) { if (currentRead('settings-check', ticket)) clear(body).append(el('p', error.message, 'error')); throw error; }
     finally { if (currentRead('settings-check', ticket)) $('settings-check').disabled = false; }
 });
+function jobState(record) {
+    if (record.state === 'RUNNING' && (record.control === 'CANCEL' || record.cancel_requested || record.progress && record.progress.cancel_requested)) return 'Running · cancellation requested';
+    if (record.state === 'RUNNING' && (record.control === 'PAUSE' || record.pause_requested || record.progress && record.progress.pause_requested)) return 'Running · pause requested';
+    return String(record.state || 'unknown').toLowerCase();
+}
+async function openJobs(offset = jobOffset) {
+    const ticket = beginRead('jobs'), rows = await read('jobs', { limit: PAGE_SIZE, offset });
+    if (!currentRead('jobs', ticket)) return;
+    if (!Array.isArray(rows)) throw new Error('The service did not return a supported job page.');
+    jobRows = rows; jobOffset = offset; renderJobs();
+}
+function renderJobs() {
+    const list = clear($('jobs-list'));
+    $('jobs-summary').textContent = jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Newest first; completed results remain in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.';
+    for (const record of jobRows) {
+        const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
+        header.append(el('h2', String(record.action).replace(/_/g, ' ')), badge(record.state));
+        card.append(header, el('p', record.id + ' · ' + jobState(record), 'path'));
+        card.append(el('p', 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision), 'muted'));
+        if (record.wait_reason) card.append(el('p', typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.', 'review-note'));
+        if (record.error) card.append(el('p', record.error.code + ': ' + record.error.message, 'error'));
+        if (record.progress && Number.isFinite(record.progress.done)) {
+            card.append(el('p', record.progress.phase + ' · ' + progressText(record), 'muted'));
+            const bar = el('progress'); bar.setAttribute('aria-label', record.action + ' active step');
+            if (Number.isFinite(record.progress.total) && record.progress.total > 0) { bar.max = record.progress.total; bar.value = Math.min(record.progress.done, record.progress.total); }
+            else if (['RUNNING', 'QUEUED'].includes(record.state)) bar.removeAttribute('value');
+            else { bar.max = 1; bar.value = record.state === 'COMPLETE' ? 1 : 0; }
+            card.append(bar);
+        }
+        actions.append(button('Details and events', () => showJob(record.id)));
+        if (['RUNNING', 'QUEUED'].includes(record.state)) {
+            const pause = button('Pause', () => controlJob(record.id, 'pause')); pause.disabled = jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL'; actions.append(pause);
+        }
+        if (['RUNNING', 'QUEUED', 'PAUSED', 'WAITING'].includes(record.state)) {
+            const cancel = button('Cancel', () => controlJob(record.id, 'cancel')); cancel.disabled = jobControls.has(record.id) || record.control === 'CANCEL'; actions.append(cancel);
+        }
+        if (['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state)) {
+            const review = button('Review recovery…', () => reviewJobRetry(record.id)); review.disabled = jobControls.has(record.id); actions.append(review);
+        }
+        card.append(actions); list.append(card);
+    }
+    const pages = clear($('jobs-pages')), previous = button('Newer jobs', () => openJobs(Math.max(0, jobOffset - PAGE_SIZE))), next = button('Older jobs', () => openJobs(jobOffset + PAGE_SIZE));
+    previous.disabled = jobOffset === 0; next.disabled = jobRows.length < PAGE_SIZE; pages.append(previous, next);
+}
+async function controlJob(id, action) {
+    if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
+    if (jobControls.has(id)) throw new Error('A control request for this job is still in flight.');
+    const workspace = workspaceVersion; jobControls.add(id); renderJobs();
+    try {
+        let result;
+        try { result = await request('/api/job-control', { id, action }); }
+        catch (error) { if (!error.status) throw new Error('The control request could not be confirmed. Refresh Jobs before retrying; it may already have been accepted. ' + error.message); throw error; }
+        if (workspace !== workspaceVersion) return result;
+        if (action === 'pause' || action === 'cancel') notice('Job ' + action + ' requested. Current recorded state: ' + String(result.state || 'unknown') + '. A running worker stops only at a safe checkpoint.');
+        else if (action === 'resume') notice('A new attempt was queued after recovery checks. Existing completed artifacts remain subject to verification.');
+        await openJobs(jobOffset); schedulePolling(0); return result;
+    } finally { jobControls.delete(id); if (workspace === workspaceVersion) renderJobs(); }
+}
+async function reviewJobRetry(id) {
+    const workspace = workspaceVersion, report = await controlJob(id, 'reconcile');
+    if (workspace !== workspaceVersion) return;
+    dialog('Review job recovery', [el('p', report.guidance || 'Review current evidence before another attempt.'), el('p', 'Retry creates a new attempt with the job’s frozen arguments. The service rechecks current approvals, source/destination identities and owned partial work; changed evidence can require a new review.', 'muted'), exactRecord(report, 'Reconciliation evidence')], report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this job again.');
+        await controlJob(id, 'resume'); closeDialog();
+    } : null);
+}
+async function jobEventPage(id, after = 0) {
+    const ticket = beginRead('job-events'), report = await read('job_events', { job_id: id, after, limit: PAGE_SIZE });
+    if (!currentRead('job-events', ticket) || selectedJob !== id) return;
+    const body = clear($('job-events'));
+    if (report.events.length) body.append(reportTable(['Recorded', 'Event', 'Evidence'], report.events.map(event => [event.created || event.time, event.kind || event.code, exactRecord(event.detail || event.data || event, 'Event evidence')])));
+    else body.append(el('p', 'No more recorded events on this page.', 'muted'));
+    const pages = clear($('job-event-pages')), first = button('First events', () => jobEventPage(id, 0)), next = button('Next events', () => jobEventPage(id, report.next_cursor));
+    first.disabled = after === 0; next.disabled = !report.has_more; pages.append(first, next);
+}
+async function showJob(id) {
+    selectedJob = id;
+    const ticket = beginRead('job-details'), record = await read('job', { job_id: id });
+    if (!currentRead('job-details', ticket) || selectedJob !== id) return;
+    $('job-details').hidden = false; $('job-title').textContent = String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record);
+    const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'));
+    const attempts = clear($('job-attempts')); attempts.append(el('h3', 'Attempts'));
+    attempts.append(reportTable(['Attempt', 'State', 'Started', 'Completed'], (record.attempts || []).map(attempt => [attempt.ordinal, attempt.state, attempt.started, attempt.completed])));
+    await jobEventPage(id); if (currentRead('job-details', ticket)) $('job-details').focus();
+}
+$('jobs-refresh').onclick = safe(() => openJobs(0));
+$('job-close').onclick = () => { selectedJob = null; beginRead('job-details'); beginRead('job-events'); $('job-details').hidden = true; };
+$('pause-task').onclick = safe(async () => { if (S.active) await controlJob(S.active, 'pause'); });
 async function refresh() {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
@@ -361,6 +452,7 @@ async function refresh() {
     if (S.plan) await packages();
     if (S.view === 'archive') await archiveView();
     if (S.view === 'settings' && !settingsRecord) await openSettings();
+    if (S.view === 'jobs') await openJobs(jobOffset);
     planActions();
 }
 $('refresh').onclick = safe(refresh);
@@ -1203,6 +1295,9 @@ async function activateWorkspace(path) {
         switched = true;
         workspaceVersion++;
         S.status = null;
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
+        $('job-details').hidden = true;
         scanSummaryCache.clear();
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result']) clear($(id));
@@ -1238,7 +1333,8 @@ function progressText(t) {
     const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? size(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
     const idle = running && p.idle_seconds > 10 ? ' · no new I/O progress ' + duration(p.idle_seconds) : '';
     const cancelled = running && p.cancel_requested ? ' · cancellation requested' : '';
-    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}`;
+    const paused = running && p.pause_requested && !p.cancel_requested ? ' · pause requested' : '';
+    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
 }
 function renderProgress(t) { if (!t)
     return; S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = `${t.state} · ${p.phase}`; $('task-metrics').textContent = progressText(t); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
@@ -1257,7 +1353,7 @@ else {
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
     } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
     $('task-package').textContent = p.package ? `Package ${p.package.index !== null && p.package.index !== undefined ? p.package.index + (p.package.total !== null && p.package.total !== undefined ? ' of ' + p.package.total : '') + ' · ' : ''}${p.package.id}` : '';
-    $('task-path').textContent = (t.error && t.error.message) || p.path || 'No source reads or writes in progress.'; $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; }
+    $('task-path').textContent = (t.error && t.error.message) || p.path || 'No source reads or writes in progress.'; $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
 $('cancel-task').onclick = safe(async () => {
     if (!S.active) return;
     const id = S.active; $('cancel-task').disabled = true;
@@ -1267,14 +1363,14 @@ $('cancel-task').onclick = safe(async () => {
         schedulePolling(0);
     } catch (error) { $('cancel-task').disabled = false; throw error; }
 });
-$('show-activity').onclick = safe(async () => { const tasks = await request('/api/tasks'), body = el('div'); for (const t of tasks.slice().reverse()) {
+$('show-activity').onclick = safe(async () => { const tasks = await request('/api/tasks'), body = el('div'); for (const t of tasks) {
     body.append(el('h2', `${t.action} · ${t.state}`));
     for (const e of t.progress.events.slice(-8))
         body.append(el('p', `${e.time} ${e.level} ${e.code}${e.path ? ' · ' + e.path : ''}`));
     if (t.error)
         body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
 } if (preferenceFailure) body.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence')); if (!tasks.length)
-    body.append(el('p', 'No tasks in this session. Older operations are in Archive → Operation history.')); dialog('Activity', body, '', null); });
+    body.append(el('p', 'No recorded jobs. Jobs and Archive → Operation history retain earlier operation evidence.')); dialog('Activity', body, '', null); });
 function schedulePolling(delay) {
     clearTimeout(pollingTimer);
     if (!serviceStopped && !workspaceSwitching) pollingTimer = setTimeout(polling, delay);
@@ -1285,10 +1381,11 @@ async function polling() {
     pollingBusy = true;
     try {
         const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return; S.tasks = rows;
+        if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
         if ($('connection-state').textContent !== 'Connected') $('connection-state').textContent = 'Connected';
         $('connection-state').title = '';
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
-        if (active) renderProgress(active); else if (rows.length) renderProgress(rows[rows.length - 1]);
+        if (active) renderProgress(active); else if (rows.length) renderProgress(rows[0]);
         else S.active = null;
         for (const [id, waiter] of waitingTasks) {
             const task = rows.find(t => t.id === id);
@@ -1298,11 +1395,11 @@ async function polling() {
                 continue;
             }
             waiter.absent = 0;
-            if (!['COMPLETE', 'FAILED', 'CANCELLED'].includes(task.state)) continue;
+            if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = await request('/api/task/' + id);
             waitingTasks.delete(id);
             if (detail.state === 'COMPLETE') waiter.resolve(detail);
-            else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation cancelled'}`));
+            else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : '')));
         }
     } catch (error) {
         if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
@@ -1327,6 +1424,7 @@ async function start() {
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
     if (S.view === 'settings') await openSettings();
+    if (S.view === 'jobs') await openJobs(0);
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.ready();
     schedulePolling(0);
 }
