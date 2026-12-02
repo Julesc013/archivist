@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from . import __version__
 from . import (
+    acquisition,
     analytics,
     artifacts,
     build_rebind,
@@ -27,6 +28,7 @@ from . import (
     replicas,
     review as reviews,
     sampling,
+    settings as configuration,
     snapshots,
     storage_capabilities,
     workflow_review,
@@ -79,6 +81,10 @@ READ_ACTIONS = frozenset(
         "preflight_restore",
         "allocate",
         "preferences",
+        "settings",
+        "settings_schema",
+        "settings_resolve",
+        "settings_check",
         "storage_inspect",
         "media_profiles",
         "build_resume",
@@ -110,6 +116,8 @@ WRITE_ACTIONS = frozenset(
         "migrate",
         "sample",
         "set_preferences",
+        "settings_update",
+        "settings_reset",
         "export_inventory",
     )
 )
@@ -307,9 +315,16 @@ class Application:
         p = progress or Progress()
         if action in READ_ACTIONS:
             with Store(self.workspace) as s:
-                return self._read(s, action, args, p)
+                effective = (
+                    configuration.resolve(s, action, args)["arguments"]
+                    if action in configuration.CONFIGURABLE_ACTIONS
+                    else args
+                )
+                return self._read(s, action, effective, p)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
+                if action in configuration.CONFIGURABLE_ACTIONS:
+                    args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
                 try:
                     result = self._write(s, action, args, p)
@@ -340,6 +355,11 @@ class Application:
                         p.event("WARN", "OPERATION_JOURNAL_INCOMPLETE", errors=secondary)
                     raise
 
+    def resolve_arguments(self, action, arguments):
+        """Freeze effective options before enqueue or preflight; never mutate input."""
+        with Store(self.workspace) as s:
+            return configuration.resolve(s, action, arguments)["arguments"]
+
     def _read(self, s, action, a, p):
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
@@ -357,7 +377,8 @@ class Application:
                 ).fetchone()[0],
                 "counts": counts,
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
-                "preferences": s.settings(),
+                "preferences": configuration.preferences(s),
+                "operational_settings": configuration.read(s),
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }
@@ -591,10 +612,33 @@ class Application:
                 progress=p,
             )
         if action == "preferences":
-            return s.settings()
+            return configuration.preferences(s)
+        if action == "settings":
+            return configuration.read(s)
+        if action == "settings_schema":
+            return configuration.schema()
+        if action == "settings_resolve":
+            require(a.get("action") in READ_ACTIONS | WRITE_ACTIONS, "ACTION", "Unknown operation")
+            return configuration.resolve(s, a["action"], a.get("arguments", {}))
+        if action == "settings_check":
+            require(
+                a.get("tool", "everything") == "everything",
+                "SETTINGS_TOOL",
+                "Unknown optional tool",
+            )
+            options = configuration.resolve(s, "scan", a)["arguments"]
+            return acquisition.everything(
+                options["es"], options["instance"], a.get("root"), min(options["timeout"], 5), p
+            )
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "settings_update":
+            return configuration.update(s, a.get("changes"), a.get("expected_revision"))
+        if action == "settings_reset":
+            return configuration.update(
+                s, {}, a.get("expected_revision"), reset=a.get("keys", list(configuration.BY_KEY))
+            )
         if action == "rebind_build":
             return build_rebind.run(s, progress=p, **a)
         if action == "scan":
@@ -614,7 +658,7 @@ class Application:
                 "SOURCE_REQUIRED",
                 "Choose a source directory or filesystem snapshot",
             )
-            backend = a.get("backend") or ("everything" if os.name == "nt" else "filesystem")
+            backend = a["backend"]
             require(
                 backend in ("everything", "filesystem", "auto"),
                 "BACKEND",
@@ -632,6 +676,18 @@ class Application:
             )
             label = a.get("label")
             source_id = a.get("source_id")
+            requested_backend = backend
+            index_reconciled = (
+                backend in ("everything", "auto") and a["index_policy"] == "reconcile"
+            )
+            if index_reconciled:
+                backend = "filesystem"
+                p.event(
+                    "INFO",
+                    "INDEX_RECONCILE",
+                    requested=requested_backend,
+                    reason="Explicit coverage policy requires filesystem enumeration",
+                )
             if backend == "everything" or (backend == "auto" and os.name == "nt"):
                 require(
                     not a.get("hash_files"),
@@ -644,6 +700,11 @@ class Application:
                     "Cross-mount policy applies to filesystem scanning, not Everything indexing.",
                 )
                 try:
+                    require(
+                        a["index_policy"] != "require-complete",
+                        "INDEX_COVERAGE_UNPROVEN",
+                        "Everything cannot prove selected-root completeness and freshness; choose report or explicit filesystem reconciliation",
+                    )
                     return inventory.scan_everything(
                         s,
                         root,
@@ -680,6 +741,20 @@ class Application:
                 source_id=source_id,
                 cross_mounts=bool(a.get("cross_mounts")),
             )
+            if index_reconciled:
+                observation = s.need("snapshots", result["snapshot_id"])
+                provenance = json.loads(observation["provenance"])
+                provenance.update(
+                    backend_requested=requested_backend,
+                    acquisition_policy="reconcile",
+                    reconciliation_reason="Index coverage and freshness are unproven; explicit filesystem enumeration selected",
+                )
+                s.db.execute(
+                    "UPDATE snapshots SET provenance=? WHERE id=?",
+                    (canonical(provenance).decode(), result["snapshot_id"]),
+                )
+                s.commit()
+                result["acquisition_policy"] = "reconcile"
             if frozen is not None:
                 try:
                     require(
@@ -844,7 +919,9 @@ class Application:
                     )
                 elif key == "view":
                     require(
-                        value in ("sources", "plan", "archive", "restore"), "VIEW", "Unknown view"
+                        value in ("sources", "plan", "archive", "restore", "settings", "jobs"),
+                        "VIEW",
+                        "Unknown view",
                     )
                 else:
                     require(
@@ -853,13 +930,20 @@ class Application:
                         "Invalid selection",
                     )
             values = [(key, canonical(value).decode()) for key, value in a.items()]
+            if "appearance" in a:
+                configuration.update(
+                    s,
+                    {"interface.appearance": a["appearance"]},
+                    configuration.read(s)["revision"],
+                    commit=False,
+                )
             s.db.executemany(
                 "INSERT INTO settings VALUES (?,?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 values,
             )
             s.commit()
-            return s.settings()
+            return configuration.preferences(s)
         raise Problem("ACTION", "Unknown write operation")
 
     @staticmethod

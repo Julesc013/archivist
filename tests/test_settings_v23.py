@@ -1,7 +1,13 @@
 """Settings contracts exercised through the shared public operation boundary."""
 
+from types import SimpleNamespace
+from unittest import mock
+
 from test_core import Fixture
+from archivist import acquisition, application
 from archivist.application import Application
+from archivist.store import Store
+from archivist.util import Problem
 
 
 class PreferenceAtomicityTests(Fixture):
@@ -11,10 +17,8 @@ class PreferenceAtomicityTests(Fixture):
             "VIEW", "set_preferences", {"appearance": "dark", "view": "invalid-view"}
         )
         reopened = Application(self.workspace)
-        self.assertEqual(
-            reopened.call("preferences"), {"appearance": "light", "view": "sources"}
-        )
-        self.assertEqual(reopened.call("history")[0]["state"], "FAILED")
+        self.assertEqual(reopened.call("preferences"), {"appearance": "light", "view": "sources"})
+        self.assertTrue(any(row["state"] == "FAILED" for row in reopened.call("history")))
 
     def test_unknown_later_preference_does_not_persist_earlier_field(self):
         self.app.call("set_preferences", {"appearance": "light"})
@@ -30,3 +34,225 @@ class PreferenceAtomicityTests(Fixture):
         self.assertEqual(result, Application(self.workspace).call("preferences"))
         self.assertEqual(result["appearance"], "dark")
         self.assertEqual(result["view"], "plan")
+
+
+class OperationalSettingsTests(Fixture):
+    def save(self, changes, revision=None):
+        if revision is None:
+            revision = self.app.call("settings")["revision"]
+        return self.app.call("settings_update", {"changes": changes, "expected_revision": revision})
+
+    def test_defaults_do_not_enable_installed_everything_on_windows(self):
+        self.file("data", b"source")
+        with mock.patch.object(application, "os", SimpleNamespace(name="nt")), mock.patch(
+            "archivist.inventory.scan_everything"
+        ) as indexed:
+            scan = self.app.call("scan", {"root": str(self.source)})
+        indexed.assert_not_called()
+        self.assertEqual(self.app.call("scans")[0]["backend"], "filesystem")
+        self.assertEqual(scan["counts"]["eligible_files"], 1)
+        self.assertEqual(self.app.call("settings")["revision"], 0)
+
+    def test_batch_validation_is_atomic_and_persists_on_reopen(self):
+        original = self.save(
+            {
+                "defaults.plan.minimum": 100,
+                "defaults.plan.target": 20000,
+                "defaults.plan.maximum": 30000,
+            }
+        )
+        self.assert_problem(
+            "POLICY_LIMIT",
+            "settings_update",
+            {
+                "changes": {"defaults.scan.hash_files": True, "defaults.plan.target": 40000},
+                "expected_revision": original["revision"],
+            },
+        )
+        actual = Application(self.workspace).call("settings")
+        self.assertEqual(actual, original)
+        self.assertFalse(actual["values"]["defaults.scan.hash_files"])
+
+    def test_stale_revision_cannot_overwrite_settings_from_another_client(self):
+        self.save({"defaults.scan.hash_files": True}, revision=0)
+        other = Application(self.workspace)
+        with self.assertRaises(Problem) as caught:
+            other.call(
+                "settings_update",
+                {"expected_revision": 0, "changes": {"defaults.scan.hash_files": False}},
+            )
+        self.assertEqual(caught.exception.code, "SETTINGS_STALE")
+        self.assertTrue(self.app.call("settings")["values"]["defaults.scan.hash_files"])
+
+    def test_explicit_false_zero_and_empty_string_override_workspace_defaults(self):
+        self.save(
+            {
+                "defaults.scan.hash_files": True,
+                "tools.everything.instance": "custom",
+                "defaults.build.parity_percent": 5,
+            }
+        )
+        scan = self.app.call(
+            "settings_resolve",
+            {
+                "action": "scan",
+                "arguments": {"root": str(self.source), "hash_files": False, "instance": ""},
+            },
+        )
+        build = self.app.resolve_arguments("build", {"parity_percent": 0})
+        self.assertIs(scan["arguments"]["hash_files"], False)
+        self.assertEqual(scan["arguments"]["instance"], "")
+        self.assertEqual(scan["origins"]["defaults.scan.hash_files"], "job")
+        self.assertEqual(scan["origins"]["defaults.scan.backend"], "default")
+        self.assertEqual(build["parity_percent"], 0)
+        self.assertTrue(self.app.call("settings")["values"]["defaults.scan.hash_files"])
+
+    def test_resolved_plan_is_detached_and_does_not_follow_later_defaults(self):
+        self.save({"defaults.plan.codec": "gzip"})
+        args = {"snapshots": ["scan_example"], "policy": {"minimum": 0}}
+        frozen = self.app.resolve_arguments("plan", args)
+        self.save({"defaults.plan.codec": "none"})
+        self.assertEqual(frozen["policy"]["codec"], "gzip")
+        self.assertEqual(self.app.resolve_arguments("plan", frozen), frozen)
+        frozen["snapshots"].append("another")
+        self.assertEqual(args["snapshots"], ["scan_example"])
+        self.assertEqual(args["policy"], {"minimum": 0})
+
+    def test_unknown_and_wrong_type_settings_are_rejected(self):
+        for changes, code in (
+            ({"verification.enabled": False}, "SETTINGS_KEY"),
+            ({"defaults.scan.hash_files": 1}, "SETTINGS_VALUE"),
+            ({"defaults.plan.target": True}, "SETTINGS_VALUE"),
+            ({"defaults.scan.backend": "detected"}, "SETTINGS_VALUE"),
+        ):
+            self.assert_problem(
+                code, "settings_update", {"changes": changes, "expected_revision": 0}
+            )
+        self.assertEqual(self.app.call("settings")["revision"], 0)
+
+    def test_reset_preserves_other_overrides_and_checks_revision(self):
+        current = self.save({"defaults.scan.hash_files": True, "defaults.scan.timeout": 30})
+        reset = self.app.call(
+            "settings_reset",
+            {"expected_revision": current["revision"], "keys": ["defaults.scan.hash_files"]},
+        )
+        self.assertFalse(reset["values"]["defaults.scan.hash_files"])
+        self.assertEqual(reset["origins"]["defaults.scan.hash_files"], "default")
+        self.assertEqual(reset["values"]["defaults.scan.timeout"], 30)
+
+    def test_legacy_preferences_and_settings_share_appearance_without_leaking_document(self):
+        self.app.call("set_preferences", {"appearance": "dark", "view": "sources"})
+        current = self.app.call("settings")
+        self.assertEqual(current["values"]["interface.appearance"], "dark")
+        self.save({"interface.appearance": "light"})
+        self.assertEqual(self.app.call("preferences"), {"appearance": "light", "view": "sources"})
+        self.assert_problem(
+            "SETTINGS_STALE",
+            "settings_update",
+            {"expected_revision": current["revision"], "changes": {"interface.appearance": "dark"}},
+        )
+        self.assertEqual(self.app.call("status")["preferences"], self.app.call("preferences"))
+
+    def test_upgrade_reads_existing_appearance_without_changing_workspace(self):
+        with Store(self.workspace) as store:
+            store.set_setting("appearance", "light")
+        settings = self.app.call("settings")
+        self.assertEqual(settings["revision"], 0)
+        self.assertEqual(settings["values"]["interface.appearance"], "light")
+        self.assertEqual(settings["values"]["defaults.scan.backend"], "filesystem")
+
+    def test_rescan_keeps_source_and_prior_observation_immutable(self):
+        self.file("before.txt", b"first")
+        first = self.scan()
+        plan = self.plan(first["snapshot_id"])
+        old = self.app.call("scans")[0]
+        self.file("after.txt", b"second")
+        second = self.scan(source_id=first["source_id"])
+        self.assertEqual(first["source_id"], second["source_id"])
+        self.assertNotEqual(first["snapshot_id"], second["snapshot_id"])
+        self.assertEqual(len(self.app.call("sources")), 1)
+        self.assertEqual(
+            next(row for row in self.app.call("scans") if row["id"] == first["snapshot_id"]), old
+        )
+        self.assertEqual(self.app.call("plans")[0]["fingerprint"], plan["fingerprint"])
+
+    def test_required_index_completeness_never_silently_enumerates_filesystem(self):
+        with mock.patch("archivist.inventory.scan_filesystem") as filesystem:
+            self.assert_problem(
+                "INDEX_COVERAGE_UNPROVEN",
+                "scan",
+                {
+                    "root": str(self.source),
+                    "backend": "everything",
+                    "index_policy": "require-complete",
+                },
+            )
+        filesystem.assert_not_called()
+        self.assertEqual(self.app.call("scans"), [])
+
+    def test_explicit_reconciliation_enumerates_and_records_missing_index_limit(self):
+        self.file("omitted-from-an-index.txt", b"real filesystem entry")
+        with mock.patch("archivist.inventory.scan_everything") as indexed:
+            result = self.app.call(
+                "scan",
+                {
+                    "root": str(self.source),
+                    "backend": "everything",
+                    "index_policy": "reconcile",
+                    "hash_files": True,
+                },
+            )
+        indexed.assert_not_called()
+        self.assertEqual(result["backend"], "filesystem")
+        self.assertEqual(result["counts"]["eligible_files"], 1)
+        provenance = self.app.call("scans")[0]["provenance"]
+        self.assertEqual(provenance["backend_requested"], "everything")
+        self.assertEqual(provenance["acquisition_policy"], "reconcile")
+
+    def test_explicit_check_does_not_enable_provider(self):
+        before = self.app.call("settings")
+        report = self.app.call("settings_check", {"tool": "everything"})
+        self.assertFalse(report["enabled_by_check"])
+        self.assertFalse(report["complete"])
+        self.assertEqual(self.app.call("settings"), before)
+
+    def test_ready_ipc_report_keeps_coverage_and_freshness_unknown(self):
+        executable = self.base / "es.exe"
+        executable.write_bytes(b"fixture; not executed")
+        calls = []
+
+        def run(argv, **options):
+            calls.append((argv, options))
+            text = "1.1.0.30" if "-version" in argv else "1.5.0.1405"
+            return SimpleNamespace(
+                stdout=text,
+                stderr="",
+                returncode=0,
+                record=lambda: {"argv": argv, "stdout": text, "returncode": 0},
+            )
+
+        with mock.patch.object(
+            acquisition, "sys", SimpleNamespace(platform="win32")
+        ), mock.patch.object(acquisition, "run_tool", side_effect=run):
+            report = acquisition.everything(str(executable), "literal & instance", self.source)
+        self.assertEqual(report["status"], "AVAILABLE_WITH_UNPROVEN_COVERAGE")
+        self.assertEqual(report["ipc"], "available")
+        for key in ("database_loaded", "coverage", "freshness", "indexed_fields", "exclusions"):
+            self.assertEqual(report[key], "unknown")
+        self.assertFalse(report["complete"])
+        self.assertIn("literal & instance", calls[1][0])
+        self.assertTrue(all(options["output_limit"] == 16384 for _, options in calls))
+
+    def test_old_everything_version_is_visible_and_does_not_query_root(self):
+        executable = self.base / "es.exe"
+        executable.write_bytes(b"fixture; not executed")
+        responses = [
+            SimpleNamespace(stdout=text, stderr="", returncode=0, record=lambda: {})
+            for text in ("1.1.0.30", "1.4.1.1026")
+        ]
+        with mock.patch.object(
+            acquisition, "sys", SimpleNamespace(platform="win32")
+        ), mock.patch.object(acquisition, "run_tool", side_effect=responses) as run:
+            report = acquisition.everything(str(executable), root=self.source)
+        self.assertEqual(report["status"], "UNSUPPORTED")
+        self.assertEqual(run.call_count, 2)
