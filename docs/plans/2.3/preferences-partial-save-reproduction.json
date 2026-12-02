@@ -1,0 +1,62 @@
+{
+  "format": "ArchivistPreferencesPartialSaveReview/1",
+  "executed_at_utc": "2026-12-02T09:30:07.584168+00:00",
+  "source_commit": "e2bfb243bd53928c5bed6ad0da1f34eb9d2007a6",
+  "product_version": "2.2.0",
+  "python": "3.12.16",
+  "sqlite": "3.53.1",
+  "method": "Shipped Application in a disposable workspace outside the checkout; no monkeypatches, source changes or HTTP/browser execution.",
+  "fixture": "/workspace/archivist-preferences-review-2m3y5l_u",
+  "before": {
+    "appearance": "light",
+    "view": "sources"
+  },
+  "attempted_update_in_order": [
+    [
+      "appearance",
+      "dark"
+    ],
+    [
+      "view",
+      "invalid-review-view"
+    ]
+  ],
+  "expected_atomic_failure_state": {
+    "appearance": "light",
+    "view": "sources"
+  },
+  "error": {
+    "code": "VIEW",
+    "message": "Unknown view",
+    "detail": {}
+  },
+  "returned": null,
+  "after": {
+    "appearance": "dark",
+    "view": "sources"
+  },
+  "after_new_application": {
+    "appearance": "dark",
+    "view": "sources"
+  },
+  "latest_operation": {
+    "id": "op-d6e5371d6b45491d",
+    "kind": "set_preferences",
+    "state": "FAILED",
+    "created": "2026-12-02T09:30:07.697+00:00",
+    "updated": "2026-12-02T09:30:07.700+00:00",
+    "arguments": {
+      "appearance": "dark",
+      "view": "invalid-review-view"
+    },
+    "result": null,
+    "error": {
+      "code": "VIEW",
+      "detail": {},
+      "events": [],
+      "message": "Unknown view"
+    }
+  },
+  "partial_save_observed": true,
+  "fixture_cleanup_complete": true
+}
