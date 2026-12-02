@@ -1,7 +1,7 @@
 # 09 — Raw tape, spanning and library control: design contract
 
-Status: **2.3 implementation in progress; standalone bounded transport reader
-implemented, native device qualification remains separate**. The on-media
+Status: **2.3 transport implemented; experimental Linux adapter; physical
+device qualification remains separate**. The on-media
 `ArchivistTransport*/1` records below describe ordinary TAR tape files. A
 file-backed writer and image model exercise this format without implying
 physical drive qualification. Mounted LTFS in spec 08 remains a separate implemented path.
@@ -14,7 +14,7 @@ operator must be able to inventory a cartridge and retrieve complete archive
 sets without the original application database. Keep compression, package
 planning, source reading and tape control separable.
 
-The first proposed implementation writes already built, content-verified disk
+The first implementation writes already built, content-verified disk
 artifacts. It does not compress a changing source directly into a cartridge or
 delete staging when a write finishes. This makes a failed write reproducible
 from immutable bytes and allows exact encoded-size planning. Initial target:
@@ -30,27 +30,28 @@ open does not establish writable media or a known position.
 
 ## Preflight and authority
 
-The proposed review binds drive inquiry identity, device node's current mapping,
+The review binds drive inquiry identity, device node's current mapping,
 loaded volume identity, write-protect state, block/density configuration, archive
-selection, staged hashes and the requested append/new-volume mode. The displayed
+selection, staged hashes and the requested new-volume mode. The displayed
 barcode is corroborating inventory data, not a sufficient on-media identity.
 Revalidate after every load, reset, error or operator intervention.
 
 Only an explicit new-volume operation may claim an empty designated test or
 production cartridge. A nonempty/unrecognized volume requires a separate
 operator decision outside the initial adapter; never issue erase/format to make
-preflight pass. Append is allowed only after reading a valid terminal record and
-establishing the exact append position. A local stale position counter alone is
-insufficient. The drive needs exclusive ownership for the operation; conflicting
+preflight pass. The version-1 adapter has no append operation. A future append
+extension must read a valid terminal record and establish the exact append
+position; a local stale position counter alone is insufficient. The drive needs
+exclusive ownership for the operation; conflicting
 host access or changed reservations halt the session.
 
-## Proposed tape layout
+## Tape layout
 
 Use ordinary PAX TAR as the outer transport wherever possible. The encoded TAR
 payloads inside it retain their original bytes and SHA-256 identities. Wrapping
 an encoded file does not recompress it or make compression estimates dependable.
 
-| Tape file | Proposed contents | Recovery purpose |
+| Tape file | Contents | Recovery purpose |
 |---|---|---|
 | Bootstrap | Bounded volume record, set/sequence identity, human README, format text and independent extraction instructions | Identify medium and prerequisites before scanning payloads |
 | Package group | Ordinary archive-set directory with catalogue, seals, reader, selected payloads, receipts/manifests/sidecars and required directory metadata | Extract with a standard TAR reader, then verify/restore with the sealed ordinary helper |
@@ -157,7 +158,8 @@ to verify encoded payloads and restore files. Hashes detect inconsistent bytes;
 they do not authenticate the creator of an untrusted tape.
 
 Every tape file is an uncompressed ordinary PAX TAR. Bootstrap contains
-`VOLUME.json` first, followed by a hash-listed README.txt and READ_TAPE.py; each
+`VOLUME.json` first, followed by hash-listed `README.txt`, `READ_NATIVE_TAPE.py`
+and `READ_TAPE.py`; each
 group contains `GROUP.json` first, followed by sorted
 `archive/<object>` files; terminal contains exactly `TERMINAL.json`. Only regular
 files are permitted in the outer TAR. Application-owned member names are ASCII
@@ -175,7 +177,7 @@ nonempty or absent feature list is unsupported by the version-1 reader.
 
 | Record | Required binding |
 |---|---|
-| `ArchivistTransportVolume/1` | 32-character hexadecimal set and volume identities; positive volume sequence; ordered unique group IDs |
+| `ArchivistTransportVolume/1` | 32-character hexadecimal set and volume identities; positive volume sequence; `record_bytes: 1048576`; ordered unique group IDs |
 | `ArchivistTransportGroup/1` | Ordered unique object paths, exact lengths and SHA-256; `group_id` is SHA-256 of canonical record excluding `group_id` |
 | `ArchivistTransportTerminal/1` | Volume/set/sequence; bootstrap tape-file SHA-256; ordered group IDs, tape-file positions, lengths and full TAR SHA-256; `state: COMPLETE` |
 
@@ -200,3 +202,69 @@ Software readback, native virtual tape, physical cartridge readback and an
 independent unload/reload remain separate evidence levels. An interrupted image
 is inspected read-only; the version-1 model never appends or truncates an
 existing image to recover capacity.
+
+### Experimental Linux adapter and standalone native capture
+
+`source/linux_tape.py` is also distributed as `READ_NATIVE_TAPE.py`. It has no
+Archivist imports. It can inspect an explicitly selected `/dev/nstN` or capture
+its tape-file boundaries into a NEW file-backed image for `READ_TAPE.py`.
+Application write/capture operations in `source/native_transport.py` expose the
+same adapter through CLI and HTTP, with reviewed approvals and journal evidence.
+
+The implemented host ABI is Linux little-endian x86-64 or AArch64. The node must
+be the real mode-0 non-rewinding character device and agree with st sysfs. The
+adapter compares the observed drive serial and MAM cartridge serial with the
+operator's explicit selection. It requires a known position, no recorded reset
+position loss, one observed partition, variable-block mode, and block limits
+compatible with 1 MiB records and the final 512-byte-aligned short record.
+These are observed capabilities; a nominal LTO generation does not bypass them.
+
+Writing additionally requires ordinary rewritable media, no write protection,
+hardware encryption observed disabled and explicit new-empty-medium intent.
+The application requires a completed content-verification event for the selected
+transport image. After a new review it opens the device, takes a non-preemptive
+SCSI reservation and door lock, rechecks identity, and proves empty BOT by a zero
+read with EOD, no filemark, and file/block zero. An existing record, unsupported
+blank-read response, unknown attribute or changed selection stops the operation.
+The adapter never changes partitions, density, encryption or drive modes to make
+a check pass. It never erases, formats, appends, unloads or commands a robot.
+
+Every native record is one `write()` call. A positive short result, error,
+cancellation or failed filemark makes the tail uncertain; there is no write
+retry or automatic rewind. Synchronous `MTWEOF` closes each tape file. Only a
+fully closed volume is rewound for a separate sequential pass checking all TAR
+lengths and SHA-256 digests, boundaries and final EOD against the staged image.
+Successful readback proves that session's bytes; it does not qualify media
+retention, capacity exhaustion, reload, power-loss recovery or another drive.
+
+Linux st may flush buffers and write a filemark when a write descriptor closes,
+including after an error. Cleanup cannot promise that physical close is inert;
+an uncertain close never becomes a verified group or successful volume. SCSI
+reservation and door lock reduce conflicting access but do not qualify arbitrary
+multi-initiator hosts or library custody. Kernel device calls can outlast a
+cancellation request; cancellation is checked between calls, not claimed to
+abort an in-flight kernel operation. `MTIOCGET` consumes the recovered-error
+counter; the observation records that effect. No TapeAlert or key-bearing page
+is requested.
+
+Native capture is a separate operation with explicit byte budget, expected
+serials, optional expected recorded volume ID and optional requested rewind.
+It reserves and reads the tape, preserving complete filemarks and incomplete
+tails in a new image. It never writes tape payloads. Its interface requires
+read/write device access for reservation and movement controls; this does not
+authorize a data write. A full transport check follows capture in the
+application; decoded archive verification remains the subsequent
+`transport-read`/`RESTORE.py` step. Standalone capture exits 2 for an incomplete
+image, 1 for an error, 0 for a completed capture or successful inspection.
+
+Primary implementation references reviewed 2026-12-02:
+
+- [Linux st driver semantics](https://docs.kernel.org/scsi/st.html): block modes,
+  filemarks, close behavior, early EOM, unknown position and reset handling.
+- [IBM LTO SCSI Reference, GA32-0928-06, 30 April 2024](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-06.pdf):
+  INQUIRY, READ ATTRIBUTE, partition list, block limits and Data Encryption
+  Status. SPIN protocol 20h/page 0020h uses byte 5 for encryption mode and byte 6
+  for decryption mode; the neighboring key-control page has a different layout.
+- [SG_IO interface documentation](https://sg.danny.cz/sg/sg_io.html): bounded
+  command/data/sense ABI. Position changes use st ioctls rather than direct SCSI
+  movement commands, keeping the kernel's position accounting involved.

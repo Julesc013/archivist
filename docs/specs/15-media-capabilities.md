@@ -1,4 +1,4 @@
-# 11 — Media, formats and drive compatibility
+# 15 — Media, formats and drive compatibility
 
 Implemented registry contract, introduced in the 2.3 workstream. This registry
 contains advisory published facts. It is not a list of qualified hardware.

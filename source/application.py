@@ -26,6 +26,8 @@ from . import (
     ltfs_publication,
     media_profiles,
     tape_transport,
+    native_transport,
+    linux_tape,
     transport_reader,
     observation_diff,
     planning,
@@ -110,6 +112,9 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_transport_write",
         "transport_inspect",
         "preflight_transport_read",
+        "tape_inspect",
+        "preflight_tape_write",
+        "preflight_tape_capture",
         "build_resume",
         "preflight_rebind_build",
     )
@@ -132,6 +137,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "copy",
         "transport_write",
         "transport_read",
+        "tape_write",
+        "tape_capture",
         "verify",
         "replica_verify",
         "export_review",
@@ -165,6 +172,9 @@ HEAVY_READ_ACTIONS = frozenset(
         "preflight_transport_write",
         "transport_inspect",
         "preflight_transport_read",
+        "tape_inspect",
+        "preflight_tape_write",
+        "preflight_tape_capture",
     )
 )
 
@@ -332,7 +342,9 @@ def diagnose_runtime(workspace=None):
             "preservation_profiles": list(preservation.PROFILES),
             "user_xattrs_api": xattrs,
             "par2": bool(par2),
-            "raw_tape": False,
+            "raw_tape": linux_tape.abi_supported(),
+            "raw_tape_state": "experimental; explicit observed attachment and per-operation enablement required",
+            "native_tape": linux_tape.capabilities(),
             "optical_burning": False,
             "full_filesystem_image": False,
         },
@@ -468,6 +480,12 @@ class Application:
             return storage_capabilities.inspect_path(a["path"], role=a.get("role", "source"))
         if action == "media_profiles":
             return media_profiles.profiles()
+        if action == "tape_inspect":
+            return native_transport.call("inspect", s, p, **a)
+        if action == "preflight_tape_write":
+            return native_transport.call("preflight_write", s, p, **a)
+        if action == "preflight_tape_capture":
+            return native_transport.call("preflight_capture", s, p, **a)
         if action == "media_compatibility":
             return media_profiles.compatibility(**a)
         if action == "preflight_transport_write":
@@ -943,6 +961,10 @@ class Application:
             return build_service.build(s, progress=p, **a)
         if action == "copy":
             return destinations.copy(s, progress=p, **a)
+        if action == "tape_write":
+            return native_transport.call("write", s, p, **a)
+        if action == "tape_capture":
+            return native_transport.call("capture", s, p, **a)
         if action == "transport_write":
             return tape_transport.write(s, progress=p, **a)
         if action == "transport_read":

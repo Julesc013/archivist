@@ -87,3 +87,105 @@ A verified file-backed image establishes modeled readback only. Physical tape,
 native device behavior, drive unload/reload and second-drive recovery each need
 separate evidence identifying the actual stack. A cartridge's nominal capacity,
 barcode or a successful device open does not provide that evidence.
+
+## Experimental native Linux tape
+
+The native adapter is implemented for Linux little-endian x86-64/AArch64 with
+the st driver. Software models and the host's compiled ioctl ABI are tested;
+physical drive qualification is not inferred from those tests. Mounted LTFS
+continues to use the existing filesystem copy workflow. This raw-tape path
+requires a single-partition tape and does not accept LTFS-formatted media.
+
+Start with a content-verified transport image created above. The native writer
+streams its exact TAR bytes, so keeping both the ordinary staged archive and
+the transport image requires additional staging space. Image preflight measures
+that space. This first writer does not silently delete either copy or avoid the
+image allocation by streaming a changing source.
+
+Inspect the explicitly selected non-rewinding device:
+
+```sh
+python3 archivist.py --workspace /work/catalogue tape-inspect /dev/nst0
+```
+
+Read the drive serial, cartridge serial, block limits, partition inventory,
+position and blockers returned by inspection. Device access comes from the
+host's normal tape permissions. The adapter does not alter permissions or run
+privileged setup tools. Inspection queries do not write tape data, but the
+driver status query consumes its recovered-error counter.
+
+The drive must report known BOT, variable-block mode, records of at least 1 MiB,
+one partition, ordinary writable media and disabled hardware encryption. A
+missing capability is a reason to investigate the named host/drive stack, not
+permission for Archivist to format, erase or change settings. Once the selected
+cartridge is newly designated empty and the returned serials have been checked:
+
+```sh
+python3 archivist.py --workspace /work/catalogue tape-write /staging/transport-A \
+  --device /dev/nst0 --expected-drive-serial DRIVE_SERIAL \
+  --expected-medium-serial CARTRIDGE_SERIAL --blank-medium --experimental --yes
+```
+
+The placeholders are the actual reported serials, not a barcode guessed from
+the label. `--blank-medium` declares intent; the adapter separately proves empty
+BOT under its owned device session before writing. Existing or unreadable data
+is refused. `--experimental` acknowledges this adapter's qualification boundary;
+it does not bypass any identity, capacity, blankness or content check.
+
+The operation synchronizes each filemark, closes the volume, then rewinds for a
+separate full sequential readback. It reports the exact observed outcome and
+retains staging. After success, use the host's normal controlled unload/load
+process to change cartridges manually, inspect the new cartridge, and issue a
+new explicit command for the next image. No automatic library moves, erase,
+format, append or retry are performed. Tape drives may take time to return from
+kernel calls; a cancellation request takes effect at the next safe call boundary.
+
+On EOM, a short write, reset, failed mark or cancellation, retain the staged
+image and journal. The adapter does not automatically rewind an uncertain write.
+Linux st itself may flush or write a filemark on close; that does not turn the
+failed operation into a verified volume. A later explicitly reviewed capture
+can recover earlier complete groups without appending to that tail.
+
+### Capture and independent recovery
+
+To perform a fresh read after a deliberate unload/reload, select the observed
+serials and explicitly request a rewind if needed:
+
+```sh
+python3 archivist.py --workspace /work/catalogue tape-capture /dev/nst0 \
+  --expected-drive-serial DRIVE_SERIAL --expected-medium-serial CARTRIDGE_SERIAL \
+  --output /recovery/new-tape-image --max-bytes 6000000000000 \
+  --rewind --experimental --yes
+python3 archivist.py --workspace /work/catalogue transport-read /recovery/new-tape-image \
+  --output /recovery/new-tape-groups --yes
+```
+
+Choose the byte bound from the reviewed image size and available recovery disk
+space; the example is not an estimate of the tape's compression yield. Capture
+requires a new directory, keeps tape-file boundaries, checks recorded volume
+identity when `--expected-volume` is supplied, and refuses unexpected tails as
+complete success. The application then verifies transport framing and hashes.
+`transport-read` verifies the decoded ordinary archive contents separately.
+
+The bootstrap and image carry two independently executable Python 3.8+ helpers.
+Without the application or its database:
+
+```sh
+python3 READ_NATIVE_TAPE.py /dev/nst0
+python3 READ_NATIVE_TAPE.py /dev/nst0 \
+  --expected-drive-serial DRIVE_SERIAL --expected-medium-serial CARTRIDGE_SERIAL \
+  --output /recovery/new-tape-image --max-bytes 6000000000000 --rewind
+python3 READ_TAPE.py /recovery/new-tape-image --output /recovery/new-tape-groups
+```
+
+Continue with each group's sealed `RESTORE.py` as above. Keep known copies of
+both helpers with the off-tape catalogue as well; if only the cartridge remains,
+the bootstrap is an ordinary TAR tape file containing the helpers and human
+instructions. An appropriate native tape reader must preserve tape-file and
+record boundaries when retrieving it. Neither helper silently executes code
+from an untrusted cartridge.
+
+A successful session records native readback without claiming a broad hardware
+qualification. Keep the actual drive, media, kernel, HBA, firmware and observed
+reload evidence when qualifying your installation. See the bounded protocol
+and source references in [spec 09](../specs/09-raw-tape-design.md).

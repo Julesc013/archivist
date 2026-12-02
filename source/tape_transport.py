@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from . import destinations, recovery, storage_capabilities, transport_reader
+from . import destinations, linux_tape, recovery, storage_capabilities, transport_reader
 from .progress import Progress
 from .util import canonical, digest, disjoint, fsync_dir, no_links, require, root_identity
 
@@ -307,9 +307,12 @@ def _selections(index):
 def _bootstrap_objects():
     reader_path = Path(transport_reader.__file__)
     reader_bytes = reader_path.read_bytes()
+    native_path = Path(linux_tape.__file__)
+    native_bytes = native_path.read_bytes()
     instructions = (
         "Archivist sequential transport volume. Each tape file is ordinary PAX TAR.\n"
         "Keep tape-file boundaries intact when reading a native tape.\n"
+        "READ_NATIVE_TAPE.py captures an explicitly selected Linux st tape; use --help.\n"
         "A file-backed image can be checked/extracted without Archivist:\n"
         "  python3 READ_TAPE.py IMAGE --output NEW_DIRECTORY\n"
         "Run each recovered group's sealed RESTORE.py against that group afterward.\n"
@@ -319,6 +322,14 @@ def _bootstrap_objects():
     ).encode("ascii")
     return [
         ("README.txt", _literal(instructions)),
+        (
+            "READ_NATIVE_TAPE.py",
+            {
+                "source": native_path,
+                "bytes": len(native_bytes),
+                "sha256": hashlib.sha256(native_bytes).hexdigest(),
+            },
+        ),
         (
             "READ_TAPE.py",
             {
@@ -341,6 +352,7 @@ def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, wr
         "set_id": set_id,
         "volume_id": volume["volume_id"],
         "sequence": sequence,
+        "record_bytes": linux_tape.RECORD_BYTES,
         "groups": [item["group_id"] for item in groups],
         "bootstrap_objects": [
             {"path": name, "bytes": item["bytes"], "sha256": item["sha256"]}
@@ -534,6 +546,7 @@ def preflight(store, bundles, media, progress=None):
         "set_id": set_id,
         "volumes": volumes,
         "reader_sha256": hashlib.sha256(Path(transport_reader.__file__).read_bytes()).hexdigest(),
+        "native_reader_sha256": hashlib.sha256(Path(linux_tape.__file__).read_bytes()).hexdigest(),
     }
     return {
         "operation": "transport_write",
@@ -629,8 +642,20 @@ def write(store, bundles, media, approval, progress=None, *, _faults=None):
         )
         # Convenience copy; its SHA-256 is bound into the preflight, while the
         # sealed ordinary helpers remain inside every transport group.
-        with (Path(volume["path"]) / "READ_TAPE.py").open("xb") as output:
-            output.write(Path(transport_reader.__file__).read_bytes())
+        for filename, module, key in (
+            ("READ_TAPE.py", transport_reader, "reader_sha256"),
+            ("READ_NATIVE_TAPE.py", linux_tape, "native_reader_sha256"),
+        ):
+            helper = Path(module.__file__).read_bytes()
+            require(
+                hashlib.sha256(helper).hexdigest() == review[key],
+                "TAPE_HELPER_CHANGED",
+                "Transport helper changed after approval",
+            )
+            with (Path(volume["path"]) / filename).open("xb") as output:
+                output.write(helper)
+                output.flush()
+                os.fsync(output.fileno())
         results.append({**result, "path": volume["path"], "label": volume["id"]})
     return {
         "state": "TRANSPORT_READBACK_VERIFIED",

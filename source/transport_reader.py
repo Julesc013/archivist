@@ -328,16 +328,17 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
             control[0] = document(stream.exact(size))
             feature_record(control[0], kind.title())
             if kind == "volume":
+                check(control[0].get("record_bytes") == CHUNK, "Unsupported transport record size")
                 initial = control[0].get("bootstrap_objects", [])
                 check(
-                    isinstance(initial, list) and len(initial) <= 2,
+                    isinstance(initial, list) and len(initial) <= 3,
                     "Invalid bootstrap object inventory",
                 )
                 for item in initial:
                     check(
                         isinstance(item, dict)
                         and set(item) == {"path", "bytes", "sha256"}
-                        and item["path"] in ("README.txt", "READ_TAPE.py"),
+                        and item["path"] in ("README.txt", "READ_NATIVE_TAPE.py", "READ_TAPE.py"),
                         "Unknown bootstrap object",
                     )
                     number(item["bytes"], MAX_JSON)

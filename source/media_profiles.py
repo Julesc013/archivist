@@ -72,7 +72,11 @@ def compatibility(drive_generation, media_type, operation="write", recording_for
     known_media = {m[0] for m in _MEDIA} | {"lto" + str(i) for i in range(1, 5)}
     if type(drive_generation) is not int or not 1 <= drive_generation <= 10:
         return result
-    if media_type not in known_media or operation not in ("read", "write"):
+    if (
+        not isinstance(media_type, str)
+        or media_type not in known_media
+        or operation not in ("read", "write")
+    ):
         return result
     if recording_format not in _FORMATS:
         result["reason"] = "Recording format is unknown; physical compatibility is insufficient"
@@ -159,7 +163,7 @@ def profiles():
             {
                 "id": "archivist-raw-v1",
                 "adapter": "sequential-transport",
-                "state": "file-backed-transport",
+                "state": "file-backed-and-experimental-linux-st",
                 "physical_tape_qualified": False,
             },
         ],

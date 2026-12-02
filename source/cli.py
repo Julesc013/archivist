@@ -367,6 +367,35 @@ def parser():
     s.add_argument("--expected-volume")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
+        "tape-inspect",
+        help="Explicit native Linux st identity/readiness queries; does not read payloads or move tape",
+    )
+    s.add_argument("device")
+    s = sub.add_parser(
+        "tape-write",
+        help="Experimental: write a verified image to an explicitly designated empty Linux st medium and read it back",
+    )
+    s.add_argument("image")
+    s.add_argument("--device", required=True)
+    s.add_argument("--expected-drive-serial", required=True)
+    s.add_argument("--expected-medium-serial", required=True)
+    s.add_argument("--blank-medium", action="store_true")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "tape-capture",
+        help="Experimental: read native tape files into a new independently readable image",
+    )
+    s.add_argument("device")
+    s.add_argument("--expected-drive-serial", required=True)
+    s.add_argument("--expected-medium-serial", required=True)
+    s.add_argument("--output", required=True)
+    s.add_argument("--max-bytes", type=bytes_value, required=True)
+    s.add_argument("--expected-volume")
+    s.add_argument("--rewind", action="store_true")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
         "media-compatibility",
         help="Published operation-specific matrix; not attached-device qualification",
     )
@@ -728,6 +757,9 @@ def execute(argv):
             "release": "staging_release",
         }[operation]
     command = {
+        "tape-inspect": "tape_inspect",
+        "tape-write": "tape_write",
+        "tape-capture": "tape_capture",
         "transport-plan": "preflight_transport_write",
         "transport-write": "transport_write",
         "transport-inspect": "transport_inspect",
@@ -764,6 +796,8 @@ def execute(argv):
             "copy",
             "transport_write",
             "transport_read",
+            "tape_write",
+            "tape_capture",
             "restore",
             "collection_restore",
             "replica_verify",

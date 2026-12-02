@@ -46,6 +46,7 @@ def records():
         "set_id": "a" * 32,
         "volume_id": "b" * 32,
         "sequence": 1,
+        "record_bytes": reader.CHUNK,
         "groups": [group["group_id"]],
     }
     return objects, group, bootstrap
