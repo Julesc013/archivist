@@ -1,6 +1,9 @@
 """Durable queue, cross-process ownership and explicit restart boundaries."""
 
 import os
+import json
+import contextlib
+import io
 import sqlite3
 import subprocess
 import sys
@@ -12,6 +15,7 @@ from test_core import Fixture, ROOT
 from archivist.application import Application
 from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
+from archivist.cli import execute
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -178,6 +182,113 @@ with locked(workspace/'.jobs.lock'):
             self.assertEqual(self.wait(self.app, job["id"])["attempt_count"], 1)
         finally:
             coordinator.close()
+
+    def test_cancellation_can_finish_a_paused_job_without_erasing_evidence(self):
+        row = self.enqueue_scan()
+        self.app.call("job_pause", {"job_id": row["id"]})
+        result = self.app.call("job_cancel", {"job_id": row["id"]})
+        self.assertTrue(result["cancel_requested"])
+        saved = self.app.call("job", {"job_id": row["id"]})
+        self.assertEqual(saved["state"], "CANCELLED")
+        self.assertTrue(saved["progress"]["cancel_requested"])
+        self.assertEqual(saved["arguments"], row["arguments"])
+
+    def test_failed_workspace_switch_does_not_publish_binding_or_steal_owner(self):
+        other = Application(self.base / "other-workspace")
+        first, second = Coordinator(self.app), Coordinator(other)
+        try:
+            publish = mock.Mock()
+            with first.lock, self.assertRaises(Problem):
+                first.switch_app(other, publish)
+            publish.assert_not_called()
+            self.assertIs(first.app, self.app)
+            with first.lock:
+                first.switch_app(Application(self.workspace), publish)
+            publish.assert_called_once()
+        finally:
+            first.close()
+            second.close()
+
+    def test_cli_subprocess_submission_follow_and_control_share_the_queue(self):
+        self.file("cli.txt", b"CLI")
+        arguments = self.base / "args.json"
+        arguments.write_text(json.dumps({"root": str(self.source), "backend": "filesystem"}))
+        base = [
+            sys.executable,
+            str(ROOT / "archivist.py"),
+            "--workspace",
+            str(self.workspace),
+            "--json",
+            "--quiet",
+            "jobs",
+        ]
+        queued = subprocess.run(
+            base + ["submit", "scan", "--arguments", str(arguments)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        row = json.loads(queued.stdout)
+        self.assertEqual(row["state"], "QUEUED")
+        subprocess.run(base + ["run"], capture_output=True, text=True, check=True)
+        followed = subprocess.run(
+            base + ["follow", row["id"]], capture_output=True, text=True, check=True
+        )
+        done = json.loads(followed.stdout)
+        self.assertEqual(done["state"], "COMPLETE")
+        self.assertEqual(done["result"]["counts"]["eligible_files"], 1)
+        self.assertEqual(done["id"], row["id"])
+
+    def test_cli_jsonl_progress_is_separate_from_final_json(self):
+        self.file("example", b"data")
+        row = self.enqueue_scan()
+        coordinator = Coordinator(self.app)
+        try:
+            self.wait(self.app, row["id"])
+        finally:
+            coordinator.close()
+        output, events = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(events):
+            execute(
+                [
+                    "--workspace",
+                    str(self.workspace),
+                    "--json",
+                    "--progress-jsonl",
+                    "jobs",
+                    "follow",
+                    row["id"],
+                ]
+            )
+        self.assertEqual(json.loads(output.getvalue())["state"], "COMPLETE")
+        records = [json.loads(line) for line in events.getvalue().splitlines()]
+        self.assertTrue(any(record["type"] == "job_event" for record in records))
+        self.assertTrue(any(record["type"] == "progress" for record in records))
+
+    def test_cli_write_job_does_not_bypass_approval_when_noninteractive(self):
+        self.file("example", b"data")
+        plan = self.plan()
+        args_path = self.base / "build-args.json"
+        args_path.write_text(
+            json.dumps({"plan_id": plan["id"], "output": str(self.base / "build")})
+        )
+        output = io.StringIO()
+        with mock.patch("sys.stdin.isatty", return_value=False), contextlib.redirect_stderr(output):
+            with self.assertRaises(Problem) as failure:
+                execute(
+                    [
+                        "--workspace",
+                        str(self.workspace),
+                        "jobs",
+                        "submit",
+                        "build",
+                        "--arguments",
+                        str(args_path),
+                    ]
+                )
+        self.assertEqual(failure.exception.code, "CONFIRMATION")
+        self.assertEqual(self.app.call("jobs"), [])
+        self.assertFalse((self.base / "build").exists())
 
     def test_changed_approval_during_reconcile_never_mutates_frozen_intent(self):
         journal = Journal(self.workspace)

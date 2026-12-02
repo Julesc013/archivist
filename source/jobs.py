@@ -118,6 +118,15 @@ class Journal:
             )
             for attempt in row["attempts"]:
                 attempt["error"] = json.loads(attempt["error"]) if attempt["error"] else None
+            row["steps"] = []
+            row["steps_truncated"] = False
+            if row["attempts"]:
+                steps = store.rows(
+                    "SELECT * FROM job_steps WHERE attempt_id=? ORDER BY ordinal DESC LIMIT 101",
+                    (row["attempts"][0]["id"],),
+                )
+                row["steps_truncated"] = len(steps) > 100
+                row["steps"] = steps[:100]
             return row
 
     def list(self, limit=100, offset=0):
@@ -327,13 +336,20 @@ class Journal:
             store.db.execute("BEGIN IMMEDIATE")
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             require(row is not None, "JOB", "Unknown job", job_id=ident)
-            accepted = row["state"] in ACTIVE
+            accepted = row["state"] in ACTIVE or (
+                request == "CANCEL" and row["state"] in ("PAUSED", "WAITING")
+            )
+            if row["control"] == "CANCEL" and request == "PAUSE":
+                accepted = False
             if accepted:
                 state = row["state"]
                 progress = json.loads(row["progress"])
-                if state == "QUEUED":
+                if state != "RUNNING":
                     state = "CANCELLED" if request == "CANCEL" else "PAUSED"
                     progress.update(finished=True, eta_seconds=None)
+                progress.update(
+                    cancel_requested=request == "CANCEL", pause_requested=request == "PAUSE"
+                )
                 store.db.execute(
                     "UPDATE jobs SET state=?,control=?,updated=?,completed=?,progress=? WHERE id=?",
                     (
@@ -345,7 +361,8 @@ class Journal:
                         ident,
                     ),
                 )
-                self.event(store, ident, request + "_REQUESTED", {"state": state})
+                if row["control"] != request:
+                    self.event(store, ident, request + "_REQUESTED", {"state": state})
                 store.db.commit()
             return {
                 "id": ident,
@@ -638,14 +655,21 @@ class Coordinator:
                 is not None
             )
 
-    def switch_app(self, app):
+    def switch_app(self, app, before_publish=None):
         """Caller holds lock and has completed all fallible UI preparation."""
         require(not self.busy(), "BUSY", "Finish or cancel work before changing workspace")
+        if app.workspace == self.app.workspace:
+            if before_publish:
+                before_publish()
+            self.app = app
+            return
         ownership = locked(app.workspace / ".jobs.lock")
         ownership.__enter__()
         journal = Journal(app.workspace)
         try:
             journal.recover()
+            if before_publish:
+                before_publish()
         except BaseException:
             ownership.__exit__(None, None, None)
             raise

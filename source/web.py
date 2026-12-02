@@ -27,7 +27,6 @@ Tasks = Coordinator
 
 def make_server(app, port=8765):
     token = secrets.token_urlsafe(32)
-    tasks = Tasks(app)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Archivist"
@@ -145,13 +144,18 @@ def make_server(app, port=8765):
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
                 if self.path == "/api/task":
+                    extra = (
+                        {"idempotency_key": body["idempotency_key"]}
+                        if "idempotency_key" in body
+                        else {}
+                    )
                     return self.reply(
                         {
                             "task_id": tasks.submit(
                                 body["action"],
                                 body.get("args", {}),
                                 generation,
-                                body.get("idempotency_key"),
+                                **extra,
                             )
                         },
                         202,
@@ -180,9 +184,8 @@ def make_server(app, port=8765):
                         result = replacement.call("status")
                         next_generation = secrets.token_urlsafe(24)
                         result["workspace_generation"] = next_generation
-                        remember_workspace(candidate)
                         # Publish only after every fallible preparation step succeeds.
-                        tasks.switch_app(replacement)
+                        tasks.switch_app(replacement, lambda: remember_workspace(candidate))
                         tasks.workspace_generation = next_generation
                     return self.reply(result)
                 if self.path == "/api/stop":
@@ -216,10 +219,11 @@ def make_server(app, port=8765):
                 403 if getattr(exc, "code", "") in ("TOKEN", "HOST", "ORIGIN") else 400,
             )
 
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        tasks = Tasks(app)
     except BaseException:
-        tasks.close()
+        server.server_close()
         raise
     server.daemon_threads = True
     server.tasks = tasks

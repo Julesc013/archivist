@@ -100,8 +100,12 @@ Cancellation is cooperative between bounded I/O steps. A monitor terminates and
 reaps an owned compression process when cancellation occurs during a blocked pipe
 write. Partial outputs stay explicit; cancellation never marks them verified.
 OS filesystem calls can still block in a kernel or driver; no universal bounded
-shutdown time is promised. HTTP task state is process-local and a server restart
-does not silently resume a task.
+shutdown time is promised. HTTP task IDs now identify durable jobs under
+[job protocol 1](13-durable-jobs.md). Never-started queued intents can run after a
+restart; previously running attempts become interrupted and require explicit
+reconciliation/retry. New cancellation and pause outcomes are recorded as
+`CANCELLED` and `PAUSED` in operation history as well as job history. Existing
+historical outcomes are not rewritten.
 
 ## Compatibility
 

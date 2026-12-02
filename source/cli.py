@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
@@ -330,6 +331,28 @@ def parser():
     s.add_argument("--path", required=True)
     s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
+    job_commands = s.add_subparsers(dest="job_command", required=True)
+    command = job_commands.add_parser("list", help="List durable job history")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
+        command = job_commands.add_parser(name)
+        command.add_argument("job_id")
+    command = job_commands.add_parser("events", help="Read a bounded lifecycle event page")
+    command.add_argument("job_id")
+    command.add_argument("--after", type=int, default=0)
+    command.add_argument("--limit", type=int, default=100)
+    command = job_commands.add_parser("submit", help="Persist an operation with frozen arguments")
+    command.add_argument("action")
+    command.add_argument("--arguments", required=True, help="JSON file with operation arguments")
+    command.add_argument("--idempotency-key")
+    command.add_argument("--yes", action="store_true", help="Approve fresh write preflight")
+    command.add_argument("--run", action="store_true", help="Own and drain this workspace queue")
+    command = job_commands.add_parser("run", help="Run the queue with one local coordinator")
+    command.add_argument(
+        "--watch", action="store_true", help="Stay available for newly queued jobs"
+    )
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true")
@@ -471,6 +494,11 @@ def execute(argv):
     global_parser.add_argument("--workspace")
     global_parser.add_argument("--json", action="store_true")
     global_parser.add_argument("--quiet", action="store_true")
+    global_parser.add_argument(
+        "--progress-jsonl",
+        action="store_true",
+        help="Write bounded JSONL progress to stderr; final result uses stdout",
+    )
     global_args, remaining = global_parser.parse_known_args(argv)
     p = parser()
     args = vars(p.parse_args(remaining))
@@ -494,6 +522,22 @@ def execute(argv):
         print_result(result, global_args.json)
         return result
     app = Application(global_args.workspace)
+    if command == "jobs":
+        observed_command = args["job_command"]
+        result = execute_jobs(app, args, global_args)
+        print_result(result, global_args.json)
+        if (
+            observed_command == "follow"
+            and isinstance(result, dict)
+            and result.get("state") in ("FAILED", "INTERRUPTED")
+        ):
+            raise Problem(
+                "JOB_FAILED",
+                "Job did not complete",
+                job_id=result["id"],
+                outcome=result.get("error"),
+            )
+        return result
     if command == "shell":
         return shell(app, global_args.quiet)
     if command == "gui":
@@ -592,7 +636,7 @@ def execute(argv):
     }.get(command, command)
     yes = args.pop("yes", False)
     args = app.resolve_arguments(command, args)
-    with ConsoleProgress(global_args.quiet) as progress:
+    with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
         if command in (
             "build",
             "rebind_build",
@@ -619,6 +663,98 @@ def execute(argv):
         result = app.call(command, args, progress)
     print_result(result, global_args.json)
     return result
+
+
+def execute_jobs(app, args, options):
+    """Transport only: queue intent, reconciliation and controls live in jobs."""
+    from .jobs import APPROVED, ACTIVE
+
+    command = args.pop("job_command")
+    if command == "submit":
+        action = args["action"]
+        arguments = json_read(Path(args["arguments"]))
+        require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be a JSON object")
+        if hasattr(app, "resolve_arguments"):
+            arguments = app.resolve_arguments(action, arguments)
+        if action in APPROVED:
+            # This review uses effective values. Enqueue preserves those explicit
+            # values even if the user changes workspace defaults immediately after.
+            approval_args = dict(arguments)
+            approval_args.pop("approval", None)
+            review = app.call("preflight_" + action, approval_args)
+            if not args["yes"]:
+                print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+                require(
+                    sys.stdin.isatty(),
+                    "CONFIRMATION",
+                    "Noninteractive job writes require --yes after reviewing the paths",
+                )
+                require(
+                    input("Type YES to queue this exact operation: ").strip() == "YES",
+                    "NOT_APPROVED",
+                    "No job queued",
+                )
+            arguments["approval"] = review["approval"]
+        result = app.call(
+            "job_submit",
+            {
+                "action": action,
+                "arguments": arguments,
+                "idempotency_key": args.get("idempotency_key"),
+            },
+        )
+        if args["run"]:
+            _run_jobs(app, options, watch=False)
+            result = app.call("job", {"job_id": result["id"]})
+        return result
+    if command == "run":
+        return _run_jobs(app, options, args["watch"])
+    if command == "follow":
+        output = ConsoleProgress(options.quiet, options.progress_jsonl)
+        cursor = 0
+        while True:
+            page = app.call("job_events", {"job_id": args["job_id"], "after": cursor})
+            cursor = page["next_cursor"]
+            if options.progress_jsonl and not options.quiet:
+                for event in page["events"]:
+                    print(
+                        json.dumps(
+                            {"type": "job_event", "event": event},
+                            ensure_ascii=True,
+                            separators=(",", ":"),
+                        ),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            row = app.call("job", {"job_id": args["job_id"]})
+            if row["progress"]:
+                output.output(row["progress"])
+            if row["state"] not in ACTIVE and not page["has_more"]:
+                return row
+            if not page["has_more"]:
+                time.sleep(0.25)
+    action = {"list": "jobs", "show": "job", "events": "job_events", "retry": "job_resume"}.get(
+        command, "job_" + command
+    )
+    return app.call(action, args)
+
+
+def _run_jobs(app, options, watch=False):
+    from .jobs import Coordinator
+
+    coordinator = Coordinator(app)
+    output = ConsoleProgress(options.quiet, options.progress_jsonl)
+    try:
+        while True:
+            rows = coordinator.list()
+            for row in rows:
+                if row["state"] == "RUNNING" and row["progress"]:
+                    output.output(row["progress"])
+            if not watch and not coordinator.busy():
+                return {"workspace": str(app.workspace), "state": "IDLE", "jobs": rows}
+            time.sleep(0.25)
+    finally:
+        coordinator.close()
 
 
 def shell(app, quiet=False):

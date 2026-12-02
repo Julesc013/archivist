@@ -583,7 +583,7 @@ class ArchiveTests(Fixture):
         with self.assertRaises(Problem):
             self.app.call("scan", {"root": str(self.source), "backend": "filesystem"}, p)
         self.assertEqual((self.source / "x").read_bytes(), b"hello")
-        self.assertEqual(self.app.call("history")[0]["state"], "FAILED")
+        self.assertEqual(self.app.call("history")[0]["state"], "CANCELLED")
 
     def test_actual_output_limit_enforced(self):
         self.file("x", os.urandom(10000))
