@@ -35,8 +35,20 @@ class PreferenceDelayApplication(Application):
         self.preferences_started = threading.Event()
         self.release_preferences = threading.Event()
         self.preference_delay_seconds = None
+        self.hold_scan = threading.Event()
+        self.scan_waiting = threading.Event()
+        self.release_scan = threading.Event()
 
     def _write(self, store, action, arguments, progress):
+        if action == "scan" and self.hold_scan.is_set():
+            self.hold_scan.clear()
+            progress.phase("Pause qualification checkpoint", None, "items")
+            self.scan_waiting.set()
+            deadline = time.monotonic() + 30
+            while not self.release_scan.wait(0.02):
+                progress.check()
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Browser fixture did not pause or release its held scan")
         if action == "set_preferences" and self.hold_preferences.is_set():
             self.hold_preferences.clear()
             started = time.monotonic()
@@ -77,6 +89,8 @@ def main():
     multi_source_staging = {"status": "NOT_RUN"}
     staging_reconnect = {"status": "NOT_RUN"}
     media_copy_handoff = {"status": "NOT_RUN"}
+    settings_workflow = {"status": "NOT_RUN"}
+    durable_jobs_workflow = {"status": "NOT_RUN"}
     with tempfile.TemporaryDirectory(prefix="archivist-browser-") as t:
         base = Path(t)
         staging = base / "build"
@@ -153,6 +167,57 @@ def main():
                     passed(
                         "Native localhost navigation and capability bootstrap under the server CSP"
                     )
+                    page.get_by_role("button", name="Settings", exact=True).click()
+                    expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    timeout_setting = page.locator('[data-setting-key="defaults.scan.timeout"]')
+                    hash_setting = page.locator('[data-setting-key="defaults.scan.hash_files"]')
+                    expect(
+                        page.locator('[data-setting-key="defaults.scan.backend"]')
+                    ).to_have_value("filesystem")
+                    timeout_setting.fill("31")
+                    page.locator("#settings-cancel").click()
+                    expect(timeout_setting).to_have_value("1800")
+                    timeout_setting.fill("31")
+                    page.locator("#settings-save").click()
+                    expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    saved = app.call("settings")
+                    assert saved["values"]["defaults.scan.timeout"] == 31
+                    hash_setting.check()
+                    page.locator('[data-setting-key="defaults.plan.target"]').fill("0")
+                    page.locator("#settings-save").click()
+                    expect(page.locator("#settings-state")).to_contain_text("POLICY_LIMIT")
+                    assert app.call("settings") == saved
+                    page.locator("#settings-cancel").click()
+                    hash_setting.check()
+                    app.call(
+                        "settings_update",
+                        {
+                            "expected_revision": saved["revision"],
+                            "changes": {"defaults.scan.timeout": 32},
+                        },
+                    )
+                    page.locator("#settings-save").click()
+                    expect(page.locator("#settings-state")).to_contain_text("SETTINGS_STALE")
+                    expect(hash_setting).to_be_checked()
+                    assert app.call("settings")["values"]["defaults.scan.hash_files"] is False
+                    page.locator("#settings-reload").click()
+                    expect(timeout_setting).to_have_value("32")
+                    expect(hash_setting).not_to_be_checked()
+                    timeout_setting.fill("1800")
+                    page.locator("#settings-save").click()
+                    expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    page.screenshot(path=str(out / "tutorial-01-settings.png"), full_page=True)
+                    settings_workflow = {
+                        "status": "PASS",
+                        "save_cancel": True,
+                        "atomic_rejection": True,
+                        "stale_revision_refused": True,
+                        "filesystem_default": True,
+                    }
+                    passed(
+                        "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection"
+                    )
+                    page.get_by_role("button", name="1 Sources", exact=True).click()
                     page.locator("#filesystem-snapshots summary").click()
                     page.locator("#snapshot-refresh").click()
                     expect(page.locator("#snapshot-list")).to_contain_text("0 recorded snapshots")
@@ -195,18 +260,76 @@ def main():
                         str(source)
                     )
                     passed("Named source storage inspection reports observed filesystem evidence")
+                    app.hold_scan.set()
                     page.get_by_role("button", name="Scan", exact=True).click()
-                    expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
-                    passed("Filesystem scan via GUI calls the actual acquisition code")
+                    assert app.scan_waiting.wait(10), (
+                        "Actual scan worker did not reach fixture checkpoint"
+                    )
+                    page.locator("#pause-task").click()
+                    paused = next(
+                        record for record in app.call("jobs") if record["action"] == "scan"
+                    )
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    job_card = page.locator(".job-card").filter(has_text=paused["id"])
+                    expect(job_card).to_contain_text("PAUSED", timeout=15000)
+                    assert app.call("job", {"job_id": paused["id"]})["state"] == "PAUSED"
+                    job_card.get_by_role("button", name="Review recovery…", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("frozen arguments")
+                    page.get_by_role("button", name="Retry this job", exact=True).click()
+                    expect(job_card).to_contain_text("COMPLETE", timeout=15000)
+                    job_card.get_by_role("button", name="Details and events", exact=True).click()
+                    expect(page.locator("#job-attempts")).to_contain_text("PAUSED")
+                    expect(page.locator("#job-attempts")).to_contain_text("COMPLETE")
+                    expect(page.locator("#job-events")).to_contain_text("Event evidence")
+                    finished = app.call("job", {"job_id": paused["id"]})
+                    assert finished["attempt_count"] == 2
+                    assert finished["arguments"]["hash_files"] is True
+                    page.screenshot(path=str(out / "tutorial-02-jobs.png"), full_page=True)
+                    durable_jobs_workflow = {
+                        "status": "PASS",
+                        "job_id": paused["id"],
+                        "pause_acknowledged": True,
+                        "reviewed_retry": True,
+                        "attempts": 2,
+                        "same_frozen_arguments": True,
+                    }
+                    passed(
+                        "Actual worker pause through durable control, explicit recovery review and verified second attempt"
+                    )
+                    page.get_by_role("button", name="1 Sources", exact=True).click()
+                    page.locator("#refresh").click()
+                    page.locator("#scan-list > button").filter(has_text=str(source)).click()
+                    expect(page.locator("#scan-summary")).to_contain_text("included files")
+                    passed("Retried filesystem scan via GUI calls the actual acquisition code")
                     first_scan = next(
                         scan["id"] for scan in app.call("scans") if Path(scan["root"]) == source
                     )
+                    original_scan = next(
+                        record for record in app.call("scans") if record["id"] == first_scan
+                    )
+                    page.locator("#rescan-source").click()
+                    expect(page.get_by_label("Source directory", exact=True)).to_be_disabled()
+                    page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+                    page.get_by_role("button", name="Scan", exact=True).click()
+                    expect(page.locator("#scan-list > button")).to_have_count(2, timeout=15000)
+                    expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
+                    rescanned = next(
+                        record for record in app.call("scans") if record["id"] != first_scan
+                    )
+                    assert rescanned["source_id"] == original_scan["source_id"]
+                    assert (
+                        next(record for record in app.call("scans") if record["id"] == first_scan)
+                        == original_scan
+                    )
+                    first_scan = rescanned["id"]
+                    passed("Rescan keeps one SourceID and an unchanged prior observation")
                     page.get_by_role("button", name="Scan a source…", exact=True).click()
                     page.get_by_label("Source directory", exact=True).fill(str(second_source))
                     page.get_by_label("Label (optional)", exact=True).fill("Second source disk")
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
                     page.get_by_role("button", name="Scan", exact=True).click()
+                    expect(page.locator("#scan-list > button")).to_have_count(3, timeout=15000)
                     expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                     expect(page.locator("#scan-list")).to_contain_text(str(second_source))
                     second_scan = next(
@@ -214,6 +337,7 @@ def main():
                         for scan in app.call("scans")
                         if Path(scan["root"]) == second_source
                     )
+                    page.screenshot(path=str(out / "tutorial-03-sources.png"), full_page=True)
                     # Reproduce the observed preference/task lock overlap without
                     # mocking either API response or weakening the backend lock.
                     app.hold_preferences.set()
@@ -222,7 +346,8 @@ def main():
                     preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Create plan…", exact=True).click()
                     for checkbox in page.locator("#dialog-body .object-checks input").all():
-                        checkbox.check()
+                        text = checkbox.locator("..").inner_text()
+                        checkbox.set_checked(first_scan in text or second_scan in text)
                     page.get_by_label("Minimum goal · GB", exact=True).fill("0")
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
@@ -290,6 +415,7 @@ def main():
                     page.wait_for_selector("#member-rows tr")
                     passed("Package inspector retrieves actual recorded file members")
                     page.screenshot(path=str(out / "plan-light.png"), full_page=True)
+                    page.screenshot(path=str(out / "tutorial-04-plan.png"), full_page=True)
                     page.get_by_label("Appearance", exact=True).select_option("dark")
                     page.wait_for_timeout(500)
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
@@ -480,6 +606,7 @@ def main():
                     expect(page.locator("#notice")).to_have_text(
                         re.compile(r"^build: COMPLETE"), timeout=30000
                     )
+                    page.screenshot(path=str(out / "tutorial-05-archive.png"), full_page=True)
                     first_offline.rename(source)
                     complete_index = json.loads((staging / "ARCHIVE.json").read_text())
                     complete_packages = {ref["package_id"] for ref in complete_index["packages"]}
@@ -681,6 +808,7 @@ def main():
                     expect(page.locator("#notice")).to_contain_text(
                         "RESTORED_VERIFIED", timeout=30000
                     )
+                    page.screenshot(path=str(out / "tutorial-06-recover.png"), full_page=True)
                     passed(
                         "Recovery from copied artifacts through GUI; no original DB required by reader"
                     )
@@ -906,6 +1034,7 @@ def main():
             raise
         finally:
             app.release_preferences.set()
+            app.release_scan.set()
             try:
                 server.shutdown()
                 server.server_close()
@@ -936,6 +1065,8 @@ def main():
                         "multi_source_staging": multi_source_staging,
                         "staging_reconnect": staging_reconnect,
                         "media_copy_handoff": media_copy_handoff,
+                        "settings_workflow": settings_workflow,
+                        "durable_jobs_workflow": durable_jobs_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),
