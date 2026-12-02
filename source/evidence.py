@@ -15,6 +15,7 @@ from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder
 from .recovery import publish_new
 from .planning import Planner, Policy
+from .schema import SCHEMA_VERSION
 from .util import (
     APP_ID,
     atomic_json,
@@ -65,7 +66,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] == 1,
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -128,7 +129,8 @@ def export_workspace(store, output, progress):
             except sqlite3.Error:
                 pass
         metadata = {
-            "format": "AP20Workspace/1",
+            "format": "AP20Workspace/2",
+            "workspace_schema": SCHEMA_VERSION,
             "created": now(),
             "database": "workspace.sqlite",
             "bytes": dbpath.stat().st_size,
@@ -156,7 +158,7 @@ def export_workspace(store, output, progress):
         "path": str(output),
         "bytes": output.stat().st_size,
         "sha256": hash_file(output),
-        "format": "AP20Workspace/1",
+        "format": "AP20Workspace/2",
         "contains_payload": False,
     }
 
@@ -184,7 +186,8 @@ def import_workspace(source, destination, progress):
             require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
             m = json.loads(z.read(info))
             require(
-                m.get("format") == "AP20Workspace/1" and m.get("database") == "workspace.sqlite",
+                m.get("format") in ("AP20Workspace/1", "AP20Workspace/2")
+                and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
                 "Unsupported evidence bundle",
             )
@@ -228,6 +231,13 @@ def import_workspace(source, destination, progress):
         db = readonly(temp / "workspace.sqlite")
         try:
             check_database(db)
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            require(
+                (m["format"] == "AP20Workspace/1" and version == 1)
+                or (m["format"] == "AP20Workspace/2" and m.get("workspace_schema") == version),
+                "BUNDLE_VERSION",
+                "Evidence descriptor and database schema disagree",
+            )
         finally:
             db.close()
         # Import is a new local binding context, not authority to write to old devices.
@@ -236,6 +246,21 @@ def import_workspace(source, destination, progress):
             configure_sqlite(db)
             db.execute("UPDATE destinations SET enabled=0")
             db.execute("UPDATE operations SET state='INTERRUPTED' WHERE state='RUNNING'")
+            if version >= 2:
+                db.execute(
+                    "UPDATE volume_attachments SET detached=? WHERE detached IS NULL", (now(),)
+                )
+                db.execute("UPDATE staging_members SET enabled=0")
+                db.execute("UPDATE staging_reservations SET state='RELEASED',updated=?", (now(),))
+                db.execute("UPDATE artifact_locations SET state='HISTORICAL'")
+                db.execute(
+                    "UPDATE jobs SET state='INTERRUPTED',control=NULL,wait_reason='Imported evidence requires a new local submission' "
+                    "WHERE state IN ('QUEUED','RUNNING','WAITING','PAUSED')"
+                )
+                db.execute(
+                    "UPDATE job_attempts SET state='INTERRUPTED',completed=? WHERE state='RUNNING'",
+                    (now(),),
+                )
             for row in db.execute("SELECT id,identity FROM sources").fetchall():
                 identity = json.loads(row[1])
                 identity["unbound"] = True

@@ -294,8 +294,9 @@ class Application:
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         with locked(self.workspace / ".initialise.lock"):
-            with Store(self.workspace):
-                pass
+            with locked(self.workspace / ".writer.lock"):
+                with Store(self.workspace, migrate=True):
+                    pass
 
     def call(self, action, arguments=None, progress=None):
         require(
@@ -566,7 +567,7 @@ class Application:
             return [
                 decoded_record(r, ["arguments", "result", "error"])
                 for r in s.rows(
-                    "SELECT * FROM operations ORDER BY created DESC LIMIT ? OFFSET ?",
+                    "SELECT * FROM operations ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
                     (limit, offset),
                 )
             ]

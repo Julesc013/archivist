@@ -1,0 +1,247 @@
+"""Versioned workspace schema and backed-up, transactional upgrades.
+
+Archive payload formats are independent from this local execution database.
+Migration runs only while Application holds the workspace initialization and
+writer locks. A verified version-one backup remains available after upgrade.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import sqlite3
+
+from .job_schema import JOB_SCHEMA
+from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
+
+SCHEMA_VERSION = 2
+
+VOLUME_SCHEMA = """
+CREATE TABLE volumes (
+ id TEXT PRIMARY KEY REFERENCES destinations(id),
+ kind TEXT NOT NULL,
+ label TEXT NOT NULL,
+ media_id TEXT,
+ recording_format TEXT NOT NULL,
+ marker_sha256 TEXT NOT NULL,
+ created TEXT NOT NULL
+);
+CREATE TABLE volume_attachments (
+ id TEXT PRIMARY KEY,
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ path TEXT NOT NULL,
+ identity TEXT NOT NULL,
+ attached TEXT NOT NULL,
+ detached TEXT
+);
+CREATE UNIQUE INDEX active_volume_path ON volume_attachments(path) WHERE detached IS NULL;
+CREATE UNIQUE INDEX active_volume_id ON volume_attachments(volume_id) WHERE detached IS NULL;
+CREATE INDEX attachment_history ON volume_attachments(volume_id,attached);
+CREATE TABLE artifact_locations (
+ id TEXT PRIMARY KEY,
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ package_id TEXT NOT NULL,
+ build_id TEXT REFERENCES builds(id),
+ volume_id TEXT REFERENCES volumes(id),
+ root TEXT NOT NULL,
+ artifact_sha256 TEXT NOT NULL,
+ artifact_bytes INTEGER NOT NULL CHECK(artifact_bytes>=0),
+ receipt_sha256 TEXT NOT NULL,
+ footprint_bytes INTEGER NOT NULL CHECK(footprint_bytes>=0),
+ observed TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('VERIFIED','HISTORICAL','RETIRED')),
+ detail TEXT NOT NULL,
+ UNIQUE(root,plan_id,package_id),
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+);
+CREATE INDEX artifact_lookup ON artifact_locations(plan_id,package_id,state);
+CREATE TABLE staging_pools (
+ id TEXT PRIMARY KEY,
+ label TEXT NOT NULL,
+ policy TEXT NOT NULL,
+ created TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE staging_members (
+ pool_id TEXT NOT NULL REFERENCES staging_pools(id),
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ root TEXT NOT NULL,
+ capacity_domain TEXT NOT NULL,
+ reserve INTEGER NOT NULL CHECK(reserve>=0),
+ enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+ PRIMARY KEY(pool_id,volume_id),
+ UNIQUE(root)
+);
+CREATE TABLE staging_reservations (
+ id TEXT PRIMARY KEY,
+ pool_id TEXT NOT NULL REFERENCES staging_pools(id),
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ package_id TEXT NOT NULL,
+ bytes INTEGER NOT NULL CHECK(bytes>=0),
+ state TEXT NOT NULL CHECK(state IN ('RESERVED','BUILDING','VERIFIED','RELEASED','FAILED')),
+ created TEXT NOT NULL,
+ updated TEXT NOT NULL,
+ detail TEXT NOT NULL,
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+);
+CREATE UNIQUE INDEX active_package_reservation ON staging_reservations(pool_id,plan_id,package_id)
+ WHERE state IN ('RESERVED','BUILDING');
+"""
+
+EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA
+
+
+def statements(script):
+    """Execute trusted DDL without executescript's implicit transaction commit."""
+    current = ""
+    for line in script.splitlines(keepends=True):
+        current += line
+        if sqlite3.complete_statement(current):
+            yield current
+            current = ""
+    require(not current.strip(), "SCHEMA_SCRIPT", "Incomplete internal schema statement")
+
+
+def logical_digest(db):
+    """Stream a stable snapshot identity; never hold the inventory dump in RAM."""
+    result = hashlib.sha256()
+    for line in db.iterdump():
+        result.update(line.encode("utf-8", "surrogatepass"))
+        result.update(b"\n")
+    return result.hexdigest()
+
+
+def _check_backup(path, expected):
+    path = no_links(path)
+    require(path.is_file(), "MIGRATION_BACKUP", "Migration backup is unavailable")
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        require(
+            db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
+            and db.execute("PRAGMA user_version").fetchone()[0] == 1
+            and db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            and db.execute("PRAGMA foreign_key_check").fetchone() is None
+            and logical_digest(db) == expected,
+            "MIGRATION_BACKUP",
+            "Migration backup does not reproduce the pre-upgrade database",
+        )
+    finally:
+        db.close()
+
+
+def backup_v1(db, root):
+    """Publish a checked backup once; a retry must match its original evidence."""
+    folder = no_links(root / "migrations", missing_ok=True)
+    folder.mkdir(exist_ok=True)
+    backup = no_links(folder / "workspace-v1.sqlite", missing_ok=True)
+    receipt = no_links(folder / "workspace-v1.json", missing_ok=True)
+    fingerprint = logical_digest(db)
+    if backup.exists():
+        _check_backup(backup, fingerprint)
+        if receipt.exists():
+            record = json_read(receipt)
+            require(
+                record.get("format") == "ArchivistMigrationBackup/1"
+                and record.get("logical_sha256") == fingerprint
+                and record.get("sha256") == hash_file(backup),
+                "MIGRATION_BACKUP",
+                "Existing migration backup receipt differs; nothing was replaced",
+            )
+            return backup
+    else:
+        required = (
+            db.execute("PRAGMA page_count").fetchone()[0]
+            * db.execute("PRAGMA page_size").fetchone()[0]
+        )
+        require(
+            shutil.disk_usage(root).free >= required * 2 + 32 * 1024 * 1024,
+            "MIGRATION_SPACE",
+            "Insufficient space for a verified schema backup and transactional upgrade",
+            required_bytes=required * 2 + 32 * 1024 * 1024,
+        )
+        partial = folder / (".workspace-v1-" + uid("backup") + ".partial")
+        # A crash leaves an explicitly named partial. It is never adopted or
+        # deleted automatically; a new attempt preserves the original workspace.
+        with partial.open("xb"):
+            pass
+        target = sqlite3.connect(partial)
+        try:
+            db.backup(target, pages=256)
+            target.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            target.close()
+        with partial.open("rb") as stream:
+            os.fsync(stream.fileno())
+        _check_backup(partial, fingerprint)
+        from .recovery import publish_new
+
+        publish_new(partial, backup)
+        fsync_dir(folder)
+    atomic_json(
+        receipt,
+        {
+            "format": "ArchivistMigrationBackup/1",
+            "from_schema": 1,
+            "to_schema": SCHEMA_VERSION,
+            "created": now(),
+            "sha256": hash_file(backup),
+            "logical_sha256": fingerprint,
+            "bytes": backup.stat().st_size,
+            "restore": "With Archivist stopped, copy this backup to a NEW workspace directory as workspace.sqlite.",
+        },
+    )
+    fsync_dir(folder)
+    return backup
+
+
+def migrate_v1(db, root):
+    """Upgrade local execution records, leaving observations and archives intact."""
+    backup_v1(db, root)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        # Media identities outlive their current mount path. Multiple offline
+        # cartridges may legitimately have used the same drive-letter/mount.
+        db.execute("ALTER TABLE destinations RENAME TO destinations_v1")
+        db.execute(
+            "CREATE TABLE destinations(id TEXT PRIMARY KEY,label TEXT NOT NULL,path TEXT NOT NULL,"
+            "kind TEXT NOT NULL,identity TEXT NOT NULL,capacity INTEGER,max_file INTEGER,"
+            "reserve INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)"
+        )
+        db.execute("INSERT INTO destinations SELECT * FROM destinations_v1")
+        db.execute("DROP TABLE destinations_v1")
+        for statement in statements(EXTRA_SCHEMA):
+            db.execute(statement)
+        import json
+
+        stamp = now()
+        for row in db.execute("SELECT * FROM destinations").fetchall():
+            identity = json.loads(row["identity"])
+            db.execute(
+                "INSERT INTO volumes VALUES (?,?,?,?,?,?,?)",
+                (
+                    row["id"],
+                    row["kind"],
+                    row["label"],
+                    identity.get("media_id"),
+                    "ltfs" if row["kind"] == "ltfs" else "filesystem",
+                    identity.get("marker_sha256", ""),
+                    stamp,
+                ),
+            )
+            if row["enabled"]:
+                db.execute(
+                    "INSERT INTO volume_attachments VALUES (?,?,?,?,?,NULL)",
+                    (uid("attach"), row["id"], row["path"], row["identity"], stamp),
+                )
+        require(
+            db.execute("PRAGMA foreign_key_check").fetchone() is None,
+            "MIGRATION_REFERENCES",
+            "Upgrade produced inconsistent references",
+        )
+        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise

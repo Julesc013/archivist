@@ -6,11 +6,13 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from .compat import configure_sqlite, require_runtime
+from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .path_cache import PathCache
+from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
-SCHEMA = """
+SCHEMA = (
+    """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE sources(id TEXT PRIMARY KEY, label TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE snapshots(id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id), state TEXT NOT NULL, backend TEXT NOT NULL, started TEXT NOT NULL, completed TEXT, fingerprint TEXT, provenance TEXT NOT NULL, counts TEXT NOT NULL DEFAULT '{}');
@@ -26,13 +28,15 @@ CREATE TABLE packages(plan_id TEXT NOT NULL REFERENCES plans(id), id TEXT NOT NU
 CREATE TABLE members(plan_id TEXT NOT NULL, node_id INTEGER NOT NULL REFERENCES nodes(id), package_id TEXT NOT NULL, PRIMARY KEY(plan_id,node_id), FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id));
 CREATE INDEX package_members ON members(plan_id,package_id,node_id);
 CREATE TABLE builds(id TEXT PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plans(id), path TEXT NOT NULL UNIQUE, state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, detail TEXT NOT NULL);
-CREATE TABLE destinations(id TEXT PRIMARY KEY, label TEXT NOT NULL, path TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, identity TEXT NOT NULL, capacity INTEGER, max_file INTEGER, reserve INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE destinations(id TEXT PRIMARY KEY, label TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, identity TEXT NOT NULL, capacity INTEGER, max_file INTEGER, reserve INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE replicas(id TEXT PRIMARY KEY, build_id TEXT, destination_id TEXT, path TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE operations(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT, error TEXT);
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE measurements(id TEXT PRIMARY KEY,plan_id TEXT NOT NULL,package_id TEXT NOT NULL,created TEXT NOT NULL,report TEXT NOT NULL);
 CREATE TABLE legacy_refs(kind TEXT NOT NULL, legacy_id TEXT NOT NULL, new_id TEXT NOT NULL, fingerprint TEXT, PRIMARY KEY(kind,legacy_id));
 """
+    + EXTRA_SCHEMA
+)
 
 
 def config_directory() -> Path:
@@ -87,7 +91,7 @@ def remember_workspace(path):
 
 
 class Store:
-    def __init__(self, workspace: str | Path, create=True):
+    def __init__(self, workspace: str | Path, create=True, *, migrate=False):
         require_runtime()
         self.root = no_links(Path(workspace), missing_ok=create)
         if create:
@@ -106,21 +110,33 @@ class Store:
             if new:
                 self.db.executescript(SCHEMA)
                 self.db.execute(f"PRAGMA application_id={APP_ID}")
-                self.db.execute("PRAGMA user_version=1")
+                self.db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
                 self.db.execute("INSERT INTO meta VALUES ('collection_id',?)", (uid("collection"),))
                 self.db.execute("INSERT INTO meta VALUES ('created',?)", (now(),))
                 self.db.commit()
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and self.db.execute("PRAGMA user_version").fetchone()[0] == 1,
+                and version in (1, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
-            mode = self.db.execute("PRAGMA journal_mode=WAL").fetchone()
+            if version == 1:
+                require(
+                    migrate,
+                    "WORKSPACE_MIGRATION",
+                    "This workspace needs a backed-up upgrade; open it through Archivist first",
+                )
+                migrate_v1(self.db, self.root)
+            wanted_mode = workspace_journal_mode()
+            mode = self.db.execute("PRAGMA journal_mode").fetchone()
+            if not mode or str(mode[0]).lower() != wanted_mode:
+                mode = self.db.execute("PRAGMA journal_mode=" + wanted_mode).fetchone()
             require(
-                mode and str(mode[0]).lower() == "wal",
+                mode and str(mode[0]).lower() == wanted_mode,
                 "SQLITE_JOURNAL",
-                "Workspace filesystem/runtime did not enable the required WAL journal",
+                "Workspace filesystem/runtime did not enable the required safe journal mode",
+                expected=wanted_mode,
             )
             self.db.execute("PRAGMA synchronous=FULL")
             require(
