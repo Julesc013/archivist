@@ -532,12 +532,26 @@ class NativeTransportWorkflowTests(Fixture):
         for action in ("tape_write", "tape_capture"):
             with self.subTest(action=action):
                 row = journal.enqueue(
-                    self.app, action, {"device": "/dev/nst0", "experimental": True}
+                    self.app,
+                    action,
+                    {
+                        "device": "/dev/nst0",
+                        "experimental": True,
+                        # Model an already accepted reviewed intent, never an
+                        # executable device authorization. Reconcile must refuse
+                        # before inspecting or comparing it against live media.
+                        "approval": "unexecuted-reviewed-fixture",
+                    },
                 )
                 attempt = journal.claim(row["id"], "stopped-coordinator-fixture")
                 self.assertIsNotNone(attempt)
                 journal.recover()
-                with mock.patch("archivist.native_transport.linux_tape.LinuxTape") as device:
+                with mock.patch(
+                    "archivist.native_transport.linux_tape.LinuxTape"
+                ) as device, mock.patch(
+                    "archivist.native_transport.call",
+                    side_effect=AssertionError("Generic reconciliation must not probe a device"),
+                ):
                     report = journal.reconcile(self.app, row["id"])
                     self.assertFalse(report["automatic_replay"])
                     self.assertFalse(report["may_retry"])
@@ -550,6 +564,8 @@ class NativeTransportWorkflowTests(Fixture):
                 self.assertEqual(saved["state"], "INTERRUPTED")
                 self.assertEqual(saved["attempt_count"], 1)
                 self.assertEqual(saved["attempts"][0]["state"], "INTERRUPTED")
+                self.assertEqual(saved["arguments"], row["arguments"])
+                self.assertEqual(saved["intent_digest"], row["intent_digest"])
 
     def test_native_enablement_and_content_evidence_are_required_before_device_open(self):
         image = self.prepare_image()
