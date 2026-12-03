@@ -190,6 +190,64 @@ class RetentionTests(Fixture):
                 self.execute()
         self.assertEqual(foreign.read_bytes(), b"do not delete")
 
+    def test_unfinished_local_batch_pins_retirement_until_explicit_resolution(self):
+        self.prepare(copies=1)
+        with Store(self.workspace) as store:
+            destination = store.one("SELECT id FROM destinations LIMIT 1")["id"]
+            store.db.execute(
+                "INSERT INTO archive_batches VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    "batch-pin",
+                    "now",
+                    "Pending duplicate",
+                    "a" * 64,
+                    "{}",
+                    "WAITING",
+                    "now",
+                    1,
+                    "{}",
+                ),
+            )
+            store.db.execute(
+                "INSERT INTO archive_batch_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "batch-pin",
+                    0,
+                    self.built["build_id"],
+                    "b" * 64,
+                    destination,
+                    "WAITING",
+                    1,
+                    "now",
+                    None,
+                    None,
+                ),
+            )
+            store.commit()
+        with self.domains:
+            for state in ("PENDING", "RUNNING", "WAITING", "INTERRUPTED", "FAILED"):
+                with self.subTest(state=state):
+                    with Store(self.workspace) as store:
+                        store.db.execute("UPDATE archive_batch_items SET state=?", (state,))
+                        store.commit()
+                    with self.assertRaises(Problem) as caught:
+                        self.review()
+                    self.assertEqual(caught.exception.code, "RETENTION_BATCH_PINNED")
+            with Store(self.workspace) as store:
+                store.db.execute("UPDATE archive_batches SET state='CANCELLED'")
+                store.commit()
+            self.review()
+            with Store(self.workspace) as store:
+                store.db.execute("UPDATE archive_batches SET state='WAITING',local_authority=0")
+                store.commit()
+            self.review()
+            with Store(self.workspace) as store:
+                store.db.execute("UPDATE archive_batches SET local_authority=1")
+                store.db.execute("UPDATE archive_batch_items SET state='COMPLETE'")
+                store.commit()
+            self.review()
+        self.assertTrue(self.root.exists())
+
     def test_hardlinked_staging_payload_is_not_deleted(self):
         self.prepare()
         index = json.loads((self.root / "ARCHIVE.json").read_text())

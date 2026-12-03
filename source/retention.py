@@ -110,6 +110,21 @@ def _boundaries(store, *paths):
 
 
 def _dependent_jobs(store, build_id, plan_id, paths, progress):
+    batches = store.rows(
+        "SELECT i.batch_id,i.ordinal,i.state FROM archive_batch_items i "
+        "JOIN archive_batches b ON b.id=i.batch_id WHERE i.source_build_id=? "
+        "AND i.state IN ('PENDING','RUNNING','WAITING','INTERRUPTED','FAILED') "
+        "AND b.local_authority=1 AND b.state NOT IN ('COMPLETE','CANCELLED') "
+        "ORDER BY i.batch_id,i.ordinal LIMIT 101",
+        (build_id,),
+    )
+    require(
+        not batches,
+        "RETENTION_BATCH_PINNED",
+        "An unfinished archive batch still needs this staging set; complete or explicitly cancel it first",
+        batch_items=batches[:100],
+        additional_items_omitted=len(batches) > 100,
+    )
     blockers = []
     current = getattr(progress, "job_id", None)
     for job in store.rows(
