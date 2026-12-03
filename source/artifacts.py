@@ -297,12 +297,13 @@ def preflight_build(
         unknown=sorted(requested - known),
     )
     selected = [p for p in all_packages if not requested or p["id"] in requested]
+    selected_ids = {p["id"] for p in selected}
     # Include directory metadata for the selected source(s); partial coverage stays labelled.
     owners = {p["snapshot_id"] for p in selected}
     selected = [
         p
         for p in all_packages
-        if p in selected or (p["kind"] == "directories" and p["snapshot_id"] in owners)
+        if p["id"] in selected_ids or (p["kind"] == "directories" and p["snapshot_id"] in owners)
     ]
     require(selected, "NO_PACKAGES", "No packages selected")
     # A partial operation depends on its selected observations, not every source
