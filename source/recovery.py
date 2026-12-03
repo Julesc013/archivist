@@ -36,8 +36,15 @@ MAX_MEMBERS = 20_000_000
 MAX_BYTES = 256 * 1024**4
 BASE_PROFILE = "logical-files-v1"
 XATTR_PROFILE = "posix-user-xattrs-v1"
+APPLE_PROFILE = "apple-forks-v1"
+WINDOWS_PROFILE = "windows-ads-v1"
+NATIVE_PROFILES = (APPLE_PROFILE, WINDOWS_PROFILE)
+NATIVE_FEATURE = "native-streams-v1"
+NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
+NATIVE_POLICIES = ("native", "portable", "discard")
 MAX_XATTR_BYTES = 64 * 1024
 MAX_XATTRS = 64
+MAX_NATIVE_STREAMS = 64
 ROOT_CONTROL_FILES = frozenset(
     (
         "ARCHIVE.json",
@@ -100,12 +107,17 @@ def sha_text(value):
 def format_features(document, kind):
     """Negotiate extensions without silently downgrading preservation guarantees."""
     profile = document.get("preservation", BASE_PROFILE)
-    check(profile in (BASE_PROFILE, XATTR_PROFILE), "Unsupported preservation profile")
+    check(
+        profile in (BASE_PROFILE, XATTR_PROFILE) + NATIVE_PROFILES,
+        "Unsupported preservation profile",
+    )
     percent = document.get("parity_percent", 0)
     check(type(percent) is int and 0 <= percent <= 100, "Invalid parity percentage")
     expected = set()
     if profile == XATTR_PROFILE:
         expected.add(XATTR_PROFILE)
+    elif profile in NATIVE_PROFILES:
+        expected.update((profile, NATIVE_FEATURE))
     if percent:
         expected.add("par2-sidecars-v1")
     publication = document.get("publication")
@@ -133,6 +145,11 @@ def format_features(document, kind):
         check(
             "exclusive-copy-v1" in capabilities,
             "The sealed helper does not declare exclusive-copy support",
+        )
+    if kind == "Archive" and profile in NATIVE_PROFILES:
+        check(
+            NATIVE_FEATURE in capabilities,
+            "The sealed helper does not declare native-stream support",
         )
     features = document.get("required_features", [])
     check(
@@ -189,7 +206,244 @@ def xattr_pax(values):
     }
 
 
+def native_attribute_name(name):
+    return isinstance(name, str) and (
+        name == "com.apple.FinderInfo"
+        or name.startswith("com.apple.metadata:")
+        or (name.startswith("user.") and len(name) > 5)
+    )
+
+
+def native_attribute_values(values, profile):
+    """Decode only the bounded selected attributes defined by a native profile."""
+    check(isinstance(values, dict) and len(values) <= MAX_XATTRS, "Invalid native attributes")
+    if profile == WINDOWS_PROFILE:
+        check(not values, "Windows ADS profile cannot declare Apple attributes")
+    result = {}
+    total = 0
+    for name, encoded in values.items():
+        check(
+            native_attribute_name(name)
+            and len(name.encode("utf-8")) <= 255
+            and not any(char in name for char in ("\0", "\n", "=")),
+            "Invalid selected native attribute name",
+        )
+        check(
+            isinstance(encoded, str) and len(encoded) <= 4 * ((MAX_XATTR_BYTES + 2) // 3),
+            "Oversized native attribute value",
+        )
+        try:
+            value = base64.b64decode(encoded.encode("ascii"), validate=True)
+        except (ValueError, UnicodeError) as exc:
+            raise RecoveryError("Invalid base64 native attribute") from exc
+        check(base64.b64encode(value).decode("ascii") == encoded, "Noncanonical native attribute")
+        total += len(value)
+        check(total <= MAX_XATTR_BYTES, "Native attributes exceed the per-member limit")
+        result[name] = value
+    return result
+
+
+def native_stream_name(kind, name, profile):
+    check(isinstance(name, str), "Invalid native stream name")
+    if profile == APPLE_PROFILE:
+        check(
+            kind == "resource-fork" and name == "com.apple.ResourceFork",
+            "Unsupported Apple native stream",
+        )
+    else:
+        check(profile == WINDOWS_PROFILE, "Unsupported native metadata profile")
+        check(
+            kind == "alternate-data"
+            and bool(name)
+            and len(name.encode("utf-16-le")) <= 510
+            and not any(char in name for char in ("\0", "/", "\\", ":"))
+            and not any(ord(char) < 32 for char in name),
+            "Invalid Windows alternate-data stream name",
+        )
+    return name
+
+
+def native_metadata_values(value, profile):
+    check(
+        isinstance(value, dict)
+        and set(value) == {"profile", "basis", "attributes", "excluded", "streams"}
+        and value.get("profile") == profile
+        and value.get("basis") == "build-observed",
+        "Invalid native metadata declaration",
+    )
+    native_attribute_values(value["attributes"], profile)
+    excluded = value["excluded"]
+    check(
+        isinstance(excluded, list)
+        and len(excluded) <= 256
+        and all(
+            isinstance(name, str)
+            and bool(name)
+            and len(name.encode("utf-8")) <= 255
+            and not any(char in name for char in ("\0", "\n"))
+            and not native_attribute_name(name)
+            and name != "com.apple.ResourceFork"
+            for name in excluded
+        )
+        and len(excluded) == len(set(excluded))
+        and (profile != WINDOWS_PROFILE or not excluded),
+        "Invalid excluded-native-attribute ledger",
+    )
+    streams = value["streams"]
+    check(
+        isinstance(streams, list)
+        and len(streams) <= MAX_NATIVE_STREAMS
+        and (profile != APPLE_PROFILE or len(streams) <= 1),
+        "Invalid native stream inventory",
+    )
+    names = []
+    for stream in streams:
+        check(
+            isinstance(stream, dict)
+            and set(stream) == {"kind", "name", "offset", "size", "sha256"},
+            "Invalid native stream reference",
+        )
+        name = native_stream_name(stream["kind"], stream["name"], profile)
+        names.append(name.casefold() if profile == WINDOWS_PROFILE else name)
+        number(stream["offset"], "native stream offset")
+        number(stream["size"], "native stream size")
+        check(
+            stream["offset"] + stream["size"] <= MAX_BYTES and sha_text(stream["sha256"]),
+            "Invalid native stream extent or checksum",
+        )
+    check(len(set(names)) == len(names), "Duplicate native stream name")
+    check(
+        [stream["name"] for stream in streams] == sorted(stream["name"] for stream in streams),
+        "Native stream inventory is not in canonical order",
+    )
+    return value
+
+
+def native_manifest_extent(row, profile, offset):
+    """Validate exact raw-object coverage without retaining member inventories."""
+    if profile not in NATIVE_PROFILES:
+        return offset
+    value = native_metadata_values(row.get("native_metadata"), profile)
+    for stream in value["streams"]:
+        check(stream["offset"] == offset, "Native stream references overlap or leave a gap")
+        offset += stream["size"]
+        check(offset <= MAX_BYTES, "Native stream object exceeds its safety limit")
+    return offset
+
+
+class NativeStreamReader:
+    """One bounded sequential read of all native bytes, independently of the TAR."""
+
+    def __init__(self, root, receipt, progress=None):
+        self.record = receipt.get("native_streams")
+        self.progress = progress
+        self.stream = None
+        self.done = self.members = self.attributes = self.excluded = 0
+        self.hash = hashlib.sha256()
+        if self.record is not None:
+            self.path = located(root, self.record["path"])
+            self.stream = self.path.open("rb")
+            try:
+                self.identity = os.fstat(self.stream.fileno())
+                check(
+                    stat.S_ISREG(self.identity.st_mode)
+                    and self.identity.st_size == self.record["bytes"],
+                    "Native stream object identity or length differs",
+                )
+            except BaseException:
+                self.close()
+                raise
+
+    def member(self, row, profile, consume=None):
+        if profile not in NATIVE_PROFILES:
+            return
+        value = native_metadata_values(row.get("native_metadata"), profile)
+        self.attributes += len(value["attributes"])
+        self.excluded += len(value["excluded"])
+        for descriptor in value["streams"]:
+            check(
+                descriptor["offset"] == self.done, "Native stream references overlap or leave a gap"
+            )
+            check(
+                self.done + descriptor["size"] <= self.record["bytes"],
+                "Native stream reference exceeds its object",
+            )
+            h = hashlib.sha256()
+            left = descriptor["size"]
+
+            # A consumer receives a bounded iterator and must drain it. Native
+            # restore and portable export share the same archive-side checks.
+            def blocks():
+                nonlocal left
+                while left:
+                    pulse(
+                        self.progress,
+                        "Read native streams",
+                        self.done,
+                        self.record["bytes"],
+                        row["name"],
+                    )
+                    block = self.stream.read(min(CHUNK, left))
+                    check(block, "Truncated native stream object")
+                    h.update(block)
+                    self.hash.update(block)
+                    self.done += len(block)
+                    left -= len(block)
+                    yield block
+
+            if consume is None:
+                for _ in blocks():
+                    pass
+            else:
+                consume(descriptor, blocks())
+            check(left == 0, "Native stream consumer did not read its complete extent")
+            check(
+                h.hexdigest() == descriptor["sha256"],
+                "Native stream checksum mismatch: " + row["name"],
+            )
+            self.members += 1
+
+    def finish(self):
+        if self.record is not None:
+            check(self.done == self.record["bytes"], "Unreferenced native stream object bytes")
+            check(not self.stream.read(1), "Native stream object grew during verification")
+            check(
+                self.hash.hexdigest() == self.record["sha256"],
+                "Native stream object checksum mismatch",
+            )
+            current = os.fstat(self.stream.fileno())
+            path = no_links(self.path).stat()
+            check(
+                all(
+                    (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns, item.st_ctime_ns)
+                    == (
+                        self.identity.st_dev,
+                        self.identity.st_ino,
+                        self.identity.st_size,
+                        self.identity.st_mtime_ns,
+                        self.identity.st_ctime_ns,
+                    )
+                    for item in (current, path)
+                ),
+                "Native stream object changed during verification",
+            )
+
+    def close(self):
+        if self.stream is not None:
+            primary = sys.exc_info()[1]
+            try:
+                self.stream.close()
+            except BaseException as secondary:
+                if primary is None:
+                    raise
+                primary.native_stream_close_error = str(secondary)
+
+
 def check_member_profile(row, profile):
+    if profile in NATIVE_PROFILES:
+        native_metadata_values(row.get("native_metadata"), profile)
+    else:
+        check("native_metadata" not in row, "Undeclared native metadata")
     if profile == XATTR_PROFILE:
         check(
             "xattrs" in row and row.get("xattr_basis") == "build-observed",
@@ -1254,6 +1508,15 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
     check(file_hash(manifest, progress) == r["manifest_sha256"], "Manifest checksum mismatch")
     if hash_payload:
         check(file_hash(artifact, progress) == r["artifact_sha256"], "Archive checksum mismatch")
+    if r.get("native_streams") is not None:
+        native = r["native_streams"]
+        path = located(root, native["path"])
+        check(path.stat().st_size == native["bytes"], "Native stream stored length differs")
+        if hash_payload:
+            check(
+                file_hash(path, progress, "Hash native stream object") == native["sha256"],
+                "Native stream object checksum mismatch",
+            )
     return r, artifact, manifest
 
 
@@ -1280,6 +1543,18 @@ def package_objects(receipt, reference=None):
     )
     directory = str(receipt.get("artifact", "")).rpartition("/")[0]
     prefix = directory + "/" if directory else ""
+    if receipt.get("preservation", BASE_PROFILE) in NATIVE_PROFILES:
+        native = receipt.get("native_streams")
+        check(
+            isinstance(native, dict)
+            and set(native) == {"path", "bytes", "sha256", "role"}
+            and native.get("path") == prefix + "native-streams.bin"
+            and native.get("role") == "native-streams",
+            "Invalid or missing native stream object",
+        )
+        objects.append(dict(native))
+    else:
+        check("native_streams" not in receipt, "Undeclared native stream object")
     roles = []
     for item in sidecars:
         check(
@@ -1405,13 +1680,20 @@ def create_path_table(db):
 
 def prepare_manifest_paths(r, manifest, db, progress=None):
     """Add one already checksum-bound manifest to the shared collision table."""
-    n = amount = count = 0
+    n = amount = count = native_offset = 0
+    profile = r.get("preservation", BASE_PROFILE)
     for row in manifest_rows(manifest):
-        check_member_profile(row, r.get("preservation", BASE_PROFILE))
+        check_member_profile(row, profile)
+        native_offset = native_manifest_extent(row, profile, native_offset)
         n += 1
         count += 1
         amount += row["size"]
         segments = parts(row["name"])
+        if profile in NATIVE_PROFILES:
+            check(
+                segments[0].casefold() != NATIVE_EXPORT_ROOT.casefold(),
+                "Archive member uses the reserved native metadata export root",
+            )
         for depth in range(1, len(segments) + 1):
             name = "/".join(segments[:depth])
             explicit = int(depth == len(segments))
@@ -1469,6 +1751,11 @@ def prepare_manifest_paths(r, manifest, db, progress=None):
         n == r["member_count"] and amount == r["logical_bytes"],
         "Manifest counts differ from receipt",
     )
+    if profile in NATIVE_PROFILES:
+        check(
+            native_offset == r["native_streams"]["bytes"],
+            "Native stream manifest coverage differs from its object length",
+        )
     return amount, n
 
 
@@ -1511,11 +1798,17 @@ def verify_package(
     expected = iter(manifest_rows(manifest))
     count = done = 0
     profile = r.get("preservation", BASE_PROFILE)
+    check(
+        output is None or profile not in NATIVE_PROFILES,
+        "Native metadata restore requires a supported explicit recovery policy",
+    )
     xattrs_count = excluded_xattrs = 0
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
         _metadata_application = MetadataApplication(permissions)
-    with decoded(artifact, r["codec"], r["tar_bytes"]) as raw:
+    with contextlib.closing(NativeStreamReader(root, r, progress)) as native_reader, decoded(
+        artifact, r["codec"], r["tar_bytes"]
+    ) as raw:
         with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
             # Prevent tarfile from retaining millions of previously read TarInfo objects.
             for entry in tar:
@@ -1533,6 +1826,7 @@ def verify_package(
                 check(entry.size == row["size"], "TAR member length differs")
                 check(not entry.issparse(), "Sparse TAR members are not part of this profile")
                 validate_member_metadata(entry, row, profile)
+                native_reader.member(row, profile)
                 if profile == XATTR_PROFILE:
                     xattrs_count += len(row["xattrs"])
                     excluded_xattrs += len(row["xattr_excluded"])
@@ -1637,6 +1931,7 @@ def verify_package(
                         sink.close()
             check(next(expected, None) is None, "TAR archive is missing manifest members")
             validate_tar_trailer(tar, r["tar_bytes"], progress)
+        native_reader.finish()
     check(
         count == r["member_count"] and done == r["logical_bytes"], "Verified member totals differ"
     )
@@ -1647,6 +1942,13 @@ def verify_package(
         "logical_bytes": done,
         "state": "CONTENTS_VERIFIED",
         "preservation": profile,
+        "native_metadata": {
+            "state": "VERIFIED" if profile in NATIVE_PROFILES else "NOT_REQUESTED",
+            "streams": native_reader.members,
+            "stream_bytes": native_reader.done,
+            "attributes": native_reader.attributes,
+            "excluded_other_attributes": native_reader.excluded,
+        },
         "user_xattrs": {
             "state": "DISCARDED"
             if output and discard_xattrs and profile == XATTR_PROFILE
