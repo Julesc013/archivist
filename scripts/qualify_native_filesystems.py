@@ -47,7 +47,7 @@ APPLE_CELLS = {
     "hfsplus": ("HFS+", False, False),
     "hfsplus-journaled": ("JHFS+", False, False),
     "hfsx": ("HFSX", True, False),
-    "hfsx-journaled": ("JHFSX", True, False),
+    "hfsx-journaled": ("JHFS+X", True, False),
 }
 WINDOWS_CELLS = ("ntfs", "exfat", "fat32")
 # Public fixture credential protects no private data; never a user password.
@@ -125,8 +125,6 @@ class AppleImage:
                 "create",
                 "-size",
                 "512m",
-                "-format",
-                "UDRW",
                 "-fs",
                 self.format,
                 "-volname",
