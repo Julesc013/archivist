@@ -146,6 +146,27 @@ not proof that it cannot subsequently commit; clients retain that uncertainty.
 
 ## Shared operations and CLI
 
+**JOB-13.** Coordinator ownership/generation capture uses a short lock; SQLite
+reads, enqueue and reconciliation do not hold it while waiting. Mutating client
+requests separately pin the workspace until their captured operation returns,
+so workspace switching cannot redirect a pending submission. Status uses a short
+database wait and falls back to a bounded cached durable row plus live worker
+progress, explicitly marked `durable_status_stale`. An uncached unavailable row
+returns `JOB_STATUS_BUSY`, not a fabricated absence or completed result. Detail
+fallback is labeled `details_incomplete`.
+
+Task lists include active jobs independently of the newest-100 history page and
+omit historical event rings (`events_omitted=true`); details and cursor events
+remain explicit reads. Cached completion is recorded only after durable outcome
+journaling succeeds. Failed terminal journaling retains a running/interrupted
+uncertainty with `terminal_outcome_recorded=false`, never a success claim.
+
+`coordinator_responded_at` records a status-loop response. Progress liveness
+separately reports age of the last cooperative worker checkpoint and actual
+counter change. A responsive coordinator does not establish advancing device I/O.
+Pause/cancel uses the independent durable inbox even when status, submissions or
+SQLite are waiting; accepted controls remain requests until the worker stops.
+
 | Operation | Arguments | Result |
 |---|---|---|
 | `jobs` | `limit`, `offset` | Bounded durable history |

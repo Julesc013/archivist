@@ -23,6 +23,7 @@ class Progress:
         self.finished = None
         self.phase_started = self.started
         self.changed = self.started
+        self.checked = None
         self.name, self.unit, self.done, self.total, self.path = "Ready", "items", 0, None, ""
         self.samples = deque(maxlen=100)
         self.events = deque(maxlen=200)
@@ -31,6 +32,8 @@ class Progress:
         self.package = None
 
     def check(self):
+        with self.lock:
+            self.checked = time.monotonic()
         if self.control_poll is not None:
             request = self.control_poll()
             if request == "CANCEL":
@@ -148,7 +151,7 @@ class Progress:
         with self.lock:
             self.events.append({"time": now(), "level": level, "code": code, **fields})
 
-    def state(self):
+    def state(self, include_events=True):
         with self.lock:
             t = self.finished if self.finished is not None else time.monotonic()
             rate = None
@@ -163,7 +166,7 @@ class Progress:
                 if self.finished is None and self.total is not None and rate and stale < 10
                 else None
             )
-            return {
+            state = {
                 "phase": self.name,
                 "unit": self.unit,
                 "done": self.done,
@@ -179,8 +182,18 @@ class Progress:
                 "finished": self.finished is not None,
                 "overall": dict(self.overall) if self.overall is not None else None,
                 "package": dict(self.package) if self.package is not None else None,
-                "events": list(self.events),
+                "events": list(self.events) if include_events else [],
+                "liveness": {
+                    "worker_checkpoint_age_seconds": (
+                        round(max(0, t - self.checked), 2) if self.checked is not None else None
+                    ),
+                    "counter_age_seconds": round(max(0, stale), 2),
+                    "worker_finished": self.finished is not None,
+                },
             }
+            if not include_events:
+                state["events_omitted"] = True
+            return state
 
     def emit(self, force=False):
         t = time.monotonic()

@@ -407,8 +407,19 @@ class Journal:
                 row.pop(key, None)
         return row
 
-    def show(self, ident):
-        with self.connection() as store:
+    @staticmethod
+    def compact(row):
+        value = dict(row)
+        for key in ("arguments", "settings_origins", "result", "attempts", "steps"):
+            value.pop(key, None)
+        progress = dict(value.get("progress") or {})
+        progress["events"] = []
+        progress["events_omitted"] = True
+        value["progress"] = progress
+        return value
+
+    def show(self, ident, impatient=False):
+        with self.connection(impatient=impatient) as store:
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             require(row is not None, "JOB", "Unknown job", job_id=ident)
             row = self.decode(row)
@@ -442,19 +453,32 @@ class Journal:
         # timed-out submission cannot still commit. This does not authorize replay.
         return {"job": self.show(row["id"]) if row else None}
 
-    def list(self, limit=100, offset=0):
+    def list(self, limit=100, offset=0, compact=False, include_active=False, impatient=False):
         _page(limit, offset)
-        with self.connection() as store:
-            rows = [
-                self.decode(row, detail=False)
-                for row in store.rows(
-                    "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
+        require(
+            type(compact) is bool and type(include_active) is bool,
+            "ARGUMENTS",
+            "Job list flags must be booleans",
+        )
+        with self.connection(impatient=impatient) as store:
+            rows = store.rows(
+                "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            )
+            if include_active:
+                present = {row["id"] for row in rows}
+                rows.extend(
+                    row
+                    for row in store.rows(
+                        "SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING') "
+                        "ORDER BY created DESC,id DESC LIMIT 16"
+                    )
+                    if row["id"] not in present
                 )
-            ]
+            rows = [self.decode(row, detail=False) for row in rows]
             for row in rows:
                 self.overlay_control(row)
-            return rows
+            return [self.compact(row) for row in rows] if compact else rows
 
     def overlay_control(self, row):
         if row["state"] in ACTIVE:
@@ -929,6 +953,9 @@ class Coordinator:
             max_workers=1, thread_name_prefix="archivist-worker"
         )
         self.items = {}
+        self._rows = {}
+        self._bound_requests = 0
+        self._shutdown_lock = threading.Lock()
         self.closed = False
         self._released = False
         self.workspace_generation = secrets.token_urlsafe(24)
@@ -948,22 +975,48 @@ class Coordinator:
             self.require_workspace(generation)
             return self.app
 
-    def submit(self, action, args, workspace_generation=None, idempotency_key=None):
+    @contextlib.contextmanager
+    def _binding(self, generation=None, mutation=False):
+        """Pin the workspace without holding the coordinator lock over I/O."""
         with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            require(not self.closed, "CLOSED", "The local service is stopping")
-            row = self.journal.enqueue(self.app, action, args, idempotency_key)
-            if row["state"] == "QUEUED":
-                self._schedule(row)
+            if generation is not None:
+                self.require_workspace(generation)
+            if mutation:
+                require(not self.closed, "CLOSED", "The local service is stopping")
+                self._bound_requests += 1
+            app, journal = self.app, self.journal
+        try:
+            yield app, journal
+        finally:
+            if mutation:
+                with self.lock:
+                    self._bound_requests -= 1
+
+    def _remember(self, row):
+        self._rows[row["id"]] = self.journal.compact(row)
+        if len(self._rows) > 116:
+            for ident in sorted(self._rows, key=lambda key: self._rows[key]["created"]):
+                if len(self._rows) <= 116:
+                    break
+                if self._rows[ident]["state"] not in ACTIVE:
+                    del self._rows[ident]
+
+    def submit(self, action, args, workspace_generation=None, idempotency_key=None):
+        with self._binding(workspace_generation, mutation=True) as (app, journal):
+            row = journal.enqueue(app, action, args, idempotency_key)
+            with self.lock:
+                self._remember(row)
+                if row["state"] == "QUEUED" and not self.closed:
+                    self._schedule(row)
             return row["id"]
 
     def _schedule(self, row):
         old = self.items.get(row["id"])
         if old and not old["future"].done():
             return
-        record = {"id": row["id"], "progress": Progress(), "app": self.app}
+        record = {"id": row["id"], "progress": Progress(), "app": self.app, "row": row}
         self.items[row["id"]] = record
+        self._remember(row)
         try:
             record["future"] = self.executor.submit(self.run, record, row["arguments"])
         except BaseException:
@@ -980,32 +1033,40 @@ class Coordinator:
             with self.lock:
                 if self.closed:
                     return
-                try:
-                    with self.journal.connection(impatient=True) as store:
-                        rows = store.rows(
-                            "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
-                        )
+                journal = self.journal
+                records = list(self.items.values())
+            try:
+                with journal.connection(impatient=True) as store:
+                    rows = store.rows(
+                        "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
+                    )
+                with self.lock:
+                    if self.closed:
+                        return
+                    if journal is not self.journal:
+                        continue
                     for row in rows:
-                        self._schedule(self.journal.decode(row))
-                    for ident, record in list(self.items.items()):
-                        if record["future"].done():
-                            continue
-                        control_row = record.get("control_row")
-                        request = (
-                            self.journal.inbox_request(self.journal.inbox(control_row))
-                            if control_row
-                            else None
-                        )
-                        if request:
-                            if request == "CANCEL":
-                                record["progress"].cancelled.set()
-                            else:
-                                record["progress"].paused.set()
-                            if record["future"].cancel():
-                                record["progress"].finish()
+                        self._schedule(journal.decode(row))
+            except Exception as exc:
+                # SQL may be busy while an owned payload runs. This does not
+                # suppress its independent stop inbox or live status response.
+                self.monitor_error = _error(exc)
+            for record in records:
+                if record["future"].done():
+                    continue
+                try:
+                    control_row = record.get("control_row")
+                    request = (
+                        journal.inbox_request(journal.inbox(control_row)) if control_row else None
+                    )
+                    if request:
+                        if request == "CANCEL":
+                            record["progress"].cancelled.set()
+                        else:
+                            record["progress"].paused.set()
+                        if record["future"].cancel():
+                            record["progress"].finish()
                 except Exception as exc:
-                    # No claims or replay after journal failure. Existing workers
-                    # keep their payload protocol and durable terminal journaling.
                     self.monitor_error = _error(exc)
             self._wake.wait(0.25)
             self._wake.clear()
@@ -1025,6 +1086,9 @@ class Coordinator:
         result, error, terminal = None, None, "COMPLETE"
         try:
             row = journal.show(record["id"])
+            with self.lock:
+                record["row"] = row
+                self._remember(row)
             p.control_poll = journal.poller(row, row["control_generation"])
             record["control_row"] = row
             p.check()
@@ -1040,36 +1104,97 @@ class Coordinator:
             p.finish()
         # If terminal journaling fails, leave the durable RUNNING attempt for
         # startup reconciliation, never manufacture a successful task response.
-        journal.finish(record["id"], attempt, terminal, p.state(), result, error)
+        try:
+            journal.finish(record["id"], attempt, terminal, p.state(), result, error)
+        except BaseException as exc:
+            record["terminal_journal_error"] = _error(exc)
+            raise
+        with self.lock:
+            # This cache changes to a stopped state only after durable finish.
+            record["row"].update(state=terminal, progress=p.state(), result=result, error=error)
+            self._remember(record["row"])
 
     def list(self, details=None, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            if details:
-                rows = [self.journal.show(details)]
-            else:
-                rows = self.journal.list()
-            for row in rows:
-                active = self.items.get(row["id"])
-                if active and row["state"] == "RUNNING":
-                    row["progress"] = active["progress"].state()
+        with self._binding(workspace_generation) as (_, journal):
+            stale = False
+            try:
+                rows = (
+                    [journal.show(details, impatient=True)]
+                    if details
+                    else journal.list(compact=True, include_active=True, impatient=True)
+                )
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+                stale = True
+                with self.lock:
+                    rows = (
+                        [dict(self._rows[details])]
+                        if details in self._rows
+                        else ([dict(row) for row in self._rows.values()] if not details else [])
+                    )
+                require(
+                    rows,
+                    "JOB_STATUS_BUSY",
+                    "The durable journal is busy and no cached status is available",
+                )
+            with self.lock:
+                require(
+                    journal is self.journal,
+                    "WORKSPACE_CHANGED",
+                    "Workspace changed during status read",
+                )
+                if workspace_generation is not None:
+                    self.require_workspace(workspace_generation)
+                for row in rows:
+                    self._remember(row)
+                active = dict(self.items)
+                present = {row["id"] for row in rows}
+                if not details:
+                    rows.extend(
+                        dict(record["row"])
+                        for ident, record in active.items()
+                        if ident not in present and record["row"]["state"] in ACTIVE
+                    )
+            for index, row in enumerate(rows):
+                record = active.get(row["id"])
+                if stale and record:
+                    row.update(journal.compact(record["row"]))
+                if record and row["state"] == "RUNNING":
+                    row["progress"] = record["progress"].state(include_events=bool(details))
+                    row["progress_source"] = "WORKER_MEMORY"
+                    if record.get("terminal_journal_error"):
+                        row["terminal_outcome_recorded"] = False
+                        row["status_error"] = record["terminal_journal_error"]
+                else:
+                    row["progress_source"] = "CACHED_DURABLE" if stale else "DURABLE_JOURNAL"
+                row["durable_status_stale"] = stale
+                row["coordinator_responded_at"] = now()
+                if stale and details:
+                    row["details_incomplete"] = True
+                rows[index] = row if details else journal.compact(row)
             return rows
 
     def cancel(self, ident, workspace_generation=None):
         return self.control(ident, "cancel", workspace_generation)
 
     def control(self, ident, action, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
+        with self._binding(workspace_generation, mutation=True) as (app, _):
             require(
                 action in ("cancel", "pause", "resume", "reconcile"),
                 "JOB_CONTROL",
                 "Unknown job control",
             )
-            result = dispatch(self.app, "job_" + action, {"job_id": ident})
-            record = self.items.get(ident)
+            result = dispatch(app, "job_" + action, {"job_id": ident})
+            with self.lock:
+                record = self.items.get(ident)
+                if record and action in ("cancel", "pause"):
+                    record["row"].update(
+                        state=result["state"],
+                        cancel_requested=result.get("cancel_requested", False),
+                        pause_requested=result.get("pause_requested", False),
+                    )
+                    self._remember(record["row"])
             if record and action in ("cancel", "pause"):
                 if result["state"] in ACTIVE or result.get(action + "_requested"):
                     if action == "cancel":
@@ -1082,11 +1207,22 @@ class Coordinator:
             return result
 
     def busy(self):
-        with self.journal.connection() as store:
-            return (
-                store.one("SELECT id FROM jobs WHERE state IN ('QUEUED','RUNNING') LIMIT 1")
-                is not None
-            )
+        with self.lock:
+            if self._bound_requests or any(
+                not record["future"].done() for record in self.items.values()
+            ):
+                return True
+            journal = self.journal
+        try:
+            with journal.connection(impatient=True) as store:
+                return (
+                    store.one("SELECT id FROM jobs WHERE state IN ('QUEUED','RUNNING') LIMIT 1")
+                    is not None
+                )
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                return True
+            raise
 
     def switch_app(self, app, before_publish=None):
         """Caller holds lock and has completed all fallible UI preparation."""
@@ -1109,19 +1245,40 @@ class Coordinator:
         previous = self._ownership
         self.app, self.journal, self._ownership = app, journal, ownership
         self.items.clear()
+        self._rows.clear()
         previous.__exit__(None, None, None)
         self._wake.set()
 
     def close(self):
-        with self.lock:
-            if self._released:
-                return
-            self.closed = True
-            for row in self.journal.list():
-                if row["state"] in ACTIVE:
-                    self.cancel(row["id"])
+        with self._shutdown_lock:
+            with self.lock:
+                if self._released:
+                    return
+                self.closed = True
+                journal = self.journal
+                records = list(self.items.values())
+                known = {row["id"] for row in self._rows.values() if row["state"] in ACTIVE}
+            try:
+                known.update(
+                    row["id"]
+                    for row in journal.list(include_active=True, impatient=True)
+                    if row["state"] in ACTIVE
+                )
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+            for ident in known:
+                try:
+                    journal.control(ident, "CANCEL")
+                except Exception as exc:
+                    self.monitor_error = _error(exc)
+            for record in records:
+                if not record["future"].done():
+                    record["progress"].cancelled.set()
+                    if record["future"].cancel():
+                        record["progress"].finish()
             self._wake.set()
-        self._monitor.join()
-        self.executor.shutdown(wait=True)
-        self._ownership.__exit__(None, None, None)
-        self._released = True
+            self._monitor.join()
+            self.executor.shutdown(wait=True)
+            self._ownership.__exit__(None, None, None)
+            self._released = True
