@@ -1827,7 +1827,87 @@ def sync_directory(path):
             os.close(descriptor)
 
 
-def probe_storage(path, role="restore", progress=None):
+def _probe_native_storage(root, profiles, progress, remember, guard):
+    """Exercise native files/directories only inside the generic owned probe."""
+    completed = []
+    for position, profile in enumerate(sorted(set(profiles))):
+        if profile not in NATIVE_PROFILES:
+            continue
+        require_native_host(profile, writing=True)
+        data = b"Archivist native capability sample\0"
+        blob = remember(root / ("native-sample-%d" % position))
+        targets = []
+        offset = 0
+        for kind in ("file", "directory"):
+            target = remember(root / ("native-%d-%s" % (position, kind)))
+            if kind == "file":
+                with target.open("xb") as sink:
+                    sink.flush()
+                    os.fsync(sink.fileno())
+            else:
+                target.mkdir(mode=0o700)
+            streams = []
+            if profile == WINDOWS_PROFILE or kind == "file":
+                streams = [
+                    {
+                        "kind": "resource-fork" if profile == APPLE_PROFILE else "alternate-data",
+                        "name": "com.apple.ResourceFork"
+                        if profile == APPLE_PROFILE
+                        else "archivist-probe",
+                        "offset": offset,
+                        "size": len(data),
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                    }
+                ]
+                offset += len(data)
+            row = {
+                "name": target.name,
+                "kind": kind,
+                "size": 0,
+                "native_metadata": {
+                    "profile": profile,
+                    "basis": "build-observed",
+                    "attributes": {
+                        "user.archivist-capability": base64.b64encode(data).decode("ascii")
+                    }
+                    if profile == APPLE_PROFILE
+                    else {},
+                    "excluded": [],
+                    "streams": streams,
+                },
+            }
+            targets.append((target, row))
+        payload = data * (offset // len(data))
+        with blob.open("xb") as sink:
+            check(sink.write(payload) == len(payload), "Short native capability fixture write")
+            sink.flush()
+            os.fsync(sink.fileno())
+        receipt = {
+            "native_streams": {
+                "path": blob.name,
+                "bytes": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+        }
+        reader = NativeStreamReader(root, receipt, progress)
+        try:
+            for target, row in targets:
+                guard()
+                _native_member(target, row, root, reader, progress, None)
+                renamed = remember(target.with_name(target.name + "-published"))
+                publish_new(target, renamed)
+                sync_directory(root)
+                verify_native_output(renamed, row, "native", root, progress)
+            reader.finish()
+        finally:
+            reader.close()
+        completed.append(profile + ":file-directory-native-create-flush-readback-publication")
+    return completed
+
+
+def probe_storage(
+    path, role="restore", progress=None, *, native_profiles=(), native_policy="native"
+):
     """Exercise only a new owned directory before expensive output writes.
 
     Shared by the application and this standalone reader. This checks current
@@ -1842,6 +1922,8 @@ def probe_storage(path, role="restore", progress=None):
         "ltfs" not in str(facts["driver"]).lower(),
         "Mounted LTFS needs its exclusive-copy protocol, not a disk storage check",
     )
+    native_profiles = tuple(sorted(set(native_profiles)))
+    native_policy_check(native_policy, native_profiles, output=True, filesystem=facts)
     identity = directory_identity(root)
     owned = None
     owned_identity = None
@@ -1938,6 +2020,10 @@ def probe_storage(path, role="restore", progress=None):
             guard()
             sync_directory(directory)
         completed.append("directory-flush" if os.name != "nt" else "windows-publication-api")
+        if native_policy == "native":
+            completed.extend(
+                _probe_native_storage(owned, native_profiles, progress, remember, guard)
+            )
         guard()
         cleanup()
         return {
@@ -3085,7 +3171,13 @@ def run(
                     >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
                     "Insufficient restore space for expanded logical and native metadata bytes",
                 )
-                storage_check = probe_storage(output.parent, "restore", progress)
+                storage_check = probe_storage(
+                    output.parent,
+                    "restore",
+                    progress,
+                    native_profiles=(index.get("preservation", BASE_PROFILE),),
+                    native_policy=native_metadata,
+                )
                 check_parent()
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)

@@ -71,7 +71,10 @@ Native Apple application requires APFS or an HFS-family mounted driver. Use port
 export on other mounts so automatic AppleDouble emulation does not introduce
 untracked files. Windows FAT/exFAT targets are refused for native ADS application.
 Unknown or unavailable native behavior fails explicitly; there is no silent
-change to portable or discard. Selecting discard still verifies the archive's
+change to portable or discard. After approval and before expensive payload
+copying, a small owned capability check exercises native file/directory values,
+flush, independent readback and publication. Read-only reviews do not write this
+probe. Selecting discard still verifies the archive's
 native objects and refuses corruption.
 
 ## Understand a portable export

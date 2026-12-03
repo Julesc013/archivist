@@ -1093,7 +1093,14 @@ def restore(
         "metadata_loss": has_native and state["native_metadata"] == "discard",
     }
     storage_check = recovery.probe_storage(
-        state["output"].parent, "restore", progress.recovery_callback()
+        state["output"].parent,
+        "restore",
+        progress.recovery_callback(),
+        native_profiles={
+            row["receipt"].get("preservation", recovery.BASE_PROFILE)
+            for row in state["rows"].values()
+        },
+        native_policy=state["native_metadata"],
     )
     with _paths(state, progress) as paths:
         _require_capacity(_capacity_review(state, paths, progress), state["missing_count"] == 0)

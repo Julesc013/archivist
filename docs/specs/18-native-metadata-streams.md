@@ -137,8 +137,13 @@ must retain enough sealed manifest evidence to verify native or portable output
 when the source archive is offline.
 
 Read-only preflight distinguishes a compatible policy from actual destination
-write/readback capability. Capacity accounts for expanded stream bytes, the
-selected representation, and state/metadata allowance. Execution rechecks space
+write/readback capability. Approved native output first exercises file streams,
+directory streams/selected attributes, flush, fresh-handle readback and no-replace
+publication in the generic owned storage-probe directory. Failure precedes
+archive payload copying and restore-session creation. The probe uses small
+representative values, not every possible native name or a durability test.
+Portable/discard output does not require the native write APIs. Capacity accounts
+for expanded stream bytes, the selected representation, and state/metadata allowance. Execution rechecks space
 and applies target per-file limits before writing; an unsupported target requires
 a new explicit policy, never an automatic downgrade. Standalone helper recovery
 must succeed with sources, workspace, and installed application unavailable.
