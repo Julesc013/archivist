@@ -101,8 +101,17 @@ def main():
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
     try:
-        source_commit = source_commit or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(ROOT), text=True).strip()
-        source_dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=str(ROOT), text=True).strip())
+        source_commit = (
+            source_commit
+            or subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=str(ROOT), text=True
+            ).strip()
+        )
+        source_dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=no"], cwd=str(ROOT), text=True
+            ).strip()
+        )
     except (OSError, subprocess.CalledProcessError):
         pass
     with tempfile.TemporaryDirectory(prefix="archivist-browser-") as t:
@@ -160,7 +169,15 @@ def main():
                     def screenshot(filename, title, explanation):
                         path = out / filename
                         page.screenshot(path=str(path), full_page=True)
-                        screenshots.append({"file": filename, "title": title, "explanation": explanation, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+                        screenshots.append(
+                            {
+                                "file": filename,
+                                "title": title,
+                                "explanation": explanation,
+                                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                            }
+                        )
+
                     errors = []
                     submitted_actions = []
                     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -225,7 +242,11 @@ def main():
                     timeout_setting.fill("1800")
                     page.locator("#settings-save").click()
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
-                    screenshot("tutorial-01-settings.png", "Review saved settings", "Filesystem scanning is the default. Save validates the complete settings update; Cancel retains the current revision.")
+                    screenshot(
+                        "tutorial-01-settings.png",
+                        "Review saved settings",
+                        "Filesystem scanning is the default. Save validates the complete settings update; Cancel retains the current revision.",
+                    )
                     settings_workflow = {
                         "status": "PASS",
                         "save_cancel": True,
@@ -303,7 +324,11 @@ def main():
                     finished = app.call("job", {"job_id": paused["id"]})
                     assert finished["attempt_count"] == 2
                     assert finished["arguments"]["hash_files"] is True
-                    screenshot("tutorial-02-jobs.png", "Pause and review a durable job", "The actual worker is paused, reviewed and retried. Attempts and events remain attached to the same job.")
+                    screenshot(
+                        "tutorial-02-jobs.png",
+                        "Pause and review a durable job",
+                        "The actual worker is paused, reviewed and retried. Attempts and events remain attached to the same job.",
+                    )
                     durable_jobs_workflow = {
                         "status": "PASS",
                         "job_id": paused["id"],
@@ -370,7 +395,11 @@ def main():
                         for scan in app.call("scans")
                         if Path(scan["root"]) == second_source
                     )
-                    screenshot("tutorial-03-sources.png", "Scan and review each source", "Each source has its own stable registration and immutable observation. Review scan issues and use Rescan for a later observation.")
+                    screenshot(
+                        "tutorial-03-sources.png",
+                        "Scan and review each source",
+                        "Each source has its own stable registration and immutable observation. Review scan issues and use Rescan for a later observation.",
+                    )
                     # Reproduce the observed preference/task lock overlap without
                     # mocking either API response or weakening the backend lock.
                     app.hold_preferences.set()
@@ -448,7 +477,11 @@ def main():
                     page.wait_for_selector("#member-rows tr")
                     passed("Package inspector retrieves actual recorded file members")
                     page.screenshot(path=str(out / "plan-light.png"), full_page=True)
-                    screenshot("tutorial-04-plan.png", "Review the combined plan", "Inspect package membership, grouping, codec and conservative capacity. Revisions preserve earlier decisions.")
+                    screenshot(
+                        "tutorial-04-plan.png",
+                        "Review the combined plan",
+                        "Inspect package membership, grouping, codec and conservative capacity. Revisions preserve earlier decisions.",
+                    )
                     page.get_by_label("Appearance", exact=True).select_option("dark")
                     page.wait_for_timeout(500)
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
@@ -481,17 +514,36 @@ def main():
                     )
                     page.locator("#media-entry").select_option("mixed")
                     medium_rows = page.locator(".mixed-medium")
-                    medium_rows.first.get_by_label("Medium label", exact=True).fill("Disk allocation")
+                    medium_rows.first.get_by_label("Medium label", exact=True).fill(
+                        "Disk allocation"
+                    )
                     medium_rows.first.get_by_label("Medium capacity · GB", exact=True).fill("1")
                     page.locator("#add-mixed-medium").click()
-                    medium_rows.last.get_by_label("Medium label", exact=True).fill("LTFS allocation")
-                    medium_rows.last.get_by_label("Medium adapter", exact=True).select_option("ltfs")
+                    medium_rows.last.get_by_label("Medium label", exact=True).fill(
+                        "LTFS allocation"
+                    )
+                    medium_rows.last.get_by_label("Medium adapter", exact=True).select_option(
+                        "ltfs"
+                    )
                     medium_rows.last.get_by_label("Medium capacity · GB", exact=True).fill("2")
                     page.get_by_role("button", name="Calculate fit", exact=True).click()
-                    expect(page.locator("#allocation-results")).to_contain_text("LTFS allocation", timeout=15000)
-                    mixed_media_workflow = {"status": "PASS", "capacities": [1000000000, 2000000000], "adapters": ["disk", "ltfs"], "physical_media_qualified": False}
-                    screenshot("tutorial-07-mixed-media.png", "Plan different media", "Each explicit row records its own adapter, native capacity, occupancy, reserve and file-size limit. Final copy review checks actual mounted identities.")
-                    passed("Mixed-media rows pass distinct adapter and capacity choices to the shared allocator")
+                    expect(page.locator("#allocation-results")).to_contain_text(
+                        "LTFS allocation", timeout=15000
+                    )
+                    mixed_media_workflow = {
+                        "status": "PASS",
+                        "capacities": [1000000000, 2000000000],
+                        "adapters": ["disk", "ltfs"],
+                        "physical_media_qualified": False,
+                    }
+                    screenshot(
+                        "tutorial-07-mixed-media.png",
+                        "Plan different media",
+                        "Each explicit row records its own adapter, native capacity, occupancy, reserve and file-size limit. Final copy review checks actual mounted identities.",
+                    )
+                    passed(
+                        "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator"
+                    )
                     page.locator("#media-entry").select_option("uniform")
                     page.get_by_role("button", name="Build this plan…", exact=True).click()
                     page.get_by_label("Staging output directory", exact=True).fill(str(staging))
@@ -526,7 +578,11 @@ def main():
                             "heading", name="Final destination · separate copy", exact=True
                         )
                     ).to_be_visible()
-                    screenshot("tutorial-08-build-review.png", "Approve a direct build", "Review the source selection, staging path and retained-space budget. This first build deliberately selects one source while the other is offline.")
+                    screenshot(
+                        "tutorial-08-build-review.png",
+                        "Approve a direct build",
+                        "Review the source selection, staging path and retained-space budget. This first build deliberately selects one source while the other is offline.",
+                    )
                     page.get_by_role("button", name="Confirm build", exact=True).click()
                     expect(page.locator("#notice")).to_have_text(
                         re.compile(r"^build: PARTIAL_PLAN"), timeout=30000
@@ -584,7 +640,11 @@ def main():
                     assert next(
                         build for build in app.call("builds") if build["id"] == partial_build["id"]
                     )["path"] == str(original_staging)
-                    screenshot("staging-reconnect-review.png", "Reconnect moved staging", "The review identifies both staging paths. Confirmation fully verifies the retained set before updating its binding.")
+                    screenshot(
+                        "staging-reconnect-review.png",
+                        "Reconnect moved staging",
+                        "The review identifies both staging paths. Confirmation fully verifies the retained set before updating its binding.",
+                    )
                     page.get_by_role(
                         "button", name="Confirm staging reconnection", exact=True
                     ).click()
@@ -654,7 +714,11 @@ def main():
                     expect(page.locator("#notice")).to_have_text(
                         re.compile(r"^build: COMPLETE"), timeout=30000
                     )
-                    screenshot("tutorial-05-archive.png", "Continue one retained staging set", "The second source completes the same archive set while the first source is offline. Previously chosen preservation and parity options remain explicit.")
+                    screenshot(
+                        "tutorial-05-archive.png",
+                        "Continue one retained staging set",
+                        "The second source completes the same archive set while the first source is offline. Previously chosen preservation and parity options remain explicit.",
+                    )
                     first_offline.rename(source)
                     complete_index = json.loads((staging / "ARCHIVE.json").read_text())
                     complete_packages = {ref["package_id"] for ref in complete_index["packages"]}
@@ -750,7 +814,11 @@ def main():
                             "heading", name="Final destination · this replica", exact=True
                         )
                     ).to_be_visible(timeout=15000)
-                    screenshot("tutorial-09-copy-review.png", "Approve the measured copy selection", "The copy review retains every selected package from allocation and binds the current destination identity and capacity.")
+                    screenshot(
+                        "tutorial-09-copy-review.png",
+                        "Approve the measured copy selection",
+                        "The copy review retains every selected package from allocation and binds the current destination identity and capacity.",
+                    )
                     page.get_by_role("button", name="Confirm copy", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "copy: COPY_READBACK", timeout=30000
@@ -798,7 +866,11 @@ def main():
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "Synthetic GUI context declaration", timeout=15000
                     )
-                    screenshot("tutorial-10-copy-readback.png", "Inspect a separate readback event", "Verification history records the original copy and a separate decoded readback. Remount notes remain operator declarations in this software fixture.")
+                    screenshot(
+                        "tutorial-10-copy-readback.png",
+                        "Inspect a separate readback event",
+                        "Verification history records the original copy and a separate decoded readback. Remount notes remain operator declarations in this software fixture.",
+                    )
                     page.keyboard.press("Escape")
                     passed(
                         "Reviewed replica readback records declared context and a separate paginated history event"
@@ -858,7 +930,11 @@ def main():
                     expect(page.locator("#notice")).to_contain_text(
                         "RESTORED_VERIFIED", timeout=30000
                     )
-                    screenshot("tutorial-06-recover.png", "Restore from a verified copy", "Restore to a new directory. Review content coverage and any reported metadata differences separately.")
+                    screenshot(
+                        "tutorial-06-recover.png",
+                        "Restore from a verified copy",
+                        "Restore to a new directory. Review content coverage and any reported metadata differences separately.",
+                    )
                     passed(
                         "Recovery from copied artifacts through GUI; no original DB required by reader"
                     )
@@ -907,50 +983,106 @@ def main():
                     page.get_by_role("button", name="3 Archive", exact=True).click()
                     for number in (1, 2):
                         page.locator("#new-destination").click()
-                        page.get_by_label("Destination directory", exact=True).fill(str(base / ("stage-disk-" + str(number))))
+                        page.get_by_label("Destination directory", exact=True).fill(
+                            str(base / ("stage-disk-" + str(number)))
+                        )
                         page.get_by_label("Label", exact=True).fill("Staging disk " + str(number))
                         page.get_by_role("button", name="Register", exact=True).click()
-                        expect(page.locator("#destination-list")).to_contain_text("Staging disk " + str(number), timeout=15000)
+                        expect(page.locator("#destination-list")).to_contain_text(
+                            "Staging disk " + str(number), timeout=15000
+                        )
                     page.locator("#new-staging-pool").click()
-                    page.get_by_label("Staging pool label", exact=True).fill("Workshop staging pool")
+                    page.get_by_label("Staging pool label", exact=True).fill(
+                        "Workshop staging pool"
+                    )
                     page.get_by_label("Use Staging disk 1", exact=True).check()
                     page.get_by_label("Use Staging disk 2", exact=True).check()
-                    screenshot("tutorial-11-pool-members.png", "Choose staging disks", "Register disk identities, then select explicit members and relative staging subdirectories. Shared filesystems keep one capacity budget.")
+                    screenshot(
+                        "tutorial-11-pool-members.png",
+                        "Choose staging disks",
+                        "Register disk identities, then select explicit members and relative staging subdirectories. Shared filesystems keep one capacity budget.",
+                    )
                     page.get_by_role("button", name="Save pool", exact=True).click()
-                    expect(page.locator("#staging-pool-list")).to_contain_text("Workshop staging pool", timeout=15000)
+                    expect(page.locator("#staging-pool-list")).to_contain_text(
+                        "Workshop staging pool", timeout=15000
+                    )
                     pool_card = page.locator(".pool-card").filter(has_text="Workshop staging pool")
                     pool_card.get_by_role("button", name="Edit pool…", exact=True).click()
-                    page.get_by_label("Staging pool label", exact=True).fill("Workshop retained staging")
+                    page.get_by_label("Staging pool label", exact=True).fill(
+                        "Workshop retained staging"
+                    )
                     page.get_by_role("button", name="Save pool", exact=True).click()
-                    expect(page.locator("#staging-pool-list")).to_contain_text("Workshop retained staging", timeout=15000)
-                    pool_card = page.locator(".pool-card").filter(has_text="Workshop retained staging")
-                    pool = next(item for item in app.call("staging_pools") if item["label"] == "Workshop retained staging")
+                    expect(page.locator("#staging-pool-list")).to_contain_text(
+                        "Workshop retained staging", timeout=15000
+                    )
+                    pool_card = page.locator(".pool-card").filter(
+                        has_text="Workshop retained staging"
+                    )
+                    pool = next(
+                        item
+                        for item in app.call("staging_pools")
+                        if item["label"] == "Workshop retained staging"
+                    )
                     assert pool["revision"] == 2 and len(pool["members"]) == 2
                     pool_roots = []
                     detached_pool_disk = None
                     selections = [first_packages, complete_packages - first_packages]
                     for position, selected_ids in enumerate(selections):
-                        pool_card.get_by_role("button", name="Review pool build…", exact=True).click()
-                        page.get_by_label("Plan for staging pool", exact=True).select_option(complete_index["plan_id"])
-                        page.get_by_label("Staging package IDs (optional)", exact=True).fill(", ".join(sorted(selected_ids)))
-                        page.get_by_label("Staging preservation profile", exact=True).select_option("posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1")
-                        page.get_by_label("Staging PAR2 redundancy · percent", exact=True).fill(str(a.parity_percent))
+                        pool_card.get_by_role(
+                            "button", name="Review pool build…", exact=True
+                        ).click()
+                        page.get_by_label("Plan for staging pool", exact=True).select_option(
+                            complete_index["plan_id"]
+                        )
+                        page.get_by_label("Staging package IDs (optional)", exact=True).fill(
+                            ", ".join(sorted(selected_ids))
+                        )
+                        page.get_by_label("Staging preservation profile", exact=True).select_option(
+                            "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
+                        )
+                        page.get_by_label("Staging PAR2 redundancy · percent", exact=True).fill(
+                            str(a.parity_percent)
+                        )
                         page.get_by_role("button", name="Preview placement", exact=True).click()
-                        expect(page.locator("#dialog-body")).to_contain_text("Staging placement", timeout=15000)
+                        expect(page.locator("#dialog-body")).to_contain_text(
+                            "Staging placement", timeout=15000
+                        )
                         if position == 1:
-                            expect(page.locator("#dialog-body")).to_contain_text("offline or changed")
+                            expect(page.locator("#dialog-body")).to_contain_text(
+                                "offline or changed"
+                            )
                         page.get_by_role("button", name="Review pool build", exact=True).click()
-                        expect(page.locator("#dialog-title")).to_have_text("Review staging pool build", timeout=15000)
+                        expect(page.locator("#dialog-title")).to_have_text(
+                            "Review staging pool build", timeout=15000
+                        )
                         if position == 0:
-                            screenshot("tutorial-12-pool-review.png", "Review package placement", "Review the exact staging directories, complete package selections, preservation options and conservative capacity before confirmation.")
-                        page.get_by_role("button", name="Confirm staging pool build", exact=True).click()
-                        expect(page.locator("#staging-result")).to_contain_text("Staging build: VERIFIED", timeout=30000)
-                        operation = next(row for row in app.call("history") if row["kind"] == "staging_build" and row["state"] == "COMPLETE")
+                            screenshot(
+                                "tutorial-12-pool-review.png",
+                                "Review package placement",
+                                "Review the exact staging directories, complete package selections, preservation options and conservative capacity before confirmation.",
+                            )
+                        page.get_by_role(
+                            "button", name="Confirm staging pool build", exact=True
+                        ).click()
+                        expect(page.locator("#staging-result")).to_contain_text(
+                            "Staging build: VERIFIED", timeout=30000
+                        )
+                        operation = next(
+                            row
+                            for row in app.call("history")
+                            if row["kind"] == "staging_build" and row["state"] == "COMPLETE"
+                        )
                         assert operation["arguments"]["packages"] == sorted(selected_ids)
                         assert len(operation["result"]["sets"]) == 1
                         pool_roots.append(Path(operation["result"]["sets"][0]["path"]))
                         if position == 0:
-                            used_disk = next(Path(member["destination_path"]) for member in pool["members"] if str(pool_roots[0]).startswith(member["destination_path"] + os.sep))
+                            used_disk = next(
+                                Path(member["destination_path"])
+                                for member in pool["members"]
+                                if str(pool_roots[0]).startswith(
+                                    member["destination_path"] + os.sep
+                                )
+                            )
                             detached_pool_disk = (used_disk, base / "pool-disk-offline")
                             used_disk.rename(detached_pool_disk[1])
                     detached_pool_disk[1].rename(detached_pool_disk[0])
@@ -959,30 +1091,77 @@ def main():
                     assert {row["state"] for row in reservations} == {"VERIFIED"}
                     pool_card.get_by_role("button", name="Reservations", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("VERIFIED")
-                    screenshot("tutorial-13-reservations.png", "Inspect retained staging", "Reservations record completed work and placement. Releasing a claim does not delete the retained archive files.")
+                    screenshot(
+                        "tutorial-13-reservations.png",
+                        "Inspect retained staging",
+                        "Reservations record completed work and placement. Releasing a claim does not delete the retained archive files.",
+                    )
                     page.get_by_role("button", name="Release claim…", exact=True).first.click()
                     expect(page.locator("#dialog-body")).to_contain_text("not deleted")
                     page.get_by_role("button", name="Release claim", exact=True).click()
-                    expect(page.locator("#dialog-title")).to_have_text("Staging reservations", timeout=15000)
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Staging reservations", timeout=15000
+                    )
                     expect(page.locator("#dialog-body")).to_contain_text("RELEASED")
                     page.keyboard.press("Escape")
                     assert all((root / "ARCHIVE.json").is_file() for root in pool_roots)
-                    staging_pool_workflow = {"status": "PASS", "members": 2, "actual_capacity_domains": 1, "physical_disks_qualified": False, "revision_checked": True, "offline_member_reported": True, "separate_sets_built": 2, "reservations_verified": True, "release_deleted_files": False}
-                    passed("Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release")
+                    staging_pool_workflow = {
+                        "status": "PASS",
+                        "members": 2,
+                        "actual_capacity_domains": 1,
+                        "physical_disks_qualified": False,
+                        "revision_checked": True,
+                        "offline_member_reported": True,
+                        "separate_sets_built": 2,
+                        "reservations_verified": True,
+                        "release_deleted_files": False,
+                    }
+                    passed(
+                        "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release"
+                    )
                     page.locator("#register-artifacts").click()
-                    page.get_by_label("Existing archive-set directory", exact=True).fill(str(pool_roots[0]))
+                    page.get_by_label("Existing archive-set directory", exact=True).fill(
+                        str(pool_roots[0])
+                    )
                     page.get_by_role("button", name="Verify and register", exact=True).click()
-                    expect(page.locator("#artifact-registration-result")).to_contain_text("after verification", timeout=30000)
-                    external_artifacts_workflow = {"status": "PASS", "full_readback": True, "registered_packages": len(first_packages)}
-                    screenshot("tutorial-14-register-existing.png", "Register checked archive locations", "An existing archive set undergoes full readback before its locations can participate in collection allocation.")
-                    passed("Existing archive registration performs actual readback and records explicit locations")
-                    page.locator("#destination-list").get_by_role("button", name="Attachment history", exact=True).first.click()
-                    expect(page.locator("#dialog-title")).to_have_text("Medium attachment history", timeout=15000)
-                    expect(page.locator("#dialog-body")).to_contain_text("no physical cartridge reload")
-                    screenshot("tutorial-15-attachment-history.png", "Review medium attachment history", "Historical endpoint and identity records support review. They do not establish a physical reload or a new payload verification.")
+                    expect(page.locator("#artifact-registration-result")).to_contain_text(
+                        "after verification", timeout=30000
+                    )
+                    external_artifacts_workflow = {
+                        "status": "PASS",
+                        "full_readback": True,
+                        "registered_packages": len(first_packages),
+                    }
+                    screenshot(
+                        "tutorial-14-register-existing.png",
+                        "Register checked archive locations",
+                        "An existing archive set undergoes full readback before its locations can participate in collection allocation.",
+                    )
+                    passed(
+                        "Existing archive registration performs actual readback and records explicit locations"
+                    )
+                    page.locator("#destination-list").get_by_role(
+                        "button", name="Attachment history", exact=True
+                    ).first.click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Medium attachment history", timeout=15000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "no physical cartridge reload"
+                    )
+                    screenshot(
+                        "tutorial-15-attachment-history.png",
+                        "Review medium attachment history",
+                        "Historical endpoint and identity records support review. They do not establish a physical reload or a new payload verification.",
+                    )
                     page.keyboard.press("Escape")
-                    media_attachment_workflow = {"status": "PASS", "historical_evidence_boundary": True}
-                    passed("Actual medium attachment history exposes its historical and physical-qualification boundary")
+                    media_attachment_workflow = {
+                        "status": "PASS",
+                        "historical_evidence_boundary": True,
+                    }
+                    passed(
+                        "Actual medium attachment history exposes its historical and physical-qualification boundary"
+                    )
                     # Both source roots are now absent while collection recovery runs.
                     source.rename(first_offline)
                     second_source.rename(second_offline)
@@ -992,32 +1171,77 @@ def main():
                     collection_output = base / "collection-restored"
                     page.locator("#collection-output").fill(str(collection_output))
                     page.locator("#collection-review").click()
-                    expect(page.locator("#dialog-title")).to_have_text("Review collection restoration", timeout=15000)
-                    expect(page.locator("#dialog-body")).to_contain_text("packages are still needed")
-                    screenshot("tutorial-16-collection-review.png", "Start multi-medium recovery", "The first available set does not cover the whole collection. Review the missing packages and owned session before restoring available contents.")
-                    page.get_by_role("button", name="Confirm collection restoration", exact=True).click()
-                    expect(page.locator("#collection-result")).to_contain_text("Collection waiting for media", timeout=30000)
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review collection restoration", timeout=15000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "packages are still needed"
+                    )
+                    screenshot(
+                        "tutorial-16-collection-review.png",
+                        "Start multi-medium recovery",
+                        "The first available set does not cover the whole collection. Review the missing packages and owned session before restoring available contents.",
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm collection restoration", exact=True
+                    ).click()
+                    expect(page.locator("#collection-result")).to_contain_text(
+                        "Collection waiting for media", timeout=30000
+                    )
                     assert not collection_output.exists()
                     session_path = page.locator("#collection-session").input_value()
                     assert session_path and Path(session_path).is_dir()
                     expect(page.locator("#collection-mode")).to_have_value("continue")
-                    screenshot("tutorial-17-collection-waiting.png", "Keep the owned recovery session", "Verified contents remain in the private session. The final destination is unpublished until all selected package coverage is present.")
+                    screenshot(
+                        "tutorial-17-collection-waiting.png",
+                        "Keep the owned recovery session",
+                        "Verified contents remain in the private session. The final destination is unpublished until all selected package coverage is present.",
+                    )
                     detached_set = base / "collection-first-set-offline"
                     pool_roots[0].rename(detached_set)
                     page.locator("#collection-roots").fill(str(pool_roots[1]))
                     page.locator("#collection-review").click()
-                    expect(page.locator("#dialog-title")).to_have_text("Review collection restoration", timeout=15000)
-                    page.get_by_role("button", name="Confirm collection restoration", exact=True).click()
-                    expect(page.locator("#collection-result")).to_contain_text("Collection restored and verified", timeout=30000)
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review collection restoration", timeout=15000
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm collection restoration", exact=True
+                    ).click()
+                    expect(page.locator("#collection-result")).to_contain_text(
+                        "Collection restored and verified", timeout=30000
+                    )
                     assert page.locator("#collection-session").input_value() == session_path
-                    assert {x.relative_to(collection_output / ns).as_posix(): x.read_bytes() for x in (collection_output / ns).rglob("*") if x.is_file()} == expected
-                    assert (collection_output / second_ns / "second-source.txt").read_bytes() == (second_offline / "second-source.txt").read_bytes()
+                    assert {
+                        x.relative_to(collection_output / ns).as_posix(): x.read_bytes()
+                        for x in (collection_output / ns).rglob("*")
+                        if x.is_file()
+                    } == expected
+                    assert (collection_output / second_ns / "second-source.txt").read_bytes() == (
+                        second_offline / "second-source.txt"
+                    ).read_bytes()
                     assert (collection_output / ns / "Empty").is_dir()
                     if a.user_xattrs:
-                        assert os.getxattr(collection_output / ns / "loose.txt", "user.archivist-gui") == b"binary\x00\xffmetadata"
-                    screenshot("tutorial-18-collection-complete.png", "Complete and verify collection recovery", "Attach the next archive set and continue the same session. The fixture verifies all file bytes, paths and empty directories before accepting the final result.")
-                    collection_restore_workflow = {"status": "PASS", "source_roots_absent": True, "first_set_absent_on_continue": True, "owned_session_retained": True, "waiting_unpublished": True, "exact_file_comparison": True, "sets": 2}
-                    passed("Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline")
+                        assert (
+                            os.getxattr(collection_output / ns / "loose.txt", "user.archivist-gui")
+                            == b"binary\x00\xffmetadata"
+                        )
+                    screenshot(
+                        "tutorial-18-collection-complete.png",
+                        "Complete and verify collection recovery",
+                        "Attach the next archive set and continue the same session. The fixture verifies all file bytes, paths and empty directories before accepting the final result.",
+                    )
+                    collection_restore_workflow = {
+                        "status": "PASS",
+                        "source_roots_absent": True,
+                        "first_set_absent_on_continue": True,
+                        "owned_session_retained": True,
+                        "waiting_unpublished": True,
+                        "exact_file_comparison": True,
+                        "sets": 2,
+                    }
+                    passed(
+                        "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline"
+                    )
                     detached_set.rename(pool_roots[0])
                     first_offline.rename(source)
                     second_offline.rename(second_source)

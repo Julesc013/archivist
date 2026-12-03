@@ -1,0 +1,134 @@
+"""Tutorial release evidence must bind clean source and original image bytes."""
+
+import hashlib
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+import zipfile
+import zlib
+
+from scripts import build_tutorial
+
+
+class TutorialBuilderTests(unittest.TestCase):
+    def fixture(self, root):
+        # A generated test-only PNG is a parser fixture, never browser evidence.
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data))
+                + kind
+                + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+
+        image = (
+            build_tutorial.PNG
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\xff\xff" * 100) * 100))
+            + chunk(b"IEND", b"")
+        )
+        report = {
+            "status": "PASS",
+            "source_commit": "a" * 40,
+            "source_dirty": False,
+            "javascript_errors": [],
+            "product_version": "synthetic-fixture",
+            "browser": "synthetic",
+            "screenshots": [],
+            **{key: {"status": "PASS"} for key in build_tutorial.WORKFLOWS},
+        }
+        for filename in sorted(build_tutorial.REQUIRED_IMAGES):
+            (root / filename).write_bytes(image)
+            report["screenshots"].append(
+                {
+                    "file": filename,
+                    "sha256": hashlib.sha256(image).hexdigest(),
+                    "title": "<script>Untrusted title</script>",
+                    "explanation": "Synthetic bounded evidence parser fixture.",
+                }
+            )
+        self.save(root, report)
+        return report
+
+    @staticmethod
+    def save(root, report):
+        (root / "gui-validation.json").write_text(json.dumps(report), encoding="utf-8")
+
+    def test_self_contained_html_preserves_hash_bound_images_and_escapes_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            result = build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+            with zipfile.ZipFile(result["path"]) as archive:
+                page = archive.read("archivist-tutorial.html").decode()
+                self.assertNotIn("<script>", page)
+                self.assertIn("&lt;script&gt;Untrusted title", page)
+                self.assertEqual(
+                    page.count("data:image/png;base64,"), len(build_tutorial.REQUIRED_IMAGES)
+                )
+                for line in archive.read("SHA256SUMS").decode().splitlines():
+                    expected, name = line.split("  ", 1)
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), expected)
+                self.assertFalse(
+                    json.loads(archive.read("tutorial-evidence.json"))[
+                        "physical_hardware_qualified"
+                    ]
+                )
+
+    def test_dirty_or_different_source_cannot_become_a_release_tutorial(self):
+        for field, value in (("source_dirty", True), ("source_commit", "b" * 40)):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                report = self.fixture(root)
+                report[field] = value
+                self.save(root, report)
+                with self.assertRaisesRegex(ValueError, "exact clean qualified source"):
+                    build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+                self.assertFalse((root / "tutorial.zip").exists())
+
+    def test_failed_or_incomplete_workflow_does_not_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = self.fixture(root)
+            report["collection_restore_workflow"]["status"] = "NOT_RUN"
+            self.save(root, report)
+            with self.assertRaisesRegex(ValueError, "Missing passing browser workflow"):
+                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+            report["status"] = "FAILED"
+            self.save(root, report)
+            with self.assertRaisesRegex(ValueError, "successful browser"):
+                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+            self.assertFalse((root / "tutorial.zip").exists())
+
+    def test_changed_image_and_unsafe_name_are_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = self.fixture(root)
+            (root / report["screenshots"][0]["file"]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "digest differs"):
+                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+            report["screenshots"][0]["file"] = "../outside.png"
+            self.save(root, report)
+            with self.assertRaisesRegex(ValueError, "Unsafe or duplicate"):
+                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+
+    def test_missing_screenshot_is_refused_and_existing_output_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = self.fixture(root)
+            report["screenshots"].pop()
+            self.save(root, report)
+            with self.assertRaisesRegex(ValueError, "complete screenshot inventory"):
+                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+            self.fixture(root)
+            output = root / "tutorial.zip"
+            output.write_bytes(b"keep existing")
+            with self.assertRaises(FileExistsError):
+                build_tutorial.build(root, output, "a" * 40)
+            self.assertEqual(output.read_bytes(), b"keep existing")
+
+
+if __name__ == "__main__":
+    unittest.main()
