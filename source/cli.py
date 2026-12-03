@@ -140,6 +140,14 @@ def parser():
     s.add_argument("--offset", type=int, default=0)
     s.add_argument("--query")
     s.add_argument("--kind", choices=["data", "directories"])
+    s = sub.add_parser(
+        "package-selection", help="Freeze exact package scope without client page expansion"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--snapshot", dest="snapshot_ids", action="append")
+    s.add_argument("--package", dest="package_ids", action="append")
+    s.add_argument("--query")
+    s.add_argument("--kind", choices=["data", "directories"])
     s = sub.add_parser("members")
     s.add_argument("plan_id")
     s.add_argument("package_id")
@@ -778,6 +786,15 @@ def execute(argv):
         args["policy"] = {
             key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
         }
+    elif command == "package-selection":
+        args["criteria"] = {
+            key: value
+            for key, value in (
+                (name, args.pop(name)) for name in ("snapshot_ids", "package_ids", "query", "kind")
+            )
+            if value is not None
+        }
+        command = "package_selection"
     elif command == "list":
         command = args.pop("kind")
     elif command == "edit":

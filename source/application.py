@@ -40,6 +40,7 @@ from . import (
     retention,
     review as reviews,
     sampling,
+    selections,
     settings as configuration,
     snapshots,
     staging,
@@ -76,6 +77,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "issues",
         "plans",
         "packages",
+        "package_selection",
         "package",
         "plan_diff",
         "members",
@@ -171,6 +173,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "package_selection",
         "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
@@ -462,6 +465,8 @@ class Application:
                 jobs.CONTROL_ACTIONS,
                 name=a.get("name"),
             )
+        if action == "package_selection":
+            return selections.create(s, a["plan_id"], a.get("criteria", {}), p)
         if action == "volumes":
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":
