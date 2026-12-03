@@ -527,6 +527,12 @@ def parser():
     s.add_argument("build_id")
     s.add_argument("--path", required=True)
     s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "build-rebind-recover", help="Review and recover a pending reconnect after another remount"
+    )
+    s.add_argument("build_id")
+    s.add_argument("--path", required=True)
+    s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
     s = sub.add_parser(
         "staging-retire", help="Review retirement, undo, or irreversible owned staging reclamation"
@@ -909,6 +915,7 @@ def execute(argv):
         "register-artifacts": "register_artifacts",
         "allocate-collection": "collection_allocate",
         "build-rebind": "rebind_build",
+        "build-rebind-recover": "rebase_rebind",
         "dest": "destination",
         "dest-repair": "destination_repair",
         "import-efu": "import_efu",

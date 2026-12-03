@@ -47,7 +47,7 @@ exact-source release qualification. Historical 2.3 results do not close new gate
 | N24-018 | P0 | In progress | Failure injection, parser fuzz/property tests, adversarial transitions and cross-interface contracts cover new and repaired paths. |
 | N24-019 | P1 | In progress; required gates expanded | Reproducible release artifacts, clean-room readers, signed provenance decision, complete tutorial and operator acceptance evidence. |
 | N24-020 | P1 gate | Hardware gate; NOT_PERFORMED | Named physical drive/media/controller tests where claimed; simulation and unavailable hardware stay separately labeled. |
-| N24-021 | P1 | Open | Reviewed rollback/rebase protocol for pending staging reconnect after another changed-identity remount; preserve all prior evidence. |
+| N24-021 | P1 | Implemented; GUI/native gate pending | Reviewed rollback/rebase protocol for pending staging reconnect after another changed-identity remount; preserve all prior evidence. |
 | N24-022 | P2 | Offline catalogue implemented; lifecycle extensions open | Offline archive/media catalogue and explicit scrub/reverify/repair-copy workflows with missing-media and stale-evidence reports. |
 | N24-023 | P1 | Open | Bounded event/history/temp growth and recoverable evidence export/compaction; never silently purge authoritative receipts or active state. |
 | N24-024 | P2 | Conditional extension | Qualified APFS/VSS or other snapshot-source adapters with ownership, privilege, nested-volume and application-consistency limits. |

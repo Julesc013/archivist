@@ -105,7 +105,7 @@ def _candidate(root, journal):
     return path
 
 
-def _pending(store, row, root, marker_sha):
+def _pending(store, row, root, marker_sha, *, relocated=False):
     path = journal_path(store, row["id"])
     if not path.exists():
         return None
@@ -137,7 +137,8 @@ def _pending(store, row, root, marker_sha):
         and journal.get("format") == FORMAT
         and journal.get("build_id") == row["id"]
         and journal.get("plan_id") == row["plan_id"]
-        and journal.get("path") == str(root)
+        and isinstance(journal.get("path"), str)
+        and (relocated or journal.get("path") == str(root))
         and isinstance(journal.get("id"), str)
         and re.fullmatch(r"rebind-[0-9a-f]{16}", journal["id"])
         and all(
@@ -175,7 +176,7 @@ def _pending(store, row, root, marker_sha):
         and journal["new_marker"]["id"] == row["id"]
         and journal["new_marker"]["plan_id"] == row["plan_id"]
         and journal["new_marker"]["staging_rebind_id"] == journal["id"]
-        and journal["new_record"]["path"] == str(root),
+        and journal["new_record"]["path"] == journal["path"],
         "BUILD_REBIND_JOURNAL",
         "Reconnect journal has inconsistent candidate identities",
     )
@@ -276,7 +277,7 @@ def _inventory(root, expected, progress):
     )
 
 
-def preflight(store, build_id, path, progress):
+def _preflight(store, build_id, path, progress, *, _rebase=False):
     """Read-only ownership/receipt review. Payload readback happens after approval."""
     from . import retention
 
@@ -356,7 +357,12 @@ def preflight(store, build_id, path, progress):
         "BUILD_REBIND_GENERATION",
         "Available package coverage differs from the recorded build generation",
     )
-    journal = _pending(store, row, root, marker_sha)
+    journal = _pending(store, row, root, marker_sha, relocated=_rebase)
+    require(
+        not _rebase or journal is not None,
+        "BUILD_REBIND_JOURNAL",
+        "Only an existing recorded reconnect transaction can be rebased",
+    )
     expected = set(kit["files"]) | {"SHA256SUMS", "BUILD.json"}
     objects = []
     encoded_bytes = 0
@@ -409,9 +415,12 @@ def preflight(store, build_id, path, progress):
             "Reconnect verification totals differ from the sealed catalogue",
         )
         require(
-            root_identity(root) == journal["root_identity"]
-            and location == journal["staging_location"]
-            and storage["binding"] == journal["storage_binding"],
+            _rebase
+            or (
+                root_identity(root) == journal["root_identity"]
+                and location == journal["staging_location"]
+                and storage["binding"] == journal["storage_binding"]
+            ),
             "BUILD_REBIND_CHANGED",
             "The pending reconnect's reviewed storage identity changed again",
         )
@@ -422,7 +431,7 @@ def preflight(store, build_id, path, progress):
             "The sealed archive changed during a pending reconnect",
         )
     review = {
-        "operation": "rebind_build",
+        "operation": "rebase_rebind" if _rebase else "rebind_build",
         "build_id": build_id,
         "plan_id": row["plan_id"],
         "plan_fingerprint": plan["fingerprint"],
@@ -455,10 +464,30 @@ def preflight(store, build_id, path, progress):
         "payload_verified": False,
         "verification_basis": "Owned marker and sealed catalogue/receipts only. Approval starts full payload, member and parity readback before rebinding.",
     }
+    if _rebase:
+        review["superseded_binding"] = {
+            key: journal[key]
+            for key in ("path", "root_identity", "staging_location", "storage_binding")
+        }
+        candidate = _candidate(root, journal)
+        review["candidate_sha256"] = hash_file(candidate) if candidate.exists() else None
+        review["recovery_effect"] = (
+            "Read back the sealed archive, retain the previous journal and owned candidate "
+            "bytes in the workspace, then complete a new reconnect to this reviewed location."
+        )
     review["approval"] = digest(
         {key: value for key, value in review.items() if key != "storage_inspection"}
     )
     return review
+
+
+def preflight_rebase(store, build_id, path, progress):
+    """Review a changed attachment without granting ordinary reconnect a bypass."""
+    return _preflight(store, build_id, path, progress, _rebase=True)
+
+
+def preflight(store, build_id, path, progress):
+    return _preflight(store, build_id, path, progress)
 
 
 def _check_target(store, review):
@@ -565,8 +594,70 @@ def _update_record(store, journal):
     store.commit()
 
 
-def run(store, build_id, path, progress, approval):
-    review = preflight(store, build_id, path, progress)
+def _retain_previous(store, review, journal):
+    """Durably retain the full superseded intent before removing any owned bytes."""
+    root = _check_target(store, review)
+    candidate = _candidate(root, journal)
+    candidate_bytes = candidate.read_bytes() if candidate.exists() else None
+    require(
+        (hashlib.sha256(candidate_bytes).hexdigest() if candidate_bytes is not None else None)
+        == review["candidate_sha256"],
+        "BUILD_REBIND_CHANGED",
+        "Reconnect candidate changed after its recovery review",
+    )
+    evidence = {
+        "format": "ArchivistRebindHistory/1",
+        "journal": journal,
+        "candidate_hex": candidate_bytes.hex() if candidate_bytes is not None else None,
+    }
+    data = canonical(evidence) + b"\n"
+    path = no_links(
+        store.root / ("rebind-history-" + journal["id"] + "-" + digest(evidence) + ".json"),
+        missing_ok=True,
+    )
+    if path.exists():
+        observed = path.lstat()
+        require(
+            stat.S_ISREG(observed.st_mode)
+            and observed.st_nlink == 1
+            and observed.st_size == len(data)
+            and path.read_bytes() == data,
+            "BUILD_REBIND_HISTORY",
+            "Retained reconnect history differs from the original transaction",
+        )
+    else:
+        temporary = path.with_name(path.name + ".partial-" + uid("history"))
+        with temporary.open("xb") as stream:
+            require(
+                stream.write(data) == len(data),
+                "BUILD_REBIND_WRITE",
+                "Reconnect history write was incomplete",
+            )
+            stream.flush()
+            os.fsync(stream.fileno())
+        require(
+            no_links(temporary).read_bytes() == data,
+            "BUILD_REBIND_HISTORY",
+            "Reconnect history did not survive readback",
+        )
+        _check_target(store, review)
+        recovery.publish_new(temporary, path)
+    # Repeat the fence on retry, including a prior rename whose flush failed.
+    fsync_dir(store.root)
+    if candidate_bytes is not None:
+        _check_target(store, review)
+        require(
+            _candidate(root, journal).read_bytes() == candidate_bytes,
+            "BUILD_REBIND_CHANGED",
+            "Reconnect candidate changed before its retained retirement",
+        )
+        candidate.unlink()
+        fsync_dir(root)
+    return {"path": str(path), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _run(store, build_id, path, progress, approval, *, _rebase=False):
+    review = _preflight(store, build_id, path, progress, _rebase=_rebase)
     require(
         approval == review["approval"],
         "APPROVAL",
@@ -582,7 +673,7 @@ def run(store, build_id, path, progress, approval):
         "BUILD_REBIND_PARITY",
         "Required parity sidecars are damaged or missing; reconnect was not accepted",
     )
-    refreshed = preflight(store, build_id, path, progress)
+    refreshed = _preflight(store, build_id, path, progress, _rebase=_rebase)
     require(
         refreshed["approval"] == review["approval"],
         "BUILD_REBIND_CHANGED",
@@ -592,9 +683,21 @@ def run(store, build_id, path, progress, approval):
     _check_target(store, review)
     row = store.need("builds", build_id)
     marker, marker_sha = _read_marker(root)
-    journal = _pending(store, row, root, marker_sha)
+    journal = _pending(store, row, root, marker_sha, relocated=_rebase)
     record_path = journal_path(store, build_id)
-    if journal is None:
+    retained = None
+    if _rebase:
+        retained = _retain_previous(store, review, journal)
+        _check_target(store, review)
+        require(
+            _pending(
+                store, store.need("builds", build_id), root, _read_marker(root)[1], relocated=True
+            )
+            == journal,
+            "BUILD_REBIND_CONFLICT",
+            "Previous reconnect changed before its replacement",
+        )
+    if journal is None or _rebase:
         ident = uid("rebind")
         stamp = now()
         new_marker = {
@@ -671,7 +774,7 @@ def run(store, build_id, path, progress, approval):
         except BaseException as secondary:
             exc.rebind_cleanup_errors = ["Workspace rollback: " + str(secondary)]
         raise
-    return {
+    result = {
         "state": "STAGING_REBOUND",
         "build_id": build_id,
         "plan_id": row["plan_id"],
@@ -682,3 +785,14 @@ def run(store, build_id, path, progress, approval):
         "catalogue_sha256": review["catalogue_sha256"],
         "storage_check": storage_check,
     }
+    if retained:
+        result["superseded_transaction"] = retained
+    return result
+
+
+def rebase(store, build_id, path, progress, approval):
+    return _run(store, build_id, path, progress, approval, _rebase=True)
+
+
+def run(store, build_id, path, progress, approval):
+    return _run(store, build_id, path, progress, approval)

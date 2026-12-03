@@ -20,6 +20,7 @@ APPROVALS = {
         "restore",
         "collection_restore",
         "rebind_build",
+        "rebase_rebind",
         "replica_verify",
         "replica_finalize",
         "snapshot_create",

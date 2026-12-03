@@ -59,6 +59,7 @@ PATH_ARGUMENTS = {
     "catalogue_adopt": ("bundle",),
     "build": ("output",),
     "rebind_build": ("path",),
+    "rebase_rebind": ("path",),
     "copy": ("bundle",),
     "verify": ("bundle",),
     "replica_verify": ("path",),

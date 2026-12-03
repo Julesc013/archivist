@@ -134,6 +134,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_tape_capture",
         "build_resume",
         "preflight_rebind_build",
+        "preflight_rebase_rebind",
     )
 )
 WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
@@ -154,6 +155,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "staging_retire",
         "build",
         "rebind_build",
+        "rebase_rebind",
         "copy",
         "transport_write",
         "transport_read",
@@ -555,6 +557,8 @@ class Application:
             return workflow_review.build_resume(s, a["build_id"], p)
         if action == "preflight_rebind_build":
             return build_rebind.preflight(s, progress=p, **a)
+        if action == "preflight_rebase_rebind":
+            return build_rebind.preflight_rebase(s, progress=p, **a)
         if action == "sources":
             return [
                 decoded_record(r, ["identity"])
@@ -824,6 +828,8 @@ class Application:
             )
         if action == "rebind_build":
             return build_rebind.run(s, progress=p, **a)
+        if action == "rebase_rebind":
+            return build_rebind.rebase(s, progress=p, **a)
         if action == "scan":
             frozen = None
             if a.get("filesystem_snapshot_id"):
