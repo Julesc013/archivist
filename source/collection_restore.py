@@ -522,25 +522,37 @@ def preflight(
 def _initialize(state):
     session = state["session"]
     if state["marker"] is None:
-        session.mkdir(mode=0o700)
+        # Publish only a complete session. An interrupted setup retains its
+        # distinct sibling scratch directory and cannot poison the deterministic
+        # retry pathname with a missing marker or half-created SQLite schema.
+        pending = Path(tempfile.mkdtemp(prefix=session.name + ".initializing-", dir=session.parent))
         for name in ("data", "work", "manifests"):
-            (session / name).mkdir(mode=0o700)
+            child = pending / name
+            child.mkdir(mode=0o700)
+            fsync_dir(child)
         marker = {
             "format": "ArchivistRestoreSession/1",
             "id": uid("restore"),
             "created": now(),
             "intent": state["intent"],
             "intent_digest": digest(state["intent"]),
-            "session_identity": root_identity(session),
-            "data_identity": root_identity(session / "data"),
+            "session_identity": root_identity(pending),
+            "data_identity": root_identity(pending / "data"),
         }
-        atomic_json(session / "SESSION.json", marker)
-        state["marker"] = marker
-        with _session_db(session, create=True) as db:
+        atomic_json(pending / "SESSION.json", marker)
+        with _session_db(pending, create=True) as db:
             db.execute("INSERT INTO meta VALUES('state','INCOMPLETE')")
+            db.execute("INSERT INTO meta VALUES('intent_digest',?)", (marker["intent_digest"],))
             db.commit()
-        fsync_dir(session)
+        fsync_dir(pending)
+        require(
+            root_identity(no_links(session.parent)) == state["intent"]["output_parent_identity"],
+            "RESTORE_DESTINATION_CHANGED",
+            "Restore destination changed during session initialization",
+        )
+        recovery.publish_new(pending, session)
         fsync_dir(session.parent)
+        state["marker"] = marker
     return state["marker"]
 
 

@@ -215,6 +215,82 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         for relative, inode in before.items():
             self.assertEqual((self.output / relative).stat().st_ino, inode)
 
+    def test_initialization_process_death_keeps_retry_path_usable(self):
+        self.prepare_sets()
+        args = {"bundles": [str(root) for root in self.sets], "output": str(self.output)}
+        review = self.app.call("preflight_collection_restore", args)
+        arguments = self.base / "initialize-args.json"
+        arguments.write_text(json.dumps({**args, "approval": review["approval"]}))
+        script = """
+import json, os, sys
+from pathlib import Path
+from archivist.application import Application
+from archivist import collection_restore
+original=collection_restore.atomic_json
+def crash(path, value):
+    original(path, value)
+    if Path(path).name == 'SESSION.json':
+        os._exit(52)
+collection_restore.atomic_json=crash
+app=Application(Path(sys.argv[1]))
+app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(self.workspace), str(arguments)],
+            cwd=str(ROOT),
+            env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 52, result.stderr)
+        self.assertFalse(Path(review["session"]).exists())
+        leftovers = list(self.base.glob(".restored.archivist-restore-*.initializing-*"))
+        self.assertEqual(len(leftovers), 1)
+        self.assertTrue((leftovers[0] / "SESSION.json").is_file())
+        saved = (leftovers[0] / "SESSION.json").read_bytes()
+        restored, _ = self.run_restore()
+        self.assertEqual(restored["state"], "RESTORED_VERIFIED")
+        self.assertEqual((leftovers[0] / "SESSION.json").read_bytes(), saved)
+
+    def test_process_death_after_initialized_session_publication_resumes(self):
+        self.prepare_sets()
+        args = {"bundles": [str(root) for root in self.sets], "output": str(self.output)}
+        review = self.app.call("preflight_collection_restore", args)
+        arguments = self.base / "initialized-args.json"
+        arguments.write_text(json.dumps({**args, "approval": review["approval"]}))
+        script = """
+import json, os, sys
+from pathlib import Path
+from archivist.application import Application
+from archivist import recovery
+original=recovery.publish_new
+expected=Path(sys.argv[3]).resolve()
+def crash(source, destination):
+    original(source, destination)
+    if Path(destination).resolve() == expected:
+        os._exit(53)
+recovery.publish_new=crash
+app=Application(Path(sys.argv[1]))
+app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(self.workspace), str(arguments), review["session"]],
+            cwd=str(ROOT),
+            env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 53, result.stderr)
+        session = Path(review["session"])
+        marker = (session / "SESSION.json").read_bytes()
+        self.assertTrue((session / "session.sqlite").is_file())
+        self.assertFalse(self.output.exists())
+        restored, _ = self.run_restore()
+        self.assertEqual(restored["state"], "RESTORED_VERIFIED")
+        self.assertEqual((session / "SESSION.json").read_bytes(), marker)
+
     def test_publish_before_final_receipt_reconciles_without_overwrite(self):
         self.prepare_sets()
         actual = recovery.publish_new
