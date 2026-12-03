@@ -316,11 +316,14 @@ app.call('history_compact',dict(args,approval=review['approval']))
         review = self.app.call("preflight_history_compact", args)
 
         class ChangeExport(Progress):
-            changed = False
+            export_changed = False
 
             def advance(inner, count=1, path=None):
-                if inner.state()["phase"] == "Compact exported progress" and not inner.changed:
-                    inner.changed = True
+                if (
+                    inner.state()["phase"] == "Compact exported progress"
+                    and not inner.export_changed
+                ):
+                    inner.export_changed = True
                     with Path(args["output"]).open("ab") as stream:
                         stream.write(b"changed during delete")
                 return super().advance(count, path)
