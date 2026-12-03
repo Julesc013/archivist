@@ -78,6 +78,15 @@ Ordinary workspace role checks MUST NOT launch these optional pool queries.
 Parser models do not qualify a native filesystem; native fixture evidence is a
 separate release gate.
 
+**STOR-10 (2.4).** Darwin case sensitivity MUST come from the valid native
+volume-capability bit, not the APFS/HFS family name. Native compiler-header and
+owned filename-lookup tests check the ABI and observed behavior. A statvfs name
+limit without an established encoding unit MUST remain explicitly unknown for
+encoding comparisons; it MUST NOT reject a valid Unicode name by assuming a
+byte count. The underlying APIs are documented in Apple's
+[getattrlist manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getattrlist.2.html)
+and [public XNU header](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h).
+
 **FLOW-01.** A Continue build handoff validates recorded build ID, immutable
 plan/fingerprint, marker and available sealed catalogue before returning the
 stored path/profile/parity options. It does not claim payload verification or

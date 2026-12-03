@@ -782,6 +782,61 @@ def _darwin_statfs_type():
     return Statfs64
 
 
+def _darwin_attribute_types():
+    """Public XNU attrlist and volume-capability result; checked by native CI."""
+    import ctypes
+
+    class Attributes(ctypes.Structure):
+        _fields_ = [
+            ("bitmap_count", ctypes.c_uint16),
+            ("reserved", ctypes.c_uint16),
+            ("common", ctypes.c_uint32),
+            ("volume", ctypes.c_uint32),
+            ("directory", ctypes.c_uint32),
+            ("file", ctypes.c_uint32),
+            ("fork", ctypes.c_uint32),
+        ]
+
+    class Capabilities(ctypes.Structure):
+        _fields_ = [
+            ("length", ctypes.c_uint32),
+            ("capabilities", ctypes.c_uint32 * 4),
+            ("valid", ctypes.c_uint32 * 4),
+        ]
+
+    return Attributes, Capabilities
+
+
+def _darwin_case_sensitive(path):
+    import ctypes
+
+    attributes, capabilities = _darwin_attribute_types()
+    if ctypes.sizeof(attributes) != 24 or ctypes.sizeof(capabilities) != 36:
+        raise ValueError("Unexpected Darwin volume-capability ABI size")
+    request, result = attributes(), capabilities()
+    request.bitmap_count = 5
+    request.volume = 0x80020000  # ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES
+    libc = ctypes.CDLL(None, use_errno=True)
+    query = libc.getattrlist
+    query.argtypes = [
+        ctypes.c_char_p,
+        ctypes.POINTER(attributes),
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_ulong,
+    ]
+    query.restype = ctypes.c_int
+    if query(
+        os.fsencode(path), ctypes.byref(request), ctypes.byref(result), ctypes.sizeof(result), 0
+    ):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    if result.length != ctypes.sizeof(result):
+        raise ValueError("Darwin volume-capability response has an unexpected size")
+    flag = 0x100  # VOL_CAP_FMT_CASE_SENSITIVE, VOL_CAPABILITIES_FORMAT index 0.
+    return bool(result.capabilities[0] & flag) if result.valid[0] & flag else None
+
+
 def _darwin_filesystem(path):
     import ctypes
     import platform
@@ -802,7 +857,7 @@ def _darwin_filesystem(path):
     if query(os.fsencode(path), ctypes.byref(value)) != 0:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
-    return {
+    result = {
         "driver": os.fsdecode(value.driver),
         "basis": "Darwin statfs64",
         "mount_path": os.fsdecode(value.mount_path),
@@ -810,6 +865,12 @@ def _darwin_filesystem(path):
         "volume_id": "%08x:%08x" % tuple(item & 0xFFFFFFFF for item in value.fsid),
         "read_only": bool(value.flags & 1),  # MNT_RDONLY
     }
+    try:
+        result["case_sensitive"] = _darwin_case_sensitive(result["mount_path"])
+        result["case_basis"] = "Darwin getattrlist volume capabilities"
+    except (OSError, ValueError, AttributeError) as exc:
+        result["issues"] = ["volume capabilities: " + str(exc)]
+    return result
 
 
 def filesystem_facts(path):
@@ -866,7 +927,12 @@ def filesystem_facts(path):
                 readonly = bool(volume.f_flag & os.ST_RDONLY)
                 result["read_only"] = result["read_only"] is True or readonly
             if volume.f_namemax > 0:
-                result["name_max"] = {"value": volume.f_namemax, "unit": "bytes"}
+                result["name_max"] = {
+                    "value": volume.f_namemax,
+                    "unit": "native limit; encoding unit unverified"
+                    if sys.platform == "darwin"
+                    else "bytes",
+                }
         except OSError as exc:
             result["issues"].append("statvfs: " + str(exc))
     return result

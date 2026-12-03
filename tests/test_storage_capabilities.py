@@ -212,6 +212,67 @@ class StorageCapabilityTests(Fixture):
         self.assertTrue(result["filesystem"]["driver"], result)
         self.assertIsInstance(result["read_only"], bool)
 
+    def test_darwin_name_limit_does_not_invent_a_byte_encoding_contract(self):
+        native = {"driver": "apfs", "case_sensitive": False, "basis": "fixture"}
+        with mock.patch.object(recovery.sys, "platform", "darwin"):
+            with mock.patch.object(recovery, "_darwin_filesystem", return_value=native):
+                with mock.patch.object(recovery.os, "statvfs", create=True) as query:
+                    query.return_value.f_namemax = 255
+                    query.return_value.f_flag = 0
+                    facts = recovery.filesystem_facts(self.base.resolve())
+        self.assertFalse(facts["case_sensitive"])
+        self.assertEqual(facts["name_max"]["value"], 255)
+        self.assertNotEqual(facts["name_max"]["unit"], "bytes")
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin volume capabilities require macOS")
+    def test_darwin_case_capability_matches_actual_owned_name_lookup(self):
+        path = self.base.resolve() / "capability-case-test"
+        path.mkdir()
+        (path / "lowercase").write_bytes(b"owned fixture")
+        native = recovery._darwin_case_sensitive(path)
+        self.assertIsInstance(native, bool)
+        self.assertEqual(native, not (path / "LOWERCASE").exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin header ABI oracle requires macOS")
+    def test_darwin_attribute_layout_matches_compiler_headers(self):
+        compiler = shutil.which("cc")
+        if not compiler:
+            self.skipTest("Native Darwin header oracle requires an installed C compiler")
+        code = (
+            "#include <sys/attr.h>\n#include <stddef.h>\n#include <stdio.h>\n"
+            'int main(void) { printf("%zu %zu %zu %u %u %u %u\\n", '
+            "sizeof(struct attrlist), offsetof(struct attrlist, volattr), "
+            "sizeof(vol_capabilities_attr_t), ATTR_BIT_MAP_COUNT, "
+            "ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES, VOL_CAPABILITIES_FORMAT, "
+            "VOL_CAP_FMT_CASE_SENSITIVE); return 0; }\n"
+        )
+        with tempfile.TemporaryDirectory(dir=self.base) as temporary:
+            root = Path(temporary)
+            source, binary = root / "attrs.c", root / "attrs"
+            source.write_text(code, encoding="ascii")
+            subprocess.run(
+                [compiler, str(source), "-o", str(binary)],
+                check=True,
+                timeout=30,
+                capture_output=True,
+            )
+            result = subprocess.run(
+                [str(binary)], check=True, timeout=10, capture_output=True, text=True
+            )
+        attributes, capabilities = recovery._darwin_attribute_types()
+        self.assertEqual(
+            [int(value) for value in result.stdout.split()],
+            [
+                ctypes.sizeof(attributes),
+                attributes.volume.offset,
+                ctypes.sizeof(capabilities) - 4,
+                5,
+                0x80020000,
+                0,
+                0x100,
+            ],
+        )
+
     @unittest.skipUnless(sys.platform == "darwin", "Darwin header ABI oracle requires macOS")
     def test_darwin_native_statfs_layout_matches_compiler_headers(self):
         compiler = shutil.which("cc")
