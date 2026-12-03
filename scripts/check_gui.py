@@ -4,6 +4,10 @@
 All assets and API responses come from the real local server under its CSP.
 Playwright is a development-only dependency; the application does not require it.
 Browser sandboxing stays enabled. A blocked launch is reported, never bypassed.
+Focused panel screenshots temporarily hide only the sticky workflow navigation
+and fixed activity dock outside that panel. Their original inline visibility is
+restored even if capture fails. Dialog and viewport captures are unmodified;
+every screenshot records its capture treatment alongside its original PNG hash.
 """
 
 import argparse
@@ -191,8 +195,47 @@ def main():
                             if page.locator("#dialog").is_visible()
                             else targets.get(filename)
                         )
+                        hidden_chrome = []
+                        treatment = "Unmodified live viewport."
                         if target:
-                            page.locator(target).screenshot(path=str(path))
+                            treatment = "Unmodified live dialog."
+                            if target != "#dialog":
+                                # Element screenshots expand beyond the viewport. Its
+                                # fixed dock/sticky navigation would otherwise cover
+                                # unrelated portions of that live panel. Visibility
+                                # preserves geometry and all application content;
+                                # CSSOM avoids adding a CSP-exempt stylesheet.
+                                hidden_chrome = ["nav.workflow", "footer.activity"]
+                                chrome = page.locator(", ".join(hidden_chrome))
+                                original_visibility = chrome.evaluate_all(
+                                    """elements => elements.map(element => {
+                                        const original = {
+                                            value: element.style.getPropertyValue('visibility'),
+                                            priority: element.style.getPropertyPriority('visibility')
+                                        };
+                                        element.style.setProperty('visibility', 'hidden', 'important');
+                                        return original;
+                                    })"""
+                                )
+                                try:
+                                    page.locator(target).screenshot(path=str(path))
+                                finally:
+                                    chrome.evaluate_all(
+                                        """(elements, originals) => elements.forEach((element, i) => {
+                                            const original = originals[i];
+                                            if (original.value) element.style.setProperty(
+                                                'visibility', original.value, original.priority);
+                                            else element.style.removeProperty('visibility');
+                                        })""",
+                                        original_visibility,
+                                    )
+                                treatment = (
+                                    "Live panel; only the sticky workflow navigation and fixed "
+                                    "activity dock outside it were hidden during capture, then restored. "
+                                    "Panel content and layout were unchanged."
+                                )
+                            else:
+                                page.locator(target).screenshot(path=str(path))
                         else:
                             page.locator("#notice").scroll_into_view_if_needed()
                             page.screenshot(path=str(path), full_page=False)
@@ -200,6 +243,8 @@ def main():
                             {
                                 "file": filename,
                                 "capture_target": target or "application viewport",
+                                "capture_treatment": treatment,
+                                "capture_hidden_chrome": hidden_chrome,
                                 "title": title,
                                 "explanation": explanation,
                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
