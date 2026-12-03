@@ -692,6 +692,13 @@ def run(store, progress, approval, manifest=None, batch_id=None):
                     store, ident, ordinal, "COMPLETE", result=result, operation_id=active_operation
                 )
                 complete += 1
+                progress.set_batch(
+                    ident,
+                    ordinal + 1,
+                    len(manifest["items"]),
+                    complete,
+                    viewed["destination_id"],
+                )
             except Exception as exc:
                 if isinstance(exc, Problem) and exc.code in ("CANCELLED", "PAUSED"):
                     raise
@@ -733,7 +740,13 @@ def run(store, progress, approval, manifest=None, batch_id=None):
             (state, now(), canonical(detail).decode(), ident),
         )
         store.commit()
-        progress.set_batch(ident, len(states), len(states), detail["complete"], None)
+        progress.set_batch(
+            ident,
+            len(states),
+            len(states),
+            detail["complete"],
+            review["items"][-1]["destination_id"],
+        )
         summary = get(store, ident)
         if detail["failed"]:
             raise Problem(

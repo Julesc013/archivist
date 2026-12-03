@@ -60,14 +60,35 @@ class BatchTests(Fixture):
         )
 
     def test_two_targets_full_readback_and_offline_source_retry_do_not_duplicate(self):
-        built, _, plan = self.fixture_plan()
+        built, targets, plan = self.fixture_plan()
         source = Path(built["path"])
         before = {
             str(p.relative_to(source)): hash_file(p) for p in source.rglob("*") if p.is_file()
         }
-        result = self.run_batch(plan)
+        snapshots = []
+        progress = Progress(snapshots.append)
+        result = self.run_batch(plan, progress=progress)
         self.assertEqual(result["state"], "COMPLETE")
         self.assertEqual([x["state"] for x in result["items"]], ["COMPLETE", "COMPLETE"])
+        self.assertEqual(
+            progress.state()["batch"],
+            {
+                "id": result["id"],
+                "target_index": 2,
+                "total": 2,
+                "completed": 2,
+                "destination_id": targets[-1]["id"],
+            },
+        )
+        self.assertTrue(
+            any(
+                row.get("batch")
+                and row["batch"]["target_index"] == 1
+                and row["batch"]["completed"] == 1
+                and row["batch"]["destination_id"] == targets[0]["id"]
+                for row in snapshots
+            )
+        )
         replicas = [x["result"]["replica_id"] for x in result["items"]]
         for item in result["items"]:
             target = Path(item["result"]["path"])
@@ -113,11 +134,22 @@ class BatchTests(Fixture):
                 raise Problem("DEST_OFFLINE", "Controlled disconnection after review")
             return original(store, bundle, destination, *args, **kw)
 
+        progress = Progress()
         with mock.patch.object(batches.destinations, "copy", offline):
-            partial = self.run_batch(plan)
+            partial = self.run_batch(plan, progress=progress)
         self.assertEqual((partial["state"], partial["execution_state"]), ("PARTIAL", "WAITING"))
         self.assertIn("review this batch ID again", partial["next_action"])
         self.assertEqual([x["state"] for x in partial["items"]], ["COMPLETE", "WAITING"])
+        self.assertEqual(
+            progress.state()["batch"],
+            {
+                "id": partial["id"],
+                "target_index": 2,
+                "total": 2,
+                "completed": 1,
+                "destination_id": targets[-1]["id"],
+            },
+        )
         first_id = partial["items"][0]["result"]["replica_id"]
         Path(first["path"]).rename(self.base / "first-offline")
         finished = self.run_batch(batch_id=partial["id"])
