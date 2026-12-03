@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bounded synthetic scaling evidence in fresh processes; no live indexing or media.
+"""Bounded catalogue and actual-filesystem scaling in fresh processes; no tape.
 
 Creates all test sources/workspaces inside its own TemporaryDirectory and removes
 only that directory. The JSON report is the only persistent output. Timings are
-single samples on a shared host, not a physical-file or tape performance guarantee.
+explicitly selected warm-fixture samples, not physical hardware throughput guarantees.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import os
 import platform
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -142,22 +143,45 @@ def fixture(spec, directory):
     if spec["mode"] == "filesystem":
         source = directory / "source"
         source.mkdir()
-        content = b"0123456789abcdef" * 64
-        for group in range(2000):
+        content = (b"0123456789abcdef" * ((spec.get("file_bytes", 1024) + 15) // 16))[
+            : spec.get("file_bytes", 1024)
+        ]
+        groups, members, depth = (
+            spec.get("groups", 2000),
+            spec.get("members", 5),
+            spec.get("depth", 0),
+        )
+        files, directories = 0, 1
+        for group in range(groups):
             folder = source / f"Directory-{group:05d}"
             folder.mkdir()
-            for member in range(5):
-                (folder / f"file-{member}.bin").write_bytes(content)
-                expected_bytes += len(content)
+            directories += 1
+            for level in range(max(1, depth)):
+                if depth:
+                    folder = folder / f"L{level:03d}"
+                    folder.mkdir()
+                    directories += 1
+                for member in range(members):
+                    (folder / f"file-{member}.bin").write_bytes(content)
+                    expected_bytes += len(content)
+                    files += 1
         return {
             **spec,
             "input": str(source),
-            "expected_files": 10000,
-            "expected_directories": 2001,
+            "expected_files": files,
+            "expected_directories": directories,
             "expected_bytes": expected_bytes,
+            "expected_content_sha256": hashlib.sha256(content).hexdigest(),
             "source_create_seconds": time.perf_counter() - started,
             "filesystem": filesystem_facts(source),
-            "shape": "2,000 direct child directories, five 1 KiB files each; 10,000 files; recently created and cache-warm; no content hashing during scan.",
+            "shape": {
+                "groups": groups,
+                "members_per_level": members,
+                "nested_levels": depth,
+                "file_bytes": len(content),
+                "cache": "recently-created; no cold-cache flush",
+                "hash_files": spec.get("hash_files", False),
+            },
             "policy": {**DEFAULT_POLICY, "minimum": 0},
         }
     export = directory / "fixture.efu"
@@ -256,22 +280,46 @@ def application_worker(spec):
     sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
     from archivist.application import Application
     from archivist.store import Store
+    from archivist.progress import Progress
 
     workspace = Path(spec["workspace"])
     app = Application(workspace)
     memory = {"before_acquisition": rss()}
     start = time.perf_counter()
+    progress_observation = {"callbacks": 0, "maximum_callback_gap_seconds": 0.0, "phases": {}}
+    last_callback = [start]
+
+    def observe_progress(state):
+        current = time.perf_counter()
+        progress_observation["maximum_callback_gap_seconds"] = max(
+            progress_observation["maximum_callback_gap_seconds"], current - last_callback[0]
+        )
+        last_callback[0] = current
+        progress_observation["callbacks"] += 1
+        phase = state["phase"]
+        progress_observation["phases"][phase] = progress_observation["phases"].get(phase, 0) + 1
+
+    progress = Progress(observe_progress)
     if spec["mode"] == "filesystem":
         observation = app.call(
-            "scan", {"root": spec["input"], "backend": "filesystem", "label": spec["name"]}
+            "scan",
+            {
+                "root": spec["input"],
+                "backend": "filesystem",
+                "label": spec["name"],
+                "hash_files": spec.get("hash_files", False),
+            },
+            progress,
         )
     else:
         observation = app.call(
-            "import_efu", {"input": spec["input"], "root": "D:\\", "label": spec["name"]}
+            "import_efu", {"input": spec["input"], "root": "D:\\", "label": spec["name"]}, progress
         )
     acquired = time.perf_counter()
     memory["after_acquisition"] = rss()
-    plan = app.call("plan", {"snapshots": [observation["snapshot_id"]], "policy": spec["policy"]})
+    plan = app.call(
+        "plan", {"snapshots": [observation["snapshot_id"]], "policy": spec["policy"]}, progress
+    )
     planned = time.perf_counter()
     memory["after_plan"] = rss()
     queries = {}
@@ -321,6 +369,10 @@ def application_worker(spec):
         state = store.one("SELECT state FROM snapshots WHERE id=?", (observation["snapshot_id"],))[
             "state"
         ]
+        hashed = store.db.execute(
+            "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='file' AND sha256=?",
+            (observation["snapshot_id"], spec.get("expected_content_sha256", "")),
+        ).fetchone()[0]
     expected = {
         "files": spec["expected_files"],
         "directories": spec["expected_directories"],
@@ -338,6 +390,9 @@ def application_worker(spec):
         == min(100, max(0, first["total"] - last_offset)),
         "acquisition_complete": state == "COMPLETE",
         "plan_ready": plan["state"] == "READY",
+        "requested_hashes_match_independent_fixture": hashed == spec["expected_files"]
+        if spec.get("hash_files")
+        else hashed == 0,
     }
     if not all(invariants.values()):
         raise AssertionError({"expected": expected, "actual": actual, "invariants": invariants})
@@ -353,6 +408,12 @@ def application_worker(spec):
         "recorded_members": included,
         "queries": queries,
         "memory": memory,
+        "progress": progress_observation,
+        "traversal": {
+            key: value
+            for key, value in observation.get("counts", {}).items()
+            if key.startswith("frontier_")
+        },
         "workspace_bytes": sum(
             item.stat().st_size for item in workspace.rglob("*") if item.is_file()
         ),
@@ -429,9 +490,17 @@ def main():
         help="Exactly 1,000,000 synthetic EFU file entries; no physical source payloads",
     )
     parser.add_argument("--worker", nargs=2, metavar=("KIND", "SPEC"))
+    parser.add_argument(
+        "--filesystem-only",
+        action="store_true",
+        help="Actual wide/deep/hash file trees in fresh workers",
+    )
+    parser.add_argument("--repetitions", type=int, default=1)
     args = parser.parse_args()
     if args.max_seconds < 1:
         parser.error("--max-seconds must be positive")
+    if not 1 <= args.repetitions <= 10 or (args.filesystem_only and args.million_only):
+        parser.error("Choose one benchmark mode and between one and ten repetitions")
     if args.worker:
         spec = json.loads(Path(args.worker[1]).read_text())
         function = application_worker if args.worker[0] == "application" else cache_worker
@@ -464,6 +533,42 @@ def main():
                 "extended_queries": True,
             }
         ]
+    if args.filesystem_only:
+        cases = [
+            {
+                "name": "filesystem-wide",
+                "mode": "filesystem",
+                "groups": 20000,
+                "members": 1,
+                "file_bytes": 128,
+            },
+            {
+                "name": "filesystem-deep",
+                "mode": "filesystem",
+                "groups": 4,
+                "members": 1,
+                "depth": 128,
+                "file_bytes": 128,
+            },
+            {
+                "name": "filesystem-hashed",
+                "mode": "filesystem",
+                "groups": 4,
+                "members": 4,
+                "file_bytes": 4 * 1024 * 1024,
+                "hash_files": True,
+            },
+        ]
+    cases = [
+        {
+            **case,
+            "base_name": case["name"],
+            "name": case["name"] + ("-r" + str(repetition + 1) if args.repetitions > 1 else ""),
+            "repetition": repetition + 1,
+        }
+        for case in cases
+        for repetition in range(args.repetitions)
+    ]
     started = time.monotonic()
     report = {
         "recorded_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -472,8 +577,17 @@ def main():
         "runs": [],
         "max_seconds": args.max_seconds,
         "million_only": args.million_only,
+        "filesystem_only": args.filesystem_only,
+        "repetitions": args.repetitions,
         "source_commit": os.environ.get("GITHUB_SHA"),
     }
+    if args.filesystem_only:
+        report["scope"] = (
+            "Repeated actual wide/deep/hashed filesystem scans and planning in fresh workers. Recently created warm fixtures; no cold-cache, physical-device, tape or million-physical-file throughput claim."
+        )
+        report["interpretation"] = (
+            "Compare medians and observed maxima on the recorded host. Three samples do not estimate a tail distribution. Whole-worker peak RSS includes planning; frontier byte metrics describe only queued paths."
+        )
     try:
         with tempfile.TemporaryDirectory(
             prefix="archivist-scaling-", dir=args.temporary_parent
@@ -502,7 +616,12 @@ def main():
                     break
                 try:
                     measurement = execute_worker(
-                        "application", spec_file, min(900 if args.million_only else 90, remaining)
+                        "application",
+                        spec_file,
+                        min(
+                            900 if args.million_only else 300 if args.filesystem_only else 90,
+                            remaining,
+                        ),
                     )
                     remaining = args.max_seconds - (time.monotonic() - started)
                     if remaining < 1:
@@ -544,6 +663,24 @@ def main():
     removed = report.get("temporary_root_removed_after_run")
     report["temporary_root_exists_after_cleanup"] = bool(removed and Path(removed).exists())
     report["elapsed_total_seconds"] = time.monotonic() - started
+    report["repeat_summary"] = {}
+    for name in sorted({case["base_name"] for case in cases}):
+        samples = [
+            run["measurement"]
+            for run in report["runs"]
+            if run.get("fixture", {}).get("base_name") == name and run["status"] == "COMPLETE"
+        ]
+        if samples:
+            report["repeat_summary"][name] = {
+                "completed_samples": len(samples),
+                **{
+                    key: {
+                        "median": statistics.median(sample[key] for sample in samples),
+                        "maximum": max(sample[key] for sample in samples),
+                    }
+                    for key in ("acquisition_seconds", "plan_seconds", "workspace_bytes")
+                },
+            }
     report["working_tree_still_matches_tested_snapshot"] = all(
         (ROOT / path).is_file() and file_hash(ROOT / path) == value
         for path, value in report.get("tested_source_sha256", {}).items()

@@ -303,6 +303,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/benchmark_v2.py --million-only --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scaling.json
+      - run: python scripts/benchmark_v2.py --filesystem-only --repetitions 3 --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scan-topology.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

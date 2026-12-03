@@ -643,6 +643,72 @@ class ReleasePreparationTests(unittest.TestCase):
                 ],
             },
         )
+        topology_runs = []
+        for name, files, directories, byte_count in (
+            ("filesystem-wide", 20000, 20001, 2560000),
+            ("filesystem-deep", 512, 517, 65536),
+            ("filesystem-hashed", 16, 5, 64 * 1024 * 1024),
+        ):
+            for repetition in (1, 2, 3):
+                topology_runs.append(
+                    {
+                        "status": "COMPLETE",
+                        "fixture": {
+                            "base_name": name,
+                            "repetition": repetition,
+                            "mode": "filesystem",
+                            "groups": 4,
+                            "depth": 128,
+                            "hash_files": name == "filesystem-hashed",
+                            "expected_files": files,
+                            "expected_directories": directories,
+                            "expected_bytes": byte_count,
+                        },
+                        "measurement": {
+                            "counts": {
+                                "files": files,
+                                "directories": directories,
+                                "logical_bytes": byte_count,
+                            },
+                            "recorded_members": files + directories,
+                            "invariants": {
+                                key: True
+                                for key in (
+                                    "counts_match_fixture",
+                                    "membership_covers_each_file_and_directory",
+                                    "exact_once_reported",
+                                    "requested_hashes_match_independent_fixture",
+                                    "acquisition_complete",
+                                    "plan_ready",
+                                )
+                            },
+                            "progress": {"callbacks": 5},
+                            "acquisition_seconds": 1.0,
+                            "plan_seconds": 1.0,
+                            "memory": {"after_queries": {"peak_rss_bytes": 50 * 1024 * 1024}},
+                            "traversal": {
+                                "frontier_memory_budget": 1024 * 1024,
+                                "frontier_peak_entries": 20000 if name == "filesystem-wide" else 4,
+                                "frontier_spilled": int(name == "filesystem-wide"),
+                            },
+                        },
+                    }
+                )
+        write(
+            "extension-scaling/scan-topology.json",
+            {
+                "state": "PASS",
+                "filesystem_only": True,
+                "million_only": False,
+                "repetitions": 3,
+                "implementation_frozen": True,
+                "source_unchanged_during_run": True,
+                "working_tree_still_matches_tested_snapshot": True,
+                "temporary_root_exists_after_cleanup": False,
+                "tested_source_sha256": {"model": "a" * 64},
+                "runs": topology_runs,
+            },
+        )
         (root / "CHANGELOG.md").write_text("## [" + __version__ + "]\nFixture release.\n")
         return inputs, commit
 
@@ -1241,7 +1307,7 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertEqual(receipt["physical_tape_qualification"], "NOT_PERFORMED")
             self.assertEqual(
                 set(receipt["extension_qualifications"]),
-                {"everything", "btrfs", "ltfs", "filesystems", "scaling"}
+                {"everything", "btrfs", "ltfs", "filesystems", "scaling", "scan-topology"}
                 | {
                     "native-filesystems-" + host
                     for host in prepare_release.REQUIRED_NATIVE_FILESYSTEMS

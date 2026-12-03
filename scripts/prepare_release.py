@@ -658,6 +658,98 @@ def browser_evidence(row, engine, *, fallback=False):
     )
 
 
+def scan_topology_evidence(row):
+    require(
+        row.get("state") == "PASS"
+        and row.get("filesystem_only") is True
+        and row.get("repetitions") == 3
+        and row.get("million_only") is False
+        and row.get("implementation_frozen") is True
+        and row.get("source_unchanged_during_run") is True
+        and row.get("working_tree_still_matches_tested_snapshot") is True
+        and row.get("temporary_root_exists_after_cleanup") is False
+        and bool(row.get("tested_source_sha256"))
+        and "setup_or_cleanup_error" not in row,
+        "Filesystem scaling source identity, repetitions or cleanup evidence is incomplete",
+    )
+    runs = row.get("runs", [])
+    expected = {
+        (name, repeat)
+        for name in ("filesystem-wide", "filesystem-deep", "filesystem-hashed")
+        for repeat in (1, 2, 3)
+    }
+    require(
+        isinstance(runs, list)
+        and len(runs) == len(expected)
+        and {
+            (run.get("fixture", {}).get("base_name"), run.get("fixture", {}).get("repetition"))
+            for run in runs
+        }
+        == expected,
+        "Filesystem scaling topology/repetition coverage is incomplete",
+    )
+    for run in runs:
+        fixture, measured = run.get("fixture", {}), run.get("measurement", {})
+        invariants, counts = measured.get("invariants", {}), measured.get("counts", {})
+        require(
+            run.get("status") == "COMPLETE"
+            and fixture.get("mode") == "filesystem"
+            and counts.get("files") == fixture.get("expected_files")
+            and type(counts.get("files")) is int
+            and counts["files"] > 0
+            and counts.get("directories") == fixture.get("expected_directories")
+            and counts.get("logical_bytes") == fixture.get("expected_bytes")
+            and measured.get("recorded_members") == counts["files"] + counts["directories"]
+            and {
+                "counts_match_fixture",
+                "membership_covers_each_file_and_directory",
+                "exact_once_reported",
+                "requested_hashes_match_independent_fixture",
+                "acquisition_complete",
+                "plan_ready",
+            }
+            <= set(invariants)
+            and all(value is True for value in invariants.values())
+            and measured.get("progress", {}).get("callbacks", 0) > 0,
+            "Filesystem scaling observed membership, hashes or progress is incomplete",
+        )
+        for key in ("acquisition_seconds", "plan_seconds"):
+            require(
+                type(measured.get(key)) in (float, int)
+                and math.isfinite(measured[key])
+                and 0 <= measured[key] <= 300,
+                "Filesystem scaling time exceeds the declared qualification envelope",
+            )
+        peak = measured.get("memory", {}).get("after_queries", {}).get("peak_rss_bytes")
+        require(
+            type(peak) is int and 0 < peak <= 256 * 1024 * 1024,
+            "Filesystem scaling worker RSS exceeds the 256 MiB qualification envelope",
+        )
+        frontier = measured.get("traversal", {})
+        require(
+            frontier.get("frontier_memory_budget") == 1024 * 1024,
+            "Filesystem scaling frontier budget is missing",
+        )
+        if fixture["base_name"] == "filesystem-wide":
+            require(
+                counts["files"] == 20000
+                and counts["directories"] == 20001
+                and frontier.get("frontier_peak_entries") == 20000
+                and frontier.get("frontier_spilled") == 1,
+                "Wide filesystem scaling did not exercise the spill boundary",
+            )
+        elif fixture["base_name"] == "filesystem-deep":
+            require(
+                fixture.get("depth") == 128 and fixture.get("groups") == 4,
+                "Deep filesystem scaling fixture differs",
+            )
+        else:
+            require(
+                fixture.get("hash_files") is True and counts["logical_bytes"] == 64 * 1024 * 1024,
+                "Hashed filesystem scaling did not read the required source bytes",
+            )
+
+
 def extension_evidence(inputs, commit):
     """Require native integrations, not fixture tests presented as hardware evidence."""
     result = {}
@@ -981,6 +1073,17 @@ def extension_evidence(inputs, commit):
             "sha256": sha256(paths[0]),
             "checks": len(names) if minimum_checks else len(row["runs"]),
         }
+    topology = list((inputs / "extension-scaling").rglob("scan-topology.json"))
+    require(len(topology) == 1, "Expected exactly one filesystem scan-topology report")
+    topology_row = read(topology[0])
+    provenance(topology_row, commit, "Filesystem scaling")
+    scan_topology_evidence(topology_row)
+    result["scan-topology"] = {
+        "state": "PASS",
+        "evidence": topology[0].relative_to(inputs).as_posix(),
+        "sha256": sha256(topology[0]),
+        "runs": len(topology_row["runs"]),
+    }
     for host in REQUIRED_NATIVE_FILESYSTEMS:
         name = "native-filesystems-" + host
         paths = list((inputs / ("extension-" + name)).rglob("native-filesystems.json"))
