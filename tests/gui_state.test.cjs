@@ -94,7 +94,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -1057,6 +1057,27 @@ async function check(name, fn) {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ approval: 'collection-current', output: '/restored', session: '/session', packages: [{ id: 'P000001', sha256: 'a' }], selected_package_ids: ['P000001'], missing_packages: 1, missing_package_ids: ['P000002'], can_complete: false, intent: { discard_xattrs: false } }));
         await h.api.reviewAndRun('collection_restore', { bundles: ['/a'], output: '/restored' });
         assert(h.node('dialog-body').textContent.includes('P000001')); assert(h.node('dialog-body').textContent.includes('Missing package IDs: P000002')); assert(!h.node('dialog-body').textContent.includes('[object Object]'));
+    });
+    await check('Collection review separates current expanded space from missing future coverage', async () => {
+        const h = harness(), panel = h.api.reviewSpaces('collection_restore', { output: '/restore', session: '/session', logical_bytes_available: 990000, missing_packages: 2, coverage_complete: false, capacity_ready: true, can_complete: false, capacity: { required_now_bytes: 4096, free_bytes: 8192, known_logical_bytes: 3000, verified_reusable_bytes: 2000, expanded_allocation_bytes: 2048, reserve_bytes: 1024, future_coverage_bytes_known: false } });
+        assert(panel.textContent.includes('Additional space required now: 4.1 KB / 4 KiB')); assert(!panel.textContent.includes('990 KB'));
+        assert(panel.textContent.includes('Package coverage: 2 packages')); assert(panel.textContent.includes('Space for current work: available'));
+        assert(panel.textContent.includes('Future space is unknown')); assert(panel.textContent.includes('Already verified reusable contents'));
+        const complete = h.api.reviewSpaces('collection_restore', { output: '/restore', session: '/session', missing_packages: 0, coverage_complete: true, capacity_ready: false, can_complete: false, capacity: { required_now_bytes: 4096, free_bytes: 0, future_coverage_bytes_known: true } });
+        assert(complete.textContent.includes('all selected manifests are available')); assert(complete.textContent.includes('Space for current work: insufficient'));
+        assert(!complete.textContent.includes('0 packages are still needed')); assert(!complete.textContent.includes('Future space is unknown'));
+    });
+    await check('Empty LTFS correction requires opt-in and a fresh review before changing registration', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_destination_repair' ? { ...args, approval: 'empty-current', path: '/ltfs', previous_kind: 'disk', empty: true, marker_changes: false } : { state: 'REGISTRATION_CORRECTED' });
+        h.api.destinationRepairDialog({ id: 'disk', label: 'Mounted tape', path: '/ltfs', kind: 'disk', enabled: true });
+        const acknowledgement = descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox'); assert.equal(acknowledgement.checked, false);
+        await submit(h); assert(h.node('dialog-error').textContent.includes('Acknowledge')); assert.equal(posted(h, 'preflight_destination_repair').length, 0);
+        acknowledgement.checked = true; await submit(h);
+        assert.deepEqual(posted(h, 'preflight_destination_repair')[0].args, { destination: 'disk', kind: 'ltfs', experimental: true }); assert.equal(posted(h, 'destination_repair').length, 0);
+        assert(h.node('dialog-body').textContent.includes('Marker bytes stay unchanged')); assert(h.node('dialog-body').textContent.includes('disk → ltfs')); assert(h.node('dialog-body').textContent.includes('not physical tape qualification'));
+        await submit(h); assert.equal(posted(h, 'destination_repair')[0].args.approval, 'empty-current');
+        assert.throws(() => h.api.destinationRepairDialog({ id: 'disk', kind: 'disk', enabled: false }), /currently bound/);
+        assert.throws(() => h.api.destinationRepairDialog({ id: 'ltfs', kind: 'ltfs', enabled: true }), /currently bound/);
     });
     await check('Waiting collection recovery displays unpublished state and retains the session for continuation', async () => {
         const h = harness(); h.api.showCollectionRecovery({ state: 'WAITING_MEDIA', published: false, output: '/restored', session: '/session', packages: 1, expected_packages: 2, missing_package_ids: ['P000002'] });

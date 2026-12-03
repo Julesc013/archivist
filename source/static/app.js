@@ -729,11 +729,27 @@ function reviewSpaces(action, review) {
     } else if (action === 'staging_build') {
         panels.append(stagingPlacementReport(review));
     } else if (action === 'collection_restore') {
-        panels.append(spaceReview('Collection restore destination', review.output, review.logical_bytes_available, review.storage_inspection && review.storage_inspection.free_bytes, 'Available packages are verified into an owned session. The final directory is published only when the selected package coverage is complete.'));
+        const budget = review.capacity || {}, coverage = review.coverage_complete === true || (review.coverage_complete === undefined && review.can_complete === true);
+        panels.append(spaceReview('Collection restore destination', review.output, budget.required_now_bytes, budget.free_bytes, 'Available packages are verified into an owned session. The budget covers current expanded files, session metadata, directory allowances and reserve. The final directory is published only when the selected package coverage is complete.'));
         panels.append(el('p', 'Owned session: ' + review.session, 'path'));
-        panels.append(el('p', review.can_complete ? 'All selected package manifests are available. Confirmation reads and verifies their contents.' : review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', review.can_complete ? 'muted' : 'review-note'));
+        panels.append(el('p', coverage ? 'Package coverage: all selected manifests are available. Confirmation reads and verifies their contents.' : 'Package coverage: ' + review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', coverage ? 'muted' : 'review-note'));
+        if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
+        if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
+        if (Object.keys(budget).length) {
+            const breakdown = el('details'); breakdown.append(el('summary', 'Expanded restore space and reuse'));
+            const rows = [['Known logical file contents', budget.known_logical_bytes], ['Already verified reusable contents', budget.verified_reusable_bytes], ['Existing contents requiring verification', budget.unverified_reuse_bytes], ['Current expanded file allocation', budget.expanded_allocation_bytes], ['Manifest cache', budget.manifest_cache_bytes], ['Session and journal allowance', budget.session_state_allowance_bytes], ['Directory allowance', budget.directory_allowance_bytes], ['Working reserve', budget.reserve_bytes]].filter(row => row[1] !== undefined);
+            breakdown.append(reportTable(['Component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
+            if (budget.basis) breakdown.append(el('p', budget.basis, 'muted'));
+            panels.append(breakdown);
+        }
         if ((review.missing_package_ids || []).length) panels.append(el('p', 'Missing package IDs: ' + review.missing_package_ids.join(', '), 'path'));
         if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
+    } else if (action === 'destination_repair') {
+        panels.append(spaceReview('Empty LTFS registration correction', review.path, null, null, 'Updates the workspace registration and attachment record from disk to mounted LTFS after rechecking this empty destination. It does not format media or change the ownership marker.'));
+        panels.append(el('p', 'Registered medium: ' + review.destination, 'path'));
+        panels.append(el('p', 'Adapter: ' + review.previous_kind + ' → ' + review.kind));
+        panels.append(el('p', review.empty && review.marker_changes === false ? 'The directory contains only its original ownership marker. Marker bytes stay unchanged.' : 'Inspect the exact review record before confirming.', 'review-note'));
+        panels.append(el('p', 'Mounted LTFS remains experimental and is not physical tape qualification.', 'review-note'));
     } else if (action === 'restore') {
         panels.append(spaceReview('Restore destination', review.output, review.logical_bytes, review.free_bytes, 'Restoration writes a new directory. The source archive remains in place.'));
         if (review.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this restoration.', 'error'));
@@ -762,7 +778,7 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1648,10 +1664,29 @@ async function archiveView() {
     const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
-    const dests = clear($('destination-list')); if (!S.destinations.length)
-    dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty')); for (const d of S.destinations)
-    { const row = el('div', undefined, 'destination-row'); row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d))); dests.append(row); } const hist = clear($('history-list')); for (const h of history)
-    hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : '')); }
+    const dests = clear($('destination-list'));
+    if (!S.destinations.length) dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty'));
+    for (const d of S.destinations) {
+        const row = el('div', undefined, 'destination-row');
+        row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d)));
+        if (d.enabled && d.kind === 'disk') {
+            const details = el('details'); details.append(el('summary', 'Registration maintenance'), el('p', 'For an empty LTFS mount previously registered as a disk. Populated, referenced or changed destinations cannot use this correction.', 'muted'), button('Correct empty LTFS registration…', () => destinationRepairDialog(d)));
+            row.append(details);
+        }
+        dests.append(row);
+    }
+    const hist = clear($('history-list'));
+    for (const h of history) hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : ''));
+}
+function destinationRepairDialog(destination) {
+    if (!destination.enabled || destination.kind !== 'disk') throw new Error('Correction requires a currently bound disk registration. Refresh its current state.');
+    const workspace = workspaceVersion, ack = checkbox('I understand that the mounted-LTFS adapter is experimental and not hardware-qualified');
+    dialog('Correct an empty LTFS registration', [el('p', destination.label + ' · ' + destination.id, 'path'), el('p', destination.path, 'path'), el('p', 'Use this only when an existing LTFS mount was registered as a disk. The review requires the original marker to be the only directory entry and no recorded archive or staging references. It changes the workspace registration, not files or media formatting.', 'muted'), ack.label], 'Review correction', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the destination correction.');
+        if (!ack.input.checked) throw new Error('Acknowledge the experimental mounted-LTFS adapter before review.');
+        await reviewAndRun('destination_repair', { destination: destination.id, kind: 'ltfs', experimental: true });
+    });
+}
 function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
     dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Creates a small identity marker and records the optional barcode or disk ID. It never formats, erases or operates a tape drive or robot.', 'muted')], 'Register', async () => {

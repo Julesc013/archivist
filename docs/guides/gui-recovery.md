@@ -48,3 +48,25 @@ or discard its receipt. It is consumed by one later matching submission, whose
 normal preflight/approval still applies. Unrelated arguments remain usable.
 There are at most 64 retained receipts per tab; reconcile rather than silently
 evicting unresolved evidence.
+
+## Collection recovery capacity
+
+Collection review separates package coverage from space for current work. The
+space figure includes current expanded-file allocation, manifest caching,
+session/journal and directory allowances, and reserve after verified reuse.
+Open **Expanded restore space and reuse** for the breakdown. Missing manifests
+leave future space unknown; an available current-work budget does not establish
+that the complete collection fits. Continue the same owned session as media
+become available. Final publication still requires complete selected coverage.
+
+## Correct an empty LTFS registration
+
+On **Archives**, a bound disk registration has **Registration maintenance →
+Correct empty LTFS registration**. Use it for an already mounted LTFS directory
+that was previously registered using the disk adapter. Acknowledge the
+experimental adapter, request the current review and confirm it separately.
+The backend requires only the original ownership marker in the directory and
+no recorded archive or staging references. Correction updates workspace
+registration and attachment evidence; marker bytes and formatting do not
+change. It is not a general media conversion operation or physical-tape
+qualification.
