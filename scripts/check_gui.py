@@ -1368,7 +1368,9 @@ def main():
                     passed(
                         "Actual sequential image creation, inspection and group extraction pass decoded archive verification"
                     )
-                    page.locator("#sequential-transport details > summary").click()
+                    # The completed transport result also contains an exact-
+                    # evidence disclosure. Select the native controls themselves.
+                    page.locator("#sequential-transport > details > summary").click()
                     page.locator("#tape-write").click()
                     expect(
                         page.get_by_label("Enable this experimental native operation", exact=True)
