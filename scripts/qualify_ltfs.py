@@ -422,6 +422,7 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             verified = app.call(
                 "replica_verify", {**verify_args, "approval": verify_review["approval"]}
             )
+            evidence["post_remount_readback"] = verified.get("durability")
             if verified["state"] != "REPLICA_VERIFIED" or verified["physical_tape_qualified"]:
                 raise RuntimeError(
                     "Remount verification failed or incorrectly claimed physical qualification"
@@ -430,7 +431,6 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
                 raise RuntimeError(
                     "Native remount did not establish the required lifecycle evidence"
                 )
-            evidence["post_remount_readback"] = verified["durability"]
             checks.append("separate hash/content verification event after actual FUSE remount")
             try:
                 app.call("preflight_copy", args)

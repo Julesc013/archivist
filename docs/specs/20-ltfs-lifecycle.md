@@ -33,10 +33,12 @@ These bounded receipts do not replace the sealed manifest or weaken full readbac
 
 **LIFE-04.** A new boot, or a changed mount ID with a new filesystem instance,
 can corroborate remount. A namespace change alone cannot. When a kernel reuses
-the filesystem device number, `replica_detached` MUST first observe that both
+the filesystem device number or mount ID, `replica_detached` MUST first observe that both
 the old mount ID and every attachment of its filesystem device are absent in
 the original namespace. This operation only records observations; it does not
-perform an unmount. A same-attachment readback stays at `MOUNTED_READBACK`.
+perform an unmount. A later observed attachment in that namespace can reuse
+both identifiers: their proven intervening absence is the transition evidence.
+Without that event, unchanged identifiers stay at `MOUNTED_READBACK`.
 
 **LIFE-05.** `replica_verify --kind after_remount` MAY reach
 `POST_REMOUNT_READBACK` only after the finalized UUID/index and mount-transition

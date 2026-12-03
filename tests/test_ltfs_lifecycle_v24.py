@@ -106,6 +106,16 @@ class LTFSStateTests(Fixture):
         self.observation["mount_instance"].update(mount_namespace="901", mount_id="101")
         self.assertEqual(self.verify()["durability"]["level"], "MOUNTED_READBACK")
 
+    def test_both_kernel_identifiers_can_be_reused_only_after_observed_absence(self):
+        self.finalize()
+        before = copy.deepcopy(self.observation["mount_instance"])
+        self.assertEqual(self.verify()["durability"]["level"], "MOUNTED_READBACK")
+        with mock.patch.object(lifecycle, "_mount_absent", return_value=True):
+            self.app.call("replica_detached", {"replica_id": self.replica_id})
+        self.assertEqual(self.observation["mount_instance"], before)
+        self.assertEqual(self.verify()["durability"]["level"], "POST_REMOUNT_READBACK")
+        self.assertEqual(self.eligibility()["level"], "POST_REMOUNT_READBACK")
+
     def test_older_index_and_different_volume_refuse(self):
         self.finalize()
         for field, value in (

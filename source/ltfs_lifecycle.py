@@ -156,7 +156,10 @@ def _mount_absent(instance):
     )
     consumed = 0
     with open("/proc/self/mountinfo", "r", encoding="utf-8", errors="surrogateescape") as stream:
-        for line in stream:
+        while True:
+            line = stream.readline(65537)
+            if not line:
+                break
             consumed += len(line)
             require(
                 len(line) <= 65536 and consumed <= 8 * 1024 * 1024,
@@ -359,8 +362,7 @@ def verification_context(store, review):
     )
     changed = old["boot_id"] != new["boot_id"] or (
         old["mount_namespace"] == new["mount_namespace"]
-        and old["mount_id"] != new["mount_id"]
-        and (old["device"] != new["device"] or absent)
+        and (absent or (old["mount_id"] != new["mount_id"] and old["device"] != new["device"]))
     )
     return {
         **base,
