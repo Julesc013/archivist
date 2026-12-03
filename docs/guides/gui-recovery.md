@@ -70,3 +70,30 @@ no recorded archive or staging references. Correction updates workspace
 registration and attachment evidence; marker bytes and formatting do not
 change. It is not a general media conversion operation or physical-tape
 qualification.
+
+## Prepare support diagnostics
+
+Open **Settings → Support diagnostics → Prepare support report**, or use
+**Prepare redacted support report** in one job's details. Preview the bounded
+runtime, typed-settings and durable-job projection before exporting to a new JSON
+file. A recent-history report also includes a bounded set of older active jobs.
+Select explicit durable IDs to narrow the report.
+
+Paths and filenames are omitted by default. **Include recorded filesystem paths
+and filenames** is a separate, unchecked choice; it can expose account names and
+the names of archived files. Arguments, approvals, idempotency/session tokens,
+free-text errors/events and free-text setting values are always excluded. Each
+report describes its omissions, input/output bounds and evidence origin.
+
+The export uses the same service as the CLI:
+
+```sh
+python3 archivist.py --workspace /local/evidence diagnostics --json
+python3 archivist.py --workspace /local/evidence diagnostics --output /reports/support.json
+python3 archivist.py --workspace /local/evidence diagnostics --job task-0123456789abcdef --include-paths --output /reports/scoped.json
+```
+
+The parent directory must already exist. Existing files, source roots (including
+currently offline recorded paths), archive sets and the workspace are protected.
+The receipt records the exported byte count and SHA-256. This is support evidence,
+not a workspace backup or hardware qualification; inspect it before sharing.

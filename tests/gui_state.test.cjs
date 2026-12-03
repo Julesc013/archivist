@@ -94,7 +94,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -1098,6 +1098,24 @@ async function check(name, fn) {
     await check('Medium attachment history is bounded and does not claim physical reload qualification', async () => {
         const h = harness(); h.respond(url => { assert.equal(readAction(url), 'volume_history'); assert.deepEqual(readArgs(url), { volume_id: 'disk', limit: 100, offset: 100 }); return [{ attached: 'now', path: '/mounted', identity: { device: 3 } }]; });
         await h.api.volumeHistory({ id: 'disk', label: 'Disk' }, 100); assert(h.node('dialog-body').textContent.includes('no physical cartridge reload')); assert(h.node('dialog-body').textContent.includes('/mounted'));
+    });
+    await check('Diagnostics preview is read-only and paths remain an explicit export choice', async () => {
+        const h = harness(), id = 'task-0000000000000001';
+        h.respond(url => readAction(url) === 'diagnostics_report' ? { jobs: [{ id }], privacy: { paths_included: readArgs(url).include_paths }, evidence_basis: 'Recorded checkpoints; no hardware qualification' } : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'export_diagnostics'); return { path: args.output, bytes: 3000, jobs: 1, paths_included: args.include_paths, sha256: 'a'.repeat(64) }; });
+        h.api.diagnosticsDialog([id]); const paths = descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox'); assert.equal(paths.checked, false);
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Preview diagnostic report').listeners.click[0]();
+        const request = h.requests.find(entry => readAction(entry.url) === 'diagnostics_report'); assert.deepEqual(readArgs(request.url), { limit: 20, include_paths: false, job_ids: [id] });
+        assert(h.node('dialog-body').textContent.includes('filesystem paths omitted')); assert.equal(posted(h, 'export_diagnostics').length, 0);
+        paths.checked = true; paths.listeners.change[0](); assert(h.node('dialog-body').textContent.includes('Report choices changed'));
+        input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h);
+        assert.deepEqual(posted(h, 'export_diagnostics')[0].args, { limit: 20, include_paths: true, job_ids: [id], output: '/support/new-report.json' });
+        assert.equal(h.node('dialog-title').textContent, 'Diagnostic report exported'); assert(h.node('dialog-body').textContent.includes('Review the file before sharing'));
+    });
+    await check('Diagnostics rejects unbounded or non-durable selection before submission', async () => {
+        const h = harness(); h.api.diagnosticsDialog(); input(h, 'New diagnostic JSON file').value = '/report.json'; input(h, 'Diagnostic job IDs (optional)').value = 'operator free text';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('durable job IDs')); assert.equal(posted(h, 'export_diagnostics').length, 0);
+        input(h, 'Diagnostic job IDs (optional)').value = ''; input(h, 'New diagnostic JSON file').value = ''; await submit(h); assert(h.node('dialog-error').textContent.includes('new diagnostic file'));
     });
     await check('SQL and finalization idle progress report counter age without inventing an I/O stall or ETA', async () => {
         const h = harness(), text = h.api.progressText({ state: 'RUNNING', progress: { phase: 'Finalizing SQL', unit: 'items', done: 0, idle_seconds: 20, elapsed_seconds: 21, eta_seconds: null } });

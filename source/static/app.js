@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -415,6 +415,36 @@ function resetSettingsDialog() {
     update();
 }
 $('settings-reset').onclick = safe(resetSettingsDialog);
+$('diagnostics-open').onclick = () => diagnosticsDialog();
+function diagnosticsDialog(jobIds = []) {
+    const workspace = workspaceVersion, output = field('New diagnostic JSON file'), selected = field('Diagnostic job IDs (optional)', jobIds.join(', ')), limit = select('Recent jobs to include', [['20', '20 recent jobs + active work'], ['50', '50 recent jobs + active work']], '20'), paths = checkbox('Include recorded filesystem paths and filenames in this report'), preview = el('div');
+    preview.setAttribute('aria-live', 'polite');
+    const options = () => {
+        const values = selected.input.value.trim().split(/[\s,]+/).filter(Boolean), args = { limit: Number(limit.input.value), include_paths: paths.input.checked };
+        if (values.length) {
+            if (values.length > 50 || values.some(id => !/^task-[0-9a-f]{16}$/.test(id)) || new Set(values).size !== values.length) throw new Error('Enter at most 50 distinct durable job IDs, as shown in Jobs.');
+            args.job_ids = values;
+        }
+        return args;
+    };
+    const inspect = button('Preview diagnostic report', async () => {
+        const opened = dialogVersion, ticket = beginRead('diagnostics'), args = options(); inspect.disabled = true;
+        try {
+            const record = await read('diagnostics_report', args);
+            if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('diagnostics', ticket)) return;
+            clear(preview).append(el('h3', 'Diagnostic preview'), el('p', record.jobs.length + ' recorded jobs · ' + (record.privacy.paths_included ? 'filesystem paths included by request' : 'filesystem paths omitted')), el('p', record.evidence_basis, 'muted'), exactRecord(record, 'Inspect all report fields and omission policy'));
+        } finally { inspect.disabled = false; }
+    });
+    for (const control of [selected.input, limit.input, paths.input]) for (const event of ['input', 'change']) control.addEventListener(event, () => { beginRead('diagnostics'); clear(preview).append(el('p', 'Report choices changed. Preview again to inspect this scope.', 'muted')); });
+    dialog('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted')], 'Export diagnostic report', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen diagnostics.');
+        if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
+        const args = Object.assign(options(), { output: output.input.value.trim() });
+        closeDialog(); await work('export_diagnostics', args, result => {
+            dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + ' recorded jobs'), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
+        });
+    });
+}
 $('settings-form').addEventListener('submit', async e => { e.preventDefault(); try { await saveSettings(); } catch (error) { $('settings-state').textContent = error.message + ' Your draft is retained. Review saved settings before retrying.'; } });
 $('settings-cancel').onclick = () => { if (!settingsBusy && settingsRecord) renderSettings(); };
 $('settings-reload').onclick = safe(() => openSettings(true));
@@ -534,7 +564,7 @@ async function showJob(id) {
     const ticket = beginRead('job-details'), record = await read('job', { job_id: id });
     if (!currentRead('job-details', ticket) || selectedJob !== id) return;
     $('job-details').hidden = false; $('job-title').textContent = String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record);
-    const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'));
+    const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'), button('Prepare redacted support report…', () => diagnosticsDialog([record.id])));
     if (record.action === 'collection_restore' && record.result && typeof record.result.session === 'string') facts.append(button('Continue collection recovery…', () => { view('restore'); $('collection-roots').value = ''; showCollectionRecovery(record.result); $('collection-session').focus(); }));
     const attempts = clear($('job-attempts')); attempts.append(el('h3', 'Attempts'));
     attempts.append(reportTable(['Attempt', 'State', 'Started', 'Completed'], (record.attempts || []).map(attempt => [attempt.ordinal, attempt.state, attempt.started, attempt.completed])));
