@@ -78,11 +78,11 @@ class Progress:
         finally:
             connection.set_progress_handler(None, 0)
 
-    def set_overall(self, done, total=None, unit="packages"):
+    def set_overall(self, done, total=None, unit="packages", force=True):
         """Publish known job-level counts separately from active-step counters."""
         with self.lock:
             self.overall = {"done": done, "total": total, "unit": unit}
-        self.emit(True)
+        self.emit(force)
 
     def set_package(self, package_id, index=None, total=None):
         """Identify the current package; index is one-based when known."""
@@ -121,7 +121,7 @@ class Progress:
 
         return update
 
-    def phase(self, name, total=None, unit="items"):
+    def phase(self, name, total=None, unit="items", force=True):
         with self.lock:
             self.name, self.done, self.total, self.unit = name, 0, total, unit
             self.path = ""
@@ -129,7 +129,7 @@ class Progress:
             self.samples.clear()
             self.samples.append((self.changed, 0))
         self.event("INFO", "PHASE", phase=name, total=total, unit=unit)
-        self.emit(True)
+        self.emit(force)
 
     def update(self, done, path=""):
         self.check()

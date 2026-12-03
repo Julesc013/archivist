@@ -426,6 +426,7 @@ def scan_filesystem(
         source_id,
     )
     progress.phase("Scan", None, "entries")
+    progress.set_overall(0, None, "entries")
     seen = 0
     try:
         rootstat = root.stat()
@@ -449,6 +450,7 @@ def scan_filesystem(
                         rel = path.relative_to(root).as_posix()
                         seen += 1
                         b.counts["input_rows"] += 1
+                        hashing = False
                         if within(path, store.root):
                             b.issue(
                                 rel,
@@ -495,6 +497,13 @@ def scan_filesystem(
                                 eligible = not bool(attrs & RISK_ATTRIBUTES)
                                 sha = None
                                 if hash_files and eligible:
+                                    hashing = True
+                                    # Phase/path is visible even while opening or
+                                    # waiting for the next read. Short per-file
+                                    # transitions obey the normal callback budget
+                                    # instead of forcing a SQL checkpoint each time.
+                                    progress.phase("Hash source", st.st_size, "bytes", force=False)
+                                    progress.update(0, rel)
                                     h = hashlib.sha256()
                                     with regular_source(root, rel) as (stream, opened):
                                         require(
@@ -516,6 +525,7 @@ def scan_filesystem(
                                         while block := stream.read(1024 * 1024):
                                             progress.check()
                                             h.update(block)
+                                            progress.advance(len(block), rel)
                                         after = os.fstat(stream.fileno())
                                         # On affected Windows runtimes, stat(path)
                                         # exposes birth time as ctime while fstat
@@ -594,11 +604,15 @@ def scan_filesystem(
                                 str(exc),
                                 "error",
                             )
+                        if hashing:
+                            progress.phase("Scan", None, "entries", force=False)
+                        progress.set_overall(seen, None, "entries", force=False)
                         progress.update(seen, rel)
             except OSError as exc:
                 b.issue(
                     directory.relative_to(root).as_posix(), "ENUMERATION_ERROR", str(exc), "error"
                 )
+        progress.set_overall(seen, seen, "entries")
         return b.finish()
     except BaseException as exc:
         b.failed(exc)

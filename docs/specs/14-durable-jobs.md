@@ -105,6 +105,13 @@ payload transaction may delay a checkpoint while live progress remains available
 Lifecycle transitions MUST NOT be silently dropped. Failure to durably record a
 terminal outcome leaves an interruption to reconcile, never a fabricated success.
 
+Filesystem hashing exposes `Hash source` byte progress and the active relative
+path before opening/reading a file. `overall` retains enumeration entry counts,
+with an unknown total until traversal ends. Every chunk checks cancellation.
+Per-file phase and enumeration updates obey the ordinary observer throttle;
+small files do not force a durable checkpoint per transition. Checkpoint history
+observes bounded progress snapshots, not a complete per-file event ledger.
+
 **JOB-08.** Each event has a monotonic SQLite cursor. A page returns at most
 1,000 events, a `next_cursor` and `has_more`. Job listing defaults to 100 and has a
 1,000-row maximum. Details include at most 100 recent attempts and 100 latest-
