@@ -33,6 +33,7 @@ from scripts.qualify_filesystems import (
     cleanroom_restore,
     command,
     copy_with_interruption,
+    elevated,
     native_restore_output,
     no_replace_check,
     passed,
@@ -54,6 +55,10 @@ APPLE_CELLS = {
 WINDOWS_CELLS = ("ntfs", "exfat", "fat32")
 # Public fixture credential protects no private data; never a user password.
 FIXTURE_PASSPHRASE = "Archivist-owned-native-fixture-24"
+# APFS encryption/background mount services can keep an owned image busy after
+# all application handles close. Retry only ordinary eject, for a bounded 30 s
+# total backoff; never force an unmount or terminate another process.
+DETACH_ATTEMPTS = 9
 
 
 def error_record(exc):
@@ -267,19 +272,19 @@ class AppleImage:
         if entities:
             require(bool(roots), "FIXTURE_DEVICE", "Cannot identify the owned image's whole device")
             self.guard(roots[0])
-            for attempt in range(5):
+            for attempt in range(DETACH_ATTEMPTS):
                 self.guard(roots[0])
                 result = command(["hdiutil", "detach", roots[0]], timeout=30, allow_failure=True)
                 self.row.setdefault("detach_attempts", []).append(result.record())
                 if result.returncode == 0:
                     break
                 require(
-                    result.returncode == 16 and attempt < 4,
+                    result.returncode == 16 and attempt + 1 < DETACH_ATTEMPTS,
                     "FIXTURE_UNMOUNT",
                     "Owned image could not complete a clean detach",
                     evidence=result.record(),
                 )
-                time.sleep(0.5 * (attempt + 1))
+                time.sleep(min(5, attempt + 1))
         require(not self.associated(), "FIXTURE_UNMOUNT", "Owned image remains attached")
 
     def shared_pool_check(self):
@@ -297,7 +302,11 @@ class AppleImage:
         sibling = self.base / "quota-volume"
         sibling.mkdir()
         quota, reserve = 128 * 1024 * 1024, 64 * 1024 * 1024
-        created = command(
+        # diskutil requires root for a custom mountpoint on addVolume. Only
+        # this fixture provisioner elevates; the association-checked disposable
+        # image is the sole target and application operations stay unprivileged.
+        self.guard("/dev/" + container)
+        created = elevated(
             [
                 "diskutil",
                 "apfs",
@@ -344,7 +353,7 @@ class AppleImage:
             "reserve_bytes": reserve,
         }
         self.guard("/dev/" + device)
-        command(["diskutil", "apfs", "deleteVolume", "/dev/" + device], timeout=120)
+        elevated(["diskutil", "apfs", "deleteVolume", "/dev/" + device], timeout=120)
         require(
             os.stat(sibling).st_dev == os.stat(self.base).st_dev,
             "FIXTURE_POOL",
@@ -444,6 +453,7 @@ class WindowsImage:
 
 
 def exercise(image, base, row):
+    row["stage"] = "create-owned-image"
     image.create()
     mounted = image.mount
     observed = storage_capabilities.inspect_path(mounted, "source")
@@ -480,7 +490,9 @@ def exercise(image, base, row):
             )
     passed(row, "native-filesystem-observed", driver=expected)
     if isinstance(image, AppleImage) and image.name == "apfs":
+        row["stage"] = "shared-allocation-pool"
         image.shared_pool_check()
+    row["stage"] = "no-replace-publication"
     no_replace_check(mounted, row)
     work = base / "work"
     work.mkdir()
@@ -488,6 +500,7 @@ def exercise(image, base, row):
     app = Application(workspace)
     sources = [mounted / "source", work / "host-source"]
     contents, snapshots = {}, []
+    row["stage"] = "mixed-source-scan-and-build"
     for name, source in zip(("native", "host"), sources):
         contents[name] = write_source(source, name)
         scanned = app.call(
@@ -519,17 +532,22 @@ def exercise(image, base, row):
         row["codecs"][codec] = "PASS"
     passed(row, "staging-build-readback", codecs=row["codecs"])
     destination = app.call("destination", {"path": str(mounted / "replicas"), "label": image.name})
+    row["stage"] = "copy-interruption-and-resume"
     copied = copy_with_interruption(app, work / "staging", destination, row)
     relative = copied.relative_to(mounted)
+    row["stage"] = "ordinary-native-restore"
     native_restore_output(work / "staging", mounted / "restored", contents, namespaces, row)
     for source in sources:
         shutil.rmtree(source)
     shutil.rmtree(workspace)
     shutil.rmtree(work / "staging")
+    row["stage"] = "native-metadata-workflows"
     exercise_metadata(
         mounted, work, row, native_supported=isinstance(image, AppleImage) or image.name == "ntfs"
     )
+    row["stage"] = "clean-detach-before-readonly"
     image.detach()
+    row["stage"] = "readonly-reattach"
     image.attach(readonly=True)
     row["readonly_inspection"] = storage_capabilities.inspect_path(image.mount, "archive_source")
     require(
@@ -538,6 +556,7 @@ def exercise(image, base, row):
         "Native read-only remount was not observed",
     )
     passed(row, "read-only-remount")
+    row["stage"] = "readonly-cleanroom-recovery"
     verify_readonly_metadata(image.mount, work, row)
     readonly_restore_refusal(image.mount / relative, image.mount, row)
     cleanroom_restore(
@@ -550,6 +569,7 @@ def exercise(image, base, row):
         sources=sources,
     )
     row["state"] = "PASS"
+    row["stage"] = "complete"
 
 
 def qualify(parent, selected=None):
@@ -592,6 +612,7 @@ def qualify(parent, selected=None):
             exercise(image, base, row)
         except Exception as exc:
             row["error"] = error_record(exc)
+            row["failure_stage"] = row.get("stage", "unknown")
         finally:
             try:
                 if image.image.exists():
@@ -636,7 +657,17 @@ def main():
             {
                 "state": report["state"],
                 "cells": [
-                    {"format": row["format"], "state": row["state"], "error": row.get("error")}
+                    {
+                        "format": row["format"],
+                        "state": row["state"],
+                        "failure_stage": row.get("failure_stage"),
+                        "error": row.get("error"),
+                        "cleanup_error": row.get("cleanup_error"),
+                        "native_metadata_checks": [
+                            check["name"]
+                            for check in row.get("native_metadata", {}).get("checks", [])
+                        ],
+                    }
                     for row in report["filesystems"]
                 ],
                 "report": str(output),

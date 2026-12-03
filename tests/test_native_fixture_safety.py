@@ -65,6 +65,58 @@ class NativeFixtureSafetyTests(Fixture):
         self.assertEqual(caught.exception.code, "FIXTURE_DEVICE")
         command.assert_not_called()
 
+    def test_apple_pool_custom_mount_is_elevated_only_after_owned_container_check(self):
+        image = native.AppleImage(self.base, "apfs", {})
+        with mock.patch.object(
+            image, "volume_info", return_value={"APFSContainerReference": "disk9"}
+        ), mock.patch.object(
+            image, "associated", return_value=[{"dev-entry": "/dev/disk9"}]
+        ), mock.patch.object(
+            native, "elevated", side_effect=RuntimeError("stop after reviewed fixture command")
+        ) as elevated:
+            with self.assertRaisesRegex(RuntimeError, "reviewed fixture command"):
+                image.shared_pool_check()
+        arguments = elevated.call_args.args[0]
+        self.assertEqual(arguments[:5], ["diskutil", "apfs", "addVolume", "disk9", "APFS"])
+        self.assertEqual(arguments[arguments.index("-mountpoint") + 1], str(self.base / "quota-volume"))
+        self.assertEqual(arguments[arguments.index("-quota") + 1], str(128 * 1024 * 1024))
+
+    def test_apple_detach_can_outlast_transient_native_service_busy_period(self):
+        image = native.AppleImage(self.base, "apfs", {})
+        mounted = [True]
+        attempted = []
+
+        def command(arguments, **options):
+            attempted.append(arguments)
+            result = 16 if len(attempted) <= 6 else 0
+            if result == 0:
+                mounted[0] = False
+            return SimpleNamespace(returncode=result, record=lambda: {"returncode": result})
+
+        with mock.patch.object(
+            image,
+            "associated",
+            side_effect=lambda: [{"dev-entry": "/dev/disk9"}] if mounted[0] else [],
+        ), mock.patch.object(native, "command", command), mock.patch.object(native.time, "sleep") as delay:
+            image.detach()
+        self.assertEqual(attempted, [["hdiutil", "detach", "/dev/disk9"]] * 7)
+        self.assertLessEqual(sum(call.args[0] for call in delay.call_args_list), 30)
+
+    def test_apple_permanently_busy_detach_remains_a_failed_gate(self):
+        image = native.AppleImage(self.base, "apfs", {})
+        result = SimpleNamespace(returncode=16, record=lambda: {"returncode": 16})
+        with mock.patch.object(
+            image, "associated", return_value=[{"dev-entry": "/dev/disk9"}]
+        ), mock.patch.object(native, "command", return_value=result) as command, mock.patch.object(
+            native.time, "sleep"
+        ) as delay:
+            with self.assertRaises(Problem) as caught:
+                image.detach()
+        self.assertEqual(caught.exception.code, "FIXTURE_UNMOUNT")
+        self.assertEqual(command.call_count, native.DETACH_ATTEMPTS)
+        self.assertLessEqual(sum(call.args[0] for call in delay.call_args_list), 30)
+        self.assertTrue(all("-force" not in call.args[0] for call in command.call_args_list))
+
     def test_windows_replaced_image_refuses_before_native_command(self):
         image = native.WindowsImage(self.base, "ntfs", {})
         image.image.write_bytes(b"owned image")
