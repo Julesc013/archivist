@@ -1291,6 +1291,14 @@ class Application:
             native_requirements = recovery.native_restore_requirements(
                 receipts, native_metadata, callback
             )
+            destination_names = recovery.check_destination_paths(
+                paths,
+                storage["filesystem"],
+                output,
+                callback,
+                portable_native=native_metadata == "portable"
+                and native_requirements["members"] > 0,
+            )
             largest_member = max(largest_member, native_requirements["largest_file_bytes"])
         require(
             total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
@@ -1324,6 +1332,7 @@ class Application:
             "discard_xattrs": bool(discard_xattrs),
             "native_metadata": native_metadata,
             "native_metadata_requirements": native_requirements,
+            "destination_names": destination_names,
             "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
         }
