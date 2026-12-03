@@ -442,14 +442,17 @@ class NativeStreamReader:
 def require_native_host(profile, *, writing=False):
     check(profile in NATIVE_PROFILES, "Unsupported native metadata profile")
     if profile == APPLE_PROFILE:
-        apis = (
-            ("listxattr", "getxattr", "setxattr", "removexattr")
-            if writing
-            else ("listxattr", "getxattr")
-        )
         check(
-            sys.platform == "darwin" and all(hasattr(os, name) for name in apis),
+            sys.platform == "darwin",
             "Apple forks require native macOS APIs; choose portable or discard recovery explicitly",
+        )
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        apis = ("flistxattr", "fgetxattr", "fsetxattr") if writing else ("flistxattr", "fgetxattr")
+        check(
+            all(hasattr(libc, name) for name in apis),
+            "Required native Darwin xattr APIs are unavailable",
         )
     else:
         check(

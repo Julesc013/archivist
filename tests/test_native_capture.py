@@ -7,6 +7,7 @@ import contextlib
 import copy
 import io
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -251,6 +252,16 @@ class NativeCaptureTests(Fixture):
             self.assertEqual(caught.exception.code, "CANCELLED")
         self.assertFalse((self.base / "out" / "ARCHIVE.json").exists())
 
+    def test_apple_native_capability_uses_libc_not_linux_only_python_xattrs(self):
+        from types import SimpleNamespace
+        import ctypes
+
+        native = SimpleNamespace(flistxattr=object(), fgetxattr=object(), fsetxattr=object())
+        with mock.patch.object(recovery.sys, "platform", "darwin"), mock.patch.object(
+            recovery, "os", SimpleNamespace(name="posix")
+        ), mock.patch.object(ctypes, "CDLL", return_value=native):
+            recovery.require_native_host(recovery.APPLE_PROFILE, writing=True)
+
     def test_native_host_requirement_is_not_an_implicit_fallback(self):
         profile = recovery.WINDOWS_PROFILE if sys.platform != "win32" else recovery.APPLE_PROFILE
         with self.assertRaises(recovery.RecoveryError):
@@ -269,6 +280,15 @@ class NativeCaptureTests(Fixture):
 class NativeCaptureHostTests(Fixture):
     """Run actual APIs only on their named host; a skip is not qualification."""
 
+    @staticmethod
+    def apple_xattr(path, name, value=None):
+        arguments = ["/usr/bin/xattr", "-px" if value is None else "-wx", name]
+        if value is not None:
+            arguments.append(value.hex())
+        arguments.append(str(path))
+        result = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30)
+        return bytes.fromhex(result.stdout) if value is None else None
+
     @unittest.skipUnless(sys.platform == "darwin", "Requires actual macOS resource-fork APIs")
     def test_actual_apple_resource_fork_and_selected_attributes_are_captured(self):
         file = self.file("document", b"ordinary data")
@@ -276,8 +296,8 @@ class NativeCaptureHostTests(Fixture):
         with open(str(file) + "/..namedfork/rsrc", "wb") as stream:
             stream.write(resource)
         finder = b"TEXTttxt" + b"\0" * 24
-        os.setxattr(file, "com.apple.FinderInfo", finder)
-        os.setxattr(file.parent, "user.directory-test", b"directory metadata")
+        self.apple_xattr(file, "com.apple.FinderInfo", finder)
+        self.apple_xattr(file.parent, "user.directory-test", b"directory metadata")
         built = self.build(preservation=recovery.APPLE_PROFILE)
         root = Path(built["path"])
         result = recovery.run(root)
