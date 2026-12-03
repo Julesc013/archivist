@@ -66,7 +66,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -186,7 +186,8 @@ def import_workspace(source, destination, progress):
             require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
             m = json.loads(z.read(info))
             require(
-                m.get("format") in ("AP20Workspace/1", "AP20Workspace/2", "AP20Workspace/3")
+                m.get("format")
+                in ("AP20Workspace/1", "AP20Workspace/2", "AP20Workspace/3", "AP20Workspace/4")
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
                 "Unsupported evidence bundle",
@@ -265,6 +266,22 @@ def import_workspace(source, destination, progress):
                 )
                 db.execute(
                     "UPDATE job_attempts SET state='INTERRUPTED',completed=? WHERE state='RUNNING'",
+                    (now(),),
+                )
+            if version >= 4:
+                # These are local qualification pointers, not portable authority.
+                # The complete historical operations/receipts remain evidence.
+                db.execute("DELETE FROM replica_lifecycle")
+                db.execute("UPDATE archive_catalogues SET state='HISTORICAL'")
+                db.execute("UPDATE archive_batches SET local_authority=0")
+                db.execute(
+                    "UPDATE archive_batches SET state='INTERRUPTED',updated=? "
+                    "WHERE state IN ('PENDING','RUNNING','PARTIAL','WAITING')",
+                    (now(),),
+                )
+                db.execute(
+                    "UPDATE archive_batch_items SET state='INTERRUPTED',updated=? "
+                    "WHERE state IN ('PENDING','RUNNING','WAITING')",
                     (now(),),
                 )
             for row in db.execute("SELECT id,identity FROM sources").fetchall():
