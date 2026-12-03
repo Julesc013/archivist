@@ -3,13 +3,30 @@
 Status: schema and migration implemented for 2.3; workflow consumers are developed
 on `dev`. Archive payload identifiers remain independent of workspace schemas.
 
-## Schema 2
+## Schema 3
 
-The local SQLite database uses `user_version=2`. Existing observations, plans,
+The local SQLite database uses `user_version=3`. Existing observations, plans,
 package memberships, build receipts and collection identity retain their IDs.
 New normalized records represent physical volumes, attachment history, artifact
 locations, staging pools/reservations and durable jobs/attempts/events/steps.
 A destination path is an attachment location, not a globally unique medium ID.
+Schema 3 adds immutable accepted catalogue generations, one accepted-receipt row
+per build/package and indexed replica-verification/operation relationships. It
+does not copy the complete inventory into every generation. A failed later build
+cannot overwrite these anchors by replacing its attempt detail.
+
+The unpublished schema 2 used by earlier development checkpoints has its own
+verified `workspace-v2.sqlite` backup and transactional 2 → 3 upgrade. Schema 1
+upgrades directly to 3 through the existing verified backup protocol. Existing
+recorded catalogue digests and replica verification operations are migrated as
+historical evidence; migration never accesses a medium or claims new readback.
+
+A bound ordinary continuation may reconcile a catalogue published just before a
+process died if it is a strict extension of every accepted immutable receipt.
+An equal-sized different catalogue or one missing any accepted package refuses.
+Staging reconnect requires the exact latest accepted generation; it cannot use
+an unrecorded extension to adopt another location. Reverification of an unchanged
+catalogue does not add another generation.
 
 Registration records an attachment only after validating the durable medium
 marker and observed root/mount identity. Repeating an identical registration is
@@ -42,9 +59,11 @@ explicit operator action; migration does not replace a populated workspace.
 ## Transfers
 
 `AP20Workspace/1` continues to identify schema-one evidence and remains readable.
-New schema-two exports declare `AP20Workspace/2` and `workspace_schema=2`; readers
+New schema-three exports declare `AP20Workspace/3` and `workspace_schema=3`; readers
 check agreement between descriptor and database. The archive payload formats,
 standalone recovery contract and `.ap20` extension do not change.
+Existing `AP20Workspace/2` evidence remains readable and explicitly upgrades when
+opened locally. The descriptor version must match its actual database schema.
 
 Import creates a new binding context. Sources become unbound, destinations and
 staging members are disabled, active volume attachments are detached, staging

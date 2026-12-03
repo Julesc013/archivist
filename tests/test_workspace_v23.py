@@ -14,6 +14,69 @@ from archivist.util import APP_ID, Problem, canonical, hash_file
 
 
 class WorkspaceMigrationTests(Fixture):
+    def schema_two_workspace(self):
+        root = self.base / "schema-two"
+        root.mkdir()
+        with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
+            db.executescript((Path(__file__).parent / "fixtures/workspace-v2.sql").read_text())
+            db.execute("PRAGMA application_id=" + str(APP_ID))
+            db.execute("PRAGMA user_version=2")
+            db.execute("INSERT INTO meta VALUES ('collection_id','collection-development')")
+            db.execute(
+                "INSERT INTO plans VALUES ('plan-old','Old','now','{}','fingerprint',NULL,'READY','{}','{}')"
+            )
+            db.execute(
+                "INSERT INTO builds VALUES ('build-old','plan-old','old-path','COMPLETE','now','now',?)",
+                (canonical({"packages": 2, "catalogue_sha256": "a" * 64}).decode(),),
+            )
+            db.execute(
+                "INSERT INTO replicas VALUES ('replica-old','build-old',NULL,'replica-path','COPY_READBACK','now','{}')"
+            )
+            db.execute(
+                "INSERT INTO operations VALUES ('op-old','replica_verify','FAILED','now','now',?,NULL,'{}')",
+                (canonical({"replica_id": "replica-old"}).decode(),),
+            )
+            db.commit()
+            expected = schema.logical_digest(db)
+        return root, expected
+
+    def test_development_schema_two_upgrade_keeps_generation_and_exact_replica_event(self):
+        root, expected = self.schema_two_workspace()
+        app = Application(root)
+        with Store(root) as store:
+            self.assertEqual(
+                store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
+            )
+            self.assertEqual(
+                store.one("SELECT catalogue_sha256 FROM build_generations")["catalogue_sha256"],
+                "a" * 64,
+            )
+            self.assertEqual(
+                store.one("SELECT operation_id FROM replica_verification_events")["operation_id"],
+                "op-old",
+            )
+        with closing(sqlite3.connect(root / "migrations/workspace-v2.sqlite")) as db:
+            self.assertEqual(schema.logical_digest(db), expected)
+        self.assertEqual(
+            app.call("replica_history", {"replica_id": "replica-old"})["rows"][0]["state"], "FAILED"
+        )
+
+    def test_development_schema_two_interruption_rolls_back_and_reuses_backup(self):
+        root, expected = self.schema_two_workspace()
+
+        def interrupt(script):
+            yield "CREATE TABLE interrupted_history(value TEXT)"
+            raise RuntimeError("history migration interrupted")
+
+        with mock.patch.object(schema, "statements", interrupt):
+            with self.assertRaisesRegex(RuntimeError, "history migration"):
+                Application(root)
+        with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
+            self.assertEqual(schema.logical_digest(db), expected)
+        before = hash_file(root / "migrations/workspace-v2.sqlite")
+        Application(root)
+        self.assertEqual(before, hash_file(root / "migrations/workspace-v2.sqlite"))
+
     def old_workspace(self):
         path = self.base / "legacy"
         path.mkdir()
@@ -48,7 +111,9 @@ class WorkspaceMigrationTests(Fixture):
         app = Application(root)
         self.assertEqual(app.call("preferences")["appearance"], "dark")
         with Store(root) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(
+                store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
+            )
             self.assertEqual(
                 store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
                 "collection-legacy",

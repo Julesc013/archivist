@@ -8,6 +8,7 @@ writer locks. A verified version-one backup remains available after upgrade.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
@@ -15,7 +16,7 @@ import sqlite3
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -90,7 +91,34 @@ CREATE UNIQUE INDEX active_package_reservation ON staging_reservations(pool_id,p
  WHERE state IN ('RESERVED','BUILDING');
 """
 
-EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA
+HISTORY_SCHEMA = """
+CREATE TABLE build_generations (
+ build_id TEXT NOT NULL REFERENCES builds(id),
+ generation INTEGER NOT NULL CHECK(generation>0),
+ catalogue_sha256 TEXT NOT NULL CHECK(length(catalogue_sha256)=64),
+ packages INTEGER NOT NULL CHECK(packages>=0),
+ path TEXT NOT NULL,
+ observed TEXT NOT NULL,
+ basis TEXT NOT NULL,
+ PRIMARY KEY(build_id,generation),
+ UNIQUE(build_id,catalogue_sha256)
+);
+CREATE TABLE build_accepted_packages (
+ build_id TEXT NOT NULL REFERENCES builds(id),
+ package_id TEXT NOT NULL,
+ receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
+ artifact_sha256 TEXT NOT NULL CHECK(length(artifact_sha256)=64),
+ PRIMARY KEY(build_id,package_id)
+);
+CREATE TABLE replica_verification_events (
+ operation_id TEXT PRIMARY KEY REFERENCES operations(id),
+ replica_id TEXT NOT NULL REFERENCES replicas(id),
+ created TEXT NOT NULL
+);
+CREATE INDEX replica_verification_lookup ON replica_verification_events(replica_id,created,operation_id);
+"""
+
+EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA
 
 
 def statements(script):
@@ -113,14 +141,14 @@ def logical_digest(db):
     return result.hexdigest()
 
 
-def _check_backup(path, expected):
+def _check_backup(path, expected, version=1):
     path = no_links(path)
     require(path.is_file(), "MIGRATION_BACKUP", "Migration backup is unavailable")
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         require(
             db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-            and db.execute("PRAGMA user_version").fetchone()[0] == 1
+            and db.execute("PRAGMA user_version").fetchone()[0] == version
             and db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             and db.execute("PRAGMA foreign_key_check").fetchone() is None
             and logical_digest(db) == expected,
@@ -131,15 +159,16 @@ def _check_backup(path, expected):
         db.close()
 
 
-def backup_v1(db, root):
+def backup_v1(db, root, version=1):
     """Publish a checked backup once; a retry must match its original evidence."""
     folder = no_links(root / "migrations", missing_ok=True)
     folder.mkdir(exist_ok=True)
-    backup = no_links(folder / "workspace-v1.sqlite", missing_ok=True)
-    receipt = no_links(folder / "workspace-v1.json", missing_ok=True)
+    stem = "workspace-v" + str(version)
+    backup = no_links(folder / (stem + ".sqlite"), missing_ok=True)
+    receipt = no_links(folder / (stem + ".json"), missing_ok=True)
     fingerprint = logical_digest(db)
     if backup.exists():
-        _check_backup(backup, fingerprint)
+        _check_backup(backup, fingerprint, version)
         if receipt.exists():
             record = json_read(receipt)
             require(
@@ -161,7 +190,7 @@ def backup_v1(db, root):
             "Insufficient space for a verified schema backup and transactional upgrade",
             required_bytes=required * 2 + 32 * 1024 * 1024,
         )
-        partial = folder / (".workspace-v1-" + uid("backup") + ".partial")
+        partial = folder / ("." + stem + "-" + uid("backup") + ".partial")
         # A crash leaves an explicitly named partial. It is never adopted or
         # deleted automatically; a new attempt preserves the original workspace.
         with partial.open("xb"):
@@ -177,7 +206,7 @@ def backup_v1(db, root):
         # effective on every supported platform.
         with partial.open("r+b") as stream:
             os.fsync(stream.fileno())
-        _check_backup(partial, fingerprint)
+        _check_backup(partial, fingerprint, version)
         from .recovery import publish_new
 
         publish_new(partial, backup)
@@ -186,7 +215,7 @@ def backup_v1(db, root):
         receipt,
         {
             "format": "ArchivistMigrationBackup/1",
-            "from_schema": 1,
+            "from_schema": version,
             "to_schema": SCHEMA_VERSION,
             "created": now(),
             "sha256": hash_file(backup),
@@ -216,8 +245,6 @@ def migrate_v1(db, root):
         db.execute("DROP TABLE destinations_v1")
         for statement in statements(EXTRA_SCHEMA):
             db.execute(statement)
-        import json
-
         stamp = now()
         for row in db.execute("SELECT * FROM destinations").fetchall():
             identity = json.loads(row["identity"])
@@ -238,6 +265,61 @@ def migrate_v1(db, root):
                     "INSERT INTO volume_attachments VALUES (?,?,?,?,?,NULL)",
                     (uid("attach"), row["id"], row["path"], row["identity"], stamp),
                 )
+        seed_history(db)
+        require(
+            db.execute("PRAGMA foreign_key_check").fetchone() is None,
+            "MIGRATION_REFERENCES",
+            "Upgrade produced inconsistent references",
+        )
+        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def seed_history(db):
+    """Index recorded evidence only; never open media or invent a fresh readback."""
+    for row in db.execute("SELECT id,path,updated,detail FROM builds"):
+        detail = json.loads(row["detail"])
+        anchor = detail.get("catalogue_sha256")
+        count = detail.get("packages")
+        if isinstance(anchor, str) and len(anchor) == 64 and type(count) is int and count >= 0:
+            db.execute(
+                "INSERT INTO build_generations VALUES (?,?,?,?,?,?,?)",
+                (
+                    row["id"],
+                    1,
+                    anchor,
+                    count,
+                    row["path"],
+                    row["updated"],
+                    "legacy_recorded_digest",
+                ),
+            )
+    for row in db.execute(
+        "SELECT id,created,arguments FROM operations WHERE kind='replica_verify'"
+    ):
+        arguments = json.loads(row["arguments"])
+        ident = arguments.get("replica_id")
+        if (
+            isinstance(ident, str)
+            and db.execute("SELECT 1 FROM replicas WHERE id=?", (ident,)).fetchone()
+        ):
+            db.execute(
+                "INSERT INTO replica_verification_events VALUES (?,?,?)",
+                (row["id"], ident, row["created"]),
+            )
+
+
+def migrate_v2(db, root):
+    """Upgrade the preserved development schema with the same backup protocol."""
+    backup_v1(db, root, version=2)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for statement in statements(HISTORY_SCHEMA):
+            db.execute(statement)
+        seed_history(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",

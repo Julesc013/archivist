@@ -66,7 +66,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -129,7 +129,7 @@ def export_workspace(store, output, progress):
             except sqlite3.Error:
                 pass
         metadata = {
-            "format": "AP20Workspace/2",
+            "format": "AP20Workspace/" + str(SCHEMA_VERSION),
             "workspace_schema": SCHEMA_VERSION,
             "created": now(),
             "database": "workspace.sqlite",
@@ -158,7 +158,7 @@ def export_workspace(store, output, progress):
         "path": str(output),
         "bytes": output.stat().st_size,
         "sha256": hash_file(output),
-        "format": "AP20Workspace/2",
+        "format": "AP20Workspace/" + str(SCHEMA_VERSION),
         "contains_payload": False,
     }
 
@@ -186,7 +186,7 @@ def import_workspace(source, destination, progress):
             require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
             m = json.loads(z.read(info))
             require(
-                m.get("format") in ("AP20Workspace/1", "AP20Workspace/2")
+                m.get("format") in ("AP20Workspace/1", "AP20Workspace/2", "AP20Workspace/3")
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
                 "Unsupported evidence bundle",
@@ -234,7 +234,10 @@ def import_workspace(source, destination, progress):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 (m["format"] == "AP20Workspace/1" and version == 1)
-                or (m["format"] == "AP20Workspace/2" and m.get("workspace_schema") == version),
+                or (
+                    m["format"] == "AP20Workspace/" + str(version)
+                    and m.get("workspace_schema") == version
+                ),
                 "BUNDLE_VERSION",
                 "Evidence descriptor and database schema disagree",
             )

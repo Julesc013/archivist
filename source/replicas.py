@@ -110,16 +110,14 @@ def history(store, replica_id, limit=100, offset=0):
         "PAGE",
         "Invalid verification history page",
     )
-    # Application serializes arguments canonically. The identifier is generated
-    # locally and has no SQL wildcard characters; the SQL value is parameterized.
-    needle = '%"replica_id":' + json.dumps(replica_id, ensure_ascii=True) + "%"
-    args = (needle,)
-    where = "kind='replica_verify' AND arguments LIKE ?"
-    total = store.db.execute("SELECT COUNT(*) FROM operations WHERE " + where, args).fetchone()[0]
+    args = (replica_id,)
+    total = store.db.execute(
+        "SELECT COUNT(*) FROM replica_verification_events WHERE replica_id=?", args
+    ).fetchone()[0]
     rows = store.rows(
-        "SELECT id,state,created,updated,arguments,result,error FROM operations WHERE "
-        + where
-        + " ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT o.id,o.state,o.created,o.updated,o.arguments,o.result,o.error "
+        "FROM replica_verification_events e JOIN operations o ON o.id=e.operation_id "
+        "WHERE e.replica_id=? ORDER BY e.created DESC,e.operation_id DESC LIMIT ? OFFSET ?",
         (*args, limit, offset),
     )
     for row in rows:

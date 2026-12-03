@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .path_cache import PathCache
-from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1
+from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
 SCHEMA = (
@@ -122,17 +122,17 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, SCHEMA_VERSION),
+                and version in (1, 2, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
-            if version == 1:
+            if version < SCHEMA_VERSION:
                 require(
                     migrate,
                     "WORKSPACE_MIGRATION",
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
-                migrate_v1(self.db, self.root)
+                (migrate_v1 if version == 1 else migrate_v2)(self.db, self.root)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()
             if not mode or str(mode[0]).lower() != wanted_mode:
@@ -243,6 +243,12 @@ class Store:
             "INSERT INTO operations VALUES (?,?,?,?,?,?,NULL,NULL)",
             (op, kind, "RUNNING", now(), now(), canonical(args).decode()),
         )
+        if kind == "replica_verify" and isinstance(args.get("replica_id"), str):
+            if self.one("SELECT id FROM replicas WHERE id=?", (args["replica_id"],)):
+                self.db.execute(
+                    "INSERT INTO replica_verification_events VALUES (?,?,?)",
+                    (op, args["replica_id"], now()),
+                )
         self.commit()
         return op
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import (
     artifacts,
+    build_history,
     kit_publication,
     preservation,
     recovery,
@@ -326,7 +327,10 @@ def preflight(store, build_id, path, progress):
     )
     detail = json.loads(row["detail"])
     require(isinstance(detail, dict), "BUILD_IDENTITY", "Invalid recorded build evidence")
-    recorded_catalogue = detail.get("catalogue_sha256")
+    generation = build_history.validate(store, index, kit["catalogue_sha256"])
+    recorded_catalogue = (
+        generation["catalogue_sha256"] if generation else detail.get("catalogue_sha256")
+    )
     require(
         recorded_catalogue is None or recorded_catalogue == kit["catalogue_sha256"],
         "BUILD_REBIND_GENERATION",

@@ -15,7 +15,15 @@ import threading
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from . import __version__, capacity, kit_publication, parity, storage_capabilities, storage_probe
+from . import (
+    __version__,
+    build_history,
+    capacity,
+    kit_publication,
+    parity,
+    storage_capabilities,
+    storage_probe,
+)
 from . import preservation as preservation_profiles
 from . import recovery
 from .planning import Policy, finalize
@@ -424,6 +432,10 @@ def preflight_build(
     kit_view = kit_publication.inspect(output, recovery_progress(progress))
     if kit_view["index"] is not None:
         old = kit_view["index"]
+        if not kit_view["pending"]:
+            build_history.validate(
+                store, old, hash_file(output / "ARCHIVE.json"), allow_extension=True
+            )
         existing = {r["package_id"] for r in old.get("packages", [])}
         remaining = [package for package in selected if package["id"] not in existing]
     metadata_review = (
@@ -878,6 +890,8 @@ def build(
         )
     }
     previous = json_read(output / "ARCHIVE.json") if (output / "ARCHIVE.json").is_file() else None
+    if previous and build_history.latest(store, build_id):
+        build_history.record(store, output, previous, hash_file(output / "ARCHIVE.json"))
     refs = {r["package_id"]: r for r in previous.get("packages", [])} if previous else {}
     try:
         progress.set_overall(0, len(review["packages"]), "built and verified packages")
@@ -956,6 +970,12 @@ def build(
                 progress=progress,
                 preservation=preservation,
                 parity_percent=parity_percent,
+            )
+            build_history.record(
+                store,
+                output,
+                json_read(output / "ARCHIVE.json"),
+                hash_file(output / "ARCHIVE.json"),
             )
             progress.set_overall(position, len(review["packages"]), "built and verified packages")
         recovery.validate_kit(output, progress=recovery_progress(progress))

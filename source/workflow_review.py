@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, kit_publication, preservation
-from .util import json_read, no_links, require
+from . import artifacts, build_history, kit_publication, preservation
+from .util import json_read, no_links, require, hash_file
 
 
 def build_resume(store, build_id, progress):
@@ -35,6 +35,7 @@ def build_resume(store, build_id, progress):
     view = kit_publication.inspect(root, artifacts.recovery_progress(progress))
     index = view["index"]
     if index is not None:
+        build_history.validate(store, index, hash_file(root / "ARCHIVE.json"), allow_extension=True)
         require(
             index.get("build_id") == build_id
             and index.get("plan_id") == row["plan_id"]
