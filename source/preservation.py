@@ -1,7 +1,7 @@
-"""Opt-in user xattrs captured from the same opened source as file contents.
+"""Explicit bounded metadata profiles captured from opened ordinary sources.
 
 The profile deliberately excludes ownership, ACLs, security/trusted attributes,
-ADS, links and filesystem allocation. Captures are build-time observations; an
+links and filesystem allocation. Captures are build-time observations; an
 unchanged metadata read is not evidence of cross-file snapshot consistency.
 """
 
@@ -9,19 +9,24 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
+import shutil
 import stat
 from pathlib import Path
 
 from . import recovery
-from .util import canonical, no_links, require
+from .util import canonical, no_links, require, root_identity
 
 BASE = "logical-files-v1"
 XATTRS = "posix-user-xattrs-v1"
-PROFILES = (BASE, XATTRS)
+APPLE = recovery.APPLE_PROFILE
+WINDOWS = recovery.WINDOWS_PROFILE
+NATIVE = recovery.NATIVE_PROFILES
+PROFILES = (BASE, XATTRS) + NATIVE
 
 
-def check_profile(profile):
+def check_profile(profile, *, require_capture=True):
     require(profile in PROFILES, "PRESERVATION_PROFILE", "Unsupported preservation profile")
     if profile == XATTRS:
         require(
@@ -29,6 +34,8 @@ def check_profile(profile):
             "XATTR_UNSUPPORTED",
             "This host cannot read user xattrs; choose logical-files-v1 explicitly",
         )
+    elif profile in NATIVE and require_capture:
+        recovery.require_native_host(profile)
     return profile
 
 
@@ -76,27 +83,118 @@ def unchanged(descriptor, before):
 
 
 def description(profile):
-    prefix = (
-        "logical-files-v1"
-        if profile == BASE
-        else "posix-user-xattrs-v1; bounded user.* xattrs observed during build"
-    )
+    if profile in NATIVE:
+        return (
+            profile + "; native streams and selected bounded attributes observed during build; "
+            "no ownership/ACLs/EFS/link topology/sparse allocation; per-object checks, not a snapshot"
+        )
+    prefix = BASE if profile == BASE else XATTRS + "; bounded user.* xattrs observed during build"
     return (
         prefix
         + "; no ownership/ACLs/ADS/EFS/link topology/sparse allocation; per-file checks, not a snapshot"
     )
 
 
-def estimate(store, plan_id, packages, sources, progress):
+def native_begin(path, descriptor, profile):
+    return os.fstat(descriptor), recovery.native_snapshot(path, descriptor, profile)
+
+
+def native_finish(path, descriptor, profile, before, sink, progress, *, maximum_file=None):
+    """Append each stream once; hash streamed bytes and recheck its live owner."""
+    owner, observed = before
+    require(
+        recovery._native_owner_signature(os.fstat(descriptor))
+        == recovery._native_owner_signature(owner),
+        "SOURCE_NATIVE_CHANGED",
+        "Native metadata owner changed while the data fork was read",
+    )
+    value = {**observed, "streams": []}
+    for stream in observed["streams"]:
+        progress.check()
+        offset = sink.tell()
+        require(
+            maximum_file is None or offset + stream["size"] <= maximum_file,
+            "STAGING_FILE_LIMIT",
+            "Native stream object exceeds the reviewed destination file limit",
+        )
+        sink_name = getattr(sink, "name", None)
+        if isinstance(sink_name, (str, os.PathLike)):
+            require(
+                shutil.disk_usage(Path(sink_name).parent).free >= stream["size"] + 16 * 1024 * 1024,
+                "STAGING_SPACE",
+                "Insufficient current staging space for the next native stream",
+            )
+        size = 0
+        h = hashlib.sha256()
+        with recovery.native_source_stream(path, stream, profile, owner) as source:
+            while size < stream["size"]:
+                progress.check()
+                block = source.read(min(recovery.CHUNK, stream["size"] - size))
+                require(bool(block), "SOURCE_NATIVE_SHORT", "Native source stream became shorter")
+                require(
+                    sink.write(block) == len(block),
+                    "NATIVE_SHORT_WRITE",
+                    "Native stream object write was incomplete",
+                )
+                h.update(block)
+                size += len(block)
+                progress.advance(len(block), str(path) + " [native stream: " + stream["name"] + "]")
+            require(not source.read(1), "SOURCE_NATIVE_GREW", "Native source stream became longer")
+        value["streams"].append({**stream, "offset": offset, "sha256": h.hexdigest()})
+    require(
+        recovery.native_snapshot(path, descriptor, profile) == observed
+        and recovery._native_owner_signature(os.fstat(descriptor))
+        == recovery._native_owner_signature(owner),
+        "SOURCE_NATIVE_CHANGED",
+        "Native source metadata changed during packaging",
+    )
+    recovery.native_metadata_values(value, profile)
+    return value
+
+
+def features(profile):
+    if profile in NATIVE:
+        return [profile, recovery.NATIVE_FEATURE]
+    return [XATTRS] if profile == XATTRS else []
+
+
+def estimate_for_plan(store, plan_id, packages, progress, *, profile):
+    """Read only source identities/metadata needed by unbuilt native packages."""
+    owners = {package["snapshot_id"] for package in packages}
+    sources = store.rows(
+        "SELECT s.*,ps.snapshot_id FROM plan_sources ps "
+        "JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources s ON s.id=sn.source_id "
+        "WHERE ps.plan_id=?",
+        (plan_id,),
+    )
+    sources = [source for source in sources if source["snapshot_id"] in owners]
+    for source in sources:
+        path = no_links(Path(source["root"]))
+        require(path.is_dir(), "SOURCE_OFFLINE", "Native stream size review requires its source")
+        recorded = json.loads(source["identity"])
+        actual = root_identity(path)
+        require(
+            not recorded.get("unbound")
+            and all(actual[key] == recorded.get(key) for key in ("device", "inode", "platform")),
+            "SOURCE_ROOT_CHANGED",
+            "Native metadata review requires the recorded source root identity",
+            source=source["id"],
+        )
+    return estimate(store, plan_id, packages, sources, progress, profile=profile)
+
+
+def estimate(store, plan_id, packages, sources, progress, *, profile=XATTRS):
     """Measure metadata without reading payloads or retaining a complete tree."""
     roots = {source["snapshot_id"]: Path(source["root"]) for source in sources}
+    check_profile(profile, require_capture=bool(packages))
     package_bytes = {}
+    stream_bytes_by_package = {}
     members = attributes = excluded_count = 0
     observed = hashlib.sha256()
     progress.phase("Review extended metadata")
     for package in packages:
         root = roots[package["snapshot_id"]]
-        extra = 0
+        extra = stream_bytes = 0
         for node in store.db.execute(
             "SELECT n.id,n.kind FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
             (plan_id, package["id"]),
@@ -104,11 +202,7 @@ def estimate(store, plan_id, packages, sources, progress):
             progress.check()
             relative = store.path(node["id"])
             path = no_links(root.joinpath(*relative.split("/")) if relative else root)
-            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-            if node["kind"] == "directory":
-                flags |= getattr(os, "O_DIRECTORY", 0)
-            descriptor = os.open(path, flags)
-            try:
+            with recovery.native_owner(path) as descriptor:
                 actual = os.fstat(descriptor)
                 require(
                     stat.S_ISDIR(actual.st_mode)
@@ -118,31 +212,48 @@ def estimate(store, plan_id, packages, sources, progress):
                     "Source changed type before metadata review",
                     path=relative,
                 )
-                values, excluded = read_xattrs(descriptor)
-            finally:
-                os.close(descriptor)
+                if profile in NATIVE:
+                    value = recovery.native_snapshot(path, descriptor, profile)
+                    values, excluded = value["attributes"], value["excluded"]
+                    stream_bytes += sum(item["size"] for item in value["streams"])
+                    observed.update(canonical([node["id"], value]) + b"\n")
+                    # Reserve maximal offset/hash field lengths without reading
+                    # stream bodies or predicting manifest compression gains.
+                    value["streams"] = [
+                        {**item, "offset": recovery.MAX_BYTES, "sha256": "f" * 64}
+                        for item in value["streams"]
+                    ]
+                    extra += len(canonical({"native_metadata": value})) + 1024
+                else:
+                    values, excluded = read_xattrs(descriptor)
             metadata = canonical(
                 {"xattrs": values, "xattr_basis": "build-observed", "xattr_excluded": excluded}
             )
-            observed.update(canonical([node["id"], values, excluded]) + b"\n")
-            raw_pax = sum(
-                len(name.encode("utf-8")) + len(value) + 64
-                for name, value in recovery.xattr_values(values).items()
-            )
-            # Raw manifest bytes + full additional PAX records/block rounding;
-            # no assumed compression benefit. Empty profiles still need fields.
-            extra += len(metadata) + ((raw_pax + 511) // 512) * 512 + 1024
+            if profile == XATTRS:
+                observed.update(canonical([node["id"], values, excluded]) + b"\n")
+                raw_pax = sum(
+                    len(name.encode("utf-8")) + len(value) + 64
+                    for name, value in recovery.xattr_values(values).items()
+                )
+                # Raw manifest bytes + additional PAX records/block rounding;
+                # no assumed compression benefit. Empty profiles need fields.
+                extra += len(metadata) + ((raw_pax + 511) // 512) * 512 + 1024
             members += 1
             attributes += len(values)
             excluded_count += len(excluded)
             if members % 1024 == 0:
                 progress.update(members, relative)
-        package_bytes[package["id"]] = extra
+        package_bytes[package["id"]] = extra + stream_bytes
+        stream_bytes_by_package[package["id"]] = stream_bytes
     return {
         "package_bytes": package_bytes,
+        "stream_bytes_by_package": stream_bytes_by_package,
+        "native_stream_bytes": sum(stream_bytes_by_package.values()),
+        "preservation": profile,
         "members": members,
-        "user_xattrs": attributes,
+        "user_xattrs": attributes if profile == XATTRS else 0,
+        "selected_native_attributes": attributes if profile in NATIVE else 0,
         "excluded_other_attributes": excluded_count,
         "fingerprint": observed.hexdigest(),
-        "basis": "Current metadata-only reads, raw JSON/PAX length and block allowance; encoded size remains an estimate",
+        "basis": "Current metadata-only reads, native stream lengths, raw JSON/PAX length and block allowance; encoded size remains an estimate",
     }

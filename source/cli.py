@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
-from . import media_profiles, operations, storage_capabilities
+from . import media_profiles, operations, preservation, storage_capabilities
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
 
@@ -158,7 +158,7 @@ def parser():
     s.add_argument("--bundle", help="Use this checked build for measured encoded sizes")
     s.add_argument(
         "--preservation",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
     s = sub.add_parser("artifact-locations", help="List previously verified package locations")
@@ -175,7 +175,7 @@ def parser():
     )
     s.add_argument("plan_id")
     s.add_argument("--media", required=True)
-    s.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+    s.add_argument("--preservation", choices=preservation.PROFILES)
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
@@ -209,7 +209,7 @@ def parser():
     s.add_argument("--accept-exclusions", action="store_true")
     s.add_argument(
         "--preservation",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s.add_argument(
         "--parity-percent",
@@ -307,7 +307,7 @@ def parser():
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s = sub.add_parser(
         "estimates", help="Show measured-history forecasts and conservative planning bounds"
@@ -318,7 +318,7 @@ def parser():
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s = sub.add_parser(
         "duplicates", help="Report recorded content duplicates without changing archive membership"
@@ -501,7 +501,7 @@ def parser():
         command.add_argument("pool_id")
         command.add_argument("plan_id")
         command.add_argument("--packages", nargs="+")
-        command.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+        command.add_argument("--preservation", choices=preservation.PROFILES)
         command.add_argument("--parity-percent", type=int)
         if name == "build":
             command.add_argument("--accept-exclusions", action="store_true")

@@ -439,6 +439,300 @@ class NativeStreamReader:
                 primary.native_stream_close_error = str(secondary)
 
 
+def require_native_host(profile, *, writing=False):
+    check(profile in NATIVE_PROFILES, "Unsupported native metadata profile")
+    if profile == APPLE_PROFILE:
+        apis = (
+            ("listxattr", "getxattr", "setxattr", "removexattr")
+            if writing
+            else ("listxattr", "getxattr")
+        )
+        check(
+            sys.platform == "darwin" and all(hasattr(os, name) for name in apis),
+            "Apple forks require native macOS APIs; choose portable or discard recovery explicitly",
+        )
+    else:
+        check(
+            sys.platform == "win32",
+            "Windows ADS require native Windows APIs; choose portable or discard recovery explicitly",
+        )
+
+
+def _native_owner_signature(value):
+    return (
+        value.st_dev,
+        value.st_ino,
+        value.st_mode,
+        value.st_size,
+        value.st_mtime_ns,
+        value.st_ctime_ns,
+    )
+
+
+@contextlib.contextmanager
+def native_owner(path):
+    """Open an ordinary owner, including Windows directories, without following links."""
+    path = no_links(Path(path))
+    if sys.platform == "win32" and path.is_dir():
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        # READ_ATTRIBUTES, all share modes, OPEN_EXISTING, BACKUP_SEMANTICS and
+        # OPEN_REPARSE_POINT. The no-links check and fstat type check still apply.
+        handle = create(str(path), 0x80, 7, None, 3, 0x02000000 | 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except BaseException:
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel.CloseHandle.restype = wintypes.BOOL
+            kernel.CloseHandle(handle)
+            raise
+    else:
+        descriptor = os.open(
+            path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
+    try:
+        opened = os.fstat(descriptor)
+        current = no_links(path).stat()
+        check(
+            (stat.S_ISREG(opened.st_mode) or stat.S_ISDIR(opened.st_mode))
+            and (opened.st_dev, opened.st_ino) == (current.st_dev, current.st_ino),
+            "Native metadata owner changed before opening",
+        )
+        yield descriptor
+    finally:
+        primary = sys.exc_info()[1]
+        try:
+            os.close(descriptor)
+        except BaseException as secondary:
+            if primary is None:
+                raise
+            primary.native_owner_close_error = str(secondary)
+
+
+def _windows_data_streams(path):
+    """Read the documented FindFirst/NextStreamW inventory, never internal streams."""
+    import ctypes
+    from ctypes import wintypes
+
+    class StreamData(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_longlong), ("name", ctypes.c_wchar * (260 + 36))]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    first, following, close = kernel.FindFirstStreamW, kernel.FindNextStreamW, kernel.FindClose
+    first.argtypes = [wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(StreamData), wintypes.DWORD]
+    first.restype = wintypes.HANDLE
+    following.argtypes = [wintypes.HANDLE, ctypes.POINTER(StreamData)]
+    following.restype = wintypes.BOOL
+    close.argtypes, close.restype = [wintypes.HANDLE], wintypes.BOOL
+    data = StreamData()
+    handle = first(str(path), 0, ctypes.byref(data), 0)
+    if handle == ctypes.c_void_p(-1).value:
+        code = ctypes.get_last_error()
+        if code == 38:  # ERROR_HANDLE_EOF: no named data streams on a directory.
+            return []
+        raise RecoveryError(
+            "Cannot enumerate Windows ADS (native error %d); unsupported filesystems are not empty inventories"
+            % code
+        )
+    streams = []
+    try:
+        while True:
+            name = data.name
+            if name != "::$DATA":
+                check(
+                    name.startswith(":") and name.endswith(":$DATA"),
+                    "Unsupported Windows stream type",
+                )
+                name = name[1:-6]
+                native_stream_name("alternate-data", name, WINDOWS_PROFILE)
+                size = number(data.size, "Windows ADS size")
+                streams.append({"kind": "alternate-data", "name": name, "size": size})
+                check(len(streams) <= MAX_NATIVE_STREAMS, "Too many Windows alternate data streams")
+            if not following(handle, ctypes.byref(data)):
+                code = ctypes.get_last_error()
+                check(code == 38, "Windows ADS enumeration failed (native error %d)" % code)
+                break
+    finally:
+        primary = sys.exc_info()[1]
+        if not close(handle):
+            problem = (
+                "Cannot close Windows ADS enumeration handle (native error %d)"
+                % ctypes.get_last_error()
+            )
+            if primary is None:
+                raise RecoveryError(problem)
+            primary.native_enumeration_close_error = problem
+    names = [item["name"].casefold() for item in streams]
+    check(len(set(names)) == len(names), "Windows ADS enumeration returned duplicate names")
+    return sorted(streams, key=lambda item: item["name"])
+
+
+def _apple_attributes(descriptor):
+    """Use native size queries before allocating selected attribute values."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    names_api, value_api = libc.flistxattr, libc.fgetxattr
+    names_api.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+    names_api.restype = ctypes.c_ssize_t
+    value_api.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_uint32,
+        ctypes.c_int,
+    ]
+    value_api.restype = ctypes.c_ssize_t
+    length = names_api(descriptor, None, 0, 0)
+    if length < 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    check(length <= 256 * 256, "Apple attribute-name inventory exceeds its bound")
+    buffer = ctypes.create_string_buffer(max(1, length))
+    actual = names_api(descriptor, buffer, length, 0)
+    if actual < 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    check(actual == length, "Apple attribute inventory changed during enumeration")
+    raw = buffer.raw[:length]
+    check(not raw or raw.endswith(b"\0"), "Malformed Apple attribute inventory")
+    names = sorted(name.decode("utf-8", "strict") for name in raw.split(b"\0")[:-1])
+    check(
+        len(names) <= 256 and len(set(names)) == len(names),
+        "Too many or duplicate Apple attributes",
+    )
+    values = {}
+    total = 0
+    for name in names:
+        check(len(name.encode("utf-8")) <= 255, "Oversized Apple attribute name")
+        if not native_attribute_name(name):
+            continue
+        check(len(values) < MAX_XATTRS, "Too many selected Apple attributes")
+        encoded = name.encode("utf-8")
+        size = value_api(descriptor, encoded, None, 0, 0, 0)
+        if size < 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+        total += size
+        check(total <= MAX_XATTR_BYTES, "Selected Apple attributes exceed the per-member limit")
+        value = ctypes.create_string_buffer(max(1, size))
+        actual = value_api(descriptor, encoded, value, size, 0, 0)
+        if actual < 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+        check(actual == size, "Apple attribute changed during capture")
+        values[name] = base64.b64encode(value.raw[:size]).decode("ascii")
+    native_attribute_values(values, APPLE_PROFILE)
+    return names, values
+
+
+def native_stream_path(owner, descriptor, profile):
+    native_stream_name(descriptor["kind"], descriptor["name"], profile)
+    if profile == APPLE_PROFILE:
+        # Apple's named-resource-fork suffix is interpreted by the kernel; it is
+        # a fixed protocol string, never assembled from untrusted stream names.
+        return str(owner) + "/..namedfork/rsrc"
+    return str(owner) + ":" + descriptor["name"] + ":$DATA"
+
+
+def native_snapshot(path, descriptor, profile):
+    """Bounded metadata-only source observation; stream bodies are not read."""
+    require_native_host(profile)
+    path = no_links(Path(path))
+    owner = os.fstat(descriptor)
+    check(
+        _native_owner_signature(owner) == _native_owner_signature(path.stat()),
+        "Native metadata owner changed before observation",
+    )
+    check(
+        not (getattr(owner, "st_file_attributes", 0) & 0x4000),
+        "The native ADS profile cannot preserve EFS encryption and key custody",
+    )
+    values, excluded, streams = {}, [], []
+    if profile == APPLE_PROFILE:
+        names, values = _apple_attributes(descriptor)
+        excluded = [
+            name
+            for name in names
+            if not native_attribute_name(name) and name != "com.apple.ResourceFork"
+        ]
+        if "com.apple.ResourceFork" in names:
+            stream = {"kind": "resource-fork", "name": "com.apple.ResourceFork"}
+            stream["size"] = number(
+                os.stat(native_stream_path(path, stream, profile)).st_size,
+                "Apple resource fork size",
+            )
+            streams.append(stream)
+    else:
+        streams = _windows_data_streams(path)
+    check(
+        _native_owner_signature(owner) == _native_owner_signature(os.fstat(descriptor))
+        and _native_owner_signature(owner) == _native_owner_signature(no_links(path).stat()),
+        "Native metadata owner changed during observation",
+    )
+    return {
+        "profile": profile,
+        "basis": "build-observed",
+        "attributes": values,
+        "excluded": excluded,
+        "streams": streams,
+    }
+
+
+@contextlib.contextmanager
+def native_source_stream(owner, descriptor, profile, expected_owner):
+    """Open exactly one named stream while retaining its ordinary owner's handle."""
+    owner = no_links(Path(owner))
+    check(
+        _native_owner_signature(owner.stat()) == _native_owner_signature(expected_owner),
+        "Native stream owner changed before reading",
+    )
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(native_stream_path(owner, descriptor, profile), flags)
+    try:
+        actual = os.fstat(fd)
+        check(
+            stat.S_ISREG(actual.st_mode)
+            and (actual.st_dev, actual.st_ino) == (expected_owner.st_dev, expected_owner.st_ino)
+            and actual.st_size == descriptor["size"],
+            "Native source stream identity or length changed",
+        )
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream
+        after = os.fstat(fd)
+        check(
+            _native_owner_signature(actual) == _native_owner_signature(after)
+            and _native_owner_signature(no_links(owner).stat())
+            == _native_owner_signature(expected_owner),
+            "Native source stream changed during reading",
+        )
+    finally:
+        primary = sys.exc_info()[1]
+        try:
+            os.close(fd)
+        except BaseException as secondary:
+            if primary is None:
+                raise
+            primary.native_stream_close_error = str(secondary)
+
+
 def check_member_profile(row, profile):
     if profile in NATIVE_PROFILES:
         native_metadata_values(row.get("native_metadata"), profile)

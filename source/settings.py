@@ -12,6 +12,7 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any, Optional, Tuple
 
+from . import preservation
 from .planning import Policy
 from .util import canonical, now, require
 
@@ -232,8 +233,8 @@ FIELDS = (
         "choice",
         "logical-files-v1",
         "Build and preservation",
-        "Optional user xattrs require host support. Unsupported metadata is reported.",
-        ("logical-files-v1", "posix-user-xattrs-v1"),
+        "Explicit metadata profiles require their native APIs; unsupported or omitted metadata is reported.",
+        preservation.PROFILES,
     ),
     Field(
         "defaults.build.parity_percent",

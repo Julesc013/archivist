@@ -33,14 +33,15 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
     and expansion. These worst-case bounds are deliberately not measurements.
     """
     require(
-        preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE),
+        preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE) + recovery.NATIVE_PROFILES,
         "PRESERVATION",
         "Unknown preservation profile",
     )
     members = package["file_count"] + package["dir_count"]
     extended = preservation == recovery.XATTR_PROFILE
     tar_allowance = members * XATTR_TAR_ALLOWANCE_PER_MEMBER if extended else 0
-    manifest_allowance = members * recovery.MAX_LINE * 2 if extended else 0
+    native = preservation in recovery.NATIVE_PROFILES
+    manifest_allowance = members * recovery.MAX_LINE * 2 if extended or native else 0
     return {
         "base_tar_estimate_bytes": package["estimated_bytes"],
         "extended_metadata_allowance_bytes": tar_allowance,
@@ -50,8 +51,11 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
             "Profile limits, not source reads: 128 KiB extra PAX allowance per file/directory; "
             "a separate 256 KiB per-member manifest allowance is used for staging/media"
             if extended
+            else "Native profile manifest-record bounds only; stream byte lengths require current metadata observation or measured package objects"
+            if native
             else "Baseline profile; no user-xattr allowance requested"
         ),
+        "native_stream_bytes_known": not native,
         "conservative_tar_bytes": package["estimated_bytes"] + tar_allowance,
     }
 
@@ -275,7 +279,7 @@ def estimates(
         "SELECT COUNT(*) FROM packages WHERE plan_id=?", (plan_id,)
     ).fetchone()[0]
     require(
-        preservation in ("logical-files-v1", "posix-user-xattrs-v1"),
+        preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE) + recovery.NATIVE_PROFILES,
         "PRESERVATION",
         "Unknown preservation profile",
     )
