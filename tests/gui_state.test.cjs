@@ -70,7 +70,7 @@ function harness(options = {}) {
     };
     document.documentElement.ownerDocument = document; document.body.ownerDocument = document; document.documentElement.append(document.body);
     const context = vm.createContext({
-        document, console, AbortController: options.AbortController, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
+        document, console, AbortController: options.AbortController, TextEncoder, window: options.storage || options.crypto ? { sessionStorage: options.storage, crypto: options.crypto } : undefined, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
         Option: function(text, value) { const option = new Element('option'); option.textContent = text; option.value = value; return option; },
         fetch: async (url, options) => {
             // Initial application boot waits here. Tests exercise actual handlers with controlled API responses.
@@ -94,7 +94,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -231,6 +231,49 @@ async function check(name, fn) {
         const rejected = assert.rejects(pending, error => error.code === 'RESPONSE_TIMEOUT' && error.uncertain === true);
         [...h.timers.values()].filter(t => t.ms === 15000).pop().fn(); await rejected;
         assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, 'POST');
+    });
+    await check('Lost submission acknowledgement reconnects by saved key without another POST', async () => {
+        const stored = new Map(), storage = { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) };
+        const h = harness({ storage, crypto: require('node:crypto').webcrypto }); let task = null;
+        h.respond((url, options) => {
+            if (url === '/api/task') {
+                const body = JSON.parse(options.body), receipts = JSON.parse(stored.get('Archivist.PendingSubmissions/1'));
+                assert.equal(receipts[0].key, body.idempotency_key); assert(!stored.get('Archivist.PendingSubmissions/1').includes('/private-source')); assert(!stored.get('Archivist.PendingSubmissions/1').includes('private-approval'));
+                task = { id: 'accepted-once', action: body.action, idempotency_key: body.idempotency_key, state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 }, result: { ok: true } };
+                throw new Error('Response connection lost');
+            }
+            if (readAction(url) === 'job_lookup') { setImmediate(() => h.api.polling()); return { job: task }; }
+            if (url === '/api/tasks') return [task];
+            if (url === '/api/task/accepted-once') return task;
+            return baseRead(url);
+        });
+        const result = await h.api.work('scan', { root: '/private-source', approval: 'private-approval' });
+        assert.equal(result.ok, true); assert.equal(posted(h, 'scan').length, 1); assert.equal(h.api.submissionReceipts.size, 0); assert.equal(JSON.parse(stored.get('Archivist.PendingSubmissions/1')).length, 0);
+    });
+    await check('Unconfirmed receipts survive reload and protect matching intents without blocking unrelated work', async () => {
+        const stored = new Map(), storage = { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) }, crypto = require('node:crypto').webcrypto;
+        const h = harness({ storage, crypto }), args = { root: '/source-one', hash_files: false };
+        h.respond(url => { if (url === '/api/task') throw new Error('acknowledgement lost'); return { job: null }; });
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/); const saved = JSON.parse(stored.get('Archivist.PendingSubmissions/1'));
+        assert.equal(saved.length, 1); assert.match(saved[0].fingerprint, /^[0-9a-f]{64}$/); assert.equal(saved[0].uncertain, true);
+        const restored = harness({ storage, crypto });
+        restored.respond(url => readAction(url) === 'jobs' ? [] : { error: { code: 'FIXTURE_REFUSED', message: 'No work accepted in this fixture' } });
+        await assert.rejects(restored.api.work('scan', { hash_files: false, root: '/source-one' }), /matching earlier request/); assert.equal(posted(restored, 'scan').length, 0);
+        await assert.rejects(restored.api.work('scan', { root: '/unrelated-source', hash_files: false }), /FIXTURE_REFUSED/); assert.equal(posted(restored, 'scan').length, 1);
+        await restored.api.openJobs(0); const allow = descendants(restored.node('submission-recovery-list'), 'BUTTON').find(b => b.textContent === 'Allow a separate request…'); await allow.listeners.click[0]();
+        assert(restored.node('dialog-body').textContent.includes('may already exist')); await submit(restored); assert.equal(posted(restored, 'scan').length, 1);
+        await assert.rejects(restored.api.work('scan', args), /FIXTURE_REFUSED/); assert.equal(posted(restored, 'scan').length, 2); assert.equal(restored.api.submissionReceipts.size, 1);
+        await assert.rejects(restored.api.work('scan', args), /matching earlier request/); assert.equal(posted(restored, 'scan').length, 2);
+    });
+    await check('An inconclusive acceptance lookup retains its receipt without resubmission', async () => {
+        const h = harness(); h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : { job: null });
+        await assert.rejects(h.api.work('scan', { root: '/source' }), /could not be confirmed/);
+        h.api.renderSubmissionReceipts(); const check = descendants(h.node('submission-recovery-list'), 'BUTTON').find(b => b.textContent === 'Check acceptance'); await check.listeners.click[0]();
+        assert(h.node('submission-recovery-list').textContent.includes('could still commit')); assert.equal(h.api.submissionReceipts.size, 1); assert.equal(posted(h, 'scan').length, 1);
+    });
+    await check('An acceptance lookup cannot attach a different request identity', async () => {
+        const h = harness(); h.respond(url => url === '/api/task' ? Promise.reject(new Error('lost')) : { job: { id: 'foreign-job', action: 'scan', idempotency_key: 'different-key', state: 'COMPLETE' } });
+        await assert.rejects(h.api.work('scan', { root: '/source' }), /could not be confirmed/); assert.equal(h.api.submissionReceipts.size, 1); assert.equal(h.api.waitingTasks.size, 0); assert.equal(posted(h, 'scan').length, 1);
     });
     await check('Connection errors keep pending work pending and show reconnect status', async () => {
         const h = harness(); h.api.waitingTasks.set('task-1', {}); h.respond(() => { throw new Error('connection lost'); });
@@ -493,7 +536,7 @@ async function check(name, fn) {
     await check('Only a direct durable-ID absence can terminate a waiter without resubmission', async () => {
         const h = harness(); let rejection;
         h.api.waitingTasks.set('lost-task', { resolve() {}, reject: error => { rejection = error; } });
-        h.respond(url => url === '/api/tasks' ? [] : { error: { code: 'NOT_FOUND', message: 'Durable job absent' } });
+        h.respond(url => url === '/api/tasks' ? [] : { error: { code: 'JOB', message: 'Unknown job' } });
         await h.api.polling(); assert(rejection.message.includes('No operation was resubmitted'));
         assert.equal(h.api.waitingTasks.size, 0); assert.deepEqual(h.requests.map(r => r.url), ['/api/tasks', '/api/task/lost-task']);
     });

@@ -103,6 +103,7 @@
   <section id="view-jobs" class="view" hidden>
     <div class="view-head"><div><h1>Jobs</h1><p>Persistent operation history, progress and recovery. Closing this tab does not cancel accepted work.</p></div><button id="jobs-refresh">Refresh jobs</button></div>
     <p class="workflow-help">Pause and cancellation are requests until the worker reaches a safe checkpoint. Stopped or interrupted jobs require an explicit recovery review; reopening the app never automatically replays them.</p>
+    <section id="submission-recovery" class="panel" hidden><h2>Unconfirmed requests</h2><p>These receipts recover acceptance without automatically repeating an operation. Arguments and approval tokens are not saved in browser storage.</p><div id="submission-recovery-list"></div></section>
     <p id="jobs-summary" role="status" aria-live="polite"></p><div id="jobs-list"></div><div id="jobs-pages" class="pager"></div>
     <section id="job-details" class="panel" tabindex="-1" hidden><div class="toolbar"><h2 id="job-title">Job evidence</h2><button id="job-close" class="end">Close details</button></div><div id="job-facts"></div><div id="job-attempts"></div><h3>Recorded events</h3><div id="job-events"></div><div id="job-event-pages" class="pager"></div></section>
   </section>

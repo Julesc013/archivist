@@ -25,3 +25,26 @@ and events retrieves bounded recorded evidence when requested.
 
 These are browser/service response bounds, not deadlines for a blocked kernel,
 storage controller or tape drive to stop.
+
+## Lost submission acknowledgement
+
+Before submitting, the browser records an opaque idempotency key, action,
+workspace and timestamp in session storage when available. It does not store
+arguments, approval tokens or the session authentication token. WebCrypto, when
+available, adds a SHA-256 fingerprint of canonical arguments for matching after
+reload; it is optional and does not replace backend validation or authorization.
+Without it, matching protection is limited to exact arguments in the open tab.
+
+If acknowledgement is lost, the browser looks up the key without a POST. A
+matching accepted job is followed by durable ID. An absent lookup remains
+inconclusive: the original request could still commit. Jobs lists unconfirmed
+receipts with a Check acceptance action. Browser-storage failure is reported
+as a limitation; keep the tab open to retain its in-memory receipt.
+
+A known matching new submission is stopped until acceptance is resolved or the
+operator explicitly allows one separate request after reviewing the duplicate-
+work consequence. This allowance does not submit anything, cancel the original
+or discard its receipt. It is consumed by one later matching submission, whose
+normal preflight/approval still applies. Unrelated arguments remain usable.
+There are at most 64 retained receipts per tab; reconcile rather than silently
+evicting unresolved evidence.

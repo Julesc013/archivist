@@ -184,7 +184,7 @@ distinct semantics and do not inherit unrelated child failures.
 
 **JOB-10.** The browser MUST NOT infer that a job disappeared merely because it
 is absent from a bounded history page. Awaited and previously active IDs are
-looked up directly. An actual `NOT_FOUND` lookup remains distinguishable from
+looked up directly. An explicit missing-job lookup remains distinguishable from
 a transport failure; neither condition resubmits work.
 
 **JOB-11.** Polling updates existing Jobs cards and controls by durable ID. It
