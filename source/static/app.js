@@ -394,7 +394,17 @@ function renderSettings() {
 }
 async function openSettings(reload = false) {
     if (settingsBusy) return;
-    if (settingsRecord && !reload) return;
+    if (settingsRecord && !reload) {
+        const saved = S.status && S.status.operational_settings;
+        if (!saved || saved.revision === settingsRecord.revision) return;
+        if (settingsDirty) {
+            $('settings-state').textContent = 'Saved settings changed to revision ' + saved.revision + '. Your draft is retained; reload saved settings before saving it.';
+            return;
+        }
+        // A clean form can follow a newer observed revision on re-entry.
+        // Never replace an edited draft merely because another client (or the
+        // shared appearance control) changed a saved default.
+    }
     const ticket = beginRead('settings'); $('settings-state').textContent = 'Loading workspace settings…';
     if (appearancePending && !preferenceWrite) savePreferences();
     if (preferenceWrite) await preferenceWrite;

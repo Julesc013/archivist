@@ -923,6 +923,17 @@ async function check(name, fn) {
         assert.equal(h.node('settings-save').disabled, true); assert.equal(posted(h, 'settings_update').length, 0);
         assert(h.node('settings-workspace').textContent.includes('/workspace')); assert(h.node('settings-workspace').textContent.includes('revision 0'));
     });
+    await check('Reopening clean Settings adopts a newer observed revision while a dirty draft stays intact', async () => {
+        const h = harness(); let record = workspaceSettings();
+        h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        await h.api.openSettings();
+        record = workspaceSettings({ 'defaults.scan.timeout': 42, 'interface.appearance': 'dark' }); record.revision = 5; h.api.S.status.operational_settings = record;
+        const before = h.requests.length; await h.api.openSettings();
+        assert(h.requests.length > before); assert.equal(Number(settingInput(h, 'defaults.scan.timeout').value), 42); assert.equal(settingInput(h, 'interface.appearance').value, 'dark'); assert(h.node('settings-state').textContent.includes('Saved revision 5'));
+        changeSetting(h, 'defaults.scan.timeout', '99'); record = workspaceSettings({ 'defaults.scan.timeout': 50 }); record.revision = 6; h.api.S.status.operational_settings = record;
+        const editing = h.requests.length; await h.api.openSettings();
+        assert.equal(h.requests.length, editing); assert.equal(settingInput(h, 'defaults.scan.timeout').value, '99'); assert(h.node('settings-state').textContent.includes('Your draft is retained')); assert.equal(posted(h, 'settings_update').length, 0);
+    });
     await check('Settings Save sends one typed batch and reviewed revision through the shared operation', async () => {
         const h = harness(); let record = workspaceSettings();
         h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? settingsSchemaFixture : readAction(url) === 'status' ? { workspace: '/workspace', version: 'test', operational_settings: record } : baseRead(url));
