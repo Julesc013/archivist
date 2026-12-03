@@ -123,12 +123,27 @@ connection merely to accept the control. OS I/O can still delay observation; the
 UI must retain “requested” until it observes a stopped worker. Current counters describe their named active phase and unit;
 they are not interchangeable source, compressed and destination byte totals.
 
+**JOB-12.** `operations` exposes versioned approval, queue and retry descriptors.
+Direct CLI, queued CLI, execution admission and reconciliation use the same
+approval policy, including transport image write/read and native tape
+write/capture. An approval-requiring action without a nonempty approval is refused
+with `APPROVAL_REQUIRED` before queue acceptance or execution. The descriptor
+never supplies approval authority; execution retains its current evidence checks.
+Scans, settings and ordinary registration do not acquire new confirmation prompts.
+
+Native tape generic reconciliation refuses replay before invoking a device
+preflight. A stopped image operation may reconcile only against its current
+preflight binding. `job_lookup` resolves a committed idempotency key without
+submitting anything. A null result while an original request is outstanding is
+not proof that it cannot subsequently commit; clients retain that uncertainty.
+
 ## Shared operations and CLI
 
 | Operation | Arguments | Result |
 |---|---|---|
 | `jobs` | `limit`, `offset` | Bounded durable history |
 | `job` | `job_id` | Intent, progress, result/error, attempts, recent steps |
+| `job_lookup` | `idempotency_key` | Committed job or null; observation only, no submission/replay |
 | `job_events` | `job_id`, `after`, `limit` | Cursor page |
 | `job_submit` | `action`, `arguments`, optional `idempotency_key` | Committed job |
 | `job_pause` / `job_cancel` | `job_id` | Durable control request; no deletion |

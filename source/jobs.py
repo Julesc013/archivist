@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 from .progress import Progress
+from . import operations
 from .store import Store
 from .util import (
     Problem,
@@ -31,24 +32,12 @@ from .util import (
     uid,
 )
 
-READ_ACTIONS = frozenset(("jobs", "job", "job_events", "job_reconcile"))
+READ_ACTIONS = frozenset(("jobs", "job", "job_lookup", "job_events", "job_reconcile"))
 CONTROL_ACTIONS = frozenset(("job_submit", "job_cancel", "job_pause", "job_resume"))
 ACTIVE = ("QUEUED", "RUNNING")
 STOPPED = ("COMPLETE", "FAILED", "CANCELLED", "PAUSED", "WAITING", "INTERRUPTED")
-APPROVED = frozenset(
-    (
-        "build",
-        "staging_build",
-        "staging_retire",
-        "copy",
-        "restore",
-        "collection_restore",
-        "rebind_build",
-        "replica_verify",
-        "snapshot_create",
-        "snapshot_remove",
-    )
-)
+# Compatibility alias for callers; one policy supplies all client paths.
+APPROVED = frozenset(operations.APPROVALS)
 WAIT_CODES = {
     "STAGING_SPACE": "Free staging space, then retry with the same reviewed identities.",
     "DEST_SPACE": "Free destination space or select a new reviewed destination.",
@@ -181,10 +170,7 @@ def _queueable(action):
     # Import only at the application boundary to keep schema and Store acyclic.
     from .application import HEAVY_READ_ACTIONS, READ_ACTIONS as reads, WRITE_ACTIONS
 
-    return action not in CONTROL_ACTIONS and (
-        action in WRITE_ACTIONS | HEAVY_READ_ACTIONS
-        or (action in reads and action.startswith("preflight_"))
-    )
+    return operations.queueable(action, reads, WRITE_ACTIONS, HEAVY_READ_ACTIONS, CONTROL_ACTIONS)
 
 
 class Journal:
@@ -444,6 +430,17 @@ class Journal:
                 row["steps"] = steps[:100]
             return row
 
+    def lookup(self, idempotency_key):
+        require(
+            isinstance(idempotency_key, str) and 1 <= len(idempotency_key) <= 128,
+            "IDEMPOTENCY_KEY", "Idempotency key must contain 1 to 128 characters",
+        )
+        with self.connection() as store:
+            row = store.one("SELECT id FROM jobs WHERE idempotency_key=?", (idempotency_key,))
+        # Absence observes only current committed acceptance, never proves a
+        # timed-out submission cannot still commit. This does not authorize replay.
+        return {"job": self.show(row["id"]) if row else None}
+
     def list(self, limit=100, offset=0):
         _page(limit, offset)
         with self.connection() as store:
@@ -508,6 +505,7 @@ class Journal:
             resolved = {"arguments": arguments, "settings_revision": None, "origins": {}}
         frozen = json.loads(_json(resolved["arguments"]))
         frozen = _freeze_paths(action, frozen)
+        operations.require_approval(action, frozen)
         require(len(canonical(frozen)) <= 1024 * 1024, "REQUEST_SIZE", "Job arguments exceed 1 MiB")
         fingerprint = digest({"action": action, "arguments": frozen})
         ident, timestamp = uid("task"), now()
@@ -826,7 +824,15 @@ class Journal:
                 "Imported evidence has no local execution authority. Review "
                 "and submit a new local job; recorded approvals cannot be reused."
             )
-        if row["action"] in APPROVED and report["may_retry"]:
+        if operations.device_reconciliation_required(row["action"]):
+            report["may_retry"] = False
+            report["guidance"] = (
+                "Device position/custody needs explicit adapter reconciliation. "
+                "Inspect retained evidence and the selected device, then submit a newly reviewed "
+                "operation. This job cannot authorize append, rewind, capture or rewrite."
+            )
+        preparation = operations.approval_action(row["action"])
+        if preparation and report["may_retry"]:
             args = dict(row["arguments"])
             approval = args.pop("approval", None)
             try:
@@ -835,7 +841,7 @@ class Journal:
                 # all work sharing its action/build. No caller-supplied identity
                 # is accepted and the original attempt evidence remains intact.
                 progress.job_id = row["id"]
-                review = app.call("preflight_" + row["action"], args, progress=progress)
+                review = app.call(preparation, args, progress=progress)
                 report["review"] = review
                 report["approval_matches"] = approval == review.get("approval")
                 if not report["approval_matches"]:
@@ -847,14 +853,6 @@ class Journal:
             except Exception as exc:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
-        # Device movement and writes are never replayed through a generic job retry.
-        if row["action"].startswith(("tape_", "raw_", "robot_")):
-            report["may_retry"] = False
-            report["guidance"] = (
-                "Device position/custody needs explicit adapter reconciliation. "
-                "Inspect retained evidence and the selected device, then submit a newly reviewed "
-                "operation. This job cannot authorize append, rewind, capture or rewrite."
-            )
         with self.connection() as store:
             self.event(store, ident, "RECONCILED", report)
             store.db.commit()
@@ -894,6 +892,8 @@ def dispatch(app, action, args):
         return journal.list(**args)
     if action == "job":
         return journal.show(args["job_id"])
+    if action == "job_lookup":
+        return journal.lookup(args.get("idempotency_key"))
     if action == "job_events":
         return journal.events(args["job_id"], args.get("after", 0), args.get("limit", 100))
     if action == "job_submit":

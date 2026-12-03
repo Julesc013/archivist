@@ -38,6 +38,18 @@ another job. Reusing the key with different effective arguments is an error.
 Saved defaults are resolved when the job is accepted, and its settings revision
 is recorded. Later settings edits affect new submissions.
 
+`python archivist.py operations --json` lists the shared approval, queue and retry
+contracts; append an application operation name such as `transport_write` to
+inspect one. These descriptors document routing policy, not a substitute for an
+operation's preflight or typed settings schema. Transport-image write/read uses
+the same current-review handoff through direct and queued CLI commands. Missing
+approval is rejected before queue acceptance with `APPROVAL_REQUIRED`.
+
+A browser recovering an uncertain submission can read `job_lookup` with its
+original idempotency key. A found record identifies committed acceptance. A null
+record cannot prove that an outstanding request will not still commit and does
+not authorize automatic replay.
+
 Host filesystem paths are made absolute when the job is accepted, including
 collection input lists and transport destinations. Running the queue or retry
 from another working directory cannot reinterpret those reviewed paths. IDs,

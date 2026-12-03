@@ -30,6 +30,7 @@ from . import (
     linux_tape,
     transport_reader,
     observation_diff,
+    operations,
     planning,
     preservation,
     recovery,
@@ -64,6 +65,7 @@ from .util import (
 READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
     (
         "status",
+        "operations",
         "sources",
         "scans",
         "scan_diff",
@@ -389,6 +391,7 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+        operations.require_approval(action, args)
         if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
             return jobs.dispatch(self, action, args)
         p = progress or Progress()
@@ -445,6 +448,11 @@ class Application:
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "operations":
+            return operations.describe(
+                READ_ACTIONS, WRITE_ACTIONS, HEAVY_READ_ACTIONS, jobs.CONTROL_ACTIONS,
+                name=a.get("name"),
+            )
         if action == "volumes":
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
-from . import media_profiles, storage_capabilities
+from . import media_profiles, operations, storage_capabilities
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
 
@@ -23,6 +23,8 @@ def parser():
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
+    s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
+    s.add_argument("name", nargs="?", help="Optional application operation name")
     settings = sub.add_parser("settings", help="Inspect or atomically change workspace defaults")
     setting_commands = settings.add_subparsers(dest="settings_command", required=True)
     setting_commands.add_parser("show", help="Show effective values, origins and revision")
@@ -798,23 +800,9 @@ def execute(argv):
     yes = args.pop("yes", False)
     args = app.resolve_arguments(command, args)
     with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
-        if command in (
-            "build",
-            "staging_build",
-            "staging_retire",
-            "rebind_build",
-            "copy",
-            "transport_write",
-            "transport_read",
-            "tape_write",
-            "tape_capture",
-            "restore",
-            "collection_restore",
-            "replica_verify",
-            "snapshot_create",
-            "snapshot_remove",
-        ):
-            review = app.call("preflight_" + command, args, progress)
+        preparation = operations.approval_action(command)
+        if preparation:
+            review = app.call(preparation, args, progress)
             if not yes:
                 print_result(review)
                 require(
@@ -835,7 +823,7 @@ def execute(argv):
 
 def execute_jobs(app, args, options):
     """Transport only: queue intent, reconciliation and controls live in jobs."""
-    from .jobs import APPROVED, ACTIVE
+    from .jobs import ACTIVE
 
     command = args.pop("job_command")
     if command == "submit":
@@ -844,12 +832,13 @@ def execute_jobs(app, args, options):
         require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be a JSON object")
         if hasattr(app, "resolve_arguments"):
             arguments = app.resolve_arguments(action, arguments)
-        if action in APPROVED:
+        preparation = operations.approval_action(action)
+        if preparation:
             # This review uses effective values. Enqueue preserves those explicit
             # values even if the user changes workspace defaults immediately after.
             approval_args = dict(arguments)
             approval_args.pop("approval", None)
-            review = app.call("preflight_" + action, approval_args)
+            review = app.call(preparation, approval_args)
             if not args["yes"]:
                 print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
                 require(
