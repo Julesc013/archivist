@@ -10,7 +10,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import sqlite3
 import stat
 import tempfile
@@ -184,7 +183,7 @@ def _cached(session, progress):
             row["reference"] = json.loads(row["reference"])
             row["manifest"] = no_links(session / "manifests" / (row["id"] + ".jsonl.gz"))
             require(
-                hash_file(row["manifest"]) == row["receipt"]["manifest_sha256"],
+                hash_file(row["manifest"], progress) == row["receipt"]["manifest_sha256"],
                 "RESTORE_SESSION",
                 "Cached manifest differs from its recorded checksum",
             )
@@ -419,11 +418,10 @@ def _inspect(bundles, output, session, packages, permissions, discard_xattrs, pr
 def _paths(state, progress):
     with tempfile.TemporaryDirectory(prefix="archivist-collection-paths-") as folder:
         db = sqlite3.connect(str(Path(folder) / "paths.sqlite"))
-        configure_sqlite(db)
-        recovery.create_path_table(db)
-        db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
-        db.execute("CREATE TABLE file_hashes(path TEXT PRIMARY KEY,sha256 TEXT NOT NULL)")
         try:
+            configure_sqlite(db)
+            recovery.create_path_table(db)
+            db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
             with progress.sqlite(db):
                 for row in state["rows"].values():
                     progress.check()
@@ -431,16 +429,12 @@ def _paths(state, progress):
                         row["receipt"], row["manifest"], db, progress.recovery_callback()
                     )
                     for member in recovery.manifest_rows(row["manifest"]):
+                        progress.check()
                         require(
                             recovery.parts(member["name"])[0] == row["receipt"]["source_namespace"],
                             "COLLECTION_NAMESPACE",
                             "Member escapes its recorded source namespace",
                         )
-                        if member["kind"] == "file":
-                            db.execute(
-                                "INSERT INTO file_hashes VALUES(?,?)",
-                                (member["name"], member["sha256"]),
-                            )
                         if row["receipt"].get("preservation") == recovery.XATTR_PROFILE:
                             db.execute(
                                 "INSERT INTO attrs VALUES(?,?)",
@@ -556,22 +550,26 @@ def _initialize(state):
     return state["marker"]
 
 
-def _cache_manifest(state, row):
+def _cache_manifest(state, row, progress):
     target = no_links(state["session"] / "manifests" / (row["id"] + ".jsonl.gz"), missing_ok=True)
     if target.exists():
         require(
-            hash_file(target) == row["receipt"]["manifest_sha256"],
+            hash_file(target, progress) == row["receipt"]["manifest_sha256"],
             "RESTORE_SESSION",
             "Existing cached manifest has different contents",
         )
         return
     partial = state["session"] / "work" / (uid("manifest") + ".partial")
     with partial.open("xb") as destination, row["manifest"].open("rb") as source:
-        shutil.copyfileobj(source, destination, recovery.CHUNK)
+        progress.phase("Cache checked manifest", row["receipt"]["manifest_bytes"], "bytes")
+        while block := source.read(recovery.CHUNK):
+            progress.check()
+            destination.write(block)
+            progress.advance(len(block), row["id"])
         destination.flush()
         os.fsync(destination.fileno())
     require(
-        hash_file(partial) == row["receipt"]["manifest_sha256"],
+        hash_file(partial, progress) == row["receipt"]["manifest_sha256"],
         "RESTORE_MANIFEST_CHANGED",
         "Archive manifest changed while it was cached",
     )
@@ -579,7 +577,7 @@ def _cache_manifest(state, row):
     fsync_dir(target.parent)
 
 
-def _register(state, db):
+def _register(state, db, progress):
     for item in state["available"]:
         old = db.execute(
             "SELECT document FROM catalogues WHERE sha256=?", (item["catalogue_sha256"],)
@@ -590,7 +588,7 @@ def _register(state, db):
                 (item["catalogue_sha256"], item["root"], _json(item["index"])),
             )
     for row in state["rows"].values():
-        _cache_manifest(state, row)
+        _cache_manifest(state, row, progress)
         old = db.execute("SELECT state FROM packages WHERE id=?", (row["id"],)).fetchone()
         if old:
             db.execute(
@@ -620,7 +618,7 @@ def _check_destination(state, root):
 
 
 def _access_private_tree(data, paths, permissions, progress):
-    if not permissions or os.name == "nt":
+    if not permissions:
         return
     for path, kind in paths.execute("SELECT path,kind FROM paths ORDER BY LENGTH(path),path"):
         progress.check()
@@ -638,7 +636,7 @@ def _access_private_tree(data, paths, permissions, progress):
         )
         # Restrictive modes may have been applied during interrupted finalization.
         # The encompassing session remains private and never follows a link.
-        os.chmod(target, stat.S_IMODE(value.st_mode) | (0o700 if kind == "directory" else 0o400))
+        os.chmod(target, stat.S_IMODE(value.st_mode) | (0o700 if kind == "directory" else 0o600))
 
 
 def _verify_members(row, data, progress, missing_ok=False):
@@ -765,6 +763,38 @@ def _apply_metadata(state, data, paths, progress):
     return report.result()
 
 
+def _observe_published_metadata(state, data, paths, progress):
+    """Reconcile without silently changing an already published directory."""
+    report = recovery.MetadataApplication(state["intent"]["permissions"])
+    progress.phase("Read back published metadata", None, "members")
+    for path, kind, mtime, mode in paths.execute(
+        "SELECT path,kind,mtime_ns,mode FROM paths WHERE explicit=1"
+    ):
+        progress.check()
+        target = no_links(data.joinpath(*recovery.parts(path)))
+        report.observe(target.stat(), path, kind, mtime, mode)
+        attributes = paths.execute("SELECT values_json FROM attrs WHERE path=?", (path,)).fetchone()
+        if attributes and not state["intent"]["discard_xattrs"]:
+            expected = recovery.xattr_values(json.loads(attributes[0]))
+            names = {
+                name
+                for name in os.listxattr(target, follow_symlinks=False)
+                if name.startswith("user.")
+            }
+            require(
+                names == set(expected)
+                and all(
+                    os.getxattr(target, name, follow_symlinks=False) == value
+                    for name, value in expected.items()
+                ),
+                "RESTORE_METADATA_CHANGED",
+                "Published user attributes differ; existing metadata was retained",
+                path=path,
+            )
+        progress.advance(1, path)
+    return {**report.result(), "read_only_reconciliation": True}
+
+
 def restore(
     bundles,
     output=None,
@@ -804,7 +834,7 @@ def restore(
     ) as paths:
         data = state["output"] if state["output"].exists() else session / "data"
         _check_destination(state, data)
-        _register(state, db)
+        _register(state, db, progress)
         published = data == state["output"]
         if not published:
             _access_private_tree(data, paths, state["intent"]["permissions"], progress)
@@ -875,7 +905,7 @@ def restore(
             }
         _reject_foreign_entries(data, paths, progress)
         metadata = (
-            {"state": "PREVIOUSLY_APPLIED", "read_only_reconciliation": True}
+            _observe_published_metadata(state, data, paths, progress)
             if published
             else _apply_metadata(state, data, paths, progress)
         )
@@ -886,7 +916,9 @@ def restore(
             )
             db.commit()
             recovery.publish_new(data, state["output"])
-            fsync_dir(state["output"].parent)
+        # A previous process can die after rename but before this durability
+        # barrier. Reconciliation repeats it before recording completion.
+        fsync_dir(state["output"].parent)
         require(
             root_identity(state["output"]) == marker["data_identity"],
             "RESTORE_PUBLICATION",

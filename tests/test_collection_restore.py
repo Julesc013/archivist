@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from archivist.application import Application
-from archivist import recovery
+from archivist import recovery, collection_restore
 from archivist.progress import Progress
 from archivist.jobs import Coordinator
 from archivist.util import Problem, hash_file
@@ -311,7 +311,8 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         }
         result, _ = self.run_restore()
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
-        self.assertEqual(result["metadata_application"]["state"], "PREVIOUSLY_APPLIED")
+        self.assertTrue(result["metadata_application"]["read_only_reconciliation"])
+        self.assertGreater(result["metadata_application"]["timestamps_checked"], 0)
         self.assertEqual(
             before,
             {
@@ -320,6 +321,85 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
                 if path.is_file()
             },
         )
+
+    def test_interrupted_restrictive_metadata_can_be_reapplied_in_private_session(self):
+        self.file("read-only.txt", b"retained")
+        os.chmod(self.source / "read-only.txt", 0o400)
+        plan = self.plan()
+        self.sets = [Path(self.build(plan)["path"])]
+        self.output = self.base / "restored"
+        original = collection_restore._apply_metadata
+
+        def stop_after_metadata(*args):
+            original(*args)
+            raise OSError("after restrictive metadata")
+
+        with mock.patch.object(collection_restore, "_apply_metadata", stop_after_metadata):
+            with self.assertRaisesRegex(OSError, "restrictive metadata"):
+                self.run_restore(permissions=True)
+        self.assertFalse(self.output.exists())
+        result, _ = self.run_restore(permissions=True)
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        target = next(self.output.rglob("read-only.txt"))
+        self.assertEqual(target.read_bytes(), b"retained")
+        self.assertEqual(target.stat().st_mode & 0o200, 0)
+
+    def test_published_retry_reports_metadata_change_and_repeats_parent_flush(self):
+        self.prepare_sets()
+        completed, _ = self.run_restore()
+        target = next(self.output.rglob("one.txt"))
+        original_inode = target.stat().st_ino
+        changed_mtime = 1_500_000_000_000_000_000
+        os.utime(target, ns=(changed_mtime, changed_mtime))
+        with mock.patch.object(
+            collection_restore, "fsync_dir", wraps=collection_restore.fsync_dir
+        ) as flushed:
+            repeated, _ = self.run_restore(session=completed["session"])
+        self.assertEqual(repeated["state"], "RESTORED_VERIFIED")
+        report = repeated["metadata_application"]
+        self.assertTrue(report["read_only_reconciliation"])
+        self.assertEqual(report["state"], "DEGRADED")
+        self.assertGreaterEqual(report["timestamp_mismatches"], 1)
+        self.assertEqual(target.stat().st_ino, original_inode)
+        self.assertEqual(target.stat().st_mtime_ns, changed_mtime)
+        self.assertIn(mock.call(self.output.parent.resolve()), flushed.call_args_list)
+
+    def test_published_retry_refuses_changed_user_attributes_without_repairing_them(self):
+        if os.name != "posix" or not hasattr(os, "setxattr"):
+            self.skipTest("POSIX user attributes are unavailable on this host")
+        source = self.file("attributed.txt", b"retained")
+        try:
+            os.setxattr(source, "user.archivist-test", b"original")
+        except OSError as error:
+            self.skipTest("Fixture filesystem does not support user attributes: " + str(error))
+        plan = self.plan()
+        self.sets = [Path(self.build(plan, preservation="posix-user-xattrs-v1")["path"])]
+        self.output = self.base / "restored"
+        completed, _ = self.run_restore()
+        target = next(self.output.rglob("attributed.txt"))
+        self.assertEqual(os.getxattr(target, "user.archivist-test"), b"original")
+        os.setxattr(target, "user.archivist-test", b"changed")
+        with self.assertRaises(Problem) as error:
+            self.run_restore(session=completed["session"])
+        self.assertEqual(error.exception.code, "RESTORE_METADATA_CHANGED")
+        self.assertEqual(os.getxattr(target, "user.archivist-test"), b"changed")
+        self.assertEqual(target.read_bytes(), b"retained")
+
+    def test_cancellation_during_manifest_cache_retains_usable_session(self):
+        self.prepare_sets()
+        progress = Progress()
+        progress.control_poll = lambda: (
+            "CANCEL" if progress.name == "Cache checked manifest" else None
+        )
+        with self.assertRaises(Problem) as error:
+            self.run_restore(progress=progress)
+        self.assertEqual(error.exception.code, "CANCELLED")
+        self.assertFalse(self.output.exists())
+        sessions = list(self.base.glob(".restored.archivist-restore-*"))
+        self.assertEqual(len(sessions), 1)
+        self.assertTrue(list((sessions[0] / "work").glob("manifest*.partial")))
+        result, _ = self.run_restore()
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
 
     def test_cached_manifest_tampering_is_detected_before_resume(self):
         self.prepare_sets()
