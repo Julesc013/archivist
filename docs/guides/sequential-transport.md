@@ -46,6 +46,16 @@ a volume. A group that cannot fit requires a larger compatible volume or smaller
 logical packages built from available sources. No software or drive compression
 prediction increases the native byte allowance.
 
+Source anchor names containing spaces or Unicode and PAR2 volume names containing
+`+` are preserved in the transport groups. Unicode and long outer paths use
+bounded PAX headers, whose bytes are included in the review. Paths that violate
+the portable relative-path rules are refused before image creation. Images that
+need the extended names declare `portable-object-paths-v1` and carry the matching
+standalone reader; earlier experimental readers that do not support the feature
+refuse their bootstrap. Use the reader supplied with the reviewed image or a
+compatible trusted copy. A destination's own name and path limits can still
+prevent extraction, leaving the original image intact.
+
 ## Inspect and recover
 
 ```sh

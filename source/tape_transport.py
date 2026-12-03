@@ -30,6 +30,7 @@ def _header(name, size):
 
 
 def tar_length(entries):
+    """Charge the complete emitted PAX header, including local path/size records."""
     length = sum(
         len(_header(name, item["bytes"])) + ((item["bytes"] + 511) // 512) * 512
         for name, item in entries
@@ -250,7 +251,9 @@ def group_recipe(bundle, package_ids, progress, validated=None):
                 }
         record = {
             "format": "ArchivistTransportGroup/1",
-            "required_features": [],
+            "required_features": [transport_reader.PATH_FEATURE]
+            if any(not transport_reader.legacy_name("archive/" + name) for name in objects)
+            else [],
             "archive": {
                 "collection_id": index.get("collection_id"),
                 "plan_id": index.get("plan_id"),
@@ -269,6 +272,7 @@ def group_recipe(bundle, package_ids, progress, validated=None):
         ]
         yield {
             "group_id": record["group_id"],
+            "required_features": record["required_features"],
             "bundle": str(root),
             "package_ids": package_ids,
             "bytes": tar_length(entries),
@@ -346,9 +350,12 @@ def _bootstrap_entries(bootstrap):
 
 
 def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, written=None):
+    features = sorted(
+        {feature for group in groups for feature in group.get("required_features", [])}
+    )
     bootstrap = {
         "format": "ArchivistTransportVolume/1",
-        "required_features": [],
+        "required_features": features,
         "set_id": set_id,
         "volume_id": volume["volume_id"],
         "sequence": sequence,
@@ -361,7 +368,7 @@ def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, wr
     }
     terminal = {
         "format": "ArchivistTransportTerminal/1",
-        "required_features": [],
+        "required_features": features,
         "set_id": set_id,
         "volume_id": volume["volume_id"],
         "sequence": sequence,

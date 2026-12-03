@@ -16,6 +16,7 @@ import re
 import stat
 import sys
 import tarfile
+import unicodedata
 from pathlib import Path
 
 CHUNK = 1024 * 1024
@@ -23,6 +24,10 @@ MAX_JSON = 16 * 1024 * 1024
 MAX_FILES = 100_000
 MAX_OBJECTS = 4096
 MAX_BYTES = 256 * 1024**4
+MAX_PATH_BYTES = 32768
+MAX_COMPONENT_BYTES = 255
+MAX_PAX_BYTES = MAX_PATH_BYTES + 1024
+PATH_FEATURE = "portable-object-paths-v1"
 ZERO = b"\0" * 512
 FORMAT = "ArchivistTransport/1"
 
@@ -84,26 +89,49 @@ def identifier(value, length=64):
 
 
 def safe_parts(name):
-    # Transport object names are application-owned ASCII paths. Original user
-    # filenames live inside the ordinary encoded payload and its member manifest.
+    # Package paths retain source anchor names and PAR2's '+' volume separator.
+    # Validate relative portable paths before either framing or extraction; never
+    # infer safety merely because a field came from a staged package receipt.
+    check(isinstance(name, str) and name, "Unsafe transport object path")
+    try:
+        encoded = name.encode("utf-8", "strict")
+    except UnicodeError as exc:
+        raise TransportError("Invalid Unicode transport path") from exc
     check(
-        isinstance(name, str)
-        and len(name) <= 100
-        and re.fullmatch(r"[A-Za-z0-9_./-]+", name) is not None,
+        len(encoded) <= MAX_PATH_BYTES
+        and not name.startswith("/")
+        and not any(
+            character in '\\:*?"<>|' or unicodedata.category(character) in ("Cc", "Cs")
+            for character in name
+        ),
         "Unsafe transport object path",
     )
     parts = name.split("/")
     check(
-        all(part and part not in (".", "..") and not part.endswith(".") for part in parts),
+        all(
+            part
+            and part not in (".", "..")
+            and not part.endswith((".", " "))
+            and len(part.encode("utf-8")) <= MAX_COMPONENT_BYTES
+            for part in parts
+        ),
         "Unsafe transport path component",
     )
     reserved = (
-        {"CON", "PRN", "AUX", "NUL"}
-        | {"COM" + str(n) for n in range(1, 10)}
-        | {"LPT" + str(n) for n in range(1, 10)}
+        {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+        | {"COM" + n for n in "123456789¹²³"}
+        | {"LPT" + n for n in "123456789¹²³"}
     )
-    check(all(part.split(".")[0].upper() not in reserved for part in parts), "Reserved device name")
+    check(
+        all(part.split(".")[0].rstrip(" ").upper() not in reserved for part in parts),
+        "Reserved device name",
+    )
     return parts
+
+
+def legacy_name(name):
+    """Whether an already validated name fits the original narrow framing."""
+    return len(name) <= 100 and re.fullmatch(r"[A-Za-z0-9_./-]+", name) is not None
 
 
 def normalize_system_path(path):
@@ -180,7 +208,13 @@ def feature_record(value, kind):
     check(
         value.get("format") == "ArchivistTransport" + kind + "/1", "Unknown transport record format"
     )
-    check(value.get("required_features") == [], "Unknown or missing required transport features")
+    features = value.get("required_features")
+    check(
+        isinstance(features, list)
+        and all(isinstance(feature, str) and feature == PATH_FEATURE for feature in features)
+        and len(features) == len(set(features)),
+        "Unknown or missing required transport features",
+    )
 
 
 class CountingReader:
@@ -214,9 +248,9 @@ class CountingReader:
         return b"".join(chunks)
 
 
-def _pax_size(data):
-    """Only local PAX size is needed; names stay within the USTAR name field."""
-    sizes = []
+def _pax_fields(data):
+    """Decode only bounded local PAX size/path; no global or link extensions."""
+    fields = {}
     while data:
         length_text, separator, _ = data.partition(b" ")
         check(
@@ -226,24 +260,34 @@ def _pax_size(data):
         length = int(length_text)
         check(len(length_text) + 3 <= length <= len(data), "Invalid PAX length")
         entry, data = data[len(length_text) + 1 : length], data[length:]
-        check(entry.endswith(b"\n") and entry.startswith(b"size="), "Unsupported PAX extension")
-        digits = entry[5:-1]
-        check(re.fullmatch(b"[0-9]{1,16}", digits) is not None, "Invalid PAX size")
-        sizes.append(number(int(digits)))
-    check(len(sizes) == 1, "Duplicate or absent PAX size")
-    return sizes[0]
+        check(entry.endswith(b"\n"), "Incomplete PAX record")
+        key, separator, value = entry[:-1].partition(b"=")
+        check(separator and key in (b"size", b"path"), "Unsupported PAX extension")
+        check(key not in fields, "Duplicate PAX extension")
+        if key == b"size":
+            check(re.fullmatch(b"[0-9]{1,16}", value) is not None, "Invalid PAX size")
+            fields[key] = number(int(value))
+        else:
+            try:
+                path = value.decode("utf-8", "strict")
+            except UnicodeError as exc:
+                raise TransportError("Invalid UTF-8 PAX path") from exc
+            safe_parts(path)
+            fields[key] = path
+    check(fields, "Absent PAX extension")
+    return fields
 
 
 def read_tar(stream, length, visit, progress=None):
     """Read a tightly bounded subset of ordinary PAX TAR, without extractall."""
     reader = CountingReader(stream, length, progress)
     check(length >= 1024 and length % 512 == 0, "Invalid tape-file TAR length")
-    pending_size = None
+    pending = None
     count = 0
     while True:
         block = reader.exact(512)
         if block == ZERO:
-            check(pending_size is None and reader.exact(512) == ZERO, "Incomplete TAR end marker")
+            check(pending is None and reader.exact(512) == ZERO, "Incomplete TAR end marker")
             while reader.done < reader.length:
                 check(
                     not reader.exact(min(CHUNK, reader.length - reader.done)).strip(b"\0"),
@@ -257,22 +301,24 @@ def read_tar(stream, length, visit, progress=None):
             raise TransportError("Invalid transport TAR header: " + str(exc)) from exc
         if info.type == tarfile.XHDTYPE:
             check(
-                pending_size is None and 0 < info.size <= 1024, "Oversized or repeated PAX header"
+                pending is None and 0 < info.size <= MAX_PAX_BYTES,
+                "Oversized or repeated PAX header",
             )
-            pending_size = _pax_size(reader.exact(info.size))
+            pending = _pax_fields(reader.exact(info.size))
             check(not reader.exact((-info.size) % 512).strip(b"\0"), "Nonzero PAX padding")
             continue
         check(
             info.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not info.linkname,
             "Only ordinary transport files are permitted; links/devices/directories are rejected",
         )
-        safe_parts(info.name)
-        size = number(info.size if pending_size is None else pending_size)
-        pending_size = None
+        name = pending.get(b"path", info.name) if pending else info.name
+        safe_parts(name)
+        size = number(pending.get(b"size", info.size) if pending else info.size)
+        pending = None
         count += 1
         check(count <= MAX_OBJECTS + 1, "Too many objects in one transport group")
         start = reader.done
-        visit(info.name, size, reader)
+        visit(name, size, reader)
         check(reader.done - start == size, "Transport visitor did not consume the exact member")
         check(not reader.exact((-size) % 512).strip(b"\0"), "Nonzero object padding")
 
@@ -296,6 +342,10 @@ def group_document(value):
             "Invalid group object",
         )
         safe_parts(item["path"])
+        check(
+            legacy_name("archive/" + item["path"]) or PATH_FEATURE in value["required_features"],
+            "Portable transport paths require their declared reader feature",
+        )
         number(item["bytes"])
         identifier(item["sha256"])
         names.append(item["path"])
@@ -496,6 +546,10 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None):
                 report["set_id"], report["sequence"] = record["set_id"], record["sequence"]
             elif kind == "group":
                 check(
+                    set(record["required_features"]) <= set(bootstrap["required_features"]),
+                    "Group reader features are absent from the volume bootstrap",
+                )
+                check(
                     record["group_id"] == bootstrap["groups"][position - 1],
                     "Wrong group at tape-file position",
                 )
@@ -509,6 +563,10 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None):
                     }
                 )
             else:
+                check(
+                    record["required_features"] == bootstrap["required_features"],
+                    "Terminal reader features differ from the volume bootstrap",
+                )
                 check(
                     terminal is None
                     and record.get("volume_id") == volume_id

@@ -739,7 +739,7 @@ def _bootstrap(path):
     check(
         isinstance(value, dict)
         and value.get("format") == "ArchivistTransportVolume/1"
-        and value.get("required_features") == []
+        and value.get("required_features") in ([], ["portable-object-paths-v1"])
         and value.get("record_bytes") == RECORD_BYTES,
         "Unsupported transport bootstrap",
     )

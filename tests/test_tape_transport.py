@@ -6,16 +6,116 @@ import json
 import shutil
 import subprocess
 import sys
+import tarfile
+import unittest
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
-from archivist import cli, recovery, storage_capabilities, tape_transport, transport_reader
+from archivist import (
+    cli,
+    linux_tape,
+    recovery,
+    storage_capabilities,
+    tape_transport,
+    transport_reader,
+)
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
 
 
 class TapeTransportTests(Fixture):
+    def portable_roundtrip(self, parity_percent=0):
+        expected = {
+            "Small App 日本語/data.txt": b"portable anchored package " * 1000,
+            ("Long " + "a" * 90 + "/payload.bin"): bytes(range(256)) * 100,
+        }
+        for name, data in expected.items():
+            self.file(name, data)
+        plan = self.plan(minimum=0, target=30000, maximum=60000)
+        built = self.build(plan, parity_percent=parity_percent)
+        staged = Path(built["path"])
+        index = json.loads((staged / "ARCHIVE.json").read_text())
+        namespace = index["sources"][0]["namespace"]
+        media = [
+            {
+                "id": "portable",
+                "path": str(self.base / "portable-image"),
+                "capacity": 10000000,
+                "reserve": 1000,
+            }
+        ]
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [str(staged)], media)
+            result = tape_transport.write(store, [str(staged)], media, review["approval"])
+        self.assertEqual(result["state"], "TRANSPORT_READBACK_VERIFIED")
+        image = Path(media[0]["path"])
+        tape_files = sorted((image / "tape").glob("*.tar"))
+        self.assertEqual(sum(path.stat().st_size for path in tape_files), review["required_bytes"])
+        self.assertTrue(all(path.stat().st_size % 10240 == 0 for path in tape_files))
+        self.assertEqual(
+            sum(path.stat().st_size for path in image.rglob("*") if path.is_file()),
+            review["volumes"][0]["image_file_bytes"],
+        )
+        bootstrap = linux_tape._bootstrap(tape_files[0])
+        self.assertEqual(bootstrap["required_features"], [transport_reader.PATH_FEATURE])
+        names, pax_paths = [], []
+        for path in tape_files:
+            with tarfile.open(path) as archive:
+                for member in archive:
+                    names.append(member.name)
+                    if "path" in member.pax_headers:
+                        pax_paths.append(member.name)
+        self.assertTrue(any("Small App 日本語" in name for name in names))
+        self.assertTrue(any(len(name.encode("utf-8")) > 100 for name in pax_paths))
+        self.assertTrue(any("日本語" in name for name in pax_paths))
+        if parity_percent:
+            self.assertTrue(any("recovery.vol" in name and "+" in name for name in names))
+        shutil.rmtree(self.source)
+        shutil.rmtree(self.workspace)
+        shutil.rmtree(staged)
+        extracted = self.base / "portable-extracted"
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(image / "READ_TAPE.py"),
+                str(image),
+                "--output",
+                str(extracted),
+            ],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr.decode())
+        report = json.loads(process.stdout)
+        self.assertEqual(report["state"], "READBACK_VERIFIED")
+        found = {}
+        for number, group in enumerate(report["groups"]):
+            root = Path(group["output"])
+            restored = self.base / ("portable-restored-" + str(number))
+            process = subprocess.run(
+                [sys.executable, "-I", str(root / "RESTORE.py"), str(root), "--to", str(restored)],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(process.returncode, 0, process.stderr.decode())
+            if parity_percent:
+                self.assertEqual(json.loads(process.stdout)["parity_state"], "VERIFIED")
+            for path in (restored / namespace).rglob("*"):
+                if path.is_file():
+                    relative = path.relative_to(restored / namespace).as_posix()
+                    self.assertNotIn(relative, found)
+                    found[relative] = path.read_bytes()
+        self.assertEqual(found, expected)
+
+    def test_portable_anchor_paths_and_pax_headers_roundtrip_with_exact_byte_budget(self):
+        self.portable_roundtrip()
+
+    @unittest.skipUnless(shutil.which("par2"), "External par2cmdline unavailable")
+    def test_real_par2_volume_names_and_portable_paths_recover_independently(self):
+        self.portable_roundtrip(parity_percent=5)
+
     def prepare(self):
         self.file("project-A/data.txt", b"first project " * 2000)
         self.file("project-B/data.txt", b"second project " * 2000)

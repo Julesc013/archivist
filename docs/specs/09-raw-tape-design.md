@@ -162,18 +162,46 @@ Every tape file is an uncompressed ordinary PAX TAR. Bootstrap contains
 and `READ_TAPE.py`; each
 group contains `GROUP.json` first, followed by sorted
 `archive/<object>` files; terminal contains exactly `TERMINAL.json`. Only regular
-files are permitted in the outer TAR. Application-owned member names are ASCII
-and fit the USTAR name field; original filenames remain in encoded payloads.
-Local PAX `size` supports large artifacts; other PAX extensions, links, devices,
-sparse representations and unexpected headers are rejected. Two zero end
-blocks and zero-only remainder padding are required; concatenated hidden TARs
-are rejected. Ordinary TAR readers can extract the group without this reader.
+files are permitted in the outer TAR. Package paths retain source anchor names,
+including spaces and Unicode, and PAR2 volume names contain `+`. Original payload
+member paths remain inside their encoded package. Outer paths must be relative
+UTF-8, at most 32768 encoded bytes and 255 encoded bytes per component. Empty,
+dot and dot-dot components, absolute paths, backslashes, control characters,
+Windows reserved characters/device names and trailing dots/spaces are refused.
+Names are retained exactly rather than Unicode-normalized. These format bounds
+do not promise that every destination filesystem accepts every bounded name.
+
+Only local PAX `path` and `size` fields are accepted, for Unicode/long outer names
+and large artifacts respectively. Record lengths count bytes, including the
+trailing newline; a local header body is at most 33792 bytes. Duplicate fields,
+invalid UTF-8, consecutive or dangling local headers, global headers, other PAX
+extensions, links, devices, sparse representations and unexpected headers are
+rejected. The effective PAX path receives the same relative-path checks before
+extraction. Two zero end blocks and zero-only remainder padding are required;
+concatenated hidden TARs are rejected. Each emitted tape file is padded to a
+10240-byte TAR record boundary. Capacity accounting includes the complete
+emitted local header, its padding and the ordinary member header; native capture
+uses the same tape-file length boundary. Ordinary PAX TAR readers can extract
+the group without this reader.
+
+These framing choices follow the documented
+[PAX UTF-8 and extended-header representation](https://docs.oracle.com/cd/E23823_01/html/816-5165/pax-1.html)
+and Python's [PAX writer](https://docs.python.org/3.12/library/tarfile.html).
+Portable-name refusal includes the superscript-digit device aliases documented
+by [Microsoft](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file).
 
 Records are canonical ASCII JSON with sorted keys, compact separators, no
 nonfinite/floating numbers and no duplicate keys. A record is at most 16 MiB;
 a group has at most 4096 objects; a volume has fewer than 100000 groups; each
-object is at most 256 TiB. Every record carries `required_features: []`; a
-nonempty or absent feature list is unsupported by the version-1 reader.
+object is at most 256 TiB. Every record carries an explicit `required_features`
+list. Legacy narrow-name groups use `[]`. A group with an outer path outside
+`[A-Za-z0-9_./-]` or longer than 100 characters declares
+`["portable-object-paths-v1"]`; its volume and terminal declare the union of
+their groups' required features. The current reader supports that feature;
+unknown, duplicate or missing features are refused. Earlier experimental
+readers that supported only `[]` reject these volumes at their bootstrap,
+before recovering groups. Every new image carries a compatible independent
+reader. A new reader continues to accept existing narrow-name records.
 
 | Record | Required binding |
 |---|---|

@@ -24,16 +24,18 @@ def tar_bytes(files, extra=None):
     return target.getvalue()
 
 
-def records():
+def records(portable=False):
     objects = {
         "ARCHIVE.json": b"{}",
         "README.txt": b"Recovery instructions",
         "RESTORE.py": b"# inert fixture",
         "SHA256SUMS": b"fixture",
     }
+    if portable:
+        objects["package/recovery.vol0+100.par2"] = b"parity fixture"
     group = {
         "format": "ArchivistTransportGroup/1",
-        "required_features": [],
+        "required_features": [reader.PATH_FEATURE] if portable else [],
         "objects": [
             {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             for name, data in sorted(objects.items())
@@ -42,7 +44,7 @@ def records():
     group["group_id"] = hashlib.sha256(reader.canonical(group)).hexdigest()
     bootstrap = {
         "format": "ArchivistTransportVolume/1",
-        "required_features": [],
+        "required_features": group["required_features"],
         "set_id": "a" * 32,
         "volume_id": "b" * 32,
         "sequence": 1,
@@ -52,11 +54,13 @@ def records():
     return objects, group, bootstrap
 
 
-def image(root):
+def image(root, portable=False, bootstrap_features=None, terminal_features=None):
     root.mkdir()
     tape = root / "tape"
     tape.mkdir()
-    objects, group, bootstrap = records()
+    objects, group, bootstrap = records(portable)
+    if bootstrap_features is not None:
+        bootstrap["required_features"] = bootstrap_features
     (root / "DEVICE.json").write_bytes(
         reader.canonical({"format": "ArchivistTapeImage/1", "volume_id": "b" * 32})
     )
@@ -69,7 +73,9 @@ def image(root):
     ]
     terminal = {
         "format": "ArchivistTransportTerminal/1",
-        "required_features": [],
+        "required_features": bootstrap["required_features"]
+        if terminal_features is None
+        else terminal_features,
         "set_id": "a" * 32,
         "volume_id": "b" * 32,
         "sequence": 1,
@@ -99,6 +105,121 @@ def image(root):
 
 
 class TransportReaderTests(Fixture):
+    def test_pax_portable_paths_and_size_keep_exact_regular_file_contents(self):
+        names = [
+            "archive/Small App/receipt.json",
+            "archive/日本語/receipt.json",
+            "archive/" + "a" * 120 + "/artifact.tar",
+            "archive/package/recovery.vol000+100.par2",
+        ]
+        for name in names:
+            for explicit_size in (False, True):
+                target = io.BytesIO()
+                with tarfile.open(fileobj=target, mode="w", format=tarfile.PAX_FORMAT) as archive:
+                    info = tarfile.TarInfo(name)
+                    info.size = 3
+                    if explicit_size:
+                        info.pax_headers["size"] = "3"
+                    archive.addfile(info, io.BytesIO(b"abc"))
+                data = target.getvalue()
+                found = []
+                reader.read_tar(
+                    io.BytesIO(data),
+                    len(data),
+                    lambda path, size, stream: found.append((path, stream.exact(size))),
+                )
+                self.assertEqual(found, [(name, b"abc")])
+
+    def test_pax_paths_do_not_bypass_traversal_devices_or_portable_bounds(self):
+        for name in (
+            "../日本語",
+            "/日本語",
+            "C:/日本語",
+            "a\\日本語",
+            "a/../日本語",
+            "COM².txt",
+            "folder/LPT³",
+            "CONIN$",
+            "nul .txt",
+            "trailing ",
+            "trailing.",
+            "a/stream:ads",
+            "control\nname",
+            "a" * 256,
+            "a/" * (reader.MAX_PATH_BYTES // 2) + "end",
+        ):
+            data = tar_bytes([(name, b"x")])
+            with self.subTest(name=name[:50]), self.assertRaises(reader.TransportError):
+                reader.read_tar(
+                    io.BytesIO(data), len(data), lambda path, size, stream: stream.exact(size)
+                )
+        for fields in ({"path": "safe", "linkpath": "../outside"}, {"GNU.sparse.map": "0,3"}):
+            target = io.BytesIO()
+            with tarfile.open(fileobj=target, mode="w", format=tarfile.PAX_FORMAT) as archive:
+                info = tarfile.TarInfo("safe")
+                info.size, info.pax_headers = 3, fields
+                archive.addfile(info, io.BytesIO(b"abc"))
+            data = target.getvalue()
+            with self.assertRaisesRegex(reader.TransportError, "Unsupported PAX extension"):
+                reader.read_tar(
+                    io.BytesIO(data), len(data), lambda path, size, stream: stream.exact(size)
+                )
+
+    def test_duplicate_pax_paths_and_invalid_utf8_are_rejected(self):
+        def record(value):
+            length = len(value) + 3
+            while True:
+                data = str(length).encode() + b" " + value + b"\n"
+                if len(data) == length:
+                    return data
+                length = len(data)
+
+        for payload in (record(b"path=safe") * 2, record(b"path=\xff")):
+            info = tarfile.TarInfo("PaxHeader")
+            info.type, info.size = tarfile.XHDTYPE, len(payload)
+            data = (
+                info.tobuf()
+                + payload
+                + b"\0" * ((-len(payload)) % 512)
+                + tar_bytes([("safe", b"x")])
+            )
+            with self.assertRaises(reader.TransportError):
+                reader.read_tar(
+                    io.BytesIO(data), len(data), lambda path, size, stream: stream.exact(size)
+                )
+
+    def test_portable_object_paths_require_the_declared_reader_feature(self):
+        _, group, _ = records()
+        group["objects"].append(
+            {"path": "package/recovery.vol0+100.par2", "bytes": 0, "sha256": "0" * 64}
+        )
+        group["objects"].sort(key=lambda item: item["path"])
+        group["group_id"] = hashlib.sha256(
+            reader.canonical({key: value for key, value in group.items() if key != "group_id"})
+        ).hexdigest()
+        with self.assertRaisesRegex(reader.TransportError, "declared reader feature"):
+            reader.group_document(group)
+        group["required_features"] = [reader.PATH_FEATURE]
+        group["group_id"] = hashlib.sha256(
+            reader.canonical({key: value for key, value in group.items() if key != "group_id"})
+        ).hexdigest()
+        reader.group_document(group)
+
+    def test_volume_group_and_terminal_reader_features_must_agree(self):
+        for label, options, message in (
+            ("group", {"bootstrap_features": []}, "absent from the volume bootstrap"),
+            ("terminal", {"terminal_features": []}, "differ from the volume bootstrap"),
+        ):
+            with self.subTest(record=label):
+                path = self.base / (label + "-features")
+                image(path, portable=True, **options)
+                report = reader.inspect_volume(path)
+                self.assertEqual(report["state"], "INCOMPLETE")
+                self.assertIn(message, report["issues"][0]["message"])
+        path = self.base / "consistent-features"
+        image(path, portable=True)
+        self.assertEqual(reader.inspect_volume(path)["state"], "READBACK_VERIFIED")
+
     def test_independent_reader_extracts_without_installed_package(self):
         path = self.base / "image"
         objects, group = image(path)

@@ -456,7 +456,7 @@ int main(void) {
 
 class NativeTransportWorkflowTests(Fixture):
     def prepare_image(self):
-        self.file("project/file.txt", b"native tape fixture data " * 200)
+        self.file("Native café/file.txt", b"native tape fixture data " * 200)
         built = self.build()
         media = [
             {"id": "A", "path": str(self.base / "image"), "capacity": 10000000, "reserve": 1000}
