@@ -1014,3 +1014,8 @@ textarea:focus { outline:2px solid #175caa; outline-color:var(--accent); outline
 #sequential-transport > .toolbar, #sequential-transport details > .toolbar { margin-top:12px; }
 #transport-result h3 { margin:18px 0 8px; }
 #transport-result > p, .transport-review > p { margin:8px 0; }
+.transport-review { min-width:0; max-width:100%; overflow-wrap:break-word; overflow-wrap:anywhere; }
+.transport-volume { min-width:0; border:1px solid #d3d9e0; border-color:var(--rule); padding:12px; margin:12px 0; }
+.transport-volume h4 { margin:0 0 12px; font-size:14px; }
+.transport-volume .review-facts { margin:0; }
+.transport-volume dt, .transport-volume dd { min-width:0; }

@@ -1170,7 +1170,20 @@ function transportReview(action, review) {
     const panel = el('section', undefined, 'transport-review');
     if (action === 'transport_write') {
         panel.append(el('h3', 'Sequential transport images'), el('p', 'Complete archive groups are placed on the listed volumes. Each used image is created in a new directory; the staged archive sets are retained.'));
-        panel.append(reportTable(['Image', 'Directory', 'Complete groups', 'Tape bytes', 'Disk space including sidecars', 'Native budget after reserve'], (review.volumes || []).map(volume => [volume.id, volume.path, (volume.groups || []).length, size(volume.required_bytes), size(volume.image_required_bytes), size(volume.capacity - volume.reserve)])));
+        for (const volume of review.volumes || []) {
+            const card = el('section', undefined, 'transport-volume'), facts = el('dl', undefined, 'review-facts');
+            card.append(el('h4', 'Image: ' + volume.id));
+            for (const [label, value] of [
+                ['Directory', volume.path],
+                ['Complete groups', (volume.groups || []).length],
+                ['Tape bytes', size(volume.required_bytes)],
+                ['Disk space including sidecars', size(volume.image_required_bytes)],
+                ['Native capacity', size(volume.capacity)],
+                ['Reserved tape capacity', size(volume.reserve)],
+                ['Native budget after reserve', size(volume.capacity - volume.reserve)]
+            ]) facts.append(el('dt', label), el('dd', value, label === 'Directory' ? 'path' : undefined));
+            card.append(facts); panel.append(card);
+        }
         panel.append(el('p', 'Total image disk space: ' + size(review.image_required_bytes) + '. Shared filesystem capacity is checked across all image directories.', 'review-note'));
         panel.append(el('p', review.image_space_basis || 'Image space includes recovery readers, control records and filemarks.'));
     } else if (action === 'transport_read') {

@@ -1299,6 +1299,43 @@ def main():
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "Disk space including sidecars"
                     )
+                    transport_review_layout = []
+                    for width, height in ((1440, 1000), (390, 844)):
+                        page.set_viewport_size({"width": width, "height": height})
+                        geometry = page.locator(".transport-review").evaluate(
+                            """panel => {
+                                const dialog = document.querySelector('#dialog');
+                                const bounds = panel.getBoundingClientRect();
+                                const cells = Array.from(panel.querySelectorAll('h4, dt, dd'));
+                                return {
+                                    viewport_width: window.innerWidth,
+                                    dialog_width: dialog.clientWidth,
+                                    dialog_scroll_width: dialog.scrollWidth,
+                                    panel_width: panel.clientWidth,
+                                    panel_scroll_width: panel.scrollWidth,
+                                    complete_cards: panel.querySelectorAll('.transport-volume').length,
+                                    facts_inside_panel: cells.every(cell => {
+                                        const box = cell.getBoundingClientRect();
+                                        return box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+                                    }),
+                                    panel_inside_dialog: bounds.left >= dialog.getBoundingClientRect().left &&
+                                        bounds.right <= dialog.getBoundingClientRect().right
+                                };
+                            }"""
+                        )
+                        assert geometry["complete_cards"] == 1
+                        assert geometry["facts_inside_panel"] and geometry["panel_inside_dialog"]
+                        assert geometry["dialog_scroll_width"] <= geometry["dialog_width"] + 1
+                        assert geometry["panel_scroll_width"] <= geometry["panel_width"] + 1
+                        expect(page.locator(".transport-volume")).to_contain_text(
+                            str(image_directory)
+                        )
+                        expect(page.locator(".transport-volume")).to_contain_text(
+                            "Native budget after reserve"
+                        )
+                        transport_review_layout.append(geometry)
+                    page.set_viewport_size({"width": 1440, "height": 1000})
+                    page.locator("#dialog").evaluate("dialog => { dialog.scrollTop = 0; }")
                     screenshot(
                         "tutorial-19-transport-review.png",
                         "Review sequential transport images",
@@ -1363,6 +1400,7 @@ def main():
                         "creation_readback": True,
                         "image_inspection": True,
                         "decoded_groups_verified": len(transport_operation["result"]["groups"]),
+                        "review_layout": transport_review_layout,
                         "physical_tape_qualified": False,
                     }
                     passed(

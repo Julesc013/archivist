@@ -977,9 +977,17 @@ async function check(name, fn) {
         assert.deepEqual(posted(h, 'preflight_staging_retire')[0].args, { build_id: 'build', action: 'undo' }); assert.equal(h.node('dialog-title').textContent, 'Newer operator choice'); assert.equal(posted(h, 'staging_retire').length, 0);
     });
     await check('Transport image creation retains explicit volumes and routes through current preflight', async () => {
-        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'image-current', volumes: [], image_required_bytes: 123 }));
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'image-current', volumes: [{ id: 'First <image>', path: '/new-image/long literal path/\u96ea', groups: ['one', 'two'], required_bytes: 5000, image_required_bytes: 6000, capacity: 10000000, reserve: 1000 }, { id: 'Second image', path: '/second-image', groups: ['three'], required_bytes: 7000, image_required_bytes: 8000, capacity: 20000000, reserve: 2000 }], image_required_bytes: 14000 }));
         await h.node('transport-write').onclick(); input(h, 'Staged archive sets (one path per line)').value = '/one\n/two'; input(h, 'Image 1 directory').value = '/new-image'; input(h, 'Image 1 capacity (bytes)').value = '10000000';
         await submit(h); assert.deepEqual(posted(h, 'preflight_transport_write')[0].args, { bundles: ['/one', '/two'], media: [{ id: 'Volume 1', path: '/new-image', capacity: 10000000, reserve: 0 }] }); assert.equal(posted(h, 'transport_write').length, 0); assert(h.node('dialog-body').textContent.includes('including sidecars'));
+        const cards = descendants(h.node('dialog-body'), 'SECTION').filter(node => node.className === 'transport-volume');
+        assert.equal(cards.length, 2); assert.equal(descendants(h.node('dialog-body'), 'TABLE').length, 0);
+        assert.equal(descendants(cards[0], 'H4')[0].textContent, 'Image: First <image>');
+        assert.deepEqual(descendants(cards[0], 'DT').map(node => node.textContent), ['Directory', 'Complete groups', 'Tape bytes', 'Disk space including sidecars', 'Native capacity', 'Reserved tape capacity', 'Native budget after reserve']);
+        const firstValues = descendants(cards[0], 'DD').map(node => node.textContent);
+        assert.equal(firstValues[0], '/new-image/long literal path/\u96ea'); assert.equal(firstValues[1], '2');
+        assert(firstValues[2].includes('5 KB')); assert(firstValues[3].includes('6 KB')); assert(firstValues[4].includes('10 MB')); assert(firstValues[5].includes('1 KB')); assert(firstValues[6].includes('10 MB'));
+        assert.equal(descendants(cards[1], 'DD')[0].textContent, '/second-image');
         await submit(h); assert.equal(posted(h, 'transport_write')[0].args.approval, 'image-current');
     });
     await check('Native write starts with separate opt-ins off and never submits until both are selected', async () => {
