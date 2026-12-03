@@ -89,6 +89,7 @@ class DiagnosticReportTests(DiagnosticFixture):
         encoded = canonical(report).decode()
         self.assertNotIn(self.secret, encoded)
         self.assertNotIn(str(self.base), encoded)
+        self.assertNotIn(str(self.base.resolve()), encoded)
         self.assertNotIn("arguments", report["jobs"][0])
         self.assertEqual(report["jobs"][0]["error_code"], "SOURCE_CHANGED")
         self.assertEqual(report["jobs"][0]["progress"]["done"], 42)
@@ -115,8 +116,10 @@ class DiagnosticReportTests(DiagnosticFixture):
         )
         self.scan()
         report = self.app.call("diagnostics_report", {"job_ids": [ident], "include_paths": True})
-        self.assertEqual(report["paths"]["workspace"], str(self.workspace))
-        self.assertIn(str(self.source), report["paths"]["recorded_locations"]["sources"]["paths"])
+        self.assertEqual(report["paths"]["workspace"], str(self.app.workspace))
+        self.assertIn(
+            str(self.source.resolve()), report["paths"]["recorded_locations"]["sources"]["paths"]
+        )
         self.assertEqual(
             report["jobs"][0]["recorded_progress_path"], str(self.source / "visible-name")
         )
@@ -282,7 +285,7 @@ class DiagnosticExportTests(DiagnosticFixture):
             base + ["--output", str(output)], capture_output=True, text=True, timeout=30
         )
         self.assertEqual(exported.returncode, 0, exported.stderr)
-        self.assertEqual(json.loads(exported.stdout)["path"], str(output))
+        self.assertEqual(json.loads(exported.stdout)["path"], str(output.resolve()))
         refused = subprocess.run(
             base + ["--output", str(output)], capture_output=True, text=True, timeout=30
         )
@@ -306,5 +309,5 @@ class DiagnosticExportTests(DiagnosticFixture):
             )
         finally:
             os.chdir(original)
-        self.assertEqual(row["arguments"]["output"], str(self.base / "support.json"))
+        self.assertEqual(row["arguments"]["output"], str((self.base / "support.json").resolve()))
         self.assertIn("export_diagnostics", jobs.PATH_ARGUMENTS)
