@@ -19,7 +19,7 @@ class JobStatusTests(Fixture):
             progress.phase("Controlled database wait", None, "items")
             store.db.execute("BEGIN EXCLUSIVE")
             locked.set()
-            if not release.wait(8):
+            if not release.wait(20):
                 raise RuntimeError("Test release deadline")
             store.db.rollback()
             progress.check()

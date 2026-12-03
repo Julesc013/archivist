@@ -1,0 +1,181 @@
+"""External observers keep live timing without mistaking heartbeats for progress."""
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from unittest import mock
+
+from test_core import Fixture, ROOT
+from archivist.application import Application
+from archivist.jobs import Coordinator, JobObserver, Journal
+from archivist.progress import Progress
+from archivist.util import atomic_json, json_read
+
+
+class JobLivenessTests(Fixture):
+    def recorded_observation(self):
+        journal = Journal(self.workspace)
+        row = journal.enqueue(self.app, "scan", {"root": str(self.source)})
+        attempt = journal.claim(row["id"], "controlled-observer-fixture")
+        row = journal.show(row["id"])
+        progress = Progress()
+        progress.phase("Controlled wait", 100, "bytes")
+        progress.check()
+        snapshot = {
+            key: row.get(key)
+            for key in (
+                "id",
+                "action",
+                "state",
+                "intent_digest",
+                "control_generation",
+                "attempt_count",
+                "created",
+                "started",
+                "control",
+            )
+        }
+        snapshot["progress"] = progress.state(include_events=False)
+        journal.publish_observation("coordinator-0123456789abcdef", [snapshot])
+        return journal, row, attempt, progress
+
+    def test_cli_live_status_and_events_return_during_exclusive_database_wait(self):
+        ready, release = threading.Event(), threading.Event()
+
+        def worker(store, action, args, progress):
+            progress.phase("Blocked database fixture", 100, "bytes")
+            progress.check()
+            store.db.execute("BEGIN EXCLUSIVE")
+            ready.set()
+            if not release.wait(12):
+                raise RuntimeError("Test release deadline")
+            store.db.rollback()
+            progress.check()
+            return {"done": True}
+
+        with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+            app = Application(self.base / "rollback-workspace")
+            app._write = worker
+            coordinator = Coordinator(app)
+            try:
+                ident = coordinator.submit("scan", {"root": str(self.source)})
+                self.assertTrue(ready.wait(5))
+                # First publication precedes the payload's database lock; the
+                # external process has no access to worker memory.
+                started = time.monotonic()
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "archivist.py"),
+                        "--workspace",
+                        str(app.workspace),
+                        "--json",
+                        "jobs",
+                        "show",
+                        ident,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=4,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertLess(time.monotonic() - started, 2.5)
+                row = json.loads(result.stdout)
+                self.assertEqual(row["state"], "RUNNING")
+                self.assertEqual(row["progress_source"], "COORDINATOR_OBSERVATION")
+                self.assertTrue(row["durable_status_stale"])
+                self.assertTrue(row["details_incomplete"])
+                observer = JobObserver(app.workspace)
+                page = observer.call("job_events", {"job_id": ident, "after": 7})
+                self.assertEqual(page["next_cursor"], 7)
+                self.assertTrue(page["durable_status_stale"])
+                self.assertEqual(page["events"], [])
+                first = observer.call("job", {"job_id": ident})["progress"]
+                time.sleep(1.1)
+                second = observer.call("job", {"job_id": ident})["progress"]
+                live = coordinator.list(ident)[0]["progress"]
+                self.assertGreater(second["elapsed_seconds"], first["elapsed_seconds"] + 0.7)
+                self.assertGreater(second["idle_seconds"], first["idle_seconds"] + 0.7)
+                self.assertEqual(second["done"], first["done"])
+                self.assertAlmostEqual(
+                    second["elapsed_seconds"], live["elapsed_seconds"], delta=0.8
+                )
+                self.assertFalse(second["liveness"]["observation_stale"])
+                self.assertGreater(second["liveness"]["worker_checkpoint_age_seconds"], 0.7)
+                self.assertLess(second["liveness"]["coordinator_heartbeat_age_seconds"], 1.0)
+            finally:
+                release.set()
+                coordinator.close()
+
+    def test_stale_or_future_observation_does_not_extrapolate_time_or_eta(self):
+        journal, row, _, _ = self.recorded_observation()
+        observation = json_read(journal.observation_path())
+        observation["jobs"][0]["progress"].update(
+            elapsed_seconds=2, phase_seconds=1, idle_seconds=1, done=25, eta_seconds=10
+        )
+        for age in (60, -30):
+            with self.subTest(age=age):
+                observation["observed_unix_seconds"] = 1000 - age
+                atomic_json(journal.observation_path(), observation)
+                with mock.patch("archivist.jobs.time.time", return_value=1000):
+                    shown = journal.show(row["id"])["progress"]
+                self.assertEqual(shown["elapsed_seconds"], 2)
+                self.assertEqual(shown["done"], 25)
+                self.assertIsNone(shown["eta_seconds"])
+                self.assertTrue(shown["liveness"]["observation_stale"])
+                self.assertEqual(shown["liveness"]["clock_relation"], "unknown_or_stale")
+
+    def test_observation_cannot_establish_terminal_state_or_override_new_attempt(self):
+        journal, row, attempt, progress = self.recorded_observation()
+        original = json_read(journal.observation_path())
+        forged = json.loads(json.dumps(original))
+        forged["jobs"][0]["state"] = "COMPLETE"
+        atomic_json(journal.observation_path(), forged)
+        shown = journal.show(row["id"])
+        self.assertEqual(shown["state"], "RUNNING")
+        self.assertEqual(shown["observation_error"]["code"], "JOB_OBSERVATION")
+        stale = json.loads(json.dumps(original))
+        stale["jobs"][0]["control_generation"] += 1
+        atomic_json(journal.observation_path(), stale)
+        shown = journal.show(row["id"])
+        self.assertNotIn("progress_source", shown)
+        # A matching old observation also cannot hide a recorded terminal result.
+        atomic_json(journal.observation_path(), original)
+        progress.finish()
+        journal.finish(row["id"], attempt, "COMPLETE", progress.state(), {"verified": True}, None)
+        shown = journal.show(row["id"])
+        self.assertEqual(shown["state"], "COMPLETE")
+        self.assertEqual(shown["result"], {"verified": True})
+        self.assertNotIn("progress_source", shown)
+
+    def test_foreign_optional_observation_is_retained_and_does_not_fail_payload(self):
+        path = self.workspace / "job-live.json"
+        path.write_text("This file is not owned by the liveness protocol.\n", encoding="utf-8")
+        before = path.read_bytes()
+        self.file("data", b"payload")
+        coordinator = Coordinator(self.app)
+        try:
+            ident = coordinator.submit("scan", {"root": str(self.source)})
+            deadline = time.monotonic() + 8
+            while coordinator.busy() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertFalse(coordinator.busy())
+            shown = coordinator.list(ident)[0]
+            self.assertEqual(shown["state"], "COMPLETE")
+            self.assertEqual(path.read_bytes(), before)
+        finally:
+            coordinator.close()
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_current_observation_is_bounded_and_excludes_event_history(self):
+        journal, row, _, _ = self.recorded_observation()
+        observation = journal.live_observation()
+        self.assertEqual(len(observation["jobs"]), 1)
+        self.assertEqual(observation["jobs"][0]["id"], row["id"])
+        self.assertLess(journal.observation_path().stat().st_size, 256 * 1024)
+        self.assertNotIn("arguments", observation["jobs"][0])
+        self.assertNotIn("result", observation["jobs"][0])
+        self.assertTrue(observation["jobs"][0]["progress"]["events_omitted"])
+        self.assertEqual(observation["jobs"][0]["progress"]["events"], [])

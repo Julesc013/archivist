@@ -702,7 +702,12 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
-    app = Application(global_args.workspace)
+    if command == "jobs" and args["job_command"] in ("show", "follow", "events"):
+        from .jobs import JobObserver
+
+        app = JobObserver(global_args.workspace)
+    else:
+        app = Application(global_args.workspace)
     if command == "jobs":
         observed_command = args["job_command"]
         completion_required = observed_command == "follow" or (

@@ -113,6 +113,16 @@ unknown totals stays indeterminate. Overall package count, current package and
 current phase are separate. Hash/readback progress does not describe tape write
 speed. `ENDED` phase history is an observation, not a verified archive receipt.
 
+The GUI and a separate terminal use the same progress timing. A coordinator
+heartbeat says the local service is responding; the worker-checkpoint age says
+when its cooperative code last ran; the counter-change age says when bytes or
+items last advanced. During a database wait the terminal can show a bounded live
+observation labeled as incomplete/stale durable status. The byte count remains
+unchanged while only elapsed time advances. A stopped or clock-inconsistent
+observation suppresses ETA and reports uncertain liveness. Completion still
+requires the journal's recorded result. Follow-event cursors resume unchanged
+after the database becomes available.
+
 For machine integration, keep stdout/stderr separate:
 
 ```sh

@@ -167,6 +167,32 @@ counter change. A responsive coordinator does not establish advancing device I/O
 Pause/cancel uses the independent durable inbox even when status, submissions or
 SQLite are waiting; accepted controls remain requests until the worker stops.
 
+**JOB-14.** A coordinator publishes one replaceable `ArchivistLiveJobs/1`
+observation in its guarded workspace, at most every 500 ms during ordinary
+monitoring and before entering an operation. The file is limited to 256 KiB and
+16 active jobs; arguments, results and event history are excluded. Paths are
+bounded to 2,048 characters with explicit truncation. Its owner and each job's
+intent digest, control generation, attempt and active state identify the
+observation. Only the durable journal establishes a terminal result, attempt
+transition, retry authority or accepted control.
+
+A separate CLI `jobs show/follow/events` reader does not reinitialize the
+workspace. It uses short database waits; on contention, a matching active
+observation plus guarded control binding can provide incomplete status, labeled
+`durable_status_stale` and `details_incomplete`. Event cursors do not advance while
+the database is unavailable. A missing observation yields `JOB_STATUS_BUSY`.
+Existing older workspaces must first complete their ordinary backed-up upgrade;
+an observer never upgrades a workspace while its runner is active.
+
+The snapshot includes worker-checkpoint and counter-change ages from the same
+monotonic progress source used by the GUI. Between observations only elapsed
+ages advance, never byte/item counters. Extrapolation is bounded to a wall-clock
+interval of zero to three seconds. Future or older timestamps mark liveness
+unknown/stale and suppress ETA; they do not manufacture progress or a lease.
+The coordinator heartbeat is reported separately from worker-checkpoint and
+counter ages. Malformed or foreign observation files are retained; a failed
+optional publisher cannot fail or complete an archival operation.
+
 | Operation | Arguments | Result |
 |---|---|---|
 | `jobs` | `limit`, `offset` | Bounded durable history |
