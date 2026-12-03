@@ -73,6 +73,18 @@ A crash during initialization retains the `.initializing-*` scratch separately;
 it does not turn an incomplete database into a resumable session. A retry may
 initialize a fresh session without adopting or deleting that retained scratch.
 
+Native Windows FAT/exFAT sessions additionally bind the unchanged `work` and
+`manifests` child identities. Those filesystems can change a directory's file ID
+when it is renamed, so the root ID alone cannot recognize the same published
+session. Before final output publication, an immutable `PUBLICATION.json` binds
+the exact top-level child identities, session intent and output parent. A retry
+requires those identities and full member readback; copied replacement trees,
+missing children and foreign publication records are refused. Empty sources
+still contain their explicit source directory. A truly empty tree cannot supply
+an ownership anchor. Other filesystems and older sessions keep their strict
+root-identity contract. The native image qualification records the actual driver
+behavior; modeled rename tests exercise the interruption protocol separately.
+
 Each file is written to an owned temporary object, checked and published without
 replacement. Cancellation retains partial objects. Completed member bytes can be
 rechecked and reused; a conflicting file or unexpected entry is retained and

@@ -114,13 +114,82 @@ def _package_identity(receipt):
     }
 
 
+def _publication_identity_mode(path):
+    """FAT file IDs can depend on their directory entry and change on rename.
+
+    Only the native Windows FAT-family adapter uses immutable child anchors.
+    Other filesystems and historical sessions retain strict root-ID matching.
+    https://learn.microsoft.com/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information
+    """
+    if os.name != "nt":
+        return None
+    facts = recovery.filesystem_facts(path)
+    if str(facts.get("driver") or "").lower() in ("fat", "fat12", "fat16", "fat32", "exfat"):
+        return "windows-fat-anchors-v1"
+    return None
+
+
+def _child_anchors(root, names):
+    bounded = []
+    for name in names:
+        require(
+            len(bounded) < 1024,
+            "RESTORE_PUBLICATION_IDENTITY",
+            "Publication child identities exceed their bound",
+        )
+        bounded.append(name)
+    names = sorted(bounded)
+    require(
+        0 < len(names) <= 1024 and len(names) == len(set(names)),
+        "RESTORE_PUBLICATION_IDENTITY",
+        "Publication needs a bounded nonempty set of unchanged child identities",
+    )
+    anchors = {}
+    for name in names:
+        require(
+            len(recovery.parts(name)) == 1,
+            "RESTORE_PUBLICATION_IDENTITY",
+            "A publication anchor must be a direct child",
+        )
+        child = no_links(root / name)
+        value = child.stat()
+        require(
+            stat.S_ISDIR(value.st_mode) or (stat.S_ISREG(value.st_mode) and value.st_nlink == 1),
+            "RESTORE_PUBLICATION_IDENTITY",
+            "Publication anchor type or link count differs",
+        )
+        anchors[name] = {**root_identity(child), "type": stat.S_IFMT(value.st_mode)}
+    return anchors
+
+
+def _anchors_match(root, anchors):
+    if not isinstance(anchors, dict) or not 0 < len(anchors) <= 1024:
+        return False
+    try:
+        return _child_anchors(root, anchors) == anchors
+    except (OSError, Problem, recovery.RecoveryError):
+        return False
+
+
 def _session_marker(session):
     session = no_links(Path(session))
     marker = json_read(no_links(session / "SESSION.json"))
+    identity_matches = isinstance(marker, dict) and marker.get("session_identity") == root_identity(
+        session
+    )
+    if isinstance(marker, dict) and marker.get("publication_identity") is not None:
+        anchors = marker.get("session_anchors")
+        identity_matches = (
+            marker["publication_identity"] == _publication_identity_mode(session)
+            and marker["publication_identity"] == "windows-fat-anchors-v1"
+            and isinstance(anchors, dict)
+            and set(anchors) == {"work", "manifests"}
+            and _anchors_match(session, anchors)
+        )
     require(
         isinstance(marker, dict)
         and marker.get("format") == "ArchivistRestoreSession/1"
-        and marker.get("session_identity") == root_identity(session),
+        and identity_matches,
         "RESTORE_SESSION",
         "The directory is not the recorded owned restore session",
     )
@@ -130,6 +199,56 @@ def _session_marker(session):
         "Session intent digest differs",
     )
     return marker
+
+
+def _publication_binding(marker):
+    return {
+        "format": "ArchivistRestorePublication/1",
+        "session_id": marker["id"],
+        "intent_digest": marker["intent_digest"],
+        "private_root_identity": marker["data_identity"],
+        "output": marker["intent"]["output"],
+        "output_parent_identity": marker["intent"]["output_parent_identity"],
+    }
+
+
+def _published_owned(output, session, marker):
+    if marker.get("publication_identity") is None:
+        return root_identity(output) == marker["data_identity"]
+    if marker.get("publication_identity") != _publication_identity_mode(output):
+        return False
+    try:
+        record = recovery.read_json(no_links(session / "PUBLICATION.json"), limit=512 * 1024)
+        binding = _publication_binding(marker)
+        return (
+            isinstance(record, dict)
+            and set(record) == set(binding) | {"anchors"}
+            and all(record.get(key) == value for key, value in binding.items())
+            and str(output) == binding["output"]
+            and root_identity(output.parent) == binding["output_parent_identity"]
+            and _child_anchors(output, (child.name for child in output.iterdir()))
+            == record["anchors"]
+        )
+    except (OSError, Problem, recovery.RecoveryError):
+        return False
+
+
+def _prepare_publication(state, data):
+    marker = state["marker"]
+    if marker.get("publication_identity") is None:
+        return
+    require(
+        root_identity(data) == marker["data_identity"],
+        "RESTORE_SESSION_IDENTITY",
+        "Private restore root changed before publication",
+    )
+    record = {
+        **_publication_binding(marker),
+        "anchors": _child_anchors(data, (child.name for child in data.iterdir())),
+    }
+    # Exclusive immutable publication preserves the exact boundary across a
+    # process exit before or after moving the root to its final parent.
+    recovery._new_native_json(state["session"] / "PUBLICATION.json", record)
 
 
 @contextlib.contextmanager
@@ -396,7 +515,7 @@ def _inspect(
     if output.exists():
         require(
             marker is not None
-            and root_identity(output) == marker["data_identity"]
+            and _published_owned(output, session, marker)
             and not (session / "data").exists(),
             "RESTORE_OUTPUT",
             "Existing output is not this session's published new directory",
@@ -765,6 +884,10 @@ def _initialize(state):
             "session_identity": root_identity(pending),
             "data_identity": root_identity(pending / "data"),
         }
+        mode = _publication_identity_mode(pending)
+        if mode is not None:
+            marker["publication_identity"] = mode
+            marker["session_anchors"] = _child_anchors(pending, ("work", "manifests"))
         atomic_json(pending / "SESSION.json", marker)
         with _session_db(pending, create=True) as db:
             db.execute("INSERT INTO meta VALUES('state','INCOMPLETE')")
@@ -843,7 +966,12 @@ def _check_destination(state, root):
     )
     marker = _session_marker(state["session"])
     require(
-        marker == state["marker"] and root_identity(no_links(root)) == marker["data_identity"],
+        marker == state["marker"]
+        and (
+            _published_owned(no_links(root), state["session"], marker)
+            if root == state["output"]
+            else root_identity(no_links(root)) == marker["data_identity"]
+        ),
         "RESTORE_SESSION_IDENTITY",
         "Owned restore tree identity changed",
     )
@@ -1197,6 +1325,8 @@ def restore(
                 **native_report,
             }
         _reject_foreign_entries(data, paths, progress)
+        if not published:
+            _prepare_publication(state, data)
         metadata = (
             _observe_published_metadata(state, data, paths, progress)
             if published
@@ -1213,7 +1343,7 @@ def restore(
         # barrier. Reconciliation repeats it before recording completion.
         fsync_dir(state["output"].parent)
         require(
-            root_identity(state["output"]) == marker["data_identity"],
+            _published_owned(state["output"], session, marker),
             "RESTORE_PUBLICATION",
             "Published restore identity differs from the owned tree",
         )

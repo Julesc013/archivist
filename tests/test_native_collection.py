@@ -99,8 +99,12 @@ class NativeCollectionTests(Fixture):
                 Path(model.path(owner, descriptor, recovery.WINDOWS_PROFILE)).write_bytes(b"probe")
                 owner.rmdir()
                 owner.mkdir()
-                self.assertEqual(model.snapshot(owner, None, recovery.WINDOWS_PROFILE)["streams"], [])
-                self.assertFalse(Path(model.path(owner, descriptor, recovery.WINDOWS_PROFILE)).exists())
+                self.assertEqual(
+                    model.snapshot(owner, None, recovery.WINDOWS_PROFILE)["streams"], []
+                )
+                self.assertFalse(
+                    Path(model.path(owner, descriptor, recovery.WINDOWS_PROFILE)).exists()
+                )
 
     def prepare_native_sets(self):
         bodies = {
