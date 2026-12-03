@@ -1019,3 +1019,11 @@ textarea:focus { outline:2px solid #175caa; outline-color:var(--accent); outline
 .transport-volume h4 { margin:0 0 12px; font-size:14px; }
 .transport-volume .review-facts { margin:0; }
 .transport-volume dt, .transport-volume dd { min-width:0; }
+
+/* Bounded archive fleet views keep long source paths and per-target outcomes readable. */
+.fleet-details { border-top: 1px solid var(--border, #8c959f); margin-top: 1rem; padding-top: 1rem; }
+.fleet-item { padding: .8rem; margin: .7rem 0; border: 1px solid var(--border, #8c959f); border-radius: .35rem; }
+.fleet-item h4 { margin: 0 0 .5rem; }
+.batch-draft-items { max-height: 35vh; overflow: auto; margin: .7rem 0; }
+.batch-draft-items > section { padding: .65rem; border-bottom: 1px solid var(--border, #8c959f); }
+.batch-draft-items .path { margin: .3rem 0; }

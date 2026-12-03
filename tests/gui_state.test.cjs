@@ -101,7 +101,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, durabilityEvidence})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -1312,6 +1312,86 @@ async function check(name, fn) {
         const h = harness(); h.api.S.builds = [{ id: 'retired', state: 'RETIRED', path: '/quarantine', plan_id: plan.id }, { id: 'gone', state: 'RECLAIMED', path: '/missing', plan_id: plan.id }]; h.api.renderBuilds();
         const rows = h.node('build-rows').children; assert.deepEqual(descendants(rows[0], 'BUTTON').map(button => button.textContent), ['Retention…', 'Evidence']); assert.deepEqual(descendants(rows[1], 'BUTTON').map(button => button.textContent), ['Evidence']);
         h.api.stagingRetentionDialog(h.api.S.builds[0]); assert.equal(input(h, 'Staging retention action').value, 'undo'); assert.equal(input(h, 'Staging retention action').children.length, 2);
+    });
+    await check('Batch editor retains exact frozen selections and reviews before any copy', async () => {
+        const h = harness(), receipt = selectionReceipt('plan-one', {}, { package_count: 15000 }), targets = [{ id: 'dest-a', label: 'First disk', kind: 'disk', enabled: true }, { id: 'dest-b', label: 'Second disk', kind: 'disk', enabled: true }];
+        let manifest;
+        h.respond(url => readAction(url) === 'destinations' ? targets : baseRead(url));
+        h.respondWork((action, args) => {
+            if (action === 'batch_plan') { manifest = { format: 'ArchivistReplicationBatch/1', id: 'batch-one', label: args.label, purpose: args.purpose, items: args.copies.map((item, ordinal) => ({ id: 'item-' + ordinal, intent: item, source: { bundle: item.bundle, package_count: receipt.package_count }, destination: { id: item.destination } })) }; return { manifest }; }
+            if (action === 'preflight_batch_copy') return { batch_id: manifest.id, label: manifest.label, purpose: manifest.purpose, ready: 1, waiting: 1, failed: 0, approval: 'current-review', items: [{ ordinal: 0, destination_id: 'dest-a', state: 'READY', mode: 'copy', source_evidence: { bundle: '/source', package_count: 15000, package_object_bytes: 12345 }, required_bytes: 20000 }, { ordinal: 1, destination_id: 'dest-b', state: 'WAITING', source_evidence: { bundle: '/source', package_count: 15000 }, error: { code: 'DEST_OFFLINE', message: 'Attach second disk' } }] };
+            throw new Error('Unexpected write ' + action);
+        });
+        await h.api.batchDialog({ bundle: '/source', selection: receipt });
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Add copy target').listeners.click[0]();
+        input(h, 'Batch destination').value = 'dest-b';
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Add copy target').listeners.click[0]();
+        assert.equal(posted(h, 'batch_plan').length, 0);
+        input(h, 'Batch purpose').value = 'migrate'; await submit(h);
+        assert.equal(posted(h, 'batch_copy').length, 0);
+        assert.deepEqual(posted(h, 'batch_plan')[0].args.copies, [{ destination: 'dest-a', bundle: '/source', selection: receipt }, { destination: 'dest-b', bundle: '/source', selection: receipt }]);
+        assert.equal(posted(h, 'batch_plan')[0].args.purpose, 'migrate');
+        assert.deepEqual(posted(h, 'preflight_batch_copy')[0].args.manifest, manifest);
+        assert(h.node('dialog-body').textContent.includes('1 ready · 1 waiting · 0 failed'));
+        assert(h.node('dialog-body').textContent.includes('Attach second disk'));
+        assert(h.node('dialog-body').textContent.includes('Source archives remain retained'));
+        assert.equal(h.node('dialog-submit').textContent, 'Confirm replication batch');
+    });
+    await check('Batch draft refuses an empty explicit scope and duplicate target without broadening selection', async () => {
+        const h = harness(); h.respond(url => readAction(url) === 'destinations' ? [{ id: 'dest-a', kind: 'disk', label: 'A' }] : baseRead(url));
+        await h.api.batchDialog({ bundle: '/archive' });
+        input(h, 'Batch package scope').value = 'ids';
+        const add = descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Add copy target');
+        await add.listeners.click[0](); assert(h.node('notice').textContent.includes('at least one package')); assert.equal(posted(h, 'batch_plan').length, 0);
+        input(h, 'Batch package IDs').value = 'P000002'; await add.listeners.click[0](); await add.listeners.click[0]();
+        assert(h.node('notice').textContent.includes('already in the batch'));
+        assert.equal(descendants(h.node('dialog-body'), 'BUTTON').filter(node => /^Remove target/.test(node.textContent)).length, 1);
+    });
+    await check('A cancelled batch dialog cannot open a stale review after planning finishes', async () => {
+        const h = harness(); let release; const pending = new Promise(resolve => { release = resolve; });
+        h.respond(url => readAction(url) === 'destinations' ? [{ id: 'dest-a', kind: 'disk', label: 'A' }] : baseRead(url));
+        h.respondWork((action) => { assert.equal(action, 'batch_plan'); return pending; });
+        await h.api.batchDialog({ bundle: '/archive' });
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Add copy target').listeners.click[0]();
+        const operation = submit(h); await new Promise(resolve => setImmediate(resolve));
+        h.api.dialog('Another operation', 'Keep this current dialog', '', null);
+        release({ manifest: { format: 'ArchivistReplicationBatch/1', id: 'late-plan' } }); await operation;
+        assert.equal(h.node('dialog-title').textContent, 'Another operation'); assert.equal(posted(h, 'preflight_batch_copy').length, 0); assert.equal(posted(h, 'batch_copy').length, 0);
+    });
+    await check('Saved batch manifests retain exact identities and receive fresh approval', async () => {
+        const h = harness(), manifest = { format: 'ArchivistReplicationBatch/1', id: 'batch-saved', label: 'Saved', purpose: 'duplicate', items: [] };
+        h.respond(baseRead); h.respondWork((action, args) => ({ batch_id: args.manifest.id, label: 'Saved', purpose: 'duplicate', ready: 0, waiting: 0, failed: 0, items: [], approval: 'fresh' }));
+        h.api.savedBatchDialog(); input(h, 'Saved batch manifest JSON').value = JSON.stringify({ manifest, approval: 'old-imported-value' });
+        await submit(h); assert.deepEqual(posted(h, 'preflight_batch_copy')[0].args, { manifest }); assert.equal(posted(h, 'batch_copy').length, 0);
+    });
+    await check('Batch history and catalogue pages remain bounded and inspect offline evidence only', async () => {
+        const h = harness(); h.respond(url => {
+            const action = readAction(url), args = readArgs(url);
+            if (action === 'batches') return { rows: [{ id: 'old-batch', state: 'WAITING', label: 'Older batch', local_authority: 1 }], total: 151 };
+            if (action === 'catalogue_packages') return { rows: [{ package_id: 'P000101', source_namespace: 'older', codec: 'none', preservation: 'apple-forks-v1', members: 8, logical_bytes: 88, objects: [{}, {}] }], total: 151, source_accessed: false };
+            return baseRead(url);
+        });
+        await h.api.loadBatches(100); assert.equal(readArgs(h.requests[0].url).offset, 100); assert(h.node('batch-pages').textContent.includes('101–151'));
+        await h.api.cataloguePackages('offline-catalogue', 100); assert.deepEqual(readArgs(h.requests[1].url), { catalogue_id: 'offline-catalogue', limit: 100, offset: 100 });
+        assert(h.node('catalogue-package-list').textContent.includes('No source payloads are read'));
+        assert(h.node('catalogue-package-list').textContent.includes('apple-forks-v1')); assert.equal(posted(h, 'catalogue_adopt').length, 0);
+    });
+    await check('Partial batch evidence retains successful target and presents reconciliation independently', async () => {
+        const h = harness(), record = { id: 'partial', label: 'Partially copied', state: 'PARTIAL', local_authority: 1, needs_reconciliation: true, manifest: { items: [{ source: { bundle: '/source' } }, { source: { bundle: '/other' } }] }, items: [{ ordinal: 0, destination_id: 'one', state: 'COMPLETE', result: { path: '/one/replica', replica_id: 'replica-one', verification: { state: 'CONTENTS_VERIFIED' } } }, { ordinal: 1, destination_id: 'two', state: 'FAILED', error: { code: 'COPY_HASH', message: '<changed contents>' } }] };
+        h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows: [], total: 0 } : baseRead(url));
+        await h.api.showBatch('partial'); assert(h.node('batch-facts').textContent.includes('1 of 2 targets recorded complete')); assert(h.node('batch-facts').textContent.includes('may be interrupted'));
+        assert(h.node('batch-items').textContent.includes('replica-one')); assert(h.node('batch-items').textContent.includes('COPY_HASH: <changed contents>'));
+        assert.equal(h.document.activeElement, h.node('batch-details')); assert.equal(h.requests.some(row => row.url === '/api/task'), false);
+        h.api.S.tasks = [{ action: 'batch_copy', state: 'RUNNING' }];
+        assert.throws(() => h.api.cancelBatchDialog(record), /Jobs/); await assert.rejects(h.api.reviewBatch({ batch_id: 'partial' }), /queued or running/);
+        assert.equal(h.requests.some(row => row.url === '/api/task'), false);
+    });
+    await check('Archive adoption sends the chosen source and label once then exposes offline packages', async () => {
+        const h = harness(); h.respond(url => ['catalogues', 'catalogue_packages'].includes(readAction(url)) ? { rows: [], total: 0 } : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'catalogue_adopt'); return { catalogue_id: 'catalogue-one', state: 'CATALOGUE_VERIFIED', packages: 7, object_count: 28, source_modified: false, local_source_plan_created: false }; });
+        h.api.catalogueAdoptDialog(); input(h, 'Archive directory to catalogue').value = '/external/archive'; input(h, 'Catalogue label').value = 'External copy';
+        await submit(h); assert.deepEqual(posted(h, 'catalogue_adopt')[0].args, { bundle: '/external/archive', label: 'External copy' }); assert.equal(posted(h, 'catalogue_adopt').length, 1);
+        assert(h.node('catalogue-result').textContent.includes('7 packages · 28 sealed objects')); assert.equal(h.node('catalogue-details').hidden, false);
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

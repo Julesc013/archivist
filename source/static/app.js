@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -18,6 +18,7 @@ let jobRows = [], jobOffset = 0, selectedJob = null;
 const jobCards = new Map();
 let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
+let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
 const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
@@ -191,7 +192,7 @@ function inspectStorage(input, role) {
     input.addEventListener('input', () => { version++; inspect.disabled = false; clear(result); });
     panel.append(inspect, result); return panel;
 }
-function badge(value) { return el('span', value, 'badge ' + (value === 'BLOCKED' || value === 'FAILED' ? 'blocked' : value === 'REVIEW' || value === 'SMALL' || value === 'INTERRUPTED' ? 'review' : 'ready')); }
+function badge(value) { return el('span', value, 'badge ' + (value === 'BLOCKED' || value === 'FAILED' ? 'blocked' : ['REVIEW', 'SMALL', 'INTERRUPTED', 'PARTIAL', 'WAITING', 'PENDING', 'CANCELLED', 'HISTORICAL'].includes(value) ? 'review' : 'ready')); }
 function planLabel(p) {
     const created = (p.created || '').replace('T', ' ').replace('Z', ' UTC');
     return `${p.label} · ${p.counts.packages} packages · ${p.state} · ${created} · ${p.id}`;
@@ -837,6 +838,8 @@ function reviewSpaces(action, review) {
     if (action === 'build') {
         panels.append(spaceReview('Staging · retained archive set', review.output, review.estimated_required_bytes, review.free_bytes, 'All remaining selected packages and metadata are retained together. Staging is not just the largest package; completed artifacts are kept for later copies.'));
         panels.append(spaceReview('Final destination · separate copy', '', null, null, 'No destination write is part of this build. Choose a destination after building; copy preflight checks its identity, capacity, reserve and required metadata.'));
+    } else if (action === 'batch_copy') {
+        panels.append(batchReviewReport(review));
     } else if (action === 'copy') {
         panels.append(spaceReview('Staging · existing source artifacts', review.archive_set, null, null, 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
@@ -912,14 +915,19 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
-        closeDialog(); await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result); if (completed) await completed(result); });
+        closeDialog();
+        try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result); if (completed) await completed(result); }); }
+        catch (error) {
+            if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
+            throw error;
+        }
     });
 }
 function renderScans() { const box = clear($('scan-list')); if (!S.scans.length) {
@@ -1871,9 +1879,195 @@ function registerArtifactsDialog(bundle = '') {
 $('new-staging-pool').onclick = safe(() => stagingPoolDialog());
 $('refresh-staging-pools').onclick = safe(() => loadStagingPools(0));
 $('register-artifacts').onclick = () => registerArtifactsDialog();
+// Archive fleet operations use the same immutable manifest and fresh review as the CLI.
+function destinationName(id) {
+    const row = S.destinations.find(item => item.id === id);
+    return row ? row.label + ' · ' + row.id : id;
+}
+function batchReviewReport(review) {
+    const out = el('section', undefined, 'batch-review');
+    out.append(el('h3', review.label || 'Replication batch'), el('p', review.batch_id, 'path'));
+    out.append(el('p', `${review.ready} ready · ${review.waiting} waiting · ${review.failed} failed · sequential execution`, review.waiting || review.failed ? 'review-note' : 'muted'));
+    out.append(el('p', review.purpose === 'migrate' ? 'Byte-preserving migration: sealed package objects keep their encoding and metadata. Source archives remain retained.' : 'Duplicate sealed package objects. Every target has a separate readback; source archives remain retained.'));
+    for (const item of review.items || []) {
+        const source = item.source_evidence || {}, details = item.review || {}, panel = el('section', undefined, 'fleet-item');
+        panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state));
+        panel.append(el('p', source.bundle || 'Recorded archive source', 'path'));
+        if (details.target || details.path) panel.append(el('p', details.target || details.path, 'path'));
+        panel.append(el('p', String(source.package_count === undefined ? 'Unknown' : source.package_count) + ' packages · ' + size(source.package_object_bytes) + ' sealed package objects'));
+        if (item.required_bytes !== undefined) panel.append(el('p', 'Additional space: ' + size(item.required_bytes)));
+        if (item.mode === 'verify') panel.append(el('p', 'Previously completed target: fresh readback is required before reuse. The original source may remain offline.', 'muted'));
+        if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
+        out.append(panel);
+    }
+    out.append(el('p', 'Missing resources retain waiting work. A target failure preserves completed copies and per-target evidence. Continuation requires another current review. Mounted LTFS copies need separate finalization and post-remount readback before retention eligibility.', 'muted'));
+    return out;
+}
+async function loadBatches(offset = 0) {
+    const ticket = beginRead('batches'), result = await read('batches', { limit: PAGE_SIZE, offset });
+    if (!currentRead('batches', ticket)) return;
+    batchOffset = offset; const out = clear($('batch-list')), rows = result.rows || [];
+    if (!rows.length) out.append(el('p', 'No recorded replication batches on this page. Create a batch or review a saved manifest to begin.', 'empty'));
+    else out.append(reportTable(['State', 'Batch', 'Last recorded update', 'Actions'], rows.map(row => {
+        const actions = el('div', undefined, 'toolbar'); actions.append(button('Inspect batch', () => showBatch(row.id)));
+        if (row.local_authority === 1) actions.append(button('Review and continue…', () => reviewBatch({ batch_id: row.id })));
+        return [badge(row.state), row.label + ' · ' + row.id, row.updated, actions];
+    })));
+    pager($('batch-pages'), result.total || 0, offset, PAGE_SIZE, loadBatches);
+}
+async function batchHistory(id, offset = 0) {
+    const ticket = beginRead('batch-history'), result = await read('batch_history', { batch_id: id, limit: PAGE_SIZE, offset });
+    if (!currentRead('batch-history', ticket) || selectedBatch !== id) return;
+    const rows = result.rows || [];
+    clear($('batch-history')).append(reportTable(['Target', 'Attempt', 'State', 'Recorded', 'Result or failure'], rows.map(row => [
+        Number((row.arguments || {}).ordinal) + 1, (row.arguments || {}).attempt, row.state, row.updated || row.created,
+        row.error ? row.error.code + ': ' + row.error.message : row.result && row.result.path || 'Retained operation evidence'
+    ])));
+    pager($('batch-history-pages'), result.total || 0, offset, PAGE_SIZE, value => batchHistory(id, value));
+}
+async function showBatch(id) {
+    selectedBatch = id; const ticket = beginRead('batch-details'), record = await read('batch', { batch_id: id });
+    if (!currentRead('batch-details', ticket) || selectedBatch !== id) return;
+    $('batch-details').hidden = false; $('batch-title').textContent = record.label + ' · ' + record.state;
+    const facts = clear($('batch-facts')), entries = record.items || [], manifest = record.manifest || {};
+    facts.append(el('p', record.id, 'path'), el('p', `${entries.filter(item => item.state === 'COMPLETE').length} of ${entries.length} targets recorded complete. Each result retains its own verification evidence.`));
+    if (record.needs_reconciliation || record.state === 'RUNNING') facts.append(el('p', 'Recorded running work may be interrupted. Check Jobs for the current worker; a historical state does not prove that an operation is still executing.', 'review-note'));
+    if (record.local_authority !== 1) facts.append(el('p', 'Imported historical evidence. Create a new local batch with current destination registrations before copying.', 'review-note'));
+    facts.append(exactRecord(record, 'Exact batch and immutable manifest'));
+    const items = clear($('batch-items'));
+    for (const item of entries) {
+        const original = (manifest.items || [])[item.ordinal] || {}, source = original.source || {}, panel = el('section', undefined, 'fleet-item');
+        panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state), el('p', source.bundle || (original.intent || {}).bundle || '', 'path'));
+        if (item.result) panel.append(el('p', item.result.path || '', 'path'), el('p', 'Copy: ' + (item.result.replica_id || 'see exact evidence') + ' · ' + ((item.result.verification || {}).state || 'inspect recorded verification'), 'muted'));
+        if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
+        items.append(panel);
+    }
+    const actions = clear($('batch-actions'));
+    actions.append(button('Refresh this batch', () => showBatch(id)), button('Open Jobs', async () => { view('jobs'); await openJobs(); }));
+    if (record.local_authority === 1) {
+        actions.append(button('Review and continue…', () => reviewBatch({ batch_id: id })));
+        if (!['COMPLETE', 'CANCELLED'].includes(record.state)) actions.append(button('Abandon remaining intent…', () => cancelBatchDialog(record)));
+    }
+    await batchHistory(id); if (currentRead('batch-details', ticket)) $('batch-details').focus();
+}
+function batchWorkerActive() {
+    return S.tasks.some(job => job.action === 'batch_copy' && ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'PAUSE_REQUESTED'].includes(job.state));
+}
+async function reviewBatch(args) {
+    if (batchWorkerActive()) throw new Error('A replication batch is queued or running. Use Jobs to pause or cancel it and wait for the stopped state before reviewing another continuation.');
+    await reviewAndRun('batch_copy', args, async result => {
+        view('archive'); await loadBatches(batchOffset); await showBatch(result.id);
+        notice('Replication batch: ' + result.state + (result.execution_state === 'WAITING' ? ' · inspect waiting targets before continuing.' : ''));
+    });
+}
+function cancelBatchDialog(record) {
+    if (batchWorkerActive()) throw new Error('Use Jobs to pause or cancel the active replication worker first. Abandoning intent applies only after it has stopped.');
+    const workspace = workspaceVersion;
+    dialog('Abandon remaining batch intent', [el('p', record.label + ' · ' + record.id), el('p', 'Marks unfinished targets cancelled. Completed copies, sources, owned partials and all verification history stay in place. A future continuation still needs a new review.')], 'Abandon remaining intent', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this batch.');
+        if (batchWorkerActive()) throw new Error('A replication worker started. Stop it through Jobs before abandoning intent.');
+        closeDialog(); await work('batch_cancel', { batch_id: record.id }, async result => { await loadBatches(batchOffset); await showBatch(result.id); });
+    });
+}
+async function batchDialog(seed = {}) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    const destinations = await read('destinations', { limit: 1000 });
+    if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+    const choices = destinations.filter(row => ['disk', 'ltfs'].includes(row.kind));
+    const label = field('Batch label', 'Archive replication'), purpose = select('Batch purpose', [['duplicate', 'Duplicate archive copies'], ['migrate', 'Migrate without changing package bytes']], 'duplicate');
+    const sourceKind = select('Batch source kind', [['bundle', 'Attached archive-set path'], ['catalogue_id', 'Recorded catalogue ID']], seed.catalogue_id ? 'catalogue_id' : 'bundle');
+    const source = field('Batch source path or catalogue ID', seed.catalogue_id || seed.bundle || ''), destination = select('Batch destination', choices.map(row => [row.id, row.label + ' · ' + row.kind + (row.enabled ? '' : ' · unbound')]).concat([['', 'Enter another registered destination ID']]), choices.length ? choices[0].id : '');
+    const otherDestination = field('Registered destination ID'), scope = select('Batch package scope', [['all', 'All packages in this archive'], ['ids', 'Explicit package IDs'], ['receipt', 'Frozen package-selection receipt']], seed.selection ? 'receipt' : 'all');
+    const packages = field('Batch package IDs'), selection = transportText('Frozen batch selection JSON', seed.selection ? JSON.stringify(seed.selection) : '');
+    const draft = [], draftList = el('div', undefined, 'batch-draft-items'), count = el('p', 'No targets added.', 'muted');
+    const updateChoices = () => { otherDestination.label.hidden = destination.input.value !== ''; packages.label.hidden = scope.input.value !== 'ids'; selection.label.hidden = scope.input.value !== 'receipt'; };
+    for (const control of [destination, scope]) control.input.addEventListener('change', updateChoices); updateChoices();
+    const render = () => {
+        clear(draftList); count.textContent = draft.length + ' exact copy items · maximum 256 per batch.';
+        draft.forEach((item, index) => {
+            const row = el('section'); row.append(el('strong', 'Target ' + (index + 1) + ' · ' + destinationName(item.destination)), el('p', item.bundle || item.catalogue_id, 'path'));
+            row.append(el('p', item.selection ? 'Frozen selection: ' + item.selection.package_count + ' packages · ' + item.selection.selection_digest : item.packages ? item.packages.length + ' explicit packages plus required directory metadata' : 'All packages in this archive', 'muted'));
+            row.append(button('Remove target ' + (index + 1), () => { draft.splice(index, 1); render(); })); draftList.append(row);
+        });
+    };
+    const add = button('Add copy target', () => {
+        if (draft.length >= 256) throw new Error('This batch already has 256 targets. Review it before creating another batch.');
+        const value = source.input.value.trim(), target = destination.input.value || otherDestination.input.value.trim();
+        if (!value || !target) throw new Error('Enter the source and choose a registered destination before adding a target.');
+        const item = { destination: target }; item[sourceKind.input.value] = value;
+        if (scope.input.value === 'ids') { item.packages = packageIds(packages.input.value, 10000); if (!item.packages.length) throw new Error('Enter at least one package ID, or choose all packages explicitly.'); }
+        if (scope.input.value === 'receipt') {
+            if (selection.input.value.length > 65536) throw new Error('The frozen selection receipt exceeds its 64 KiB bound.');
+            try { item.selection = JSON.parse(selection.input.value); } catch (error) { throw new Error('Paste a valid frozen package-selection JSON receipt.'); }
+            if (!item.selection || item.selection.format !== 'ArchivistPackageSelection/1') throw new Error('Use the complete ArchivistPackageSelection/1 receipt.');
+        }
+        if (draft.some(other => JSON.stringify(canonicalArguments(other)) === JSON.stringify(canonicalArguments(item)))) throw new Error('This exact source, target and selection are already in the batch.');
+        draft.push(item); render();
+    });
+    dialog('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the batch.');
+        if (!draft.length) throw new Error('Add at least one copy target.');
+        if (!label.input.value.trim()) throw new Error('Enter a batch label.');
+        const args = { label: label.input.value.trim(), purpose: purpose.input.value, copies: JSON.parse(JSON.stringify(draft)) };
+        closeDialog(); const current = dialogVersion, result = await work('batch_plan', args);
+        if (workspace !== workspaceVersion || current !== dialogVersion) { notice('The batch plan completed. Reopen the operation before confirming it.'); return; }
+        await reviewBatch({ manifest: result.manifest });
+    });
+}
+function savedBatchDialog() {
+    const manifest = transportText('Saved batch manifest JSON', ''), workspace = workspaceVersion;
+    dialog('Review saved batch manifest', [el('p', 'Paste an ArchivistReplicationBatch/1 manifest or the complete CLI batch-plan result. Existing source and destination bindings are checked again; imported JSON grants no write permission.', 'muted'), manifest.label], 'Review saved batch', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the manifest.');
+        if (manifest.input.value.length > 1024 * 1024) throw new Error('The pasted document exceeds 1 MiB. Use the bounded batch manifest.');
+        let record; try { record = JSON.parse(manifest.input.value); } catch (error) { throw new Error('Paste valid JSON from the batch plan.'); }
+        if (record && record.manifest) record = record.manifest;
+        if (!record || record.format !== 'ArchivistReplicationBatch/1') throw new Error('Use an ArchivistReplicationBatch/1 manifest.');
+        await reviewBatch({ manifest: record });
+    });
+}
+async function loadCatalogues(offset = 0) {
+    const ticket = beginRead('catalogues'), result = await read('catalogues', { limit: PAGE_SIZE, offset });
+    if (!currentRead('catalogues', ticket)) return;
+    catalogueOffset = offset; const out = clear($('catalogue-list')), rows = result.rows || [];
+    if (!rows.length) out.append(el('p', 'No verified external archive catalogues on this page. Verify and catalogue an attached archive to keep its package records offline.', 'empty'));
+    else out.append(reportTable(['Evidence', 'Archive location and ID', 'Last verified', 'Actions'], rows.map(row => {
+        const actions = el('div', undefined, 'toolbar'); actions.append(button('Inspect recorded packages', () => cataloguePackages(row.id)), button('Create replication batch…', () => batchDialog({ catalogue_id: row.id })), button('Reverify catalogue…', () => catalogueAdoptDialog(row)));
+        return [row.state, row.root + ' · ' + row.id, row.verified, actions];
+    })));
+    pager($('catalogue-pages'), result.total || 0, offset, PAGE_SIZE, loadCatalogues);
+}
+async function cataloguePackages(id, offset = 0) {
+    selectedCatalogue = id; const ticket = beginRead('catalogue-packages'), result = await read('catalogue_packages', { catalogue_id: id, limit: PAGE_SIZE, offset });
+    if (!currentRead('catalogue-packages', ticket) || selectedCatalogue !== id) return;
+    $('catalogue-details').hidden = false; $('catalogue-title').textContent = 'Recorded packages · ' + id;
+    const out = clear($('catalogue-package-list')); out.append(el('p', 'Offline catalogue evidence. No source payloads are read by this view; availability and freshness require a new verification.', 'muted'));
+    out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length])));
+    pager($('catalogue-package-pages'), result.total || 0, offset, PAGE_SIZE, value => cataloguePackages(id, value)); $('catalogue-details').focus();
+}
+function catalogueAdoptDialog(record = {}) {
+    const workspace = workspaceVersion, root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
+    dialog(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
+        if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
+        const args = { bundle: root.input.value.trim(), label: label.input.value.trim() }; closeDialog();
+        await work('catalogue_adopt', args, async result => {
+            view('archive'); await loadCatalogues(0); const out = clear($('catalogue-result'));
+            out.append(el('h3', 'Catalogue verified'), el('p', result.catalogue_id, 'path'), el('p', result.packages + ' packages · ' + result.object_count + ' sealed objects recorded. Source files remain unchanged.'), exactRecord(result, 'Adoption verification evidence'));
+            await cataloguePackages(result.catalogue_id);
+        });
+    });
+}
+$('new-batch').onclick = safe(() => batchDialog());
+$('import-batch').onclick = safe(savedBatchDialog);
+$('refresh-batches').onclick = safe(() => loadBatches(0));
+$('batch-close').onclick = () => { selectedBatch = null; beginRead('batch-details'); beginRead('batch-history'); $('batch-details').hidden = true; };
+$('adopt-catalogue').onclick = safe(() => catalogueAdoptDialog());
+$('refresh-catalogues').onclick = safe(() => loadCatalogues(0));
+$('catalogue-close').onclick = () => { selectedCatalogue = null; beginRead('catalogue-packages'); $('catalogue-details').hidden = true; };
+
 async function archiveView() {
     const ticket = beginRead('archive');
-    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset)]);
+    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
     const dests = clear($('destination-list'));
@@ -2238,6 +2432,10 @@ async function activateWorkspace(path) {
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
+        batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
+        for (const key of ['batches', 'batch-details', 'batch-history', 'catalogues', 'catalogue-packages']) beginRead(key);
+        for (const id of ['batch-list', 'batch-pages', 'batch-facts', 'batch-items', 'batch-actions', 'batch-history', 'batch-history-pages', 'catalogue-list', 'catalogue-pages', 'catalogue-result', 'catalogue-package-list', 'catalogue-package-pages']) clear($(id));
+        $('batch-details').hidden = $('catalogue-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
