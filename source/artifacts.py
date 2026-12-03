@@ -581,7 +581,7 @@ def build_package(
             ) as tar:
                 tar.copybufsize = CHUNK
                 for row in store.db.execute(
-                    "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id",
+                    "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
                     (plan_id, package["id"]),
                 ):
                     node = dict(row)
