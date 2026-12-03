@@ -113,7 +113,8 @@ app.call('build', dict(args, approval=review['approval']))
         result = self.build(plan)
         with Store(self.workspace) as store:
             before = store.rows("SELECT * FROM build_generations ORDER BY generation")
-        self.build(plan)
+        with mock.patch.object(artifacts, "__version__", "9.9.9"):
+            self.build(plan)
         with Store(self.workspace) as store:
             self.assertEqual(
                 before, store.rows("SELECT * FROM build_generations ORDER BY generation")

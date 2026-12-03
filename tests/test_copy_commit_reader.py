@@ -8,9 +8,10 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_core import Fixture
-from archivist import recovery
+from archivist import artifacts, recovery
 from archivist.util import canonical, hash_file, json_read
 
 
@@ -181,21 +182,29 @@ class HelperCapabilityTests(Fixture):
     def test_resumed_older_sealed_helper_is_not_promoted_to_new_capabilities(self):
         self.file("payload.txt", b"payload")
         plan = self.plan()
-        bundle = Path(self.build(plan)["path"])
-        index = json_read(bundle / "ARCHIVE.json")
-        self.assertEqual(index["helper_capabilities"], ["exclusive-copy-v1"])
-        del index["helper_capabilities"]
-        (bundle / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
-        older_helper = (
-            bundle / "RESTORE.py"
-        ).read_bytes() + b"\n# Frozen earlier sealed reader fixture.\n"
-        (bundle / "RESTORE.py").write_bytes(older_helper)
-        names = [
-            line.split("  ", 1)[1] for line in (bundle / "SHA256SUMS").read_text().splitlines()
-        ]
-        (bundle / "SHA256SUMS").write_text(
-            "".join(hash_file(bundle / name) + "  " + name + "\n" for name in names)
-        )
+        original_publish = artifacts.publish_bundle
+
+        def earlier_producer(output, *args, **kwargs):
+            original_publish(output, *args, **kwargs)
+            index = json_read(output / "ARCHIVE.json")
+            index.pop("helper_capabilities", None)
+            (output / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
+            helper = output / "RESTORE.py"
+            suffix = b"\n# Frozen earlier sealed reader fixture.\n"
+            if not helper.read_bytes().endswith(suffix):
+                helper.write_bytes(helper.read_bytes() + suffix)
+            names = [
+                line.split("  ", 1)[1] for line in (output / "SHA256SUMS").read_text().splitlines()
+            ]
+            (output / "SHA256SUMS").write_text(
+                "".join(hash_file(output / name) + "  " + name + "\n" for name in names)
+            )
+
+        # Construct the historical producer before its catalogue is recorded;
+        # changing an already accepted generation is now correctly refused.
+        with mock.patch.object(artifacts, "publish_bundle", earlier_producer):
+            bundle = Path(self.build(plan)["path"])
+        older_helper = (bundle / "RESTORE.py").read_bytes()
         recovery.validate_kit(bundle)
         self.build(plan)
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), older_helper)

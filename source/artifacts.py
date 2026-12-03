@@ -432,6 +432,13 @@ def preflight_build(
     kit_view = kit_publication.inspect(output, recovery_progress(progress))
     if kit_view["index"] is not None:
         old = kit_view["index"]
+        require(
+            old["build_id"] == state["id"]
+            and old["plan_id"] == plan_id
+            and old["plan_fingerprint"] == plan["fingerprint"],
+            "BUILD_IDENTITY",
+            "Sealed catalogue does not match the owned build marker and plan",
+        )
         if not kit_view["pending"]:
             build_history.validate(
                 store, old, hash_file(output / "ARCHIVE.json"), allow_extension=True
@@ -890,10 +897,45 @@ def build(
         )
     }
     previous = json_read(output / "ARCHIVE.json") if (output / "ARCHIVE.json").is_file() else None
-    if previous and build_history.latest(store, build_id):
-        build_history.record(store, output, previous, hash_file(output / "ARCHIVE.json"))
     refs = {r["package_id"]: r for r in previous.get("packages", [])} if previous else {}
     try:
+        anchor = build_history.latest(store, build_id)
+        if previous and anchor:
+            current_hash = hash_file(output / "ARCHIVE.json")
+            if current_hash != anchor["catalogue_sha256"]:
+                accepted = {
+                    r["package_id"]
+                    for r in store.rows(
+                        "SELECT package_id FROM build_accepted_packages WHERE build_id=?",
+                        (build_id,),
+                    )
+                }
+                for ref in previous["packages"]:
+                    if ref["package_id"] in accepted:
+                        continue
+                    receipt, _, _ = recovery.validate_receipt(
+                        output, ref, recovery_progress(progress), hash_payload=False
+                    )
+                    package = store.one(
+                        "SELECT * FROM packages WHERE plan_id=? AND id=?",
+                        (plan_id, ref["package_id"]),
+                    )
+                    require(
+                        package is not None
+                        and receipt["plan_id"] == plan_id
+                        and receipt["logical_package_id"] == package["logical_id"]
+                        and receipt["codec"] == package["codec"]
+                        and receipt["level"] == package["level"]
+                        and receipt.get("preservation", preservation_profiles.BASE) == preservation
+                        and receipt.get("parity_percent", 0) == parity_percent,
+                        "RESUME_MISMATCH",
+                        "Unrecorded published package differs from the approved recipe",
+                    )
+                    recovery.verify_package(output, ref, recovery_progress(progress))
+                    recovery.sidecar_status(
+                        output, receipt, recovery_progress(progress), required=True
+                    )
+            build_history.record(store, output, previous, current_hash)
         progress.set_overall(0, len(review["packages"]), "built and verified packages")
         for position, pid in enumerate(review["packages"], 1):
             progress.check()
@@ -1050,6 +1092,19 @@ def publish_bundle(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
 ):
+    # Reverification preserves an already sealed generation across application
+    # upgrades and source remounts. New packages use normal strict extensions.
+    if (output / "ARCHIVE.json").is_file():
+        existing = recovery.validate_kit(output, progress=recovery_progress(progress))["index"]
+        if (
+            existing["build_id"] == build_id
+            and existing["plan_id"] == plan["id"]
+            and existing["plan_fingerprint"] == plan["fingerprint"]
+            and existing["packages"] == sorted(refs, key=lambda r: r["package_id"])
+            and existing.get("preservation", preservation_profiles.BASE) == preservation
+            and existing.get("parity_percent", 0) == parity_percent
+        ):
+            return
     expected = json.loads(plan["counts"])["packages"]
     all_packages = store.rows(
         "SELECT id,snapshot_id,kind FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
