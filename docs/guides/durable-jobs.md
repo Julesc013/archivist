@@ -151,3 +151,15 @@ outcome error. Exiting a follower does not stop the worker.
 Native controller, drive, cartridge, filesystem and power-loss qualification
 remain separate from these process-restart and file-backed tests. A stopped local
 process alone cannot prove that an earlier physical command had no media effect.
+
+## Old progress detail
+
+Use [progress-history maintenance](progress-history-maintenance.md) for reviewed
+export and compaction of obsolete phase/step records. The GUI entry is on Jobs.
+Completed/cancelled jobs can be selected; authoritative intent, attempts, results,
+errors and lifecycle records remain retained. The private export is distinct
+from redacted support diagnostics and needs its own storage/sharing care.
+
+For per-target replication recovery, use the [archive-fleet workflow](archive-fleet.md).
+A batch's partial or waiting result retains completed copies, and continuing it
+always obtains a new source/target review.

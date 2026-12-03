@@ -40,6 +40,15 @@ different capacity, packing or recovery semantics.
 | job_submit / job_pause / job_cancel / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
 | volumes / volume_history | Optional paging; volume_id for history | Stable medium identity and separate observed attachment history |
 | artifact_locations / register_artifacts | Optional plan/paging; bundle and selected packages for registration | Historical locations; registration requires full readback and may not reactivate retired staging |
+| batch_plan | 1–256 copies; optional label and purpose=duplicate/migrate | Immutable bounded manifest binding source/object closure and target identities; no payload copy or write approval |
+| preflight_batch_copy / batch_copy | Exact manifest or recorded batch_id; current approval for execution | Per-target readiness/shared capacity, durable sequential copy/readback, partial outcomes and reviewed reuse |
+| batches / batch / batch_history | Page or exact batch_id | Bounded summaries, immutable intent and target attempt evidence; recorded RUNNING can require reconciliation |
+| batch_cancel | batch_id | Abandon stopped remaining intent without deleting source/target files or completed evidence; use durable job control for an active worker |
+| catalogue_adopt | bundle and optional label | Full declared-object readback before recording external package/object evidence; no fabricated local source plan |
+| catalogues / catalogue / catalogue_packages | Page or catalogue_id | Cached external archive evidence; inspection does not establish present availability |
+| history_review / preflight_history_compact | Optional job_ids (up to 50), keep_steps=100; output required for preflight | Exact bounded old-progress selection for COMPLETE/CANCELLED jobs, export/privacy/preserved-state review |
+| history_compact | output, current approval; optional job_ids/keep_steps | Publish and independently verify private JSONL export before compacting obsolete PHASE events/ENDED steps; authoritative evidence remains retained |
+| history_inspect | path | Bounded independent saved-export validation and digest; no execution authority |
 | collection_allocate | plan_id, media, optional preservation | Measured complete copy groups across all available verified staging sets |
 | staging_pools / staging_pool_save | Paging or definition/current revision | Explicit registered disk members and atomic pool configuration |
 | staging_allocate / preflight_staging_build / staging_build | pool_id, plan_id, selection/recipe; approval for execution | Capacity-domain planning, retained reservations and checked build/reuse |
@@ -157,3 +166,8 @@ coverage and current available-work capacity both pass. Missing future manifests
 have unknown size; `WAITING_MEDIA` remains an incomplete outcome. New capacity
 refusals use `RESTORE_SPACE` and include the same machine-readable breakdown.
 Current free-space movement is rechecked without becoming approval identity.
+
+Archive fleet GUI and CLI workflows are documented in [archive fleet](../guides/archive-fleet.md).
+The Jobs maintenance form and CLI `history review/compact/inspect` share the
+[progress-history export protocol](../guides/progress-history-maintenance.md);
+a support diagnostic export is a different, redacted projection.
