@@ -125,7 +125,7 @@ class AppleImage:
                 "create",
                 "-size",
                 "512m",
-                "-type",
+                "-format",
                 "UDRW",
                 "-fs",
                 self.format,
