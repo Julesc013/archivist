@@ -38,6 +38,22 @@ from .util import (
 
 FORMAT = "ArchivistStagingRetirement/1"
 MAX_OBJECTS = 25000
+PATH_ARGUMENTS = frozenset(
+    (
+        "path",
+        "root",
+        "bundle",
+        "bundles",
+        "input",
+        "output",
+        "image",
+        "images",
+        "device",
+        "target",
+        "sets",
+        "archives",
+    )
+)
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE objects(name TEXT PRIMARY KEY,kind TEXT NOT NULL,bytes INTEGER NOT NULL,
@@ -99,24 +115,34 @@ def _dependent_jobs(store, build_id, plan_id, paths, progress):
             and args.get("build_id") == build_id
         ):
             continue
-        values = []
-        pending = [args]
+        values, relative_paths = [], []
+        pending = [("", args)]
         while pending:
-            item = pending.pop()
+            key, item = pending.pop()
             if isinstance(item, dict):
-                pending.extend(item.values())
+                pending.extend(item.items())
             elif isinstance(item, list):
-                pending.extend(item)
+                pending.extend((key, value) for value in item)
             elif isinstance(item, str):
                 values.append(item)
-        dependent = build_id in values or plan_id in values
+                if key in PATH_ARGUMENTS and item and not os.path.isabs(item):
+                    relative_paths.append(item)
+        # Older durable jobs do not freeze their execution cwd. A relative path
+        # can become this staging set when a later runner starts elsewhere, so
+        # unresolved relative path inputs conservatively pin reclamation.
+        dependent = bool(relative_paths) or build_id in values or plan_id in values
         for value in values:
             if dependent:
                 break
             if os.path.isabs(value):
                 dependent = any(not disjoint(Path(value), path) for path in paths)
         if dependent:
-            blockers.append({key: job[key] for key in ("id", "action", "state")})
+            blockers.append(
+                {
+                    **{key: job[key] for key in ("id", "action", "state")},
+                    "relative_paths": relative_paths[:20],
+                }
+            )
         progress.check()
     require(
         not blockers,
@@ -788,9 +814,78 @@ def _check_file(path, item, progress):
     )
 
 
+def _guard_owner(store, folder, marker, progress):
+    _boundaries(store, Path(marker["original_path"]), folder)
+    require(
+        root_identity(no_links(folder)) == marker["journal_identity"]
+        and root_identity(no_links(folder.parent)) == marker["parent_identity"]
+        and _mount(folder) == marker["mount"],
+        "RETENTION_IDENTITY",
+        "Retirement journal parent or mount changed",
+    )
+    owner = folder / "RETIREMENT.json"
+    _file_identity(owner, "file")
+    require(
+        json_read(owner, recovery.MAX_JSON) == marker,
+        "RETENTION_JOURNAL",
+        "Retirement owner record changed",
+    )
+    _dependent_jobs(
+        store,
+        marker["build_id"],
+        marker["plan_id"],
+        (Path(marker["original_path"]), folder),
+        progress,
+    )
+
+
+def _guard_root(root, marker):
+    require(
+        root_identity(no_links(root)) == marker["root_identity"]
+        and _mount(root) == marker["mount"],
+        "RETENTION_IDENTITY",
+        "Owned staging root or mount changed",
+    )
+
+
+def _guard_member(root, marker, by_name, item, progress, contents=True):
+    _guard_root(root, marker)
+    path = no_links(root.joinpath(*recovery.parts(item["name"])))
+    parent = path.parent
+    while parent != root:
+        recorded = by_name[parent.relative_to(root).as_posix()]
+        require(
+            _file_identity(parent, "directory")[0] == json.loads(recorded["identity"])
+            and _mount(parent) == marker["mount"],
+            "RETENTION_IDENTITY",
+            "Owned member ancestor or mount changed",
+        )
+        parent = parent.parent
+    if item["kind"] == "file":
+        if contents:
+            _check_file(path, item, progress)
+        else:
+            identity, size = _file_identity(path, "file")
+            require(
+                identity == json.loads(item["identity"]) and size == item["bytes"],
+                "RETENTION_CHANGED",
+                "Owned file changed after readback",
+            )
+    else:
+        require(
+            _file_identity(path, "directory")[0] == json.loads(item["identity"])
+            and _mount(path) == marker["mount"],
+            "RETENTION_CHANGED",
+            "Owned directory or mount changed",
+        )
+    _guard_root(root, marker)
+    return path
+
+
 def _reclaim(store, marker, rows, folder, report, db, progress):
     root = folder / "data"
     deleted_bytes, deleted_files = 0, 0
+    by_name = {item["name"]: item for item in rows}
     _set_state(db, state="RECLAIMING")
     progress.set_overall(0, len(rows), "reclaimed owned objects")
     ordered = sorted(
@@ -806,24 +901,20 @@ def _reclaim(store, marker, rows, folder, report, db, progress):
         if item["state"] == "DELETED":
             continue
         _guard_replicas(store, report, progress)
-        _boundaries(store, Path(marker["original_path"]), folder)
-        require(
-            root_identity(no_links(root)) == marker["root_identity"],
-            "RETENTION_IDENTITY",
-            "Quarantine was replaced",
-        )
+        _guard_owner(store, folder, marker, progress)
+        _guard_root(root, marker)
         path = no_links(root.joinpath(*recovery.parts(item["name"])), missing_ok=True)
         if path.exists():
-            if item["kind"] == "file":
-                _check_file(path, item, progress)
-            else:
-                require(
-                    _file_identity(path, "directory")[0] == json.loads(item["identity"]),
-                    "RETENTION_CHANGED",
-                    "Owned directory changed",
-                )
             db.execute("UPDATE objects SET state='PENDING_DELETE' WHERE name=?", (item["name"],))
             db.commit()
+            # A journal commit is an interruption/replacement boundary. Recheck
+            # identity, mounts and content after it, immediately before unlink.
+            _guard_owner(store, folder, marker, progress)
+            _guard_replicas(store, report, progress)
+            path = _guard_member(root, marker, by_name, item, progress)
+            _guard_replicas(store, report, progress)
+            _guard_owner(store, folder, marker, progress)
+            path = _guard_member(root, marker, by_name, item, progress, contents=False)
             if item["kind"] == "file":
                 path.unlink()
                 deleted_bytes += item["bytes"]
@@ -841,12 +932,10 @@ def _reclaim(store, marker, rows, folder, report, db, progress):
         db.commit()
         progress.set_overall(position + 1, len(rows), "reclaimed owned objects")
     _set_state(db, root_state="PENDING_DELETE")
+    _guard_owner(store, folder, marker, progress)
+    _guard_replicas(store, report, progress)
     if root.exists():
-        require(
-            root_identity(no_links(root)) == marker["root_identity"],
-            "RETENTION_IDENTITY",
-            "Quarantine root changed",
-        )
+        _guard_root(root, marker)
         root.rmdir()
     fsync_dir(folder)
     _set_state(db, state="RECLAIMED", root_state="DELETED")
@@ -883,7 +972,12 @@ def run(
         _dependent_jobs(store, build_id, marker["plan_id"], (original, folder), progress)
         if action != "undo":
             _set_state(db, minimum_copies=minimum_copies)
+        _guard_owner(store, folder, marker, progress)
         if action == "retire":
+            present = quarantine if quarantine.exists() else original
+            _tree(present, rows, marker["root_identity"], marker["mount"], progress)
+            _guard_owner(store, folder, marker, progress)
+            _guard_root(present, marker)
             if not quarantine.exists() and original.exists():
                 require(
                     not quarantine.exists() and root_identity(original) == marker["root_identity"],
@@ -891,12 +985,17 @@ def run(
                     "Staging path changed",
                 )
                 recovery.publish_new(original, quarantine)
+            _guard_root(quarantine, marker)
             fsync_dir(original.parent)
             fsync_dir(folder)
             _set_state(db, state="QUARANTINED")
             _catalogue(store, marker, folder, "QUARANTINED")
             result_state = "RETIRED"
         elif action == "undo":
+            present = quarantine if quarantine.exists() else original
+            _tree(present, rows, marker["root_identity"], marker["mount"], progress)
+            _guard_owner(store, folder, marker, progress)
+            _guard_root(present, marker)
             if quarantine.exists():
                 require(
                     not original.exists(),
@@ -904,6 +1003,7 @@ def run(
                     "Original path has been reused; undo will not overwrite it",
                 )
                 recovery.publish_new(quarantine, original)
+            _guard_root(original, marker)
             fsync_dir(original.parent)
             fsync_dir(folder)
             _set_state(db, state="RESTORED")

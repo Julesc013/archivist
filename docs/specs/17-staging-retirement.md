@@ -68,10 +68,12 @@ stored inside those packages.
 
 Queued, running, paused, waiting and interrupted jobs that name the build, its
 plan or an overlapping path pin the set. Only the executing retirement review or
-execution job's exact bound job ID and build ID are exempt. Unfinished staging reservations at
-the original path also pin it. These checks are deliberately conservative: an
-unrelated package of the same immutable plan may require resolving its pending
-job before retirement.
+execution job's exact bound job ID and build ID are exempt. Unfinished staging
+reservations at the original path also pin it. Durable jobs with unresolved
+relative path inputs also pin retirement because their execution working directory
+is not frozen by older job records. These checks are deliberately conservative:
+an unrelated package of the same immutable plan may require resolving its pending
+job before retirement. Dependency guards repeat at the mutation boundaries.
 
 Successful retirement releases only the exact verified reservations captured
 before quarantine. Later reservations are not released merely because they use
@@ -91,8 +93,9 @@ evidence and are not automatically adopted or deleted.
 
 The directory move precedes the journal's `QUARANTINED` state and the workspace
 catalogue update. Retry accepts either known location only when its recorded
-identity and full inventory match. It repeats the parent flush boundaries before
-recording completion. A new object at the old pathname is never overwritten.
+identity and full inventory match. The final move guard repeats journal, parent,
+root and mount identity checks after long readback. It repeats the parent flush
+boundaries before recording completion. A new object at the old pathname is never overwritten.
 After successful retirement, reclamation may proceed against the quarantine even
 when another owner has reused the original pathname.
 
@@ -100,8 +103,10 @@ Reclamation first records `RECLAIMING`. For each file, and then each empty
 directory from deepest to shallowest, it:
 
 1. Rechecks the protected paths, current replica bindings and owned identity.
-2. Checks the expected content hash for a file.
-3. Commits `PENDING_DELETE` with SQLite `synchronous=FULL`.
+2. Commits `PENDING_DELETE` with SQLite `synchronous=FULL`.
+3. Rechecks the owner, root, ancestor and object identities and mounts after the
+   journal commit, reads the expected file hash, then repeats identity, replica
+   and dependency checks immediately before deletion.
 4. Unlinks that exact recorded file or removes that empty directory.
 5. Flushes the containing directory and commits `DELETED`.
 
@@ -145,5 +150,6 @@ authorize retirement. Cases cover reversible retirement, irreversible reclaim,
 stale approval, raised copy policy, an actual subprocess death immediately after
 unlink, final-root removal before completion, offline/corrupt replicas, active
 jobs, unfinished reservations, later unrelated claims, source-path protection,
-unknown files, hard links and reuse of the original pathname. These are software
+unknown files, hard links, unresolved relative job paths, replacements at final
+rename/delete boundaries and reuse of the original pathname. These are software
 protocol tests, not physical disk or tape durability evidence.

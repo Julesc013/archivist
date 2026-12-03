@@ -1,5 +1,6 @@
 """Explicit staging retirement uses real copies and modelled distinct filesystems."""
 
+import contextlib
 import json
 import os
 import subprocess
@@ -423,6 +424,99 @@ with locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store
                 self.review("reclaim", minimum_copies=1)
             self.assertEqual(error.exception.code, "RETENTION_POLICY")
             self.assertEqual(self.execute("reclaim")["state"], "RECLAIMED")
+
+    def test_relative_path_dependency_remains_pinned_without_frozen_job_cwd(self):
+        self.prepare()
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    "relative-reader",
+                    "verify",
+                    json.dumps({"bundle": os.path.relpath(self.root)}),
+                    "{}",
+                    "digest",
+                    "QUEUED",
+                    "now",
+                    "now",
+                ),
+            )
+            store.commit()
+        with self.domains:
+            with self.assertRaises(Problem) as error:
+                self.execute()
+        self.assertEqual(error.exception.code, "RETENTION_BUSY")
+        self.assertTrue(error.exception.detail["jobs"][0]["relative_paths"])
+        self.assertTrue(self.root.exists())
+
+    def test_replaced_quarantine_at_final_undo_boundary_is_not_published(self):
+        self.prepare()
+        actual = retention._dependent_jobs
+        with self.domains:
+            retired = self.execute()
+            quarantine = Path(retired["quarantine_path"])
+            displaced = self.base / "displaced-owned-quarantine"
+            calls = []
+
+            def replace(*args, **kwargs):
+                result = actual(*args, **kwargs)
+                calls.append(True)
+                if len(calls) == 3:
+                    quarantine.rename(displaced)
+                    quarantine.mkdir()
+                    (quarantine / "foreign").write_text("retain me")
+                return result
+
+            with mock.patch.object(retention, "_dependent_jobs", replace):
+                with self.assertRaises(Problem) as error:
+                    self.execute("undo")
+            self.assertEqual(error.exception.code, "RETENTION_IDENTITY")
+            self.assertFalse(self.root.exists())
+            self.assertEqual((quarantine / "foreign").read_text(), "retain me")
+            self.assertEqual(recovery.run(displaced)["state"], "CONTENTS_VERIFIED")
+
+    def test_replaced_file_after_pending_commit_is_preserved(self):
+        self.prepare()
+        actual_db = retention._db
+        replaced = []
+        with self.domains:
+            retired = self.execute()
+            quarantine = Path(retired["quarantine_path"])
+
+            class CommitBoundary:
+                def __init__(self, db):
+                    self.db, self.pending = db, None
+
+                def __getattr__(self, key):
+                    return getattr(self.db, key)
+
+                def execute(self, sql, args=()):
+                    if sql.startswith("UPDATE objects SET state='PENDING_DELETE'"):
+                        self.pending = args[0]
+                    return self.db.execute(sql, args)
+
+                def commit(self):
+                    self.db.commit()
+                    if self.pending and not replaced:
+                        target = quarantine / self.pending
+                        target.rename(self_outer.base / "displaced-owned-payload")
+                        target.write_bytes(b"foreign replacement")
+                        replaced.append(target)
+
+            self_outer = self
+
+            @contextlib.contextmanager
+            def interrupted_db(folder, read_only=True, create=False):
+                with actual_db(folder, read_only, create) as db:
+                    yield db if read_only or create else CommitBoundary(db)
+
+            with mock.patch.object(retention, "_db", interrupted_db):
+                with self.assertRaises(Problem) as error:
+                    self.execute("reclaim")
+            self.assertEqual(error.exception.code, "RETENTION_CHANGED")
+            self.assertEqual(len(replaced), 1)
+            self.assertEqual(replaced[0].read_bytes(), b"foreign replacement")
+            self.assertTrue((self.base / "displaced-owned-payload").is_file())
 
     def test_failure_after_quarantine_rename_reconciles_same_directory(self):
         self.prepare()
