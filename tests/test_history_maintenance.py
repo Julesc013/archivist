@@ -359,3 +359,25 @@ app.call('history_compact',dict(args,approval=review['approval']))
             "HISTORY_RETENTION", "preflight_history_compact", {**args, "keep_steps": 12}
         )
         self.assertEqual(self.counts(ident)["events"], 12)
+
+    def test_inspection_digest_comes_from_the_validated_stream(self):
+        ident = self.seed()
+        args = self.args(ident)
+        self.compact(args)
+        expected = hashlib.sha256(Path(args["output"]).read_bytes()).hexdigest()
+        with patch.object(history, "hash_file", side_effect=AssertionError("Unbound second read")):
+            result = self.app.call("history_inspect", {"path": args["output"]})
+        self.assertEqual(result["sha256"], expected)
+
+    def test_inspection_rejects_same_inode_changes_after_the_parser_returns(self):
+        ident = self.seed()
+        args = self.args(ident)
+        self.compact(args)
+        original = history._records_from_file
+
+        def changing(*values):
+            yield from original(*values)
+            Path(args["output"]).write_bytes(b"not a valid history export\n")
+
+        with patch.object(history, "_records_from_file", changing):
+            self.assert_problem("HISTORY_CHANGED", "history_inspect", {"path": args["output"]})

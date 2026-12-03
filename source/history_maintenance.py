@@ -199,12 +199,15 @@ def _target(store, output, progress):
 def _records_from_file(path, progress):
     """Yield validated bounded records, checking the closing seal on exhaustion."""
     hasher = hashlib.sha256()
+    file_hasher = hashlib.sha256()
     count = size = 0
     header = None
     with no_links(Path(path)).open("rb") as stream:
+        opened = _stat_identity(os.fstat(stream.fileno()))
         for line in iter(lambda: stream.readline(MAX_LINE + 1), b""):
             progress.check()
             size += len(line)
+            file_hasher.update(line)
             require(
                 len(line) <= MAX_LINE and line.endswith(b"\n") and size <= MAX_BYTES,
                 "HISTORY_FORMAT",
@@ -263,6 +266,7 @@ def _records_from_file(path, progress):
             if record.get("end") is True:
                 require(
                     set(record) == {"end", "records", "sha256"}
+                    and type(record["records"]) is int
                     and record["records"] == count
                     and record["sha256"] == hasher.hexdigest()
                     and count == header["scope"].get("records")
@@ -270,7 +274,12 @@ def _records_from_file(path, progress):
                     "HISTORY_FORMAT",
                     "History closing seal, count or trailing bytes disagree",
                 )
-                yield "seal", record
+                require(
+                    _stat_identity(os.fstat(stream.fileno())) == opened,
+                    "HISTORY_CHANGED",
+                    "History export changed while its contents were checked",
+                )
+                yield "seal", {**record, "file_sha256": file_hasher.hexdigest(), "file_bytes": size}
                 return
             require(
                 set(record) == {"table", "row"}
@@ -296,27 +305,34 @@ def _records_from_file(path, progress):
     raise Problem("HISTORY_FORMAT", "History export has no complete closing seal")
 
 
+def _stat_identity(value):
+    return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+
 def inspect(path, progress=None):
     progress = progress or Progress()
     target = no_links(Path(path))
-    before = root_identity(target)
+    before = _stat_identity(target.stat())
     header = None
+    seal = None
     counts = {name: 0 for name in TABLES}
     for kind, value in _records_from_file(target, progress):
         if kind == "header":
             header = value
         elif kind == "record":
             counts[value["table"]] += 1
+        elif kind == "seal":
+            seal = value
     require(
-        root_identity(no_links(target)) == before,
+        _stat_identity(no_links(target).stat()) == before,
         "HISTORY_CHANGED",
         "History export identity changed during readback",
     )
     return {
         "path": str(target),
         "format": FORMAT,
-        "sha256": hash_file(target, progress),
-        "bytes": target.stat().st_size,
+        "sha256": seal["file_sha256"],
+        "bytes": seal["file_bytes"],
         "header": header,
         "counts": counts,
         "contains_private_history": True,
