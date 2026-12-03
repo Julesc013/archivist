@@ -1,6 +1,12 @@
 # Archivist
 
-**2.3.0 — multiple staging disks, durable jobs, explicit media and independent recovery.**
+**2.4.0 development — recovery assurance, native filesystem qualification and archive fleet workflows.**
+
+This `dev` checkout is undergoing implementation and qualification. It is not a
+published 2.4 release. The [implementation ledger](docs/validation/2.4-development.md)
+distinguishes committed behavior, pending native gates and conditional support.
+The existing published 2.3 release remains the stable baseline until every 2.4
+release gate succeeds on the final source commit.
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 

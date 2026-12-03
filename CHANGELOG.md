@@ -4,6 +4,54 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.4.0] — in development
+
+Implementation and qualification are ongoing. This section records committed
+behavior; it does not claim a released or physically qualified product.
+
+### Corrected
+
+- Ordinary and standalone restore reread destination bytes before final
+  publication, preserving readable access until restrictive modes are applied.
+- Shared approval contracts cover direct, queued and GUI execution, including
+  transport. Foreground jobs return documented failure, cancellation and waiting
+  exit statuses while preserving their structured result.
+- Storage roles are checked before workspace, destination and control-file
+  creation. A reviewed correction can repair a known empty wrong-kind LTFS
+  registration without changing its marker or archive bytes.
+- Collection restore separates current expanded-space readiness from missing
+  package coverage. APFS containers and ZFS pools share capacity budgets;
+  quota/reserve observations do not invent additional free space.
+- Scan hashing reports chunk bytes and path. Status observation, durable stop
+  requests and CLI liveness remain available during journal contention. Idle
+  heartbeat work no longer blocks a workspace switch.
+- Jobs polling preserves controls/focus and separates live observation from
+  durable completion. Response deadlines and opaque submission receipts expose
+  uncertain acknowledgement without automatic mutation replay.
+- LTFS retention requires explicit index finalization and full readback after
+  an observed remount. Read-only remounted copies remain usable as retention
+  evidence; ordinary fsync or operator notes cannot establish that lifecycle.
+
+### Added and in qualification
+
+- Versioned native fork/ADS stream format, independent verification, explicit
+  Apple/Windows capture profiles and measured stream/PAR2 capacity accounting.
+  Native/portable/discard restore policies are being integrated separately.
+- Native Apple case-capability inspection and owned APFS/HFS+/HFSX filesystem
+  gates, plus native Windows NTFS/exFAT/FAT32 image workflows.
+- Compact immutable package selections shared by CLI, jobs and GUI. Large
+  source scopes no longer depend on client-side pagination of every package.
+- Scoped settings reset with revision checks and explicit per-plan overrides.
+- Bounded redacted diagnostics with explicit path opt-in, no-replace export,
+  offline-source protection and shared CLI/GUI services.
+- Verified schema-4 migration backups, external-archive adoption and an offline
+  package/object catalogue without fabricated local source or plan records.
+- Expanded real-browser workflow gates and tutorial capture points for live
+  Jobs, lost acknowledgements, settings and diagnostics.
+
+The [development ledger](docs/validation/2.4-development.md) and
+[acceptance backlog](TODO.md) track remaining work and qualification boundaries.
+
 ## [2.3.0] — 2026-12-03
 
 Focus: one or many source/staging disks, durable local execution, explicit media
