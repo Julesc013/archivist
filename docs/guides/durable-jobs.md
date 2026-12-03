@@ -119,9 +119,24 @@ For machine integration, keep stdout/stderr separate:
 python archivist.py --workspace /path/to/workspace jobs follow JOB_ID --json --progress-jsonl > result.json 2> progress.jsonl
 ```
 
-A failed/interrupted followed job exits with an operational error after returning
-its detailed final record. The stderr stream may therefore contain both progress
-records and a final structured error. Exiting the follower does not stop work.
+`jobs follow` and `jobs submit --run` both request successful completion of the
+named job. They emit its final JSON record on stdout before signaling an incomplete
+outcome through the process exit status and a structured stderr error:
+
+| Requested job outcome | Exit status | Meaning |
+|---|---|---|
+| `COMPLETE` | 0 | Requested operation completed |
+| `FAILED` / `INTERRUPTED` | 2 | Operational failure or uncertain interrupted outcome |
+| `WAITING` / `PAUSED` | 3 | Work retained but incomplete; explicit action is needed |
+| `CANCELLED` | 130 | Requested work was cancelled; outputs/evidence remain |
+| Unexpected still-active outcome | 3 | Foreground completion was not established |
+
+An enqueue-only submission exits 0 when its intent is accepted, including an
+idempotent lookup of the existing intent; this does not claim payload completion.
+Read-only `jobs show/list` succeeds when it describes a failed historical job.
+`jobs run` reports coordinator/service health, not the status of every historical
+child. The stderr stream may contain progress records followed by the structured
+outcome error. Exiting a follower does not stop the worker.
 
 Native controller, drive, cartridge, filesystem and power-loss qualification
 remain separate from these process-restart and file-backed tests. A stopped local

@@ -166,7 +166,12 @@ historical commands remain synchronous; use `jobs submit` for durable queuing.
 The final `--json` result remains one JSON document on **stdout**. Stopping a
 `jobs follow` client does not cancel its job. Stopping the coordinator requests
 cooperative cancellation. Job inspection succeeds even when it describes a failed
-attempt; following a failed/interrupted outcome exits with an operational error.
+attempt. `follow` and `submit --run` both require the requested job to be COMPLETE
+for exit 0; FAILED/INTERRUPTED exit 2, WAITING/PAUSED exit 3, CANCELLED exits 130,
+and an unexpected still-active result exits 3. The final job result remains one
+stdout JSON document; the error is emitted separately on stderr. Enqueue-only
+acceptance, historical inspection and coordinator service health retain their
+distinct semantics and do not inherit unrelated child failures.
 
 ## 2.4 browser status and durable identity
 

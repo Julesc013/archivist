@@ -15,6 +15,28 @@ from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
 
 
+class JobOutcome(Problem):
+    """A requested foreground job stopped without successful completion."""
+
+    def __init__(self, row):
+        state = row.get("state")
+        self.exit_status, code = {
+            "FAILED": (2, "JOB_FAILED"),
+            "INTERRUPTED": (2, "JOB_FAILED"),
+            "WAITING": (3, "JOB_WAITING"),
+            "PAUSED": (3, "JOB_PAUSED"),
+            "CANCELLED": (130, "JOB_CANCELLED"),
+        }.get(state, (3, "JOB_INCOMPLETE"))
+        super().__init__(
+            code,
+            "Requested job did not complete",
+            job_id=row["id"],
+            state=state,
+            outcome=row.get("error"),
+            exit_status=self.exit_status,
+        )
+
+
 def parser():
     p = argparse.ArgumentParser(
         prog="archivist",
@@ -413,7 +435,7 @@ def parser():
     s.add_argument("path")
     s.add_argument(
         "--role",
-        choices=["source", "staging", "destination", "restore", "workspace"],
+        choices=sorted(storage_capabilities.ROLES),
         default="source",
     )
     sub.add_parser("media-profiles", help="Show nominal native tape capacities; no device access")
@@ -658,19 +680,13 @@ def execute(argv):
     app = Application(global_args.workspace)
     if command == "jobs":
         observed_command = args["job_command"]
+        completion_required = observed_command == "follow" or (
+            observed_command == "submit" and args.get("run", False)
+        )
         result = execute_jobs(app, args, global_args)
         print_result(result, global_args.json)
-        if (
-            observed_command == "follow"
-            and isinstance(result, dict)
-            and result.get("state") in ("FAILED", "INTERRUPTED")
-        ):
-            raise Problem(
-                "JOB_FAILED",
-                "Job did not complete",
-                job_id=result["id"],
-                outcome=result.get("error"),
-            )
+        if completion_required and isinstance(result, dict) and result.get("state") != "COMPLETE":
+            raise JobOutcome(result)
         return result
     if command == "shell":
         return shell(app, global_args.quiet)
@@ -968,4 +984,4 @@ def main(argv=None):
             else {"code": type(exc).__name__, "message": str(exc)}
         )
         print(json.dumps({"error": data}, ensure_ascii=True), file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(exc.exit_status if isinstance(exc, JobOutcome) else 2)
