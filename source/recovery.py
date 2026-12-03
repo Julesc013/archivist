@@ -414,17 +414,8 @@ class NativeStreamReader:
             current = os.fstat(self.stream.fileno())
             path = no_links(self.path).stat()
             check(
-                all(
-                    (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns, item.st_ctime_ns)
-                    == (
-                        self.identity.st_dev,
-                        self.identity.st_ino,
-                        self.identity.st_size,
-                        self.identity.st_mtime_ns,
-                        self.identity.st_ctime_ns,
-                    )
-                    for item in (current, path)
-                ),
+                _native_owner_signature(current) == _native_owner_signature(self.identity)
+                and _native_path_matches(path, self.identity),
                 "Native stream object changed during verification",
             )
 
@@ -471,6 +462,31 @@ def _native_owner_signature(value):
         value.st_ctime_ns,
     )
 
+
+def _native_path_matches(path_value, opened):
+    """Compare APIs without mistaking Windows birth time for change time.
+
+    Windows Python 3.12+ path stat can expose creation time as st_ctime,
+    while fstat exposes change time. Descriptor-to-descriptor comparisons
+    retain the full change-time guard. Windows pathname extension rules can
+    also add executable mode bits absent from descriptor observations.
+    """
+    windows = sys.platform == "win32"
+
+    def common(value):
+        return (
+            value.st_dev,
+            value.st_ino,
+            stat.S_IFMT(value.st_mode) if windows else value.st_mode,
+            value.st_size,
+            value.st_mtime_ns,
+        )
+
+    if common(path_value) != common(opened):
+        return False
+    if windows and all(hasattr(value, "st_birthtime_ns") for value in (path_value, opened)):
+        return path_value.st_birthtime_ns == opened.st_birthtime_ns
+    return path_value.st_ctime_ns == opened.st_ctime_ns
 
 @contextlib.contextmanager
 def native_owner(path):
@@ -661,7 +677,7 @@ def native_snapshot(path, descriptor, profile):
     path = no_links(Path(path))
     owner = os.fstat(descriptor)
     check(
-        _native_owner_signature(owner) == _native_owner_signature(path.stat()),
+        _native_path_matches(path.stat(), owner),
         "Native metadata owner changed before observation",
     )
     check(
@@ -687,7 +703,7 @@ def native_snapshot(path, descriptor, profile):
         streams = _windows_data_streams(path)
     check(
         _native_owner_signature(owner) == _native_owner_signature(os.fstat(descriptor))
-        and _native_owner_signature(owner) == _native_owner_signature(no_links(path).stat()),
+        and _native_path_matches(no_links(path).stat(), owner),
         "Native metadata owner changed during observation",
     )
     return {
@@ -704,7 +720,7 @@ def native_source_stream(owner, descriptor, profile, expected_owner):
     """Open exactly one named stream while retaining its ordinary owner's handle."""
     owner = no_links(Path(owner))
     check(
-        _native_owner_signature(owner.stat()) == _native_owner_signature(expected_owner),
+        _native_path_matches(owner.stat(), expected_owner),
         "Native stream owner changed before reading",
     )
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -722,8 +738,7 @@ def native_source_stream(owner, descriptor, profile, expected_owner):
         after = os.fstat(fd)
         check(
             _native_owner_signature(actual) == _native_owner_signature(after)
-            and _native_owner_signature(no_links(owner).stat())
-            == _native_owner_signature(expected_owner),
+            and _native_path_matches(no_links(owner).stat(), expected_owner),
             "Native source stream changed during reading",
         )
     finally:
