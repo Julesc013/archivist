@@ -10,14 +10,14 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from test_collection_restore import CollectionRestoreTests
+import test_collection_restore
 from archivist import collection_restore, recovery
 from archivist.util import Problem
 
 
 class CollectionPublicationTests(Fixture):
-    prepare_sets = CollectionRestoreTests.prepare_sets
-    run_restore = CollectionRestoreTests.run_restore
+    prepare_sets = test_collection_restore.CollectionRestoreTests.prepare_sets
+    run_restore = test_collection_restore.CollectionRestoreTests.run_restore
 
     @contextlib.contextmanager
     def moving_ids(self):

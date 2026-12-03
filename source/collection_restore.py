@@ -570,6 +570,10 @@ def _paths(state, progress):
             recovery.create_path_table(db)
             db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
             db.execute("CREATE TABLE native_exports(path TEXT PRIMARY KEY,kind TEXT NOT NULL)")
+            db.execute(
+                "CREATE TABLE restored_file_identities(path TEXT PRIMARY KEY,device TEXT NOT NULL,"
+                "inode TEXT NOT NULL,UNIQUE(device,inode))"
+            )
             with progress.sqlite(db):
                 for row in state["rows"].values():
                     progress.check()
@@ -605,6 +609,17 @@ def _paths(state, progress):
                                 ],
                             )
                 db.commit()
+            state["destination_names"] = recovery.check_destination_paths(
+                db,
+                state["storage"]["filesystem"],
+                state["output"],
+                progress.recovery_callback(),
+                portable_native=state["native_metadata"] == "portable"
+                and any(
+                    row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+                    for row in state["rows"].values()
+                ),
+            )
             yield db
         finally:
             db.close()
@@ -857,6 +872,7 @@ def preflight(
         "capacity": capacity,
         "native_metadata": state["native_metadata"],
         "native_metadata_requirements": native_requirements,
+        "destination_names": state["destination_names"],
         "can_complete": coverage_complete and capacity["capacity_ready"],
         "payload_verified": False,
         "storage_inspection": state["storage"],
@@ -999,7 +1015,9 @@ def _access_private_tree(data, paths, permissions, progress):
         os.chmod(target, stat.S_IMODE(value.st_mode) | (0o700 if kind == "directory" else 0o600))
 
 
-def _verify_members(row, data, progress, missing_ok=False, *, native_metadata="native", work=None):
+def _verify_members(
+    row, data, progress, missing_ok=False, *, native_metadata="native", work=None, paths=None
+):
     progress.phase("Read back restored package", row["receipt"]["logical_bytes"], "bytes")
     missing = False
     for member in recovery.manifest_rows(row["manifest"]):
@@ -1029,6 +1047,27 @@ def _verify_members(row, data, progress, missing_ok=False, *, native_metadata="n
                 "Restored file type, link count or size changed",
                 path=member["name"],
             )
+            if paths is not None:
+                identity = (str(value.st_dev), str(value.st_ino))
+                prior = paths.execute(
+                    "SELECT device,inode FROM restored_file_identities WHERE path=?",
+                    (member["name"],),
+                ).fetchone()
+                if prior is not None:
+                    recovery.check(
+                        tuple(prior) == identity,
+                        "Restored file identity changed: " + member["name"],
+                    )
+                else:
+                    try:
+                        paths.execute(
+                            "INSERT INTO restored_file_identities VALUES (?,?,?)",
+                            (member["name"], *identity),
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        raise recovery.RecoveryError(
+                            "Restore file names collide on this filesystem: " + member["name"]
+                        ) from exc
             require(
                 hash_file(target, progress) == member["sha256"],
                 "RESTORE_MEMBER_CHANGED",
@@ -1245,6 +1284,9 @@ def restore(
         if not published:
             _access_private_tree(data, paths, state["intent"]["permissions"], progress)
         _reject_foreign_entries(data, paths, progress)
+        recovery.prepare_destination_directories(
+            data, paths, progress.recovery_callback(), existing=True, create=not published
+        )
         pending = set(state["missing_packages"])
         results = []
         progress.set_overall(0, state["expected_count"], "restored and verified packages")
@@ -1260,6 +1302,7 @@ def restore(
                 missing_ok=True,
                 native_metadata=state["native_metadata"],
                 work=no_links(session / "work"),
+                paths=paths,
             )
             if existing_verified and row["state"] == "RESTORED":
                 result = {"package_id": ident, "state": "RESTORED_BYTES_VERIFIED", "reused": True}
@@ -1284,6 +1327,7 @@ def restore(
                     progress,
                     native_metadata=state["native_metadata"],
                     work=no_links(session / "work"),
+                    paths=paths,
                 )
                 result["state"] = "RESTORED_BYTES_VERIFIED"
             else:
@@ -1325,6 +1369,7 @@ def restore(
                 **native_report,
             }
         _reject_foreign_entries(data, paths, progress)
+        recovery.verify_destination_directories(data, paths, progress.recovery_callback())
         if not published:
             _prepare_publication(state, data)
         metadata = (

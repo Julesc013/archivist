@@ -34,6 +34,17 @@ Unicode collisions. Windows additionally rejects invalid and reserved names. Ver
 alias normalization is a root-path compatibility rule, not permission to follow
 links within a source or restore tree.
 
+Restore review consumes observed component limits in bytes or UTF-16 code units;
+an unknown encoding unit remains explicitly unchecked. FAT-family targets use
+their forbidden-name rules on every host. Approved execution creates each
+planned directory once before reading payloads and binds its native identity in
+a disk-backed uniqueness table. This refuses native aliases beyond the portable
+NFC/casefold rule without guessing the driver's Unicode comparison algorithm.
+Collection continuation also refuses distinct member names resolving to one
+file identity, even when their recorded bytes match. Before publication, checked
+directory identities must remain unchanged. A published collection never
+recreates a missing directory during read-only reconciliation.
+
 **PRES-03.** This profile does not preserve ACLs, xattrs, NTFS ADS, EFS, link
 relationships, sparse allocation, ownership semantics or complete filesystem
 images. Such features require separately qualified profiles. A successful scan

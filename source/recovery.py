@@ -2759,6 +2759,134 @@ def prepare_paths(root, refs, db, progress=None):
     return receipts, total, count
 
 
+def check_destination_paths(db, filesystem, output, progress=None, *, portable_native=False):
+    """Read-only target limits, without guessing an unknown comparison/encoding."""
+    limit = filesystem.get("name_max")
+    known_limit = (
+        isinstance(limit, dict)
+        and type(limit.get("value")) is int
+        and limit["value"] > 0
+        and limit.get("unit") in ("bytes", "UTF-16 code units")
+    )
+    driver = str(filesystem.get("driver") or "").lower()
+    windows_names = os.name == "nt" or driver in (
+        "fat",
+        "fat12",
+        "fat16",
+        "fat32",
+        "vfat",
+        "msdos",
+        "msdosfs",
+        "exfat",
+    )
+    reserved = {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *("COM" + str(i) for i in range(1, 10)),
+        *("LPT" + str(i) for i in range(1, 10)),
+        *(prefix + digit for prefix in ("COM", "LPT") for digit in "¹²³"),
+    }
+
+    def component(name):
+        if known_limit:
+            size = (
+                len(os.fsencode(name))
+                if limit["unit"] == "bytes"
+                else len(name.encode("utf-16-le")) // 2
+            )
+            check(
+                size <= limit["value"],
+                "Name exceeds the destination component limit (%d %s): %r"
+                % (limit["value"], limit["unit"], name),
+            )
+        if windows_names:
+            check(
+                not re.search(r'[<>:"|?*\x00-\x1f]', name)
+                and not name.endswith((".", " "))
+                and name.split(".")[0].upper() not in reserved,
+                "Name cannot be represented safely on the destination filesystem: " + repr(name),
+            )
+
+    component(Path(output).name)
+    count = 0
+    for (path,) in db.execute("SELECT path FROM paths ORDER BY path"):
+        # Each ancestor has its own row, so check each component just once.
+        component(path.rsplit("/", 1)[-1])
+        count += 1
+        if count % 256 == 0:
+            pulse(progress, "Check destination names", count, None, path)
+    if portable_native:
+        for name in (NATIVE_EXPORT_ROOT, "0" * 64, "metadata.json", "stream-0063.bin"):
+            component(name)
+    return {
+        "paths_checked": count,
+        "component_limit": limit,
+        "component_limit_checked": bool(known_limit),
+        "windows_name_rules": windows_names,
+        "portable_native_names_checked": bool(portable_native),
+        "native_directory_comparison": "Checked with distinct directory identities during execution",
+    }
+
+
+def prepare_destination_directories(output, db, progress=None, *, existing=False, create=True):
+    """Create/check each planned directory once before decoding any payload.
+
+    Native comparison rules can equate names that NFC/casefold distinguishes.
+    The disk-backed uniqueness table catches aliases without inventing that
+    platform's comparison algorithm or retaining an unbounded Python set.
+    """
+    db.execute(
+        "CREATE TABLE restored_directories(path TEXT PRIMARY KEY,device TEXT NOT NULL,"
+        "inode TEXT NOT NULL,UNIQUE(device,inode))"
+    )
+    count = 0
+    for (path,) in db.execute(
+        "SELECT path FROM paths WHERE kind='directory' ORDER BY LENGTH(path),path"
+    ):
+        pulse(progress, "Prepare restore directories", count, None, path)
+        target = output.joinpath(*parts(path))
+        no_links(target.parent)
+        if not existing or not target.exists():
+            check(create, "Published restore directory is missing; it was not recreated: " + path)
+            try:
+                target.mkdir(mode=0o700)
+            except FileExistsError as exc:
+                raise RecoveryError(
+                    "Restore directory names collide on this filesystem: " + path
+                ) from exc
+        no_links(target)
+        check(target.is_dir(), "Restore directory type differs: " + path)
+        identity = directory_identity(target)
+        try:
+            db.execute(
+                "INSERT INTO restored_directories VALUES (?,?,?)",
+                (path, identity["device"], identity["inode"]),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise RecoveryError(
+                "Restore directory names collide on this filesystem: " + path
+            ) from exc
+        count += 1
+    db.commit()
+    return count
+
+
+def verify_destination_directories(output, db, progress=None):
+    count = 0
+    for path, device, inode in db.execute("SELECT path,device,inode FROM restored_directories"):
+        pulse(progress, "Check restore directory identities", count, None, path)
+        target = no_links(output.joinpath(*parts(path)))
+        identity = directory_identity(target)
+        check(
+            target.is_dir() and identity["device"] == device and identity["inode"] == inode,
+            "Restore directory identity changed before publication: " + path,
+        )
+        count += 1
+    return count
+
+
 def verify_package(
     root,
     reference,
@@ -3088,6 +3216,7 @@ def run(
     storage_check = None
     metadata_application = MetadataApplication(permissions) if output is not None else None
     destination_readback = {"state": "NOT_REQUESTED"}
+    destination_names = None
 
     def destination_identity(path):
         return directory_identity(path)
@@ -3146,6 +3275,14 @@ def run(
                 native_restore_requirements(receipts, native_metadata, progress) if output else None
             )
             if output:
+                destination_names = check_destination_paths(
+                    db,
+                    destination_filesystem,
+                    output,
+                    progress,
+                    portable_native=native_metadata == "portable"
+                    and native_requirements["members"] > 0,
+                )
                 check(
                     total + native_requirements["stream_bytes"] <= MAX_BYTES,
                     "Combined ordinary and native output exceeds configured safety limits",
@@ -3182,6 +3319,7 @@ def run(
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)
                 partial_identity = destination_identity(partial)
+                prepare_destination_directories(partial, db, progress)
             results = []
             for reference in refs:
                 if output:
@@ -3223,6 +3361,7 @@ def run(
                 destination_readback = readback_restored_files(
                     partial, db, total, progress, permissions, metadata_application
                 )
+                verify_destination_directories(partial, db, progress)
                 for path, mtime, mode, explicit in db.execute(
                     "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC"
                 ):
@@ -3280,6 +3419,7 @@ def run(
                 "destination_filesystem": destination_filesystem,
                 "storage_check": storage_check,
                 "destination_readback": destination_readback,
+                "destination_names": destination_names,
                 "native_metadata_requirements": native_requirements,
                 "metadata_application": metadata_application.result()
                 if metadata_application
