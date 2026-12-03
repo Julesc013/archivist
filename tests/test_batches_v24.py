@@ -116,6 +116,7 @@ class BatchTests(Fixture):
         with mock.patch.object(batches.destinations, "copy", offline):
             partial = self.run_batch(plan)
         self.assertEqual((partial["state"], partial["execution_state"]), ("PARTIAL", "WAITING"))
+        self.assertIn("review this batch ID again", partial["next_action"])
         self.assertEqual([x["state"] for x in partial["items"]], ["COMPLETE", "WAITING"])
         first_id = partial["items"][0]["result"]["replica_id"]
         Path(first["path"]).rename(self.base / "first-offline")

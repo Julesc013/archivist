@@ -748,6 +748,10 @@ def run(store, progress, approval, manifest=None, batch_id=None):
             )
         if state != "COMPLETE":
             summary["execution_state"] = "WAITING"
+            summary["next_action"] = (
+                "Inspect each waiting target, attach or free the required resource, then review "
+                "this batch ID again. Completed copies are read back before reuse."
+            )
         return summary
     except BaseException as exc:
         if isinstance(exc, Problem) and exc.code == "BATCH_FAILED":
