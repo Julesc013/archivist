@@ -17,6 +17,7 @@ APPROVALS = {
         "staging_retire",
         "copy",
         "batch_copy",
+        "history_compact",
         "destination_repair",
         "restore",
         "collection_restore",

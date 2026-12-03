@@ -62,6 +62,28 @@ def parser():
     sub = p.add_subparsers(dest="command")
     s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
     s.add_argument("name", nargs="?", help="Optional application operation name")
+    history = sub.add_parser(
+        "history", help="Review and export old progress detail before explicit compaction"
+    )
+    history_commands = history.add_subparsers(dest="history_command", required=True)
+    for operation in ("review", "compact"):
+        s = history_commands.add_parser(operation)
+        s.add_argument(
+            "--job",
+            dest="job_ids",
+            action="append",
+            help="Completed/cancelled job ID; repeat up to 50 times",
+        )
+        s.add_argument("--keep-steps", type=int, default=100)
+        s.add_argument(
+            "--output",
+            required=operation == "compact",
+            help="New private JSONL export outside all working/source/archive roots",
+        )
+        if operation == "compact":
+            s.add_argument("--yes", action="store_true")
+    s = history_commands.add_parser("inspect", help="Read and verify a saved progress export")
+    s.add_argument("path")
     settings = sub.add_parser("settings", help="Inspect or atomically change workspace defaults")
     setting_commands = settings.add_subparsers(dest="settings_command", required=True)
     setting_commands.add_parser("show", help="Show effective values, origins and revision")
@@ -949,6 +971,12 @@ def execute(argv):
             "show": "catalogue",
             "packages": "catalogue_packages",
         }[args.pop("catalogue_command")]
+    if command == "history":
+        command = {
+            "review": "history_review",
+            "compact": "history_compact",
+            "inspect": "history_inspect",
+        }[args.pop("history_command")]
     if command == "staging":
         operation = args.pop("staging_command")
         if operation == "save":

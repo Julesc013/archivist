@@ -28,6 +28,7 @@ from . import (
     diagnostics,
     evidence,
     health,
+    history_maintenance,
     inventory,
     ltfs_lifecycle,
     ltfs_publication,
@@ -117,6 +118,9 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_replica_finalize",
         "recovery_find",
         "history",
+        "history_review",
+        "history_inspect",
+        "preflight_history_compact",
         "doctor",
         "diagnostics_report",
         "preflight_build",
@@ -176,6 +180,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "replica_detached",
         "export_review",
         "export_diagnostics",
+        "history_compact",
         "freeze_allocation",
         "calibrate",
         "drive_health",
@@ -195,6 +200,9 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "history_review",
+        "history_inspect",
+        "preflight_history_compact",
         "batch_plan",
         "preflight_batch_copy",
         "package_selection",
@@ -502,6 +510,16 @@ class Application:
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
         if action == "batch_plan":
             return batches.plan(s, progress=p, **a)
+        if action in ("history_review", "preflight_history_compact"):
+            if action == "preflight_history_compact":
+                require(
+                    isinstance(a.get("output"), str),
+                    "HISTORY_OUTPUT",
+                    "Choose the history export output",
+                )
+            return history_maintenance.review(s, progress=p, **a)
+        if action == "history_inspect":
+            return history_maintenance.inspect(a["path"], progress=p)
         if action == "preflight_batch_copy":
             return batches.preflight(s, progress=p, **a)
         if action == "batches":
@@ -1085,6 +1103,8 @@ class Application:
             return reviews.export_review(s, progress=p, **a)
         if action == "export_diagnostics":
             return diagnostics.export(s, progress=p, **a)
+        if action == "history_compact":
+            return history_maintenance.compact(s, progress=p, **a)
         if action == "calibrate":
             return analytics.record_build_measurements(s, a["bundle"], p)
         if action == "drive_health":
