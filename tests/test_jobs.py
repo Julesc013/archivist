@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
@@ -17,7 +18,7 @@ from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute
 from archivist.store import Store
-from archivist.util import Problem
+from archivist.util import Problem, no_links
 
 
 class JobTests(Fixture):
@@ -86,9 +87,187 @@ class JobTests(Fixture):
         row = journal.enqueue(Configured(), "scan", {})
         row["arguments"]["nested"].append(99)
         saved = journal.show(row["id"])
-        self.assertEqual(saved["arguments"], {"root": "fixed", "nested": [1]})
+        self.assertEqual(
+            saved["arguments"],
+            {"root": str(no_links(Path("fixed"), missing_ok=True)), "nested": [1]},
+        )
         self.assertEqual(saved["settings_revision"], 7)
         self.assertEqual(saved["settings_origins"]["acquisition.backend"], "workspace")
+
+    def test_relative_restore_intent_survives_retry_and_worker_with_different_cwd(self):
+        self.file("document.txt", b"original reviewed contents")
+        self.build()
+        other = self.base / "different-cwd"
+        other.mkdir()
+        (other / "build").mkdir()
+        (other / "build" / "foreign.txt").write_bytes(b"do not inspect or replace")
+        arguments = self.base / "restore-arguments.json"
+        arguments.write_text(json.dumps({"bundle": "build", "output": "restored"}))
+        command = [
+            sys.executable,
+            str(ROOT / "archivist.py"),
+            "--workspace",
+            str(self.workspace),
+            "--json",
+            "--quiet",
+            "jobs",
+        ]
+        queued = subprocess.run(
+            command + ["submit", "restore", "--arguments", str(arguments), "--yes"],
+            cwd=str(self.base),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(queued.returncode, 0, queued.stderr)
+        row = json.loads(queued.stdout)
+        expected = {
+            "bundle": str(no_links(self.base / "build")),
+            "output": str(no_links(self.base / "restored", missing_ok=True)),
+        }
+        self.assertEqual({key: row["arguments"][key] for key in expected}, expected)
+        journal = Journal(self.workspace)
+        journal.claim(row["id"], "stopped-before-restoration")
+        journal.recover()
+        retried = subprocess.run(
+            command + ["resume", row["id"]],
+            cwd=str(other),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        resumed = json.loads(retried.stdout)
+        self.assertEqual(resumed["arguments"], row["arguments"])
+        self.assertEqual(resumed["intent_digest"], row["intent_digest"])
+        executed = subprocess.run(
+            command + ["run"],
+            cwd=str(other),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(executed.returncode, 0, executed.stderr)
+        done = self.app.call("job", {"job_id": row["id"]})
+        self.assertEqual(done["state"], "COMPLETE", done)
+        self.assertEqual(done["attempt_count"], 2)
+        restored = list((self.base / "restored").rglob("document.txt"))
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0].read_bytes(), b"original reviewed contents")
+        self.assertFalse((other / "restored").exists())
+        self.assertEqual(
+            (other / "build" / "foreign.txt").read_bytes(), b"do not inspect or replace"
+        )
+
+    def test_nested_collection_and_transport_paths_are_frozen_without_changing_ids(self):
+        journal = Journal(self.workspace)
+        root = Path.cwd()
+        cases = (
+            (
+                "preflight_collection_restore",
+                {
+                    "bundles": ["staged/a", "staged/b"],
+                    "output": "restore",
+                    "session": None,
+                    "packages": ["P000001"],
+                },
+                {
+                    "bundles": [str(root / "staged/a"), str(root / "staged/b")],
+                    "output": str(root / "restore"),
+                    "session": None,
+                    "packages": ["P000001"],
+                },
+            ),
+            (
+                "transport_write",
+                {
+                    "bundles": ["staged/a"],
+                    "media": [
+                        {
+                            "id": "tape/name",
+                            "path": "images/one",
+                            "capacity": 100000,
+                            "volume_id": "a" * 32,
+                        }
+                    ],
+                    "approval": "kept-approval",
+                },
+                {
+                    "bundles": [str(root / "staged/a")],
+                    "media": [
+                        {
+                            "id": "tape/name",
+                            "path": str(root / "images/one"),
+                            "capacity": 100000,
+                            "volume_id": "a" * 32,
+                        }
+                    ],
+                    "approval": "kept-approval",
+                },
+            ),
+            (
+                "preflight_transport_read",
+                {"image": "images/one", "output": "decoded", "expected_volume": "b" * 32},
+                {
+                    "image": str(root / "images/one"),
+                    "output": str(root / "decoded"),
+                    "expected_volume": "b" * 32,
+                },
+            ),
+        )
+        for action, args, expected in cases:
+            with self.subTest(action=action):
+                original = json.loads(json.dumps(args))
+                row = journal.enqueue(self.app, action, args)
+                self.assertEqual(row["arguments"], expected)
+                self.assertEqual(args, original)
+
+    def test_foreign_efu_root_and_configuration_names_are_not_host_paths(self):
+        journal = Journal(self.workspace)
+        root = r"E:\\Offline Archive"
+        imported = journal.enqueue(self.app, "import_efu", {"input": "inventory.efu", "root": root})
+        self.assertEqual(imported["arguments"]["root"], root)
+        self.assertEqual(imported["arguments"]["input"], str(Path.cwd() / "inventory.efu"))
+        pool = {
+            "label": "relative/label",
+            "members": [{"destination_id": "dest-001", "subdir": "relative/staging"}],
+        }
+        self.assertEqual(journal.enqueue(self.app, "staging_pool_save", pool)["arguments"], pool)
+        settings = {
+            "changes": {"tools.everything.executable": "tools/es.exe"},
+            "expected_revision": 0,
+        }
+        self.assertEqual(
+            journal.enqueue(self.app, "settings_update", settings)["arguments"], settings
+        )
+
+    def test_explicit_tool_path_freezes_but_unknown_path_command_stays_a_token(self):
+        journal = Journal(self.workspace)
+        selected = self.base / "tool-bin" / "es.exe"
+        selected.parent.mkdir()
+        selected.write_bytes(b"test-only resolver identity; never executed")
+        with mock.patch("archivist.jobs.shutil.which", return_value=str(selected)) as resolver:
+            row = journal.enqueue(self.app, "scan", {"root": str(self.source), "es": "es.exe"})
+            resolver.assert_called_once_with("es.exe")
+        self.assertEqual(row["arguments"]["es"], str(no_links(selected)))
+        with mock.patch("archivist.jobs.shutil.which", return_value=None):
+            row = journal.enqueue(
+                self.app, "scan", {"root": str(self.source), "es": "missing-es.exe"}
+            )
+        self.assertEqual(row["arguments"]["es"], "missing-es.exe")
+        row = journal.enqueue(self.app, "scan", {"root": str(self.source), "es": "tools/es.exe"})
+        self.assertEqual(row["arguments"]["es"], str(Path.cwd() / "tools/es.exe"))
+
+    def test_job_freezing_rejects_user_link_instead_of_adopting_its_target(self):
+        link = self.base / "linked-source"
+        try:
+            os.symlink(str(self.source), str(link), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Creating a directory symlink requires an unavailable host capability")
+        self.assert_problem(
+            "LINK_PATH", "job_submit", {"action": "scan", "arguments": {"root": str(link)}}
+        )
+        self.assertEqual(self.app.call("jobs"), [])
 
     def test_no_second_coordinator_can_recover_or_steal_live_attempt(self):
         coordinator = Coordinator(self.app)

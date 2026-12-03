@@ -11,9 +11,11 @@ import contextlib
 import json
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
+from pathlib import Path
 from .progress import Progress
 from .store import Store
 from .util import (
@@ -54,6 +56,98 @@ WAIT_CODES = {
     "ZSTD_MISSING": "Install the required zstd executable, then retry.",
     "SOURCE_OFFLINE": "Attach the recorded source and check its identity before retrying.",
 }
+
+# Host filesystem arguments only. IDs, labels, filters, pool-relative subdirs,
+# settings documents and the foreign Windows root of an EFU import are not host
+# paths. Preflight actions use the same argument contract as their executions.
+PATH_ARGUMENTS = {
+    "scan": ("root",),
+    "import_efu": ("input",),
+    "bind": ("root",),
+    "destination": ("path",),
+    "register_artifacts": ("bundle",),
+    "build": ("output",),
+    "rebind_build": ("path",),
+    "copy": ("bundle",),
+    "verify": ("bundle",),
+    "replica_verify": ("path",),
+    "restore": ("bundle", "output"),
+    "collection_restore": ("output", "session"),
+    "recovery_find": ("bundle",),
+    "plan_review": ("bundle",),
+    "export_review": ("bundle", "output"),
+    "allocate": ("bundle",),
+    "duplicates": ("bundle",),
+    "calibrate": ("bundle",),
+    "snapshot_create": ("source", "output"),
+    "export": ("output",),
+    "import": ("input", "output"),
+    "migrate": ("input",),
+    "export_inventory": ("output",),
+    "transport_inspect": ("image",),
+    "transport_read": ("image", "output"),
+    "tape_write": ("image",),
+    "tape_capture": ("output",),
+}
+
+
+def _freeze_paths(action, arguments):
+    """Bind host paths to enqueue's cwd without resolving arbitrary user links.
+
+    A stopped coordinator may restart from another directory. Stored intent and
+    dependency checks must still refer to the caller's original paths. Missing
+    sources/new outputs remain valid queued intent; execution retains all normal
+    existence, ownership, identity and approval checks.
+    """
+    operation = action[len("preflight_") :] if action.startswith("preflight_") else action
+
+    def freeze(value, field):
+        if value is None or value == "":
+            return value
+        require(
+            isinstance(value, str) and "\0" not in value,
+            "JOB_PATH",
+            "Job filesystem argument must be a path string",
+            argument=field,
+        )
+        return str(no_links(Path(value), missing_ok=True))
+
+    for key in PATH_ARGUMENTS.get(operation, ()):
+        if key in arguments:
+            arguments[key] = freeze(arguments[key], key)
+    if operation in ("collection_restore", "transport_write") and "bundles" in arguments:
+        require(isinstance(arguments["bundles"], list), "ARGUMENTS", "bundles must be a list")
+        arguments["bundles"] = [freeze(value, "bundles") for value in arguments["bundles"]]
+    if operation == "transport_write" and "media" in arguments:
+        require(
+            isinstance(arguments["media"], list)
+            and all(isinstance(item, dict) for item in arguments["media"]),
+            "ARGUMENTS",
+            "Transport media must be a list of descriptors",
+        )
+        for item in arguments["media"]:
+            if "path" in item:
+                item["path"] = freeze(item["path"], "media.path")
+    if operation == "scan" and arguments.get("es"):
+        executable = arguments["es"]
+        require(isinstance(executable, str), "JOB_PATH", "ES executable must be a string")
+        # A bare command is a PATH lookup, not a relative filesystem filename.
+        # Freeze an observed executable; preserve an unavailable command token
+        # so capability failure keeps its normal meaning. Empty retains auto.
+        if (
+            Path(executable).is_absolute()
+            or any(char in executable for char in ("/", "\\"))
+            or executable.startswith("~")
+        ):
+            arguments["es"] = freeze(executable, "es")
+        else:
+            found = shutil.which(executable)
+            if found:
+                arguments["es"] = freeze(found, "es")
+    # Native tape endpoints already require absolute /dev/nstN names. Health
+    # device identifiers may use tool-specific syntax. Neither becomes a more
+    # permissive relative host path through this queue boundary.
+    return arguments
 
 
 def _json(value):
@@ -397,6 +491,7 @@ class Journal:
         else:
             resolved = {"arguments": arguments, "settings_revision": None, "origins": {}}
         frozen = json.loads(_json(resolved["arguments"]))
+        frozen = _freeze_paths(action, frozen)
         require(len(canonical(frozen)) <= 1024 * 1024, "REQUEST_SIZE", "Job arguments exceed 1 MiB")
         fingerprint = digest({"action": action, "arguments": frozen})
         ident, timestamp = uid("task"), now()
