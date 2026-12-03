@@ -815,6 +815,16 @@ def _check_file(path, item, progress):
 
 
 def _guard_owner(store, folder, marker, progress):
+    # Dependency scans can invoke cooperative progress/control callbacks. Finish
+    # those before the final owner checks so callback-time replacements cannot
+    # outlive the last validation before a publication or deletion boundary.
+    _dependent_jobs(
+        store,
+        marker["build_id"],
+        marker["plan_id"],
+        (Path(marker["original_path"]), folder),
+        progress,
+    )
     _boundaries(store, Path(marker["original_path"]), folder)
     require(
         root_identity(no_links(folder)) == marker["journal_identity"]
@@ -829,13 +839,6 @@ def _guard_owner(store, folder, marker, progress):
         json_read(owner, recovery.MAX_JSON) == marker,
         "RETENTION_JOURNAL",
         "Retirement owner record changed",
-    )
-    _dependent_jobs(
-        store,
-        marker["build_id"],
-        marker["plan_id"],
-        (Path(marker["original_path"]), folder),
-        progress,
     )
 
 

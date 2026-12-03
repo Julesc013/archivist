@@ -518,6 +518,50 @@ with locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store
             self.assertEqual(replaced[0].read_bytes(), b"foreign replacement")
             self.assertTrue((self.base / "displaced-owned-payload").is_file())
 
+    def test_control_callback_replacing_owner_is_refused_before_quarantine_move(self):
+        self.prepare()
+        with Store(self.workspace) as store:
+            # An unrelated pending job exercises the dependency scan's real
+            # cooperative control callback without legitimately pinning the set.
+            store.db.execute(
+                "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated) VALUES(?,?,?,?,?,?,?,?)",
+                ("unrelated-reader", "doctor", "{}", "{}", "digest", "QUEUED", "now", "now"),
+            )
+            store.commit()
+        with self.domains:
+            reviewed = self.review()
+            folder = Path(reviewed["journal_path"])
+            actual_tree = retention._tree
+            armed, replaced = [], []
+
+            def arm_after_final_inventory(root, *args, **kwargs):
+                result = actual_tree(root, *args, **kwargs)
+                if folder.exists() and Path(root).resolve() == self.root.resolve():
+                    armed.append(True)
+                return result
+
+            def change_owner_during_control_poll():
+                if armed and not replaced:
+                    owner = folder / "RETIREMENT.json"
+                    document = json.loads(owner.read_text())
+                    document["created"] = "changed during control callback"
+                    owner.write_text(json.dumps(document))
+                    replaced.append(owner)
+
+            progress = Progress()
+            progress.control_poll = change_owner_during_control_poll
+            with mock.patch.object(retention, "_tree", arm_after_final_inventory):
+                with self.assertRaises(Problem) as error:
+                    self.execute(progress=progress)
+            self.assertEqual(error.exception.code, "RETENTION_JOURNAL")
+            self.assertEqual(replaced, [folder / "RETIREMENT.json"])
+            self.assertFalse((folder / "data").exists())
+            self.assertTrue(self.root.is_dir())
+            self.assertEqual(
+                json.loads(replaced[0].read_text())["created"], "changed during control callback"
+            )
+            self.assertEqual(recovery.run(self.root)["state"], "CONTENTS_VERIFIED")
+
     def test_failure_after_quarantine_rename_reconciles_same_directory(self):
         self.prepare()
         actual = recovery.publish_new
