@@ -167,3 +167,17 @@ The final `--json` result remains one JSON document on **stdout**. Stopping a
 `jobs follow` client does not cancel its job. Stopping the coordinator requests
 cooperative cancellation. Job inspection succeeds even when it describes a failed
 attempt; following a failed/interrupted outcome exits with an operational error.
+
+## 2.4 browser status and durable identity
+
+**JOB-10.** The browser MUST NOT infer that a job disappeared merely because it
+is absent from a bounded history page. Awaited and previously active IDs are
+looked up directly. An actual `NOT_FOUND` lookup remains distinguishable from
+a transport failure; neither condition resubmits work.
+
+**JOB-11.** Polling updates existing Jobs cards and controls by durable ID. It
+MUST preserve focus, open details, selection containers and scroll when the same
+job remains visible. A focused card that falls outside a refreshed history page
+remains until focus leaves it; this does not make it part of the active queue.
+Unknown active paths are shown as awaiting a progress checkpoint, never as proof
+that no source reads or writes are occurring.

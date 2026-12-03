@@ -13,6 +13,8 @@ const settingsInputs = new Map();
 const scanSummaryCache = new Map();
 let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
+const jobCards = new Map();
+let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
@@ -369,38 +371,64 @@ async function openJobs(offset = jobOffset) {
     if (!Array.isArray(rows)) throw new Error('The service did not return a supported job page.');
     jobRows = rows; jobOffset = offset; renderJobs();
 }
+function setText(node, value) {
+    const text = String(value === undefined || value === null ? '' : value);
+    if (node.textContent !== text) node.textContent = text;
+}
+function jobCard(id) {
+    const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
+    const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path'), facts: el('p', undefined, 'muted'), wait: el('p', undefined, 'review-note'), error: el('p', undefined, 'error'), progress: el('p', undefined, 'muted'), bar: el('progress'), actions, controls: new Map() };
+    card.setAttribute('data-job-id', id);
+    header.append(nodes.title, nodes.state);
+    actions.append(button('Details and events', () => showJob(id)));
+    card.append(header, nodes.identity, nodes.facts, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
+    return nodes;
+}
+function jobControl(nodes, label, visible, disabled, action) {
+    let control = nodes.controls.get(label);
+    if (!control && visible) { control = button(label, action); nodes.controls.set(label, control); nodes.actions.append(control); }
+    if (control) { control.hidden = !visible; control.disabled = !visible || disabled; }
+}
 function renderJobs() {
-    const list = clear($('jobs-list'));
-    $('jobs-summary').textContent = jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Newest first; completed results remain in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.';
+    const list = $('jobs-list'), desired = [];
+    setText($('jobs-summary'), jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Active jobs remain visible independently of history. Completed results stay in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.');
     for (const record of jobRows) {
-        const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
-        header.append(el('h2', String(record.action).replace(/_/g, ' ')), badge(record.state));
-        card.append(header, el('p', record.id + ' · ' + jobState(record), 'path'));
-        card.append(el('p', 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision), 'muted'));
-        if (record.wait_reason) card.append(el('p', typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.', 'review-note'));
-        if (record.error) card.append(el('p', record.error.code + ': ' + record.error.message, 'error'));
-        if (record.progress && Number.isFinite(record.progress.done)) {
-            card.append(el('p', record.progress.phase + ' · ' + progressText(record), 'muted'));
-            const bar = el('progress'); bar.setAttribute('aria-label', record.action + ' active step');
-            if (Number.isFinite(record.progress.total) && record.progress.total > 0) { bar.max = record.progress.total; bar.value = Math.min(record.progress.done, record.progress.total); }
-            else if (['RUNNING', 'QUEUED'].includes(record.state)) bar.removeAttribute('value');
-            else { bar.max = 1; bar.value = record.state === 'COMPLETE' ? 1 : 0; }
-            card.append(bar);
+        let nodes = jobCards.get(record.id);
+        if (!nodes) { nodes = jobCard(record.id); jobCards.set(record.id, nodes); }
+        desired.push(nodes.card);
+        setText(nodes.title, String(record.action).replace(/_/g, ' ')); setText(nodes.state, record.state);
+        nodes.state.className = 'badge ' + (record.state === 'FAILED' ? 'blocked' : ['WAITING', 'INTERRUPTED', 'PAUSED'].includes(record.state) ? 'review' : 'ready');
+        setText(nodes.identity, record.id + ' · ' + jobState(record));
+        setText(nodes.facts, 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision));
+        nodes.wait.hidden = !record.wait_reason;
+        if (record.wait_reason) setText(nodes.wait, typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.');
+        nodes.error.hidden = !record.error;
+        if (record.error) setText(nodes.error, record.error.code + ': ' + record.error.message);
+        const hasProgress = record.progress && Number.isFinite(record.progress.done);
+        nodes.progress.hidden = nodes.bar.hidden = !hasProgress;
+        if (hasProgress) {
+            setText(nodes.progress, record.progress.phase + ' · ' + progressText(record));
+            nodes.bar.setAttribute('aria-label', record.action + ' active step');
+            if (Number.isFinite(record.progress.total) && record.progress.total > 0) { nodes.bar.max = record.progress.total; nodes.bar.value = Math.min(record.progress.done, record.progress.total); }
+            else if (['RUNNING', 'QUEUED'].includes(record.state)) nodes.bar.removeAttribute('value');
+            else { nodes.bar.max = 1; nodes.bar.value = record.state === 'COMPLETE' ? 1 : 0; }
         }
-        actions.append(button('Details and events', () => showJob(record.id)));
-        if (['RUNNING', 'QUEUED'].includes(record.state)) {
-            const pause = button('Pause', () => controlJob(record.id, 'pause')); pause.disabled = jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL'; actions.append(pause);
-        }
-        if (['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state)) {
-            const cancel = button('Cancel', () => controlJob(record.id, 'cancel')); cancel.disabled = jobControls.has(record.id) || record.control === 'CANCEL'; actions.append(cancel);
-        }
-        if (['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state)) {
-            const review = button('Review recovery…', () => reviewJobRetry(record.id)); review.disabled = jobControls.has(record.id); actions.append(review);
-        }
-        card.append(actions); list.append(card);
+        jobControl(nodes, 'Pause', ['RUNNING', 'QUEUED'].includes(record.state), jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL', () => controlJob(record.id, 'pause'));
+        jobControl(nodes, 'Cancel', ['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state), jobControls.has(record.id) || record.control === 'CANCEL', () => controlJob(record.id, 'cancel'));
+        jobControl(nodes, 'Review recovery…', ['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state), jobControls.has(record.id), () => reviewJobRetry(record.id));
     }
-    const pages = clear($('jobs-pages')), previous = button('Newer jobs', () => openJobs(Math.max(0, jobOffset - PAGE_SIZE))), next = button('Older jobs', () => openJobs(jobOffset + PAGE_SIZE));
-    previous.disabled = jobOffset === 0; next.disabled = jobRows.length < PAGE_SIZE; pages.append(previous, next);
+    for (const [id, nodes] of jobCards) if (!desired.includes(nodes.card)) {
+        // A new history page must not remove a control while the operator is using it.
+        // At most the focused old card remains; it is removed after focus leaves.
+        if (nodes.card.contains(document.activeElement)) desired.push(nodes.card);
+        else { if (nodes.card.parentElement === list) list.removeChild(nodes.card); jobCards.delete(id); }
+    }
+    desired.forEach((card, index) => { if (list.children[index] !== card && !card.contains(document.activeElement)) list.insertBefore(card, list.children[index] || null); });
+    if (!jobPageControls) {
+        const previous = button('Newer jobs', () => openJobs(Math.max(0, jobOffset - PAGE_SIZE))), next = button('Older jobs', () => openJobs(jobOffset + PAGE_SIZE));
+        $('jobs-pages').append(previous, next); jobPageControls = { previous, next };
+    }
+    jobPageControls.previous.disabled = jobOffset === 0; jobPageControls.next.disabled = jobRows.length < PAGE_SIZE;
 }
 async function controlJob(id, action) {
     if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
@@ -1736,7 +1764,7 @@ async function activateWorkspace(path) {
         workspaceVersion++;
         S.status = null;
         appearancePending = false;
-        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
@@ -1801,7 +1829,7 @@ else {
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
     } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
     $('task-package').textContent = p.package ? `Package ${p.package.index !== null && p.package.index !== undefined ? p.package.index + (p.package.total !== null && p.package.total !== undefined ? ' of ' + p.package.total : '') + ' · ' : ''}${p.package.id}` : '';
-    $('task-path').textContent = (t.error && t.error.message) || p.path || 'No source reads or writes in progress.'; $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
+    $('task-path').textContent = (t.error && t.error.message) || p.path || (S.active ? 'Waiting for the next recorded path or progress checkpoint.' : 'No active operation.'); $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
 $('cancel-task').onclick = safe(async () => {
     if (!S.active) return;
     const id = S.active; $('cancel-task').disabled = true;
@@ -1828,7 +1856,26 @@ async function polling() {
     const generation = workspaceGeneration;
     pollingBusy = true;
     try {
-        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return; S.tasks = rows;
+        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        const details = new Map(), tracked = new Set(waitingTasks.keys());
+        if (S.active) tracked.add(S.active);
+        // A bounded history page is not an active-job membership list. Resolve
+        // tracked durable IDs directly, without replaying their submission.
+        await Promise.all(Array.from(tracked).filter(id => !rows.some(row => row.id === id)).map(async id => {
+            let record;
+            try { record = await request('/api/task/' + encodeURIComponent(id)); }
+            catch (error) {
+                if (error.code !== 'NOT_FOUND') throw error;
+                const waiter = waitingTasks.get(id);
+                if (waiter) { waitingTasks.delete(id); waiter.reject(new Error('The service could not find durable job ' + id + '. Review the workspace and operation evidence before retrying. No operation was resubmitted.')); }
+                if (S.active === id) S.active = null;
+                return;
+            }
+            if (!record || record.id !== id) throw new Error('The service could not confirm tracked job ' + id + '. Existing work remains pending.');
+            details.set(id, record); rows.push(record);
+        }));
+        if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        S.tasks = rows;
         if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
         if ($('connection-state').textContent !== 'Connected') $('connection-state').textContent = 'Connected';
         $('connection-state').title = '';
@@ -1837,14 +1884,9 @@ async function polling() {
         else S.active = null;
         for (const [id, waiter] of waitingTasks) {
             const task = rows.find(t => t.id === id);
-            if (!task) {
-                waiter.absent = (waiter.absent || 0) + 1;
-                if (waiter.absent >= 3) { waitingTasks.delete(id); waiter.reject(new Error('Task ' + id + ' is no longer in this service session. Review Activity and operation history before retrying. No operation was resubmitted.')); }
-                continue;
-            }
-            waiter.absent = 0;
+            if (!task) continue;
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
-            const detail = await request('/api/task/' + id);
+            const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
             waitingTasks.delete(id);
             if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
             else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : '')));

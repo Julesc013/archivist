@@ -18,6 +18,8 @@ class Element {
     get textContent() { return this._text + this.children.map(c => typeof c === 'string' ? c : c.textContent).join(''); }
     append(...children) { for (const child of children) { if (typeof child !== 'string') { child.parentElement = this; child.ownerDocument = this.ownerDocument; } this.children.push(child); } }
     appendChild(child) { this.append(child); return child; }
+    removeChild(child) { const i = this.children.indexOf(child); if (i < 0) throw new Error('Missing child'); this.children.splice(i, 1); child.parentElement = null; return child; }
+    insertBefore(child, reference) { if (child === reference) return child; if (child.parentElement) child.parentElement.removeChild(child); const index = reference === null ? this.children.length : this.children.indexOf(reference); if (index < 0) throw new Error('Missing reference'); child.parentElement = this; child.ownerDocument = this.ownerDocument; this.children.splice(index, 0, child); return child; }
     replaceChildren(...children) { this.children = children; this._text = ''; if (this.tagName === 'SELECT') this.value = ''; }
     setAttribute(name, value) { this.attributes[name] = String(value); if (name === 'open') this.open = true; }
     removeAttribute(name) { delete this.attributes[name]; if (name === 'open') this.open = false; }
@@ -175,6 +177,32 @@ async function check(name, fn) {
         h.api.waitingTasks.set(task.id, { resolve: value => { resolved = value; }, reject: error => { throw error; } });
         h.respond(url => url === '/api/tasks' ? [task] : { ...task, result: { ok: true } });
         await h.api.polling(); assert.equal(resolved.result.ok, true); assert.equal(h.api.waitingTasks.size, 0); assert.equal(h.requests.length, 2);
+    });
+    await check('Jobs polling preserves controls, selection containers and focus through 100 updates', async () => {
+        const h = harness(); let done = 0;
+        const task = () => ({ id: 'durable-one', action: 'scan', state: 'RUNNING', progress: { phase: 'Hash', done, total: 100, unit: 'bytes', elapsed_seconds: done, idle_seconds: 0, events: [] } });
+        h.respond(() => [task()]); h.api.S.view = 'jobs'; await h.api.openJobs(0);
+        const card = h.node('jobs-list').children[0], detail = descendants(card, 'BUTTON').find(n => n.textContent === 'Details and events'), pager = h.node('jobs-pages').children[0];
+        detail.focus(); card.scrollTop = 23; h.node('jobs-list').scrollTop = 41;
+        for (done = 1; done <= 100; done++) await h.api.polling();
+        assert.equal(h.node('jobs-list').children[0], card); assert.equal(h.document.activeElement, detail); assert(card.contains(detail)); assert.equal(card.scrollTop, 23); assert.equal(h.node('jobs-list').scrollTop, 41); assert.equal(h.node('jobs-pages').children[0], pager);
+        assert.equal(descendants(card, 'PROGRESS')[0].value, 100);
+    });
+    await check('An older active and awaited job is resolved by durable ID outside 150 history rows', async () => {
+        const h = harness(); let completed = false, resolved = null;
+        const older = () => ({ id: 'older-job', action: 'scan', state: completed ? 'COMPLETE' : 'RUNNING', progress: { phase: 'Scan', unit: 'entries', done: 1, total: null, elapsed_seconds: 1, idle_seconds: 0 }, result: { ok: true } });
+        h.api.S.active = 'older-job'; h.api.waitingTasks.set('older-job', { resolve: value => { resolved = value; }, reject: error => { throw error; } });
+        h.respond(url => url === '/api/tasks' ? Array.from({ length: 150 }, (_, i) => ({ ...older(), id: 'newer-' + i, state: 'CANCELLED' })) : older());
+        for (let i = 0; i < 4; i++) await h.api.polling();
+        assert.equal(h.api.S.active, 'older-job'); assert.equal(h.api.waitingTasks.size, 1); assert.equal(resolved, null);
+        completed = true; await h.api.polling(); assert.equal(resolved.result.ok, true); assert.equal(h.api.waitingTasks.size, 0);
+        assert.equal(h.requests.filter(r => r.url === '/api/task/older-job').length, 5); assert.equal(h.requests.filter(r => r.options.method === 'POST').length, 0);
+    });
+    await check('A focused job survives history replacement until focus leaves', async () => {
+        const h = harness(); let id = 'old-job'; const record = () => ({ id, action: 'scan', state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 } });
+        h.respond(() => [record()]); await h.api.openJobs(0); const old = h.node('jobs-list').children[0], details = descendants(old, 'BUTTON')[0]; details.focus(); id = 'new-job'; await h.api.openJobs(0);
+        assert(h.node('jobs-list').contains(details)); assert.equal(h.node('jobs-list').children.length, 2);
+        h.node('jobs-refresh').focus(); await h.api.openJobs(0); assert(!h.node('jobs-list').contains(details)); assert.equal(h.node('jobs-list').children.length, 1);
     });
     await check('Connection errors keep pending work pending and show reconnect status', async () => {
         const h = harness(); h.api.waitingTasks.set('task-1', {}); h.respond(() => { throw new Error('connection lost'); });
@@ -434,13 +462,12 @@ async function check(name, fn) {
         pending[1](response(1, 'older')); await older;
         assert.equal(h.node('tree-path').textContent, 'newer'); assert.equal(h.api.S.node, 2);
     });
-    await check('Missing task records terminate waiters after successful reconnection without resubmission', async () => {
+    await check('Only a direct durable-ID absence can terminate a waiter without resubmission', async () => {
         const h = harness(); let rejection;
         h.api.waitingTasks.set('lost-task', { resolve() {}, reject: error => { rejection = error; } });
-        h.respond(() => []);
-        await h.api.polling(); await h.api.polling(); assert.equal(rejection, undefined);
+        h.respond(url => url === '/api/tasks' ? [] : { error: { code: 'NOT_FOUND', message: 'Durable job absent' } });
         await h.api.polling(); assert(rejection.message.includes('No operation was resubmitted'));
-        assert.equal(h.api.waitingTasks.size, 0); assert(h.requests.every(r => r.url === '/api/tasks'));
+        assert.equal(h.api.waitingTasks.size, 0); assert.deepEqual(h.requests.map(r => r.url), ['/api/tasks', '/api/task/lost-task']);
     });
     await check('Changed authentication session stops retries and asks for reload', async () => {
         const h = harness(); let rejection;
@@ -828,7 +855,7 @@ async function check(name, fn) {
         assert(h.node('jobs-list').textContent.includes('CANCELLED'));
         assert(h.node('jobs-list').textContent.includes('Retained interruption evidence'));
         assert.equal(h.requests.filter(row => row.url === '/api/task').length, 0);
-        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Cancel').length, 0);
+        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Cancel' && !node.hidden).length, 0);
     });
     await check('Retry requires a concrete recovery review before its separate resume request', async () => {
         const h = harness(), controls = [];
