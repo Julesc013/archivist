@@ -34,16 +34,45 @@ function duration(n) { if (n === null || n === undefined)
     return `${Math.round(n)}s`; if (n < 3600)
     return `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`; return `${Math.floor(n / 3600)}h ${Math.floor(n % 3600 / 60)}m`; }
 function notice(text, error = false) { $('notice').hidden = false; $('notice').className = error ? 'error' : ''; $('notice').textContent = text; }
-async function request(url, body) { const generation = workspaceGeneration; const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } }; if (body !== undefined) {
-    opts.method = 'POST';
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
-} const response = await fetch(url, opts); const value = await response.json(); if (!response.ok || value.error && !value.id) {
-    const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
-    error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null;
-    if (error.code === 'WORKSPACE_CHANGED' && generation === workspaceGeneration && !workspaceSwitching) stopUncertainWorkspace('The local service changed workspace. Reload this tab before more work. Existing work was not resubmitted.');
-    throw error;
-} return value; }
+const READ_TIMEOUT_MS = 5000, WRITE_RESPONSE_TIMEOUT_MS = 15000, MAX_PENDING_READS = 16;
+const pendingReads = new Set();
+function requestProblem(code, message) { const error = new Error(message); error.code = code; return error; }
+async function request(url, body) {
+    const generation = workspaceGeneration, readOnly = body === undefined, key = generation + ':' + url;
+    if (readOnly && Array.from(pendingReads).some(entry => entry.key === key && entry.expired)) throw requestProblem('READ_PENDING', 'The previous read is still pending. Status is stale; no overlapping read was started.');
+    if (readOnly && pendingReads.size >= MAX_PENDING_READS) throw requestProblem('READ_BUSY', 'The bounded read queue is waiting for earlier requests. Status is stale.');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } };
+    if (controller) opts.signal = controller.signal;
+    if (!readOnly) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const entry = { key, expired: false }; let timer;
+    if (readOnly) pendingReads.add(entry);
+    const exchange = (async () => {
+        const response = await fetch(url, opts), value = await response.json();
+        if (!response.ok || value.error && !value.id) {
+            const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
+            error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null;
+            if (error.code === 'WORKSPACE_CHANGED' && generation === workspaceGeneration && !workspaceSwitching) stopUncertainWorkspace('The local service changed workspace. Reload this tab before more work. Existing work was not resubmitted.');
+            throw error;
+        }
+        return value;
+    })();
+    // Keep the underlying read counted until it actually settles. A browser
+    // without AbortController, or an uncooperative transport, cannot accumulate
+    // an unbounded sequence of abandoned reads after each deadline.
+    exchange.then(() => pendingReads.delete(entry), () => pendingReads.delete(entry));
+    const deadline = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            entry.expired = true;
+            const error = requestProblem(readOnly ? 'READ_TIMEOUT' : 'RESPONSE_TIMEOUT', readOnly ? 'The read exceeded its response deadline. Status is stale; reconnecting does not replay work.' : 'The response deadline expired. Acceptance is unknown; the operation may already be running. No work was resubmitted.');
+            error.uncertain = !readOnly;
+            reject(error);
+            if (controller) { try { controller.abort(); } catch (ignored) { /* The original request stays counted until settled. */ } }
+        }, readOnly ? READ_TIMEOUT_MS : WRITE_RESPONSE_TIMEOUT_MS);
+    });
+    try { return await Promise.race([exchange, deadline]); }
+    finally { clearTimeout(timer); }
+}
 const read = (action, args = {}) => request(`/api/read?action=${encodeURIComponent(action)}&args=${encodeURIComponent(JSON.stringify(args))}`);
 const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => notice(e.message, true));
 function button(text, fn, cls) { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', safe(fn)); return b; }
@@ -1841,8 +1870,8 @@ $('cancel-task').onclick = safe(async () => {
 });
 $('show-activity').onclick = safe(async () => { const tasks = await request('/api/tasks'), body = el('div'); for (const t of tasks) {
     body.append(el('h2', `${t.action} · ${t.state}`));
-    for (const e of t.progress.events.slice(-8))
-        body.append(el('p', `${e.time} ${e.level} ${e.code}${e.path ? ' · ' + e.path : ''}`));
+    if (t.progress) body.append(el('p', t.progress.phase + ' · ' + progressText(t), 'muted'));
+    body.append(button('Open recorded events', () => { closeDialog(); view('jobs'); return showJob(t.id); }));
     if (t.error)
         body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
 } if (preferenceFailure) body.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence')); if (!tasks.length)
@@ -1899,7 +1928,8 @@ async function polling() {
             for (const [id, waiter] of waitingTasks) waiter.reject(new Error('The local session changed. Reload this page and review operation history before retrying task ' + id + '.'));
             waitingTasks.clear();
             notice('This page no longer matches the local service session. Reload to reconnect. Operations were not resubmitted.', true);
-        } else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
+        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY'].includes(error.code)) $('connection-state').textContent = 'Status stale · reconnecting';
+        else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
         $('connection-state').title = error.message;
     } finally {
         pollingBusy = false;

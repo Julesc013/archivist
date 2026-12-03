@@ -57,10 +57,10 @@ const settingsSchemaFixture = { fields: [
     { key: 'interface.appearance', label: 'Appearance', kind: 'choice', group: 'Appearance', choices: ['system', 'light', 'dark'], description: 'Display only.' }
 ] };
 
-function harness() {
+function harness(options = {}) {
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
-    const requests = []; let respond = null, respondWork = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
+    const requests = []; let respond = null, respondWork = null, respondRaw = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
     const document = {
         getElementById: node, createElement: tag => { const e = new Element(tag); e.ownerDocument = document; return e; }, createTextNode: text => String(text),
         querySelector: () => ({ content: 'test-token' }),
@@ -70,12 +70,13 @@ function harness() {
     };
     document.documentElement.ownerDocument = document; document.body.ownerDocument = document; document.documentElement.append(document.body);
     const context = vm.createContext({
-        document, console, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
+        document, console, AbortController: options.AbortController, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
         Option: function(text, value) { const option = new Element('option'); option.textContent = text; option.value = value; return option; },
         fetch: async (url, options) => {
             // Initial application boot waits here. Tests exercise actual handlers with controlled API responses.
             if (!respond) return new Promise(() => {});
             requests.push({ url, options });
+            if (respondRaw) return respondRaw(url, options);
             let value;
             const submission = url === '/api/task' ? JSON.parse(options.body) : null;
             if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'].includes(submission.action))) {
@@ -93,9 +94,9 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
-    return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
+    return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
 function descendants(element, tag) {
     return element.children.flatMap(child => typeof child === 'string' ? [] : [...(child.tagName === tag ? [child] : []), ...descendants(child, tag)]);
@@ -203,6 +204,33 @@ async function check(name, fn) {
         h.respond(() => [record()]); await h.api.openJobs(0); const old = h.node('jobs-list').children[0], details = descendants(old, 'BUTTON')[0]; details.focus(); id = 'new-job'; await h.api.openJobs(0);
         assert(h.node('jobs-list').contains(details)); assert.equal(h.node('jobs-list').children.length, 2);
         h.node('jobs-refresh').focus(); await h.api.openJobs(0); assert(!h.node('jobs-list').contains(details)); assert.equal(h.node('jobs-list').children.length, 1);
+    });
+    await check('A stalled status header expires without accumulating overlapping reads', async () => {
+        const h = harness(); h.respond(() => new Promise(() => {}));
+        const pending = h.api.polling(), timeout = [...h.timers.values()].filter(t => t.ms === 5000).pop(); timeout.fn(); await pending;
+        assert(h.node('connection-state').textContent.includes('Status stale'));
+        for (let i = 0; i < 20; i++) await h.api.polling();
+        assert.equal(h.requests.length, 1); assert([...h.timers.values()].some(t => t.ms === 2500));
+    });
+    await check('A stalled JSON body shares the read deadline and leaves waiters pending', async () => {
+        const h = harness(); h.api.waitingTasks.set('job-one', {});
+        h.respondRaw(async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }));
+        const pending = h.api.polling(); await new Promise(resolve => setImmediate(resolve));
+        [...h.timers.values()].filter(t => t.ms === 5000).pop().fn(); await pending;
+        assert.equal(h.api.waitingTasks.size, 1); assert(h.node('connection-state').textContent.includes('Status stale')); assert.equal(h.requests.length, 1);
+    });
+    await check('An abortable timed-out read releases its slot for a fresh status observation', async () => {
+        const h = harness({ AbortController }); let calls = 0;
+        h.respondRaw((url, options) => { calls++; return calls === 1 ? new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')))) : Promise.resolve({ ok: true, status: 200, json: async () => [] }); });
+        const pending = h.api.polling(); [...h.timers.values()].filter(t => t.ms === 5000).pop().fn(); await pending; await new Promise(resolve => setImmediate(resolve));
+        await h.api.polling(); assert.equal(calls, 2); assert.equal(h.node('connection-state').textContent, 'Connected');
+    });
+    await check('A mutation response timeout is explicitly uncertain and never automatically replayed', async () => {
+        const h = harness(); h.respond(() => new Promise(() => {}));
+        const pending = h.api.request('/api/task', { action: 'scan', args: {} });
+        const rejected = assert.rejects(pending, error => error.code === 'RESPONSE_TIMEOUT' && error.uncertain === true);
+        [...h.timers.values()].filter(t => t.ms === 15000).pop().fn(); await rejected;
+        assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, 'POST');
     });
     await check('Connection errors keep pending work pending and show reconnect status', async () => {
         const h = harness(); h.api.waitingTasks.set('task-1', {}); h.respond(() => { throw new Error('connection lost'); });
