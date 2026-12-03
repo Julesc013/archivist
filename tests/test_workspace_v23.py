@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -57,7 +58,7 @@ class WorkspaceMigrationTests(Fixture):
                 store.one("SELECT volume_id FROM volume_attachments")["volume_id"], "dest-old"
             )
         backup = root / "migrations/workspace-v1.sqlite"
-        with sqlite3.connect(backup) as db:
+        with closing(sqlite3.connect(backup)) as db:
             self.assertEqual(schema.logical_digest(db), expected)
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
@@ -84,7 +85,7 @@ class WorkspaceMigrationTests(Fixture):
         with mock.patch.object(schema, "statements", fail):
             with self.assertRaisesRegex(RuntimeError, "injected"):
                 Application(root)
-        with sqlite3.connect(root / "workspace.sqlite") as db:
+        with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(schema.logical_digest(db), expected)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
         before = hash_file(root / "migrations/workspace-v1.sqlite")
@@ -101,7 +102,7 @@ class WorkspaceMigrationTests(Fixture):
         with self.assertRaises((Problem, sqlite3.DatabaseError)):
             Application(root)
         self.assertEqual(backup.read_bytes(), b"corrupt backup deliberately retained")
-        with sqlite3.connect(root / "workspace.sqlite") as db:
+        with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
 
     def test_export_import_preserves_evidence_but_revokes_jobs_and_attachments(self):

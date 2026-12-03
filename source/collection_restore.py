@@ -701,7 +701,7 @@ def _apply_metadata(state, data, paths, progress):
             "RESTORE_OWNERSHIP",
             "File link count changed before metadata application",
         )
-        with target.open("rb") as stream:
+        with target.open("r+b" if os.name == "nt" else "rb") as stream:
             attributes = paths.execute(
                 "SELECT values_json FROM attrs WHERE path=?", (path,)
             ).fetchone()

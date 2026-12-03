@@ -221,7 +221,7 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
 
         def fail_after_publish(source, destination):
             actual(source, destination)
-            if Path(destination) == self.output:
+            if Path(destination).resolve() == self.output.resolve():
                 raise OSError("after final directory publication")
 
         with mock.patch("archivist.recovery.publish_new", side_effect=fail_after_publish):
