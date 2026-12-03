@@ -30,9 +30,7 @@ class RetentionApplicationTests(Fixture):
             args["approval"] = self.app.call("preflight_staging_retire", args)["approval"]
             retired = self.app.call("staging_retire", args)
             self.assertEqual(retired["state"], "RETIRED")
-            self.assert_problem(
-                "RETENTION_PENDING", "build_resume", {"build_id": args["build_id"]}
-            )
+            self.assert_problem("RETENTION_PENDING", "build_resume", {"build_id": args["build_id"]})
             self.assert_problem(
                 "RETENTION_PENDING",
                 "preflight_rebind_build",
@@ -43,9 +41,7 @@ class RetentionApplicationTests(Fixture):
                 "register_artifacts",
                 {"bundle": retired["quarantine_path"]},
             )
-            registered = self.app.call(
-                "register_artifacts", {"bundle": str(self.replica_roots[0])}
-            )
+            registered = self.app.call("register_artifacts", {"bundle": str(self.replica_roots[0])})
             self.assertTrue(registered["registered_packages"])
             with Store(self.workspace) as store:
                 self.assertEqual(store.need("builds", args["build_id"])["state"], "RETIRED")
