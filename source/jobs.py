@@ -296,6 +296,7 @@ class Journal:
                 and isinstance(item.get("created"), str)
                 and isinstance(item.get("id"), str)
                 and re.fullmatch(r"control-[0-9a-f]{16}", item["id"]) is not None
+                and ("observed_state" not in item or item["observed_state"] in ACTIVE + STOPPED)
                 for item in requests
             )
             and len({item["request"] for item in requests}) == len(requests),
@@ -353,12 +354,17 @@ class Journal:
                     "request_id": item["id"],
                     "generation": data["generation"],
                     "accepted": item["created"],
+                    "observed_state": item.get("observed_state"),
                     "transport": "DURABLE_INBOX",
                 },
             )
         request = self.inbox_request(data)
+        interrupted_cancel = row["state"] == "INTERRUPTED" and any(
+            item["request"] == "CANCEL" and item.get("observed_state") == "INTERRUPTED"
+            for item in data["requests"]
+        )
         accepted = row["state"] in ACTIVE or (
-            request == "CANCEL" and row["state"] in ("PAUSED", "WAITING")
+            request == "CANCEL" and (row["state"] in ("PAUSED", "WAITING") or interrupted_cancel)
         )
         if accepted:
             state = (
@@ -383,6 +389,16 @@ class Journal:
                     row["id"],
                 ),
             )
+            if row["state"] == "INTERRUPTED" and state == "CANCELLED":
+                self.event(
+                    store,
+                    row["id"],
+                    "CANCELLED",
+                    {
+                        "previous_state": "INTERRUPTED",
+                        "reason": "Explicitly abandoned interrupted intent; outputs and attempt evidence retained",
+                    },
+                )
             return store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
         return row
 
@@ -580,7 +596,9 @@ class Journal:
         """Called only after acquiring exclusive coordinator ownership."""
         with self.control_lock(), self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
-            for row in store.rows("SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING')"):
+            for row in store.rows(
+                "SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING','INTERRUPTED')"
+            ):
                 self.apply_inbox(store, row)
             for row in store.rows("SELECT id,progress FROM jobs WHERE state='RUNNING'"):
                 error = {
@@ -680,7 +698,7 @@ class Journal:
             data = self.inbox(row)
             existing = self.inbox_request(data) or row["control"]
             accepted = row["state"] in ACTIVE or (
-                request == "CANCEL" and row["state"] in ("PAUSED", "WAITING")
+                request == "CANCEL" and row["state"] in ("PAUSED", "WAITING", "INTERRUPTED")
             )
             if existing == "CANCEL" and request == "PAUSE":
                 accepted = False
@@ -698,9 +716,30 @@ class Journal:
                 "generation": self.generation(row),
                 "requests": [],
             }
-            if not any(item["request"] == request for item in data["requests"]):
+            old_request = next(
+                (item for item in data["requests"] if item["request"] == request), None
+            )
+            explicit_abandonment = (
+                request == "CANCEL"
+                and row["state"] == "INTERRUPTED"
+                and old_request is not None
+                and old_request.get("observed_state") != "INTERRUPTED"
+            )
+            if old_request is None or explicit_abandonment:
+                if explicit_abandonment:
+                    # Recovery already imported the old RUNNING control before
+                    # recording INTERRUPTED. Keep its receipt/history; this is
+                    # a new explicit decision to abandon that stopped intent.
+                    data["requests"] = [
+                        item for item in data["requests"] if item["request"] != request
+                    ]
                 data["requests"].append(
-                    {"id": uid("control"), "request": request, "created": now()}
+                    {
+                        "id": uid("control"),
+                        "request": request,
+                        "created": now(),
+                        "observed_state": row["state"],
+                    }
                 )
                 atomic_json(self.inbox_path(ident), data)
         # Acceptance is durable in the inbox already. Importing its SQL audit may
@@ -791,7 +830,12 @@ class Journal:
             args = dict(row["arguments"])
             approval = args.pop("approval", None)
             try:
-                review = app.call("preflight_" + row["action"], args)
+                progress = Progress()
+                # A dependency review may exempt this exact stopped job, never
+                # all work sharing its action/build. No caller-supplied identity
+                # is accepted and the original attempt evidence remains intact.
+                progress.job_id = row["id"]
+                review = app.call("preflight_" + row["action"], args, progress=progress)
                 report["review"] = review
                 report["approval_matches"] = approval == review.get("approval")
                 if not report["approval_matches"]:

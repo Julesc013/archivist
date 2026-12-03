@@ -581,6 +581,139 @@ with locked(workspace/'.jobs.lock'):
         self.assertTrue(saved["progress"]["cancel_requested"])
         self.assertEqual(saved["arguments"], row["arguments"])
 
+    def test_retention_reconciliation_exempts_only_its_job_and_interrupted_cancel_releases_pins(
+        self,
+    ):
+        import test_retention_v23 as retention_fixture
+
+        retention_fixture.RetentionTests.prepare(self, copies=1)
+        journal = Journal(self.workspace)
+        args = {
+            "build_id": self.built["build_id"],
+            "action": "retire",
+            "replica_ids": self.replica_ids,
+            "minimum_copies": 1,
+        }
+        with self.domains:
+            args["approval"] = self.app.call("preflight_staging_retire", args)["approval"]
+            first = journal.enqueue(self.app, "staging_retire", args)
+            second = journal.enqueue(self.app, "staging_retire", args)
+            for row in (first, second):
+                journal.claim(row["id"], "previous-coordinator")
+            journal.recover()
+            blocked = journal.reconcile(self.app, first["id"])
+            self.assertFalse(blocked["may_retry"])
+            self.assertEqual(blocked["error"]["code"], "RETENTION_BUSY")
+            self.assertEqual(
+                {job["id"] for job in blocked["error"]["detail"]["jobs"]}, {second["id"]}
+            )
+            before = journal.show(second["id"])
+            cancelled = self.app.call("job_cancel", {"job_id": second["id"]})
+            self.assertTrue(cancelled["cancel_requested"])
+            after = journal.show(second["id"])
+            self.assertEqual(after["state"], "CANCELLED")
+            for field in ("arguments", "intent_digest", "attempts", "result", "error"):
+                self.assertEqual(after[field], before[field], field)
+            admitted = journal.reconcile(self.app, first["id"])
+            self.assertTrue(admitted["may_retry"], admitted)
+            self.assertTrue(admitted["approval_matches"])
+            self.app.call("job_cancel", {"job_id": first["id"]})
+            self.assertEqual(journal.show(first["id"])["state"], "CANCELLED")
+            events = self.app.call("job_events", {"job_id": second["id"]})["events"]
+            terminal = [event for event in events if event["kind"] == "CANCELLED"]
+            self.assertEqual(len(terminal), 1)
+            self.assertEqual(terminal[0]["data"]["previous_state"], "INTERRUPTED")
+            self.app.call("job_cancel", {"job_id": second["id"]})
+            self.assertEqual(
+                self.app.call("job_events", {"job_id": second["id"]})["events"], events
+            )
+            # Fresh review and a new intent can proceed. The abandoned attempts
+            # are audit evidence; a coordinator does not automatically replay them.
+            review_args = {key: value for key, value in args.items() if key != "approval"}
+            args["approval"] = self.app.call("preflight_staging_retire", review_args)["approval"]
+            replacement = journal.enqueue(self.app, "staging_retire", args)
+            coordinator = Coordinator(self.app)
+            try:
+                result = self.wait(self.app, replacement["id"], timeout=10)
+                self.assertEqual(result["result"]["state"], "RETIRED")
+            finally:
+                coordinator.close()
+            for old in (first, second):
+                saved = journal.show(old["id"])
+                self.assertEqual((saved["state"], saved["attempt_count"]), ("CANCELLED", 1))
+        self.assertFalse(self.root.exists())
+        self.assertTrue(self.replica_roots[0].is_dir())
+
+    def test_abandoning_interrupted_native_intent_preserves_evidence_and_never_enables_retry(self):
+        journal = Journal(self.workspace)
+        row = journal.enqueue(
+            self.app,
+            "tape_write",
+            {
+                "image": str(self.base / "unwritten-image"),
+                "device": "/dev/nst0",
+                "approval": "unexecuted-fixture",
+            },
+        )
+        journal.claim(row["id"], "stopped-fixture-no-device-opened")
+        journal.recover()
+        before = journal.show(row["id"])
+        self.app.call("job_cancel", {"job_id": row["id"]})
+        after = journal.show(row["id"])
+        self.assertEqual(after["state"], "CANCELLED")
+        self.assertEqual(after["attempts"], before["attempts"])
+        self.assertEqual(after["error"], before["error"])
+        with mock.patch.object(
+            self.app, "call", side_effect=AssertionError("No native operation may run")
+        ):
+            report = journal.reconcile(self.app, row["id"])
+            self.assertFalse(report["may_retry"])
+            self.assertFalse(report["automatic_replay"])
+            with self.assertRaises(Problem) as failed:
+                journal.resume(self.app, row["id"])
+            self.assertEqual(failed.exception.code, "JOB_REVIEW")
+        self.assertEqual(journal.show(row["id"])["attempt_count"], 1)
+        self.assertFalse((self.base / "unwritten-image").exists())
+
+    def test_explicit_interrupted_cancel_survives_sql_lock_and_retains_prior_stop_request(self):
+        with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+            app = Application(self.base / "interrupted-control-workspace")
+            journal = Journal(app.workspace)
+            row = journal.enqueue(app, "scan", {"root": str(self.source)})
+            journal.claim(row["id"], "terminated-fixture")
+            journal.control(row["id"], "CANCEL")
+            journal.recover()
+            interrupted = journal.show(row["id"])
+            self.assertEqual(interrupted["state"], "INTERRUPTED")
+            with Store(app.workspace) as writer:
+                writer.db.execute("BEGIN EXCLUSIVE")
+                result = journal.control(row["id"], "CANCEL")
+                self.assertEqual(result["acceptance"], "DURABLE_INBOX")
+                self.assertEqual(result["state"], "CANCELLED")
+                writer.db.rollback()
+            with Store(app.workspace) as store:
+                self.assertEqual(
+                    store.one("SELECT state FROM jobs WHERE id=?", (row["id"],))["state"],
+                    "INTERRUPTED",
+                )
+            # A restarted owner imports the durable abandonment even though its
+            # SQL receipt could not be written by the requesting process.
+            journal.recover()
+            abandoned = journal.show(row["id"])
+            self.assertEqual(abandoned["state"], "CANCELLED")
+            self.assertEqual(abandoned["error"], interrupted["error"])
+            self.assertEqual(abandoned["attempts"], interrupted["attempts"])
+            events = app.call("job_events", {"job_id": row["id"]})["events"]
+            self.assertEqual(
+                [
+                    event["data"]["observed_state"]
+                    for event in events
+                    if event["kind"] == "CANCEL_REQUESTED"
+                ],
+                ["RUNNING", "INTERRUPTED"],
+            )
+            self.assertEqual(sum(event["kind"] == "CANCELLED" for event in events), 1)
+
     def test_failed_workspace_switch_does_not_publish_binding_or_steal_owner(self):
         other = Application(self.base / "other-workspace")
         first, second = Coordinator(self.app), Coordinator(other)
@@ -687,7 +820,7 @@ with locked(workspace/'.jobs.lock'):
         class Changed:
             workspace = self.workspace
 
-            def call(self, action, args):
+            def call(self, action, args, progress=None):
                 return {"approval": "new"}
 
         report = journal.reconcile(Changed(), row["id"])
