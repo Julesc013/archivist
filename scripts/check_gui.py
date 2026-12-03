@@ -92,6 +92,7 @@ def main():
     media_copy_handoff = {"status": "NOT_RUN"}
     settings_workflow = {"status": "NOT_RUN"}
     durable_jobs_workflow = {"status": "NOT_RUN"}
+    source_observation_workflow = {"status": "NOT_RUN"}
     staging_pool_workflow = {"status": "NOT_RUN"}
     collection_restore_workflow = {"status": "NOT_RUN"}
     mixed_media_workflow = {"status": "NOT_RUN"}
@@ -405,6 +406,16 @@ def main():
                     expect(page.locator("#scan-comparison")).to_contain_text(
                         "Equal size/mtime does not prove equal contents"
                     )
+                    source_observation_workflow = {
+                        "status": "PASS",
+                        "source_id": original_scan["source_id"],
+                        "baseline_observation": original_scan["id"],
+                        "new_observation": rescanned["id"],
+                        "same_source_id": True,
+                        "immutable_baseline": True,
+                        "diff_rendered": True,
+                        "content_evidence_limit_visible": True,
+                    }
                     passed(
                         "GUI observation diff uses immutable records and exposes content-evidence limits"
                     )
@@ -1668,6 +1679,7 @@ def main():
                         "media_copy_handoff": media_copy_handoff,
                         "settings_workflow": settings_workflow,
                         "durable_jobs_workflow": durable_jobs_workflow,
+                        "source_observation_workflow": source_observation_workflow,
                         "staging_pool_workflow": staging_pool_workflow,
                         "collection_restore_workflow": collection_restore_workflow,
                         "mixed_media_workflow": mixed_media_workflow,

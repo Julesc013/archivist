@@ -12,23 +12,41 @@ import zlib
 from scripts import build_tutorial
 
 
+def synthetic_tutorial_images(root):
+    """Write test-only PNG parser fixtures, never native browser evidence."""
+
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    image = (
+        build_tutorial.PNG
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\xff\xff" * 100) * 100))
+        + chunk(b"IEND", b"")
+    )
+    root.mkdir(parents=True, exist_ok=True)
+    records = []
+    for filename in sorted(build_tutorial.REQUIRED_IMAGES):
+        (root / filename).write_bytes(image)
+        records.append(
+            {
+                "file": filename,
+                "sha256": hashlib.sha256(image).hexdigest(),
+                "title": "<script>Untrusted title</script>",
+                "explanation": "Synthetic bounded evidence parser fixture.",
+                "capture_target": "synthetic parser fixture; no browser was run",
+            }
+        )
+    return records
+
+
 class TutorialBuilderTests(unittest.TestCase):
     def fixture(self, root):
-        # A generated test-only PNG is a parser fixture, never browser evidence.
-        def chunk(kind, data):
-            return (
-                struct.pack(">I", len(data))
-                + kind
-                + data
-                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-            )
-
-        image = (
-            build_tutorial.PNG
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\xff\xff" * 100) * 100))
-            + chunk(b"IEND", b"")
-        )
         report = {
             "status": "PASS",
             "source_commit": "a" * 40,
@@ -36,19 +54,9 @@ class TutorialBuilderTests(unittest.TestCase):
             "javascript_errors": [],
             "product_version": "synthetic-fixture",
             "browser": "synthetic",
-            "screenshots": [],
+            "screenshots": synthetic_tutorial_images(root),
             **{key: {"status": "PASS"} for key in build_tutorial.WORKFLOWS},
         }
-        for filename in sorted(build_tutorial.REQUIRED_IMAGES):
-            (root / filename).write_bytes(image)
-            report["screenshots"].append(
-                {
-                    "file": filename,
-                    "sha256": hashlib.sha256(image).hexdigest(),
-                    "title": "<script>Untrusted title</script>",
-                    "explanation": "Synthetic bounded evidence parser fixture.",
-                }
-            )
         self.save(root, report)
         return report
 

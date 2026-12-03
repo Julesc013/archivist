@@ -22,6 +22,7 @@ import zipfile
 WORKFLOWS = (
     "settings_workflow",
     "durable_jobs_workflow",
+    "source_observation_workflow",
     "multi_source_staging",
     "staging_reconnect",
     "media_copy_handoff",
@@ -75,12 +76,28 @@ def read_bounded(path, maximum):
     return value
 
 
-def build(input_directory, output, source_commit):
-    root, output = Path(input_directory), Path(output)
+def load_evidence(input_directory, source_commit):
+    """Read and verify an exact-source report and every original screenshot.
+
+    This is also the release gate for every browser path, including the dialog
+    fallback. It performs no writes, so bad evidence cannot create release assets.
+    """
+    root = Path(input_directory)
     if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise ValueError("Supply the exact 40-character qualified source commit")
     raw_report = read_bounded(root / "gui-validation.json", MAX_REPORT_BYTES)
-    report = json.loads(raw_report)
+
+    def unique_fields(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("Duplicate tutorial evidence field: " + key)
+            value[key] = item
+        return value
+
+    report = json.loads(raw_report, object_pairs_hook=unique_fields)
+    if not isinstance(report, dict):
+        raise ValueError("Tutorial requires a browser report object")
     if report.get("status") != "PASS" or report.get("failure"):
         raise ValueError("Tutorial requires a successful browser qualification")
     if report.get("source_commit") != source_commit or report.get("source_dirty") is not False:
@@ -88,15 +105,21 @@ def build(input_directory, output, source_commit):
     if report.get("javascript_errors") != []:
         raise ValueError("Tutorial requires a browser run with no JavaScript errors")
     for key in WORKFLOWS:
-        if report.get(key, {}).get("status") != "PASS":
+        if not isinstance(report.get(key), dict) or report[key].get("status") != "PASS":
             raise ValueError("Missing passing browser workflow: " + key)
     images = report.get("screenshots")
     if not isinstance(images, list) or not len(REQUIRED_IMAGES) <= len(images) <= 64:
         raise ValueError("Tutorial requires a bounded complete screenshot inventory")
-    seen, sections, contents, image_records, total = set(), [], [], [], 0
-    for number, item in enumerate(images, 1):
+    seen, image_records, total = set(), [], 0
+    for item in images:
+        if not isinstance(item, dict):
+            raise ValueError("Screenshot inventory must contain records")
         filename = item.get("file", "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]+\.png", filename) or filename in seen:
+        if (
+            not isinstance(filename, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+\.png", filename)
+            or filename in seen
+        ):
             raise ValueError("Unsafe or duplicate screenshot name")
         seen.add(filename)
         raw = read_bounded(root / filename, MAX_IMAGE_BYTES)
@@ -116,6 +139,21 @@ def build(input_directory, output, source_commit):
             raise ValueError("Screenshot needs a bounded title")
         if not isinstance(explanation, str) or not 1 <= len(explanation) <= 2000:
             raise ValueError("Screenshot needs a bounded operator explanation")
+        image_records.append(({**item, "bytes": len(raw), "width": width, "height": height}, raw))
+    if not REQUIRED_IMAGES <= seen:
+        raise ValueError(
+            "Missing required tutorial screenshots: " + ", ".join(sorted(REQUIRED_IMAGES - seen))
+        )
+    return report, raw_report, image_records
+
+
+def build(input_directory, output, source_commit):
+    report, raw_report, images = load_evidence(input_directory, source_commit)
+    output = Path(output)
+    sections, contents, image_records = [], [], []
+    for number, (item, raw) in enumerate(images, 1):
+        filename, width, height = item["file"], item["width"], item["height"]
+        title, explanation = item["title"], item["explanation"]
         title, explanation = html.escape(title), html.escape(explanation)
         contents.append('<li><a href="#step-{}">{}</a></li>'.format(number, title))
         sections.append(
@@ -132,11 +170,7 @@ def build(input_directory, output, source_commit):
                 filename=html.escape(filename),
             )
         )
-        image_records.append({**item, "bytes": len(raw), "width": width, "height": height})
-    if not REQUIRED_IMAGES <= seen:
-        raise ValueError(
-            "Missing required tutorial screenshots: " + ", ".join(sorted(REQUIRED_IMAGES - seen))
-        )
+        image_records.append(item)
     version = html.escape(str(report.get("product_version", "unrecorded")))
     browser = html.escape(str(report.get("browser", "unrecorded")))
     browser_version = html.escape(str(report.get("browser_version", "unrecorded")))
@@ -217,6 +251,7 @@ html{color-scheme:light;scroll-behavior:smooth}body{margin:0;background:#f1f4f8;
     return {
         "path": str(output),
         "source_commit": source_commit,
+        "browser_report_sha256": hashlib.sha256(raw_report).hexdigest(),
         "screenshots": len(images),
         "bytes": output.stat().st_size,
         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
