@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,7 @@ from scripts.qualify_filesystems import (
     readonly_restore_refusal,
     write_source,
 )
+from scripts.qualify_native_metadata import exercise_metadata, verify_readonly_metadata
 
 APPLE_CELLS = {
     "apfs": ("APFS", False, False),
@@ -126,7 +128,7 @@ class AppleImage:
                 "-size",
                 "512m",
                 "-fs",
-                self.format,
+                "APFS" if self.format == "APFSX" else self.format,
                 "-volname",
                 "Archivist24",
                 str(self.image),
@@ -142,6 +144,17 @@ class AppleImage:
         self.image_identity = (stat.st_dev, stat.st_ino)
         self.row["format_command"] = created.record()
         self.attach()
+        if self.format == "APFSX":
+            # hdiutil does not accept diskutil's APFSX nickname. Reformat only
+            # this newly created, empty, association-checked image volume.
+            self.guard(self.device)
+            self.row["case_format_command"] = command(
+                ["diskutil", "eraseVolume", "APFSX", "Archivist24", self.device], timeout=120
+            ).record()
+            self.guard(self.device)
+            command(["diskutil", "unmount", self.device], timeout=120)
+            self.guard(self.device)
+            command(["diskutil", "mount", "-mountPoint", str(self.mount), self.device], timeout=120)
         info = self.volume_info()
         self.volume_uuid = info.get("VolumeUUID") or info.get("APFSVolumeUUID")
         require(
@@ -254,8 +267,90 @@ class AppleImage:
         if entities:
             require(bool(roots), "FIXTURE_DEVICE", "Cannot identify the owned image's whole device")
             self.guard(roots[0])
-            command(["hdiutil", "detach", roots[0]], timeout=120)
+            for attempt in range(5):
+                self.guard(roots[0])
+                result = command(["hdiutil", "detach", roots[0]], timeout=30, allow_failure=True)
+                self.row.setdefault("detach_attempts", []).append(result.record())
+                if result.returncode == 0:
+                    break
+                require(
+                    result.returncode == 16 and attempt < 4,
+                    "FIXTURE_UNMOUNT",
+                    "Owned image could not complete a clean detach",
+                    evidence=result.record(),
+                )
+                time.sleep(0.5 * (attempt + 1))
         require(not self.associated(), "FIXTURE_UNMOUNT", "Owned image remains attached")
+
+    def shared_pool_check(self):
+        """Two owned APFS volumes share one domain while quota/reserve constrain one."""
+        require(
+            self.name == "apfs", "FIXTURE_POOL", "Shared-pool fixture needs the base APFS image"
+        )
+        container = self.volume_info().get("APFSContainerReference")
+        require(
+            isinstance(container, str) and re.fullmatch(r"disk[0-9]+", container),
+            "FIXTURE_POOL",
+            "Owned APFS container was not observed",
+        )
+        self.guard("/dev/" + container)
+        sibling = self.base / "quota-volume"
+        sibling.mkdir()
+        quota, reserve = 128 * 1024 * 1024, 64 * 1024 * 1024
+        created = command(
+            [
+                "diskutil",
+                "apfs",
+                "addVolume",
+                container,
+                "APFS",
+                "ArchivistQuota",
+                "-mountpoint",
+                str(sibling),
+                "-quota",
+                str(quota),
+                "-reserve",
+                str(reserve),
+            ],
+            timeout=120,
+        )
+        info = self.plist(["diskutil", "info", "-plist", str(sibling)])
+        device = info.get("DeviceIdentifier")
+        require(isinstance(device, str), "FIXTURE_POOL", "Owned sibling device was not observed")
+        self.guard("/dev/" + device)
+        first = storage_capabilities.inspect_path(self.mount, "staging")
+        second = storage_capabilities.inspect_path(sibling, "staging")
+        constraints = second["allocation_pool"]["constraints"]
+        require(
+            first["filesystem"]["volume_id"] != second["filesystem"]["volume_id"]
+            and storage_capabilities.capacity_domain(first)
+            == storage_capabilities.capacity_domain(second)
+            and constraints.get("volume_quota_bytes") == quota
+            and constraints.get("volume_reserve_bytes") == reserve
+            and 0 < second["free_bytes"] <= quota
+            and second["free_bytes"] <= constraints["container_free_bytes"],
+            "FIXTURE_POOL",
+            "Shared APFS container, quota or reserve accounting was not observed",
+            evidence={"first": first, "second": second},
+        )
+        self.row["shared_pool"] = {
+            "state": "PASS",
+            "create_command": created.record(),
+            "first": first,
+            "second": second,
+            "distinct_volumes": True,
+            "shared_capacity_domain": True,
+            "quota_bytes": quota,
+            "reserve_bytes": reserve,
+        }
+        self.guard("/dev/" + device)
+        command(["diskutil", "apfs", "deleteVolume", "/dev/" + device], timeout=120)
+        require(
+            os.stat(sibling).st_dev == os.stat(self.base).st_dev,
+            "FIXTURE_POOL",
+            "Removed owned sibling remains mounted",
+        )
+        sibling.rmdir()
 
 
 class WindowsImage:
@@ -384,6 +479,8 @@ def exercise(image, base, row):
                 evidence=observed["allocation_pool"],
             )
     passed(row, "native-filesystem-observed", driver=expected)
+    if isinstance(image, AppleImage) and image.name == "apfs":
+        image.shared_pool_check()
     no_replace_check(mounted, row)
     work = base / "work"
     work.mkdir()
@@ -429,6 +526,9 @@ def exercise(image, base, row):
         shutil.rmtree(source)
     shutil.rmtree(workspace)
     shutil.rmtree(work / "staging")
+    exercise_metadata(
+        mounted, work, row, native_supported=isinstance(image, AppleImage) or image.name == "ntfs"
+    )
     image.detach()
     image.attach(readonly=True)
     row["readonly_inspection"] = storage_capabilities.inspect_path(image.mount, "archive_source")
@@ -438,6 +538,7 @@ def exercise(image, base, row):
         "Native read-only remount was not observed",
     )
     passed(row, "read-only-remount")
+    verify_readonly_metadata(image.mount, work, row)
     readonly_restore_refusal(image.mount / relative, image.mount, row)
     cleanroom_restore(
         image.mount / relative,

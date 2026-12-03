@@ -201,6 +201,87 @@ def native_filesystem_evidence(row, host):
                 and cell.get("encryption_command", {}).get("returncode") == 0,
                 "APFS fixture lacks actual volume encryption evidence",
             )
+        metadata = cell.get("native_metadata", {})
+        native_policy = "native" if host.startswith("macos") or name == "ntfs" else "portable"
+        metadata_checks = metadata.get("checks", [])
+        required_metadata = {
+            "native-source-capture",
+            "disk-copy-readback",
+            "interrupted-copy-resume",
+            "restore",
+            "collection_restore",
+            "native-metadata-independent-helper",
+            "read-only-remount-native-helper",
+        }
+        require(
+            metadata.get("state") == "PASS"
+            and metadata.get("profile")
+            == ("apple-forks-v1" if host.startswith("macos") else "windows-ads-v1")
+            and metadata.get("destination_policy") == native_policy
+            and metadata.get("source_paths_removed") is True
+            and metadata.get("workspace_removed") is True
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(metadata.get("sealed_helper_sha256", ""))))
+            and metadata.get("readonly_source_inspection", {}).get("read_only") is True
+            and isinstance(metadata_checks, list)
+            and all(
+                isinstance(check, dict) and check.get("status") == "PASS"
+                for check in metadata_checks
+            )
+            and required_metadata <= {check.get("name") for check in metadata_checks}
+            and len(metadata_checks) == len({check.get("name") for check in metadata_checks}),
+            "Native metadata qualification is missing or incomplete",
+        )
+        for check in metadata_checks:
+            if check["name"] in (
+                "restore",
+                "collection_restore",
+                "native-metadata-independent-helper",
+                "read-only-remount-native-helper",
+            ):
+                expected_policy = (
+                    "native"
+                    if check["name"] == "read-only-remount-native-helper"
+                    else native_policy
+                )
+                oracle = check.get("oracle", {})
+                require(
+                    oracle.get("policy") == expected_policy
+                    and type(oracle.get("native_streams")) is int
+                    and oracle["native_streams"] > 0
+                    and type(oracle.get("ordinary_files")) is int
+                    and oracle["ordinary_files"] > 0,
+                    "Native metadata independent output oracle is incomplete",
+                )
+            if check["name"].endswith("helper"):
+                require(
+                    check.get("isolated_python") is True
+                    and check.get("command", {}).get("returncode") == 0
+                    and check.get("result", {}).get("state") == "RESTORED_VERIFIED",
+                    "Native metadata standalone helper evidence is incomplete",
+                )
+        if name == "apfs":
+            pool = cell.get("shared_pool", {})
+            first, second = pool.get("first", {}), pool.get("second", {})
+            constraints = second.get("allocation_pool", {}).get("constraints", {})
+            require(
+                pool.get("state") == "PASS"
+                and pool.get("create_command", {}).get("returncode") == 0
+                and pool.get("distinct_volumes") is True
+                and pool.get("shared_capacity_domain") is True
+                and first.get("filesystem", {}).get("volume_id")
+                != second.get("filesystem", {}).get("volume_id")
+                and first.get("allocation_pool", {}).get("id")
+                == second.get("allocation_pool", {}).get("id")
+                and bool(first.get("allocation_pool", {}).get("id"))
+                and type(pool.get("quota_bytes")) is int
+                and type(pool.get("reserve_bytes")) is int
+                and 0 < pool["reserve_bytes"] <= pool["quota_bytes"]
+                and constraints.get("volume_quota_bytes") == pool["quota_bytes"]
+                and constraints.get("volume_reserve_bytes") == pool["reserve_bytes"]
+                and type(second.get("free_bytes")) is int
+                and 0 < second["free_bytes"] <= pool["quota_bytes"],
+                "Native APFS shared-container quota/reserve evidence is incomplete",
+            )
         restored = next(check for check in checks if check["name"] == "native-restore-output")
         require(
             restored.get("isolated_python") is True

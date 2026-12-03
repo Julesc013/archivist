@@ -42,3 +42,17 @@ class NativeReleaseGateTests(TestCase):
             row["filesystems"][0][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
                 prepare_release.native_filesystem_evidence(row, "macos-15")
+
+    def test_missing_native_stream_or_independent_reader_evidence_blocks_release(self):
+        for key in ("checks", "sealed_helper_sha256", "workspace_removed"):
+            row = self.fixture()
+            del row["filesystems"][0]["native_metadata"][key]
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Native metadata"):
+                prepare_release.native_filesystem_evidence(row, "macos-15")
+
+    def test_shared_pool_cannot_be_inferred_from_a_single_volume(self):
+        row = self.fixture()
+        pool = next(cell for cell in row["filesystems"] if cell["format"] == "apfs")["shared_pool"]
+        pool["second"]["filesystem"]["volume_id"] = pool["first"]["filesystem"]["volume_id"]
+        with self.assertRaisesRegex(ValueError, "shared-container"):
+            prepare_release.native_filesystem_evidence(row, "macos-15")

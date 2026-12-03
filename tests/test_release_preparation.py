@@ -489,6 +489,69 @@ class ReleasePreparationTests(unittest.TestCase):
                         "format_command": {"returncode": 0},
                         "encryption_command": {"returncode": 0},
                         "native_encryption": {"FileVault": True},
+                        "shared_pool": {
+                            "state": "PASS",
+                            "create_command": {"returncode": 0},
+                            "distinct_volumes": True,
+                            "shared_capacity_domain": True,
+                            "quota_bytes": 128000000,
+                            "reserve_bytes": 64000000,
+                            "first": {
+                                "filesystem": {"volume_id": "model-volume-1"},
+                                "allocation_pool": {"id": "model-container"},
+                            },
+                            "second": {
+                                "filesystem": {"volume_id": "model-volume-2"},
+                                "allocation_pool": {
+                                    "id": "model-container",
+                                    "constraints": {
+                                        "volume_quota_bytes": 128000000,
+                                        "volume_reserve_bytes": 64000000,
+                                    },
+                                },
+                                "free_bytes": 120000000,
+                            },
+                        },
+                        "native_metadata": {
+                            "state": "PASS",
+                            "profile": "apple-forks-v1"
+                            if host.startswith("macos")
+                            else "windows-ads-v1",
+                            "destination_policy": "native"
+                            if host.startswith("macos") or name == "ntfs"
+                            else "portable",
+                            "source_paths_removed": True,
+                            "workspace_removed": True,
+                            "sealed_helper_sha256": "a" * 64,
+                            "readonly_source_inspection": {"read_only": True},
+                            "checks": [
+                                {
+                                    "name": item,
+                                    "status": "PASS",
+                                    "isolated_python": True,
+                                    "command": {"returncode": 0},
+                                    "result": {"state": "RESTORED_VERIFIED"},
+                                    "oracle": {
+                                        "native_streams": 2,
+                                        "ordinary_files": 2,
+                                        "policy": "native"
+                                        if item == "read-only-remount-native-helper"
+                                        or host.startswith("macos")
+                                        or name == "ntfs"
+                                        else "portable",
+                                    },
+                                }
+                                for item in (
+                                    "native-source-capture",
+                                    "disk-copy-readback",
+                                    "interrupted-copy-resume",
+                                    "restore",
+                                    "collection_restore",
+                                    "native-metadata-independent-helper",
+                                    "read-only-remount-native-helper",
+                                )
+                            ],
+                        },
                         "initial_inspection": {
                             "filesystem": {"driver": driver},
                             "case_sensitive": "case" in name or name.startswith("hfsx"),
