@@ -391,7 +391,7 @@ function renderJobs() {
         if (['RUNNING', 'QUEUED'].includes(record.state)) {
             const pause = button('Pause', () => controlJob(record.id, 'pause')); pause.disabled = jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL'; actions.append(pause);
         }
-        if (['RUNNING', 'QUEUED', 'PAUSED', 'WAITING'].includes(record.state)) {
+        if (['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state)) {
             const cancel = button('Cancel', () => controlJob(record.id, 'cancel')); cancel.disabled = jobControls.has(record.id) || record.control === 'CANCEL'; actions.append(cancel);
         }
         if (['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state)) {

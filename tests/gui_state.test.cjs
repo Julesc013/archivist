@@ -815,6 +815,21 @@ async function check(name, fn) {
         await h.api.openJobs(0); assert(h.node('jobs-list').textContent.includes('Reconnect source disk')); assert(h.node('jobs-list').textContent.includes('interrupted')); assert(h.node('jobs-list').textContent.includes('settings revision 2'));
         assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Review recovery…').length, 2); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
     });
+    await check('Interrupted intent can be explicitly cancelled without replaying its operation', async () => {
+        const h = harness(), controls = [], record = { id: 'job-interrupted', action: 'staging_retire', state: 'INTERRUPTED', attempt_count: 1, error: { code: 'INTERRUPTED', message: 'Retained interruption evidence' } };
+        h.respond((url, options) => {
+            if (url === '/api/job-control') { const command = JSON.parse(options.body); controls.push(command); record.state = 'CANCELLED'; return { state: 'CANCELLED', cancel_requested: true }; }
+            assert.equal(readAction(url), 'jobs'); return [record];
+        });
+        await h.api.openJobs(0);
+        const cancel = descendants(h.node('jobs-list'), 'BUTTON').find(node => node.textContent === 'Cancel');
+        assert(cancel); await cancel.listeners.click[0]();
+        assert.deepEqual(controls, [{ id: 'job-interrupted', action: 'cancel' }]);
+        assert(h.node('jobs-list').textContent.includes('CANCELLED'));
+        assert(h.node('jobs-list').textContent.includes('Retained interruption evidence'));
+        assert.equal(h.requests.filter(row => row.url === '/api/task').length, 0);
+        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Cancel').length, 0);
+    });
     await check('Retry requires a concrete recovery review before its separate resume request', async () => {
         const h = harness(), controls = [];
         h.respond((url, options) => { if (url === '/api/job-control') { const value = JSON.parse(options.body); controls.push(value); return value.action === 'reconcile' ? { may_retry: true, guidance: 'Owned partial verified; unchanged approval', state: 'PAUSED' } : { state: 'QUEUED' }; } return readAction(url) === 'jobs' ? [] : baseRead(url); });
