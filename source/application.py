@@ -412,7 +412,9 @@ class Application:
                     else args
                 )
                 with p.sqlite(s.db):
-                    return self._read(s, action, effective, p)
+                    call_args, selection = selections.arguments(s, action, effective, p)
+                    result = self._read(s, action, call_args, p)
+                    return selections.result(action, result, selection)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
                 if action in configuration.CONFIGURABLE_ACTIONS:
@@ -420,7 +422,9 @@ class Application:
                 op = s.operation(action, args)
                 try:
                     with p.sqlite(s.db):
-                        result = self._write(s, action, args, p)
+                        call_args, selection = selections.arguments(s, action, args, p)
+                        result = self._write(s, action, call_args, p)
+                        result = selections.result(action, result, selection)
                     s.finish(op, result=result)
                     return result
                 except BaseException as exc:
@@ -485,7 +489,12 @@ class Application:
             return retention.preflight(s, progress=p, **a)
         if action == "collection_allocate":
             return artifact_locations.allocate(
-                s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
+                s,
+                a["plan_id"],
+                a["media"],
+                p,
+                preservation=a.get("preservation"),
+                package_ids=a.get("packages"),
             )
         if action == "status":
             counts = {
@@ -762,6 +771,7 @@ class Application:
                 bundle=a.get("bundle"),
                 preservation=a.get("preservation"),
                 progress=p,
+                package_ids=a.get("packages"),
             )
         if action == "preferences":
             return configuration.preferences(s)

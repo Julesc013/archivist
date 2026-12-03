@@ -179,6 +179,11 @@ def create(store, plan_id, selected, progress, *, collect_ids=False):
         "package_digest": hasher.hexdigest(),
     }
     receipt["selection_digest"] = digest(receipt)
+    require(
+        len(canonical(receipt)) <= MAX_BYTES,
+        "SELECTION_CRITERIA",
+        "Frozen receipt exceeds its byte bound; narrow the explicit criteria",
+    )
     return (receipt, ids) if collect_ids else receipt
 
 
@@ -201,3 +206,135 @@ def resolve(store, receipt, progress):
         "Frozen package selection no longer matches its exact plan membership and namespaces",
     )
     return checked, ids
+
+
+ACTIONS = frozenset(
+    (
+        "build",
+        "preflight_build",
+        "staging_build",
+        "preflight_staging_build",
+        "staging_allocate",
+        "copy",
+        "preflight_copy",
+        "allocate",
+        "collection_allocate",
+    )
+)
+
+
+def arguments(store, action, values, progress):
+    """Bind compact public intent inside the same store used by its operation."""
+    if "selection" not in values:
+        return values, None
+    args = dict(values)
+    receipt = args.pop("selection")
+    if receipt is None:
+        return args, None
+    require(action in ACTIONS, "SELECTION_ACTION", "This operation does not accept plan selections")
+    require(
+        args.get("packages") is None,
+        "SELECTION_CONFLICT",
+        "Choose either a frozen selection or explicit package IDs, never both",
+    )
+    checked, ids = resolve(store, receipt, progress)
+    if action in ("copy", "preflight_copy"):
+        from . import recovery
+
+        require(
+            args.get("expected_plan_id") in (None, checked["plan_id"]),
+            "SELECTION_PLAN",
+            "Copy plan differs from its frozen selection",
+        )
+        _, index, refs = recovery.inspect(args["bundle"], ids, progress.recovery_callback())
+        require(
+            index.get("plan_id") == checked["plan_id"]
+            and index.get("plan_fingerprint") == checked["plan_fingerprint"],
+            "SELECTION_PLAN",
+            "Copy source catalogue does not implement the selected immutable plan",
+        )
+        require(
+            {ref["package_id"] for ref in refs} == set(ids),
+            "SELECTION_CHANGED",
+            "Archive selection closure differs from the frozen plan selection",
+        )
+        args["expected_plan_id"] = checked["plan_id"]
+    else:
+        require(
+            args.get("plan_id") == checked["plan_id"],
+            "SELECTION_PLAN",
+            "Operation plan differs from its frozen selection",
+        )
+    args["packages"] = ids
+    return args, checked
+
+
+def result(action, value, receipt):
+    if receipt is None or not isinstance(value, dict):
+        return value
+
+    # Allocation groups remain concrete package-ID lists for the existing copy
+    # handoff. Preflight and execution results need counts/digests rather than
+    # transferring a huge array back to the browser that submitted a receipt.
+    def project(item):
+        if isinstance(item, dict):
+            out = {}
+            for key, child in item.items():
+                if (
+                    key
+                    in {
+                        "packages",
+                        "selected_package_ids",
+                        "verified_package_ids",
+                        "reused_package_ids",
+                        "payload_package_ids",
+                        "directory_metadata_package_ids",
+                        "metadata_package_ids",
+                        "required_metadata_package_ids",
+                        "missing_metadata_package_ids",
+                        "build_packages",
+                        "reusable",
+                    }
+                    and isinstance(child, list)
+                    and len(child) > 100
+                    and all(isinstance(v, str) for v in child)
+                ):
+                    out[key + "_count"] = len(child)
+                    out[key + "_omitted"] = True
+                else:
+                    out[key] = project(child)
+            return out
+        if isinstance(item, list):
+            return [project(child) for child in item]
+        return item
+
+    projected = (
+        dict(value)
+        if action in ("allocate", "collection_allocate", "staging_allocate")
+        else project(value)
+    )
+    projected["selection"] = receipt
+    return projected
+
+
+def filter_packages(packages, ids):
+    """Retain exact selected rows and necessary owner metadata for allocators."""
+    if ids is None:
+        return packages
+    require(
+        isinstance(ids, list)
+        and bool(ids)
+        and all(_identifier(ident) for ident in ids)
+        and len(set(ids)) == len(ids),
+        "PACKAGES",
+        "Package IDs must be a nonempty unique list",
+    )
+    requested = set(ids)
+    known = {row["id"] for row in packages}
+    require(requested <= known, "PACKAGES", "Selected package is not part of the allocation plan")
+    owners = {row["snapshot_id"] for row in packages if row["id"] in requested}
+    return [
+        row
+        for row in packages
+        if row["id"] in requested or (row["kind"] == "directories" and row["snapshot_id"] in owners)
+    ]

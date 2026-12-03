@@ -156,12 +156,16 @@ def measured_sets(store, plan_id, progress, preservation=None):
     return available, unavailable
 
 
-def allocate(store, plan_id, media, progress, *, preservation=None):
+def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=None):
     """Fit complete independently recoverable copy groups from many staging roots."""
     from . import planning
 
     plan = store.need("plans", plan_id)
-    all_packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
+    from .selections import filter_packages
+
+    all_packages = filter_packages(
+        store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,)), package_ids
+    )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     roots, unavailable = measured_sets(store, plan_id, progress, preservation)
     # Reuse the established strict capacity validation, including LTFS kind.

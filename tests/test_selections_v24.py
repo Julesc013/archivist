@@ -176,3 +176,176 @@ class SelectionReceiptTests(Fixture):
         self.assertEqual(stopped.exception.code, "CANCELLED")
         receipt = self.app.call("package_selection", {"plan_id": plan["id"]})
         self.assertGreater(receipt["package_count"], 0)
+
+
+class SelectionExecutionTests(Fixture):
+    two_sources = SelectionReceiptTests.two_sources
+
+    def source_selection(self):
+        plan, first, second = self.two_sources()
+        receipt = self.app.call(
+            "package_selection",
+            {"plan_id": plan["id"], "criteria": {"snapshot_ids": [first["snapshot_id"]]}},
+        )
+        return plan, receipt, second
+
+    def test_direct_build_copy_and_independent_reader_preserve_exact_scope(self):
+        from pathlib import Path
+        from archivist import recovery
+
+        plan, receipt, _ = self.source_selection()
+        (self.base / "second-source").rename(self.base / "offline-source")
+        args = {
+            "plan_id": plan["id"],
+            "output": str(self.base / "selected-build"),
+            "selection": receipt,
+        }
+        review = self.app.call("preflight_build", args)
+        self.assertEqual(review["selection"], receipt)
+        built = self.app.call("build", {**args, "approval": review["approval"]})
+        self.assertEqual(built["state"], "PARTIAL_PLAN")
+        self.assertEqual(len(built["verified_package_ids"]), receipt["package_count"])
+        destination = self.app.call(
+            "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
+        )
+        copy_args = {
+            "bundle": built["path"],
+            "destination": destination["id"],
+            "selection": receipt,
+        }
+        copy_review = self.app.call("preflight_copy", copy_args)
+        copied = self.app.call("copy", {**copy_args, "approval": copy_review["approval"]})
+        self.assertEqual(copied["state"], "COPY_READBACK")
+        self.assertEqual(copied["selection"], receipt)
+        restored = self.base / "restored"
+        result = recovery.run(copy_review["target"], restored)
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        contents = sorted(path.read_bytes() for path in Path(restored).rglob("*") if path.is_file())
+        self.assertEqual(contents, [b"source one", b"source one, second package"])
+
+    def test_queue_stores_compact_selection_and_worker_resolves_it(self):
+        from archivist.jobs import Coordinator, Journal
+
+        plan, receipt, _ = self.source_selection()
+        args = {
+            "plan_id": plan["id"],
+            "output": str(self.base / "queued-build"),
+            "selection": receipt,
+        }
+        review = self.app.call("preflight_build", args)
+        coordinator = Coordinator(self.app)
+        try:
+            ident = coordinator.submit("build", {**args, "approval": review["approval"]})
+            coordinator.items[ident]["future"].result(timeout=20)
+            row = Journal(self.workspace).show(ident)
+            self.assertEqual(row["state"], "COMPLETE", row.get("error"))
+            self.assertNotIn("packages", row["arguments"])
+            self.assertEqual(row["arguments"]["selection"], receipt)
+            self.assertEqual(row["result"]["selection"], receipt)
+        finally:
+            coordinator.close()
+
+    def test_cli_build_uses_receipt_file_and_same_approval_boundary(self):
+        plan, receipt, _ = self.source_selection()
+        path = self.base / "selection.json"
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--json",
+                "--quiet",
+                "build",
+                plan["id"],
+                "--output",
+                str(self.base / "cli-build"),
+                "--selection",
+                str(path),
+                "--yes",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["selection"], receipt)
+        self.assertEqual(json.loads(result.stdout)["state"], "PARTIAL_PLAN")
+
+    def test_conflicting_changed_receipt_is_rejected_before_output(self):
+        plan, receipt, _ = self.source_selection()
+        output = self.base / "must-remain-absent"
+        args = {"plan_id": plan["id"], "output": str(output), "selection": receipt}
+        self.assert_problem("SELECTION_CONFLICT", "preflight_build", {**args, "packages": []})
+        changed = {**receipt, "package_count": receipt["package_count"] + 1}
+        self.assert_problem("SELECTION_CHANGED", "preflight_build", {**args, "selection": changed})
+        self.assert_problem(
+            "SELECTION_PLAN", "preflight_build", {**args, "plan_id": "another-plan"}
+        )
+        self.assertFalse(output.exists())
+
+    def test_review_omits_large_id_arrays_and_retains_exact_selection_evidence(self):
+        for index in range(105):
+            self.file("folder-%03d/item" % index, b"small")
+        plan = self.plan()
+        receipt = self.app.call("package_selection", {"plan_id": plan["id"]})
+        self.assertGreater(receipt["package_count"], 100)
+        review = self.app.call(
+            "preflight_build",
+            {
+                "plan_id": plan["id"],
+                "output": str(self.base / "large-review"),
+                "selection": receipt,
+            },
+        )
+        self.assertNotIn("packages", review)
+        self.assertEqual(review["packages_count"], receipt["package_count"])
+        self.assertTrue(review["packages_omitted"])
+        self.assertEqual(review["selection"], receipt)
+        self.assertTrue(review["approval"])
+
+    def test_staging_and_both_allocators_keep_selected_metadata_closure(self):
+        plan, receipt, _ = self.source_selection()
+        destination = self.app.call(
+            "destination", {"path": str(self.base / "staging-disk"), "label": "Stage"}
+        )
+        pool = self.app.call(
+            "staging_pool_save",
+            {"label": "Pool", "members": [{"destination_id": destination["id"]}]},
+        )
+        args = {"pool_id": pool["id"], "plan_id": plan["id"], "selection": receipt}
+        review = self.app.call("preflight_staging_build", args)
+        built = self.app.call("staging_build", {**args, "approval": review["approval"]})
+        self.assertEqual(built["selection"], receipt)
+        with Store(self.workspace) as store:
+            _, ids = selections.resolve(store, receipt, Progress())
+        for action in ("allocate", "collection_allocate"):
+            report = self.app.call(
+                action,
+                {
+                    "plan_id": plan["id"],
+                    "selection": receipt,
+                    "media": [{"id": "one", "capacity": 32 * 1024 * 1024}],
+                },
+            )
+            self.assertEqual(report["selection"], receipt)
+            self.assertEqual(report["unallocated"], [])
+            self.assertEqual(set(report["media"][0]["packages"]), set(ids))
+
+    def test_copy_receipt_does_not_weaken_source_catalogue_plan_binding(self):
+        plan, receipt, _ = self.source_selection()
+        revised = self.app.call("revert", {"plan_id": plan["id"], "target_plan_id": plan["id"]})
+        built = self.build(revised, output=str(self.base / "other-plan-build"))
+        destination = self.app.call(
+            "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
+        )
+        self.assert_problem(
+            "SELECTION_PLAN",
+            "preflight_copy",
+            {
+                "bundle": built["path"],
+                "destination": destination["id"],
+                "selection": receipt,
+            },
+        )

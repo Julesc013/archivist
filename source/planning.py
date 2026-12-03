@@ -982,13 +982,18 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     return packages, measurement
 
 
-def allocate_plan(store, plan_id, media, *, bundle=None, preservation=None, progress=None):
+def allocate_plan(
+    store, plan_id, media, *, bundle=None, preservation=None, progress=None, package_ids=None
+):
     from .analytics import estimates
 
     progress = progress or Progress()
     packages, measurement = allocation_packages(
         store, plan_id, bundle, progress, preservation=preservation
     )
+    from .selections import filter_packages
+
+    packages = filter_packages(packages, package_ids)
     kit = measurement.get("recovery_kit", {})
     dependencies, metadata_ids = capacity.package_metadata_dependencies(packages)
     result = allocate(

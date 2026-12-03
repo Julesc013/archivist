@@ -43,11 +43,31 @@ Changes to metadata ownership, namespace, package recipe, membership or the save
 plan fingerprint invalidate an earlier receipt. Receipts are JSON evidence;
 the digest is not a signature or an authorization token.
 
-## Current service boundary
+## Execution and review boundary
 
 `resolve` rechecks the receipt against current saved rows before adapting its
-exact package IDs to existing archival services. The receipt creation and
-verification scan is cursor-based. Existing build/allocation services still
+exact package IDs to existing archival services. `build`, `staging_build`,
+`staging_allocate`, `allocate`, `collection_allocate` and `copy`, including their
+preflight operations, accept the complete receipt in `selection`. Supplying both
+`selection` and a package-ID list is refused. The operation plan must equal the
+receipt plan; copy additionally checks the source catalogue's plan ID and
+fingerprint, then retains its ordinary sealed-reference and destination approval
+binding. Selecting packages never creates permission to substitute another set.
+
+Direct CLI, queued CLI and GUI all resolve through the same Application boundary.
+A queued intent and the operation history keep the compact receipt, not an
+expanded list derived by the client. Re-resolution occurs inside the executing
+store and before archival execution. Existing approvals still bind exact selected
+packages, paths, identities, recipes and preservation choices.
+
+Preflight and execution projections with a receipt omit package-ID arrays longer
+than 100 entries and mark `<field>_omitted=true` plus `<field>_count`. The complete
+receipt, exact coverage counts/digests and approval remain visible. Internal
+services receive the full checked closure. Allocation reports retain concrete
+per-medium copy groups for their existing handoff; these reports are not replaced
+with a truncated or silently broadened list.
+
+The receipt creation and verification scan is cursor-based. Existing build/allocation services still
 materialize some selected package arrays; this service alone does not claim a
 complete streaming rewrite of those workflows.
 
@@ -56,7 +76,9 @@ The CLI exposes the same read operation:
 ```sh
 python archivist.py package-selection PLAN_ID --snapshot SNAPSHOT_ID --json
 python archivist.py package-selection PLAN_ID --query 'literal%_' --json
-python archivist.py package-selection PLAN_ID --json
+python archivist.py package-selection PLAN_ID --json > selection.json
+python archivist.py build PLAN_ID --selection selection.json --output /path/to/staging --yes
+python archivist.py copy /path/to/staging --selection selection.json --destination DESTINATION_ID --yes
 ```
 
 A cancelled computation does not save a partial receipt or execution authority.

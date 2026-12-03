@@ -160,6 +160,7 @@ def parser():
     )
     s = sub.add_parser("allocate", help="Read-only first-fit allocation")
     s.add_argument("plan_id")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument(
         "--media", required=True, help="JSON file listing id, capacity, reserve, occupied, max_file"
     )
@@ -182,6 +183,7 @@ def parser():
         "allocate-collection", help="Fit measured packages from all available staging sets"
     )
     s.add_argument("plan_id")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--media", required=True)
     s.add_argument("--preservation", choices=preservation.PROFILES)
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
@@ -213,6 +215,7 @@ def parser():
     )
     s.add_argument("plan_id")
     s.add_argument("--output", required=True)
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--accept-exclusions", action="store_true")
     s.add_argument(
@@ -245,6 +248,7 @@ def parser():
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("copy", help="Copy to a registered destination and read back")
     s.add_argument("bundle")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--destination", required=True)
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--yes", action="store_true")
@@ -509,6 +513,9 @@ def parser():
         command.add_argument("pool_id")
         command.add_argument("plan_id")
         command.add_argument("--packages", nargs="+")
+        command.add_argument(
+            "--selection", help="JSON file containing a frozen package-selection receipt"
+        )
         command.add_argument("--preservation", choices=preservation.PROFILES)
         command.add_argument("--parity-percent", type=int)
         if name == "build":
@@ -867,6 +874,10 @@ def execute(argv):
         "snapshot-list": "filesystem_snapshots",
         "snapshot-remove": "snapshot_remove",
     }.get(command, command)
+    if args.get("selection"):
+        args["selection"] = json_read(Path(args["selection"]), limit=64 * 1024)
+    else:
+        args.pop("selection", None)
     yes = args.pop("yes", False)
     args = app.resolve_arguments(command, args)
     with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
