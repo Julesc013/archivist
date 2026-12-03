@@ -134,6 +134,16 @@ but another changed-identity remount during that transaction is refused and its
 evidence retained. This is not automatic reconciliation across arbitrary disk
 replacement. The sealed files remain independently verifiable and recoverable.
 
+For a recognized owned transaction interrupted before completion and followed
+by another attachment change, open **Reconnect staging → An earlier reconnect
+was interrupted → Recover pending reconnection**. The same option is offered
+after a changed-attachment or journal refusal; opening it never retries the
+write automatically. **Review reconnect recovery** checks the current sealed
+archive and the original journal. Confirmation reads every committed package,
+retains the previous journal and owned marker candidate in the workspace, then
+completes the newly reviewed reconnect. Unknown or conflicting evidence still
+refuses. The CLI uses `build-rebind-recover BUILD_ID --path CURRENT_ARCHIVE_SET`.
+
 An individual file is never silently divided. A file or package larger than the
 chosen hard maximum needs a deliberate plan change. A package too large for a
 cartridge remains unallocated; splitting one encoded artifact across cartridges

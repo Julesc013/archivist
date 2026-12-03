@@ -827,6 +827,25 @@ async function check(name, fn) {
         input(h, 'Current staging archive-set directory').value = '/different/build'; await submit(h);
         assert.equal(posted(h, 'preflight_rebind_build').length, 1); assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(posted(h, 'build').length, 0); assert(h.node('notice').textContent.includes('different build'));
     });
+    await check('Changed pending reconnect offers a separate current recovery review without replay', async () => {
+        const h = harness(), build = { id: 'build-one', plan_id: plan.id, path: '/old/set' }; h.respond(baseRead);
+        h.respondWork((action, args) => {
+            if (action === 'preflight_rebind_build') { const error = new Error('Pending attachment changed'); error.code = 'BUILD_REBIND_CHANGED'; throw error; }
+            if (action === 'preflight_rebase_rebind') return { ...args, operation: 'rebase_rebind', plan_id: plan.id, old_path: '/old/set', path: '/new/set', package_count: 2, encoded_bytes_to_verify: 2048, pending_rebind: { id: 'old-transaction' }, recovery_effect: 'Retain the previous journal and owned candidate, then complete the reviewed reconnect.', superseded_binding: { path: '/earlier/set' }, candidate_sha256: 'a'.repeat(64), approval: 'fresh-recovery' };
+            return { state: 'STAGING_REBOUND', packages_verified: 2, superseded_transaction: { path: '/workspace/evidence' } };
+        });
+        h.api.rebindBuildDialog(build); input(h, 'Current staging archive-set directory').value = '/new/set'; await submit(h);
+        assert.equal(h.node('dialog-title').textContent, 'Staging reconnection needs review'); assert.equal(posted(h, 'preflight_rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0);
+        await descendants(h.node('dialog-body'), 'BUTTON').find(item => item.textContent === 'Review pending reconnection recovery…').listeners.click[0]();
+        assert.equal(input(h, 'Current staging archive-set directory').value, '/new/set'); await submit(h);
+        assert.equal(h.node('dialog-title').textContent, 'Review interrupted staging reconnect recovery'); assert(h.node('dialog-body').textContent.includes('previous journal')); assert(h.node('dialog-body').textContent.includes('/earlier/set')); assert.equal(posted(h, 'rebase_rebind').length, 0);
+        await submit(h); assert.deepEqual(posted(h, 'rebase_rebind')[0].args, { build_id: 'build-one', path: '/new/set', approval: 'fresh-recovery' }); assert.equal(posted(h, 'preflight_rebind_build').length, 1); assert.equal(posted(h, 'rebind_build').length, 0);
+    });
+    await check('An unrecognized reconnect recovery journal refuses without changing staging', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => { const error = new Error('Unrecognized owned journal'); error.code = 'BUILD_REBIND_JOURNAL'; throw error; });
+        h.api.rebindBuildDialog({ id: 'build-one', plan_id: plan.id, path: '/set' }, { recovery: true }); await submit(h);
+        assert.equal(posted(h, 'preflight_rebase_rebind').length, 1); assert.equal(posted(h, 'rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0); assert(h.node('notice').textContent.includes('Unrecognized owned journal'));
+    });
     await check('Measured media handoff retains all metadata IDs and the original plan through copy review', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];
         h.node('media-count').value = '1'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5';
