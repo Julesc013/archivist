@@ -57,10 +57,13 @@ const settingsSchemaFixture = { fields: [
     { default: 'system', key: 'interface.appearance', label: 'Appearance', kind: 'choice', group: 'Appearance', choices: ['system', 'light', 'dark'], description: 'Display only.' }
 ] };
 
+function selectionReceipt(planId, criteria, extra = {}) {
+    return Object.assign({ format: 'ArchivistPackageSelection/1', plan_id: planId, plan_fingerprint: 'a'.repeat(64), criteria, matched_count: 2, package_count: 3, metadata_count: 1, source_count: 1, snapshot_count: 1, namespace_count: 1, package_digest: 'b'.repeat(64), selection_digest: 'c'.repeat(64) }, extra);
+}
 function harness(options = {}) {
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
-    const requests = []; let respond = null, respondWork = null, respondRaw = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
+    const requests = []; let respond = null, respondWork = null, respondSelection = args => selectionReceipt(args.plan_id, args.criteria), respondRaw = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
     const document = {
         getElementById: node, createElement: tag => { const e = new Element(tag); e.ownerDocument = document; return e; }, createTextNode: text => String(text),
         querySelector: () => ({ content: 'test-token' }),
@@ -79,10 +82,10 @@ function harness(options = {}) {
             if (respondRaw) return respondRaw(url, options);
             let value;
             const submission = url === '/api/task' ? JSON.parse(options.body) : null;
-            if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate'].includes(submission.action))) {
+            if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'package_selection'].includes(submission.action))) {
                 // Simulate the documented task transport, while executing the actual UI handlers.
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
-                try { task.result = await (respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
+                try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
                 catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message }; }
                 if (task.result && task.result.execution_state === 'WAITING') task.state = 'WAITING';
                 queuedTasks.set(id, task); value = { task_id: id };
@@ -94,9 +97,9 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
-    return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
+    return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
 function descendants(element, tag) {
     return element.children.flatMap(child => typeof child === 'string' ? [] : [...(child.tagName === tag ? [child] : []), ...descendants(child, tag)]);
@@ -737,35 +740,39 @@ async function check(name, fn) {
         const h = harness(); h.api.showRecovery({ state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 10, metadata_loss: true, xattrs_discarded: false, metadata_application: { state: 'DEGRADED', timestamps_checked: 1, timestamp_mismatches: 1, modes_checked: 0, mode_mismatches: 0, examples: [{ path: '<unsafe>.txt', field: 'mtime_ns', expected: 1001, observed: 1000 }], examples_omitted: 2 } });
         assert(h.node('recovery-result').textContent.includes('could not reproduce every recorded timestamp')); assert(!h.node('recovery-result').textContent.includes('Metadata loss accepted:')); assert(h.node('recovery-result').textContent.includes('<unsafe>.txt')); assert(h.node('recovery-result').textContent.includes('2 further metadata differences')); assert(h.node('notice').textContent.includes('metadata loss')); assert.equal(h.node('notice').className, 'error');
     });
-    await check('Per-source builds collect every package page and do not select an offline source implicitly', async () => {
-        const h = harness(); h.api.S.plan = plan.id; const all = Array.from({ length: 101 }, (_, i) => ({ ...fullPackage, id: 'P' + String(i + 1).padStart(6, '0') }));
-        h.respond(url => {
-            if (readAction(url) !== 'packages') return baseRead(url);
-            const a = readArgs(url);
-            if (!a.snapshot_id) return { plan, sources: [{ snapshot_id: 'scan-one', label: 'Disk A', root: '/disk-a' }, { snapshot_id: 'scan-offline', label: 'Disk B', root: '/unplugged-b' }], packages: all.slice(0, 1), total: 101 };
-            assert.equal(a.snapshot_id, 'scan-one'); return { plan, packages: all.slice(a.offset, a.offset + a.limit), total: all.length };
-        });
-        h.respondWork((action, args) => ({ approval: 'source-review', packages: args.packages, output: args.output }));
+    await check('Per-source builds freeze more than ten thousand packages without paging or choosing offline sources', async () => {
+        const h = harness(); h.api.S.plan = plan.id;
+        h.respond(url => readAction(url) === 'packages' ? { plan, sources: [{ snapshot_id: 'scan-one', label: 'Disk A', root: '/disk-a' }, { snapshot_id: 'scan-offline', label: 'Disk B', root: '/unplugged-b' }], packages: [fullPackage], total: 15001 } : baseRead(url));
+        h.respondSelection(args => selectionReceipt(args.plan_id, args.criteria, { matched_count: 15000, package_count: 15001 }));
+        h.respondWork((action, args) => ({ approval: 'source-review', selection: args.selection, output: args.output, packages_count: 15001, packages_omitted: true }));
         h.api.buildDialog(); input(h, 'Staging output directory').value = '/staging'; const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0]();
         assert.equal(input(h, 'Build source scan-one').checked, false); assert.equal(input(h, 'Build source scan-offline').checked, false);
         input(h, 'Build source scan-one').checked = true; await submit(h);
-        const args = posted(h, 'preflight_build')[0].args; assert.equal(args.packages.length, 101); assert.equal(args.packages[100], 'P000101'); assert.equal(posted(h, 'build').length, 0);
-        assert.equal(h.requests.filter(r => readAction(r.url) === 'packages' && readArgs(r.url).snapshot_id === 'scan-one').length, 2);
+        const args = posted(h, 'preflight_build')[0].args; assert.equal(args.selection.package_count, 15001); assert.deepEqual(args.selection.criteria, { snapshot_ids: ['scan-one'] }); assert(!Object.hasOwn(args, 'packages')); assert.equal(posted(h, 'build').length, 0);
+        assert.equal(h.requests.filter(r => readAction(r.url) === 'packages').length, 1); assert(h.node('dialog-body').textContent.includes('15,001 packages')); assert(h.node('dialog-body').textContent.includes('Selection SHA-256'));
+        await submit(h); assert.deepEqual(posted(h, 'build')[0].args.selection, args.selection);
     });
-    await check('Truncated or duplicated source package pages never become a partial build request', async () => {
-        for (const broken of ['short', 'duplicate']) {
-            const h = harness(); let page = 0;
-            h.respond(() => ({ plan, total: 2, packages: page++ === 0 ? [fullPackage] : broken === 'short' ? [] : [fullPackage] }));
-            await assert.rejects(h.api.sourcePackageSelection(plan.id, ['scan-one'], () => true), broken === 'short' ? /ended early/ : /duplicate/);
+    await check('Malformed, empty or mismatched frozen receipts never become build requests', async () => {
+        for (const change of [{ package_count: 0 }, { plan_id: 'another-plan' }, { criteria: {} }, { selection_digest: 'not-a-digest' }]) {
+            const h = harness(); h.respond(baseRead); h.respondSelection(args => selectionReceipt(args.plan_id, args.criteria, change));
+            await assert.rejects(h.api.sourcePackageSelection(plan.id, ['scan-one'], () => true), /complete frozen selection/);
             assert.equal(posted(h, 'preflight_build').length, 0);
         }
     });
-    await check('A changed source choice while pagination is pending stops before build preflight', async () => {
+    await check('A changed source choice while freezing is pending stops before build preflight', async () => {
         const h = harness(); h.api.S.plan = plan.id; let release;
-        h.respond(url => readArgs(url).snapshot_id ? new Promise(resolve => { release = resolve; }) : { plan, packages: [], total: 1, sources: [{ snapshot_id: 'scan-one', label: 'A', root: '/a' }] });
+        h.respond(url => readAction(url) === 'packages' ? { plan, packages: [], total: 1, sources: [{ snapshot_id: 'scan-one', label: 'A', root: '/a' }] } : baseRead(url));
+        h.respondSelection(args => new Promise(resolve => { release = () => resolve(selectionReceipt(args.plan_id, args.criteria)); }));
         h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0](); input(h, 'Build source scan-one').checked = true;
-        const pending = submit(h); await new Promise(resolve => setImmediate(resolve)); input(h, 'Build source scan-one').checked = false; release({ plan, total: 1, packages: [fullPackage] }); await pending;
-        assert(h.node('dialog-error').textContent.includes('build review changed')); assert.equal(posted(h, 'preflight_build').length, 0);
+        const pending = submit(h); await new Promise(resolve => setImmediate(resolve)); input(h, 'Build source scan-one').checked = false; release(); await pending;
+        assert(h.node('dialog-error').textContent.includes('selection review changed')); assert.equal(posted(h, 'preflight_build').length, 0);
+    });
+    await check('Whole-plan scope freezes an explicit empty criterion object instead of a huge ID list', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); h.respondSelection(args => selectionReceipt(args.plan_id, args.criteria, { package_count: 1000001, matched_count: 1000001 }));
+        h.respondWork((action, args) => ({ selection: args.selection, approval: 'whole-plan', output: args.output }));
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; await submit(h);
+        const args = posted(h, 'preflight_build')[0].args; assert.deepEqual(args.selection.criteria, {}); assert.equal(args.selection.package_count, 1000001); assert(!Object.hasOwn(args, 'packages'));
+        assert(h.requests.every(row => readAction(row.url) !== 'packages')); assert(JSON.stringify(args).length < 1000);
     });
     await check('Empty explicit package scope cannot silently become an all-source build', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; input(h, 'Build scope').value = 'packages';
@@ -1042,6 +1049,18 @@ async function check(name, fn) {
         await h.api.reviewAndRun('staging_build', { pool_id: 'pool', plan_id: plan.id });
         assert(h.node('dialog-body').textContent.includes('/a/set')); assert(h.node('dialog-body').textContent.includes('pool revision 3')); assert.equal(posted(h, 'staging_build').length, 0);
         await submit(h); assert.equal(posted(h, 'staging_build')[0].args.approval, 'current-pool-approval');
+    });
+    await check('Staging pool source scope uses one frozen receipt and renders compact placement counts', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.S.plans = [plan];
+        h.respond(url => readAction(url) === 'packages' ? { plan, sources: [{ snapshot_id: 'scan-one', label: 'Attached', root: '/a' }, { snapshot_id: 'scan-offline', label: 'Offline', root: '/b' }], packages: [], total: 15001 } : baseRead(url));
+        h.respondSelection(args => selectionReceipt(args.plan_id, args.criteria, { matched_count: 15000, package_count: 15001 }));
+        h.respondWork((action, args) => ({ approval: 'pool-current', ...args, pool_revision: 1, placements: [{ output: '/a/set', volume_id: 'disk-a', used: 4096, available_bytes: 8192, packages_count: 15001, packages_omitted: true, reusable_count: 14000, reusable_omitted: true }] }));
+        h.api.stagingBuildDialog({ id: 'pool', label: 'Two disks', revision: 1 });
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Load plan sources').listeners.click[0]();
+        assert.equal(input(h, 'Staging source scan-one').checked, false); assert.equal(input(h, 'Staging source scan-offline').checked, false);
+        input(h, 'Staging source scan-one').checked = true; await submit(h);
+        const args = posted(h, 'preflight_staging_build')[0].args; assert.deepEqual(args.selection.criteria, { snapshot_ids: ['scan-one'] }); assert(!Object.hasOwn(args, 'packages'));
+        assert(h.node('dialog-body').textContent.includes('15001 packages')); assert(h.node('dialog-body').textContent.includes('15,001 packages')); assert.equal(posted(h, 'staging_build').length, 0);
     });
     await check('Collection continuation preserves session options instead of sending new unchecked defaults', async () => {
         const h = harness(); h.node('collection-mode').value = 'continue'; h.node('collection-session').value = '/restore.session'; h.node('collection-roots').value = '/disk-b/set\n/disk-b/set\n'; h.node('collection-output').value = '/wrong'; h.node('collection-packages').value = 'P999999'; h.node('collection-discard-xattrs').checked = true;

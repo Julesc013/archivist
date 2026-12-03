@@ -104,3 +104,24 @@ The parent directory must already exist. Existing files, source roots (including
 currently offline recorded paths), archive sets and the workspace are protected.
 The receipt records the exported byte count and SHA-256. This is support evidence,
 not a workspace backup or hardware qualification; inspect it before sharing.
+
+## Large build scopes
+
+**Build scope → All sources** and **Only the source observations I choose** ask
+the shared backend to freeze exact package membership and required directory
+metadata. The browser sends the compact plan fingerprint, criteria, counts and
+digests into review and execution. It does not fetch every package page or
+silently truncate a large source selection. Selection itself is a durable job
+with progress, so a large plan can be cancelled or inspected through Jobs.
+
+The staging-pool form also offers **Choose source observations for this pool
+build → Load plan sources**. Check the observations currently selected for that
+build and leave the package-ID field empty. No checked observations and an empty
+ID field explicitly selects the whole plan. Source locations are recorded facts;
+the normal preflight still checks current availability and identity.
+
+Reviews show exact frozen counts and the selection digest when individual IDs
+would be too numerous. Changed choices invalidate an in-flight selection result.
+Small manual package-ID lists remain supported; they cannot be combined with a
+frozen receipt. A receipt is scope evidence and does not replace current write
+approval or source/destination validation.

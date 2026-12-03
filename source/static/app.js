@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -722,7 +722,7 @@ async function runWork(action, args, completed) {
         const t = await finished;
         if (workspace !== workspaceVersion) return t.result;
         let refreshError = null;
-        try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
+        try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
         notice(`${action.replace(/_/g, ' ')}: ${t.state === 'WAITING' ? 'waiting for required media or resources' : 'complete'}`);
         if (completed) {
@@ -811,6 +811,7 @@ function reviewSpaces(action, review) {
         if (review.catalogue_anchor_state === 'WORKSPACE_DIGEST_NOT_RECORDED') panels.append(el('p', 'The workspace has no recorded catalogue digest proving this is the latest generation. Full readback validates the selected sealed set; its partial or interrupted state remains explicit.', 'review-note'));
         if (review.pending_rebind) panels.append(el('p', 'An owned reconnection transaction is pending. Retry requires the same observed target identity. If another remount changes that identity, reconnection is refused; the pending transaction is not rebound to a different target.', 'review-note'));
     }
+    if (review.selection) panels.append(selectionSummary(review.selection));
     if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
     return panels;
@@ -1278,28 +1279,30 @@ $('fit-media').onclick = safe(async () => { if (!S.plan)
     out.append(panel);
 } if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note')); if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
 const BUILD_SELECTION_LIMIT = 10000;
+async function frozenPackageSelection(planId, criteria, isCurrent) {
+    if (!isCurrent()) throw new Error('The package selection review changed. Reopen it before freezing scope.');
+    const receipt = await work('package_selection', { plan_id: planId, criteria });
+    if (!isCurrent()) throw new Error('The package selection review changed. No build or copy was submitted.');
+    const supported = receipt && receipt.format === 'ArchivistPackageSelection/1' && receipt.plan_id === planId
+        && [receipt.plan_fingerprint, receipt.package_digest, receipt.selection_digest].every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))
+        && Number.isSafeInteger(receipt.package_count) && receipt.package_count > 0
+        && Number.isSafeInteger(receipt.matched_count) && receipt.matched_count > 0 && receipt.matched_count <= receipt.package_count
+        && Number.isSafeInteger(receipt.metadata_count) && receipt.metadata_count >= 0 && receipt.metadata_count <= receipt.package_count
+        && JSON.stringify(canonicalArguments(receipt.criteria)) === JSON.stringify(canonicalArguments(criteria))
+        && JSON.stringify(receipt).length <= 65536;
+    if (!supported) throw new Error('The service did not return the complete frozen selection for these criteria. No operation was submitted.');
+    return receipt;
+}
 async function sourcePackageSelection(planId, snapshotIds, isCurrent) {
-    const selected = new Set();
-    for (const snapshotId of snapshotIds) {
-        let offset = 0, expected = null;
-        do {
-            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
-            const page = await read('packages', { plan_id: planId, snapshot_id: snapshotId, limit: PAGE_SIZE, offset });
-            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
-            if (!Number.isInteger(page.total) || page.total < 0 || !Array.isArray(page.packages) || !page.plan || page.plan.id !== planId) throw new Error('The source package listing was incomplete. No build was submitted.');
-            if (expected === null) expected = page.total;
-            if (expected !== page.total || selected.size + expected - offset > BUILD_SELECTION_LIMIT) throw new Error('Source selection changed or exceeds the 10,000-package GUI limit. Use the CLI for a larger exact selection; no partial list was submitted.');
-            if (!page.packages.length && offset < expected) throw new Error('The source package listing ended early. No build was submitted.');
-            for (const item of page.packages) {
-                if (item.snapshot_id !== snapshotId || !/^P\d{6,}$/.test(item.id) || selected.has(item.id)) throw new Error('A source package listing contained a duplicate or mismatched member. No build was submitted.');
-                selected.add(item.id);
-            }
-            offset += page.packages.length;
-            if (offset > expected) throw new Error('The source package listing exceeded its stated total. No build was submitted.');
-        } while (offset < expected);
-    }
-    if (!selected.size) throw new Error('The chosen sources have no packages to build.');
-    return Array.from(selected);
+    if (!snapshotIds.length || snapshotIds.length > 256 || new Set(snapshotIds).size !== snapshotIds.length) throw new Error('Choose 1 to 256 distinct source observations.');
+    return frozenPackageSelection(planId, { snapshot_ids: snapshotIds.slice().sort() }, isCurrent);
+}
+function selectionSummary(receipt) {
+    const panel = el('section', undefined, 'space-review');
+    panel.append(el('h3', 'Frozen package selection'), el('p', receipt.package_count.toLocaleString() + ' packages including ' + receipt.metadata_count.toLocaleString() + ' directory-metadata packages · ' + receipt.matched_count.toLocaleString() + ' direct matches.'));
+    if (Number.isSafeInteger(receipt.snapshot_count)) panel.append(el('p', receipt.snapshot_count + ' source observations · ' + receipt.namespace_count + ' archive namespaces.', 'muted'));
+    panel.append(el('p', 'Exact membership and required directory metadata are bound to this immutable plan and checked again at execution. A compact receipt does not broaden an empty or changed selection.', 'muted'), el('p', 'Selection SHA-256: ' + receipt.selection_digest, 'path'));
+    return panel;
 }
 function buildDialog(options = {}) {
     if (!options || typeof options !== 'object' || options.type) options = {};
@@ -1353,8 +1356,11 @@ function buildDialog(options = {}) {
             if (!snapshots.length) throw new Error('Select at least one source observation, or explicitly choose all sources.');
             const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
             const chosenKey = choiceKey();
-            args.packages = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
-        } else if (scope.input.value !== 'all') throw new Error('Choose a supported build scope.');
+            args.selection = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
+        } else if (scope.input.value === 'all') {
+            const key = JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]);
+            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]));
+        } else throw new Error('Choose a supported build scope.');
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
     });
@@ -1638,8 +1644,10 @@ function stagingPlacementReport(report) {
     out.append(el('h3', 'Staging placement'), el('p', report.plan_id + ' · pool revision ' + report.pool_revision, 'path'));
     for (const row of report.placements || []) {
         const panel = spaceReview(row.destination_label || row.label || row.volume_id, row.output, row.used, row.available_bytes, 'Complete packages include required directory metadata and sidecars. Reused packages are read back before acceptance.');
-        panel.append(el('p', row.packages.length + ' packages · ' + (row.reusable || []).filter(id => row.packages.includes(id)).length + ' recorded reusable objects', 'muted'));
-        panel.append(exactRecord({ package_ids: row.packages, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
+        const packageCount = Array.isArray(row.packages) ? row.packages.length : row.packages_count;
+        const reuse = Array.isArray(row.packages) && Array.isArray(row.reusable) ? row.reusable.filter(id => row.packages.includes(id)).length + ' recorded reusable objects' : 'reuse counts are recorded in the exact placement evidence';
+        panel.append(el('p', packageCount + ' packages · ' + reuse, 'muted'));
+        panel.append(exactRecord({ package_ids: row.packages, package_count: packageCount, package_ids_omitted: !!row.packages_omitted, reusable_count: row.reusable_count, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
     }
     if ((report.offline_members || []).length) out.append(el('p', report.offline_members.length + ' pool members are offline or changed. They do not contribute available capacity.', 'review-note'));
     if ((report.unallocated || []).length) out.append(el('p', 'Not allocated: ' + report.unallocated.join(', ') + '. Attach the pinned disks, free capacity, or revise the selection before building.', 'error'));
@@ -1649,22 +1657,43 @@ function stagingPlacementReport(report) {
 function stagingBuildDialog(pool) {
     clear($('staging-result'));
     if (!S.plans.length) throw new Error('Create or load a saved plan before building into a pool.');
-    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div');
+    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div'), sourcePanel = el('details'), sourceChoices = el('div', undefined, 'object-checks');
+    let sourceChecks = [], sourcePlan = null;
     parity.input.step = '1'; parity.input.min = '0'; parity.input.max = '100'; let requestVersion = 0, opened;
-    const args = () => {
+    const choiceKey = () => JSON.stringify([plan.input.value, selected.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
+    const load = button('Load plan sources', async () => {
+        const id = plan.input.value, version = ++requestVersion; load.disabled = true;
+        try {
+            const result = await read('packages', { plan_id: id, limit: 1 });
+            if (workspace !== workspaceVersion || opened !== dialogVersion || id !== plan.input.value || version !== requestVersion) return;
+            if (!Array.isArray(result.sources) || !result.sources.length) throw new Error('No source observations were returned for this plan.');
+            sourceChecks = []; sourcePlan = id; clear(sourceChoices);
+            for (const source of result.sources) {
+                const choice = checkbox(source.label + ' · ' + source.root + ' · ' + source.snapshot_id); choice.input.setAttribute('aria-label', 'Staging source ' + source.snapshot_id);
+                choice.input.addEventListener('change', () => { requestVersion++; clear(report); }); sourceChecks.push([source.snapshot_id, choice]); sourceChoices.append(choice.label);
+            }
+        } finally { load.disabled = false; }
+    });
+    sourcePanel.append(el('summary', 'Choose source observations for this pool build'), el('p', 'Load this plan’s recorded sources and check the observations to build now. Recorded paths do not prove availability. Clear package IDs when choosing sources.', 'muted'), load, sourceChoices);
+    const args = async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the pool build.');
-        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT);
+        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT), snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]), chosenKey = choiceKey();
         if (!Number.isInteger(amount) || amount < 0 || amount > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
+        if (ids.length && snapshots.length) throw new Error('Choose package IDs or source observations, not both.');
+        if (snapshots.length && sourcePlan !== plan.input.value) throw new Error('Reload source observations for the selected plan.');
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: amount, accept_exclusions: accept.input.checked };
-        if (ids.length) value.packages = ids; return value;
+        if (ids.length) value.packages = ids;
+        else value.selection = await (snapshots.length ? sourcePackageSelection(value.plan_id, snapshots, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()) : frozenPackageSelection(value.plan_id, {}, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()));
+        return value;
     };
     const preview = button('Preview placement', async () => {
-        const version = ++requestVersion, values = args(); delete values.accept_exclusions; preview.disabled = true;
-        try { const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) clear(report).append(stagingPlacementReport(result)); }
+        const version = ++requestVersion; preview.disabled = true;
+        try { const values = await args(); delete values.accept_exclusions; const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) { clear(report).append(stagingPlacementReport(result)); if (result.selection) report.append(selectionSummary(result.selection)); } }
         finally { if (version === requestVersion) preview.disabled = false; }
     });
     for (const control of [plan, selected, preservation, parity, accept]) { const invalidate = () => { requestVersion++; clear(report); preview.disabled = false; }; control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
-    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, el('p', 'Empty selects the full plan. Package selections include their required directory metadata. For a source connected alone, choose that source’s package IDs from Plan.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', () => reviewAndRun('staging_build', args(), result => {
+    plan.input.addEventListener('change', () => { sourceChecks = []; sourcePlan = null; clear(sourceChoices); });
+    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, sourcePanel, el('p', 'Empty package IDs and no checked source observations explicitly select the full plan. Whole-plan and source scopes are frozen by the backend, including required directory metadata; a large scope never requires copying every ID into this page.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
         view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
     })); opened = dialogVersion;
 }
