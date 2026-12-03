@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
@@ -22,7 +23,27 @@ def parser():
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
-    s = sub.add_parser("scan", help="Record a source; Windows defaults to required Everything")
+    settings = sub.add_parser("settings", help="Inspect or atomically change workspace defaults")
+    setting_commands = settings.add_subparsers(dest="settings_command", required=True)
+    setting_commands.add_parser("show", help="Show effective values, origins and revision")
+    setting_commands.add_parser("schema", help="Show supported typed fields and defaults")
+    s = setting_commands.add_parser("set", help="Save one or more KEY VALUE pairs atomically")
+    s.add_argument("values", nargs="+")
+    s.add_argument(
+        "--revision", type=int, help="Reject a save unless this revision is still current"
+    )
+    s = setting_commands.add_parser("reset", help="Reset chosen keys or all workspace defaults")
+    s.add_argument("keys", nargs="*")
+    s.add_argument("--all", action="store_true")
+    s.add_argument("--revision", type=int)
+    s = setting_commands.add_parser("check", help="Explicit bounded optional-tool readiness check")
+    s.add_argument("tool", choices=["everything"])
+    s.add_argument("--root", help="Check this source's availability and bounded IPC query")
+    s.add_argument("--es")
+    s.add_argument("--instance")
+    s = sub.add_parser(
+        "scan", help="Record a source; filesystem traversal is the default on every OS"
+    )
     s.add_argument("root", nargs="?")
     s.add_argument(
         "--filesystem-snapshot",
@@ -33,10 +54,15 @@ def parser():
     s.add_argument("--source-id")
     s.add_argument("--backend", choices=["everything", "filesystem", "auto"])
     s.add_argument("--es")
-    s.add_argument("--instance", default="1.5a")
-    s.add_argument("--timeout", type=int, default=1800)
-    s.add_argument("--hash-files", action="store_true")
-    s.add_argument("--cross-mounts", action="store_true")
+    s.add_argument("--instance")
+    s.add_argument("--timeout", type=int)
+    s.add_argument("--index-policy", choices=["report", "require-complete", "reconcile"])
+    hashing = s.add_mutually_exclusive_group()
+    hashing.add_argument("--hash-files", dest="hash_files", action="store_true", default=None)
+    hashing.add_argument("--no-hash-files", dest="hash_files", action="store_false")
+    mounts = s.add_mutually_exclusive_group()
+    mounts.add_argument("--cross-mounts", dest="cross_mounts", action="store_true", default=None)
+    mounts.add_argument("--no-cross-mounts", dest="cross_mounts", action="store_false")
     s = sub.add_parser("import-efu", help="Import a frozen Everything EFU/CSV export")
     s.add_argument("input")
     s.add_argument("--root", required=True)
@@ -44,7 +70,16 @@ def parser():
     s = sub.add_parser("list", help="List recorded objects")
     s.add_argument(
         "kind",
-        choices=["sources", "scans", "plans", "destinations", "builds", "replicas", "history"],
+        choices=[
+            "sources",
+            "scans",
+            "plans",
+            "destinations",
+            "volumes",
+            "builds",
+            "replicas",
+            "history",
+        ],
     )
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
@@ -56,20 +91,25 @@ def parser():
     s = sub.add_parser("types")
     s.add_argument("snapshot_id")
     s.add_argument("--limit", type=int, default=1000)
+    s = sub.add_parser("scan-diff", help="Compare recorded observations of the same Source ID")
+    s.add_argument("snapshot_id", help="Later observation")
+    s.add_argument("target_snapshot_id", help="Earlier observation")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("issues")
     s.add_argument("snapshot_id")
     s.add_argument("--limit", type=int, default=1000)
     s = sub.add_parser("plan", help="Create an immutable directory-first proposal")
     s.add_argument("snapshots", nargs="+")
     s.add_argument("--label", default="Archive plan")
-    s.add_argument("--minimum", type=bytes_value, default=10_000_000_000)
-    s.add_argument("--target", type=bytes_value, default=100_000_000_000)
-    s.add_argument("--maximum", type=bytes_value, default=200_000_000_000)
-    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"], default="auto")
-    s.add_argument("--level", type=int, default=3)
-    s.add_argument("--outer-depth", type=int, default=4)
-    s.add_argument("--keep-whole", type=bytes_value, default=0)
-    s.add_argument("--merge-below", type=bytes_value, default=0)
+    s.add_argument("--minimum", type=bytes_value)
+    s.add_argument("--target", type=bytes_value)
+    s.add_argument("--maximum", type=bytes_value)
+    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"])
+    s.add_argument("--level", type=int)
+    s.add_argument("--outer-depth", type=int)
+    s.add_argument("--keep-whole", type=bytes_value)
+    s.add_argument("--merge-below", type=bytes_value)
     s = sub.add_parser("packages")
     s.add_argument("plan_id")
     s.add_argument("--limit", type=int, default=100)
@@ -97,6 +137,21 @@ def parser():
         choices=["logical-files-v1", "posix-user-xattrs-v1"],
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
+    s = sub.add_parser("artifact-locations", help="List previously verified package locations")
+    s.add_argument("--plan-id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
+    s = sub.add_parser(
+        "register-artifacts", help="Verify an existing set before cataloguing its locations"
+    )
+    s.add_argument("bundle")
+    s.add_argument("--packages", nargs="*")
+    s = sub.add_parser(
+        "allocate-collection", help="Fit measured packages from all available staging sets"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--media", required=True)
+    s.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
@@ -131,12 +186,10 @@ def parser():
     s.add_argument(
         "--preservation",
         choices=["logical-files-v1", "posix-user-xattrs-v1"],
-        default="logical-files-v1",
     )
     s.add_argument(
         "--parity-percent",
         type=int,
-        default=0,
         help="Optional PAR2 redundancy percentage (0 disables it)",
     )
     s.add_argument("--yes", action="store_true")
@@ -171,6 +224,17 @@ def parser():
     )
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
+        "collection-restore",
+        help="Restore one collection across sealed sets into an owned new target",
+    )
+    s.add_argument("bundles", nargs="*", help="Currently attached archive-set roots")
+    s.add_argument("--output")
+    s.add_argument("--session", help="Continue this owned restore session")
+    s.add_argument("--package", dest="packages", action="append")
+    s.add_argument("--permissions", action="store_true", default=None)
+    s.add_argument("--discard-xattrs", action="store_true", default=None)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
         "verify-replica", help="Record a new readback event, including reconnected media"
     )
     s.add_argument("replica_id")
@@ -182,6 +246,12 @@ def parser():
         "--note", default="", help="Operator context; not inferred proof of a physical reload"
     )
     s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "volume-history", help="List attachments of a physical medium across mount changes"
+    )
+    s.add_argument("volume_id")
+    s.add_argument("--limit", type=int, default=100)
+    s.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("replica-history", help="List separate replica verification events")
     s.add_argument("replica_id")
     s.add_argument("--limit", type=int, default=100)
@@ -269,6 +339,70 @@ def parser():
         "migrate-v13", help="Read-only migration of old scans and supported plan membership"
     )
     s.add_argument("input")
+    for command in ("transport-plan", "transport-write"):
+        s = sub.add_parser(
+            command,
+            help="Plan/write complete archive groups to explicit file-backed sequential volumes",
+        )
+        s.add_argument("--bundle", dest="bundles", action="append", required=True)
+        s.add_argument(
+            "--media",
+            required=True,
+            help="JSON list of id, path, native byte capacity and reserve for each NEW image",
+        )
+        if command == "transport-write":
+            s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "transport-inspect",
+        help="Read-only independent transport image verification and tail reconciliation",
+    )
+    s.add_argument("image")
+    s.add_argument("--expected-volume")
+    s = sub.add_parser(
+        "transport-read",
+        help="Extract and verify complete independent archive groups into a NEW directory",
+    )
+    s.add_argument("image")
+    s.add_argument("--output", required=True)
+    s.add_argument("--expected-volume")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "tape-inspect",
+        help="Explicit native Linux st identity/readiness queries; does not read payloads or move tape",
+    )
+    s.add_argument("device")
+    s = sub.add_parser(
+        "tape-write",
+        help="Experimental: write a verified image to an explicitly designated empty Linux st medium and read it back",
+    )
+    s.add_argument("image")
+    s.add_argument("--device", required=True)
+    s.add_argument("--expected-drive-serial", required=True)
+    s.add_argument("--expected-medium-serial", required=True)
+    s.add_argument("--blank-medium", action="store_true")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "tape-capture",
+        help="Experimental: read native tape files into a new independently readable image",
+    )
+    s.add_argument("device")
+    s.add_argument("--expected-drive-serial", required=True)
+    s.add_argument("--expected-medium-serial", required=True)
+    s.add_argument("--output", required=True)
+    s.add_argument("--max-bytes", type=bytes_value, required=True)
+    s.add_argument("--expected-volume")
+    s.add_argument("--rewind", action="store_true")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "media-compatibility",
+        help="Published operation-specific matrix; not attached-device qualification",
+    )
+    s.add_argument("--drive-generation", type=int, required=True)
+    s.add_argument("--media-type", required=True)
+    s.add_argument("--operation", default="write")
+    s.add_argument("--recording-format", default="ltfs")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
     s = sub.add_parser(
         "inspect-storage",
@@ -292,6 +426,59 @@ def parser():
     s.add_argument("--path", required=True)
     s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser(
+        "staging-retire", help="Review retirement, undo, or irreversible owned staging reclamation"
+    )
+    s.add_argument("build_id")
+    s.add_argument("--action", choices=("retire", "undo", "reclaim"), default="retire")
+    s.add_argument("--replica", dest="replica_ids", action="append")
+    s.add_argument("--minimum-copies", type=int)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("staging", help="Configure and execute retained multi-disk staging")
+    stage_commands = s.add_subparsers(dest="staging_command", required=True)
+    stage_commands.add_parser("list", help="List explicit staging pools")
+    command = stage_commands.add_parser("save", help="Atomically save a pool definition JSON")
+    command.add_argument("definition")
+    command = stage_commands.add_parser("reservations", help="List durable space claims")
+    command.add_argument("--pool-id")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    command = stage_commands.add_parser(
+        "release", help="Release space claims without deleting archives"
+    )
+    command.add_argument("reservation_ids", nargs="+")
+    for name in ("allocate", "build"):
+        command = stage_commands.add_parser(name)
+        command.add_argument("pool_id")
+        command.add_argument("plan_id")
+        command.add_argument("--packages", nargs="+")
+        command.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+        command.add_argument("--parity-percent", type=int)
+        if name == "build":
+            command.add_argument("--accept-exclusions", action="store_true")
+            command.add_argument("--yes", action="store_true")
+    s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
+    job_commands = s.add_subparsers(dest="job_command", required=True)
+    command = job_commands.add_parser("list", help="List durable job history")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
+        command = job_commands.add_parser(name)
+        command.add_argument("job_id")
+    command = job_commands.add_parser("events", help="Read a bounded lifecycle event page")
+    command.add_argument("job_id")
+    command.add_argument("--after", type=int, default=0)
+    command.add_argument("--limit", type=int, default=100)
+    command = job_commands.add_parser("submit", help="Persist an operation with frozen arguments")
+    command.add_argument("action")
+    command.add_argument("--arguments", required=True, help="JSON file with operation arguments")
+    command.add_argument("--idempotency-key")
+    command.add_argument("--yes", action="store_true", help="Approve fresh write preflight")
+    command.add_argument("--run", action="store_true", help="Own and drain this workspace queue")
+    command = job_commands.add_parser("run", help="Run the queue with one local coordinator")
+    command.add_argument(
+        "--watch", action="store_true", help="Stay available for newly queued jobs"
+    )
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true")
@@ -433,6 +620,11 @@ def execute(argv):
     global_parser.add_argument("--workspace")
     global_parser.add_argument("--json", action="store_true")
     global_parser.add_argument("--quiet", action="store_true")
+    global_parser.add_argument(
+        "--progress-jsonl",
+        action="store_true",
+        help="Write bounded JSONL progress to stderr; final result uses stdout",
+    )
     global_args, remaining = global_parser.parse_known_args(argv)
     p = parser()
     args = vars(p.parse_args(remaining))
@@ -455,13 +647,75 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
+    if command == "jobs" and args["job_command"] in ("pause", "cancel"):
+        result = Application.request_job_control(
+            global_args.workspace, args["job_id"], args["job_command"]
+        )
+        print_result(result, global_args.json)
+        return result
     app = Application(global_args.workspace)
+    if command == "jobs":
+        observed_command = args["job_command"]
+        result = execute_jobs(app, args, global_args)
+        print_result(result, global_args.json)
+        if (
+            observed_command == "follow"
+            and isinstance(result, dict)
+            and result.get("state") in ("FAILED", "INTERRUPTED")
+        ):
+            raise Problem(
+                "JOB_FAILED",
+                "Job did not complete",
+                job_id=result["id"],
+                outcome=result.get("error"),
+            )
+        return result
     if command == "shell":
         return shell(app, global_args.quiet)
     if command == "gui":
         from .web import serve
 
         return serve(app, port=args["port"], open_browser=not args["no_browser"])
+    if command == "settings":
+        method = args.pop("settings_command")
+        if method in ("show", "schema", "check"):
+            command = {"show": "settings", "schema": "settings_schema", "check": "settings_check"}[
+                method
+            ]
+        else:
+            revision = args.pop("revision")
+            if revision is None:
+                revision = app.call("settings")["revision"]
+            if method == "set":
+                values = args.pop("values")
+                require(len(values) % 2 == 0, "SETTINGS_ARGUMENTS", "Provide KEY VALUE pairs")
+                changes = {}
+                for index in range(0, len(values), 2):
+                    key, value = values[index : index + 2]
+                    require(
+                        key not in changes,
+                        "SETTINGS_ARGUMENTS",
+                        "A setting may occur only once",
+                        key=key,
+                    )
+                    try:
+                        changes[key] = json.loads(value)
+                    except ValueError:
+                        changes[key] = value
+                args = {"changes": changes, "expected_revision": revision}
+                command = "settings_update"
+            else:
+                reset_all = args.pop("all")
+                require(
+                    bool(args["keys"]) != reset_all,
+                    "SETTINGS_ARGUMENTS",
+                    "Choose explicit keys or --all",
+                )
+                args = {
+                    "expected_revision": revision,
+                    **({} if reset_all else {"keys": args["keys"]}),
+                }
+                command = "settings_reset"
     if command == "plan":
         names = (
             "minimum",
@@ -473,7 +727,9 @@ def execute(argv):
             "keep_whole",
             "merge_below",
         )
-        args["policy"] = {k: args.pop(k) for k in names}
+        args["policy"] = {
+            key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
+        }
     elif command == "list":
         command = args.pop("kind")
     elif command == "edit":
@@ -482,7 +738,7 @@ def execute(argv):
         require(set(changes) <= {"codec_changes", "merge", "move"}, "CHANGES", "Unknown edit field")
         args.update(changes)
         command = "revise"
-    elif command == "allocate":
+    elif command in ("allocate", "allocate-collection"):
         args["media"] = json_read(Path(args["media"]))
     elif command == "review":
         if args.get("media"):
@@ -493,29 +749,67 @@ def execute(argv):
             args.pop("output")
             args.pop("format")
             command = "plan_review"
+    if command in ("transport-plan", "transport-write"):
+        args["media"] = json_read(Path(args["media"]))
+    if command == "staging":
+        operation = args.pop("staging_command")
+        if operation == "save":
+            args = json_read(Path(args["definition"]))
+            require(isinstance(args, dict), "STAGING_POOL", "Pool definition must be an object")
+        command = {
+            "list": "staging_pools",
+            "save": "staging_pool_save",
+            "allocate": "staging_allocate",
+            "build": "staging_build",
+            "reservations": "staging_reservations",
+            "release": "staging_release",
+        }[operation]
     command = {
+        "tape-inspect": "tape_inspect",
+        "tape-write": "tape_write",
+        "tape-capture": "tape_capture",
+        "transport-plan": "preflight_transport_write",
+        "transport-write": "transport_write",
+        "transport-inspect": "transport_inspect",
+        "transport-read": "transport_read",
+        "media-compatibility": "media_compatibility",
+        "collection-restore": "collection_restore",
+        "staging-retire": "staging_retire",
         "build-resume": "build_resume",
+        "artifact-locations": "artifact_locations",
+        "register-artifacts": "register_artifacts",
+        "allocate-collection": "collection_allocate",
         "build-rebind": "rebind_build",
         "dest": "destination",
         "import-efu": "import_efu",
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",
         "diff": "plan_diff",
+        "scan-diff": "scan_diff",
         "find": "recovery_find",
         "verify-replica": "replica_verify",
         "replica-history": "replica_history",
+        "volume-history": "volume_history",
         "health": "drive_health",
         "snapshot-create": "snapshot_create",
         "snapshot-list": "filesystem_snapshots",
         "snapshot-remove": "snapshot_remove",
     }.get(command, command)
     yes = args.pop("yes", False)
-    with ConsoleProgress(global_args.quiet) as progress:
+    args = app.resolve_arguments(command, args)
+    with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
         if command in (
             "build",
+            "staging_build",
+            "staging_retire",
             "rebind_build",
             "copy",
+            "transport_write",
+            "transport_read",
+            "tape_write",
+            "tape_capture",
             "restore",
+            "collection_restore",
             "replica_verify",
             "snapshot_create",
             "snapshot_remove",
@@ -537,6 +831,98 @@ def execute(argv):
         result = app.call(command, args, progress)
     print_result(result, global_args.json)
     return result
+
+
+def execute_jobs(app, args, options):
+    """Transport only: queue intent, reconciliation and controls live in jobs."""
+    from .jobs import APPROVED, ACTIVE
+
+    command = args.pop("job_command")
+    if command == "submit":
+        action = args["action"]
+        arguments = json_read(Path(args["arguments"]))
+        require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be a JSON object")
+        if hasattr(app, "resolve_arguments"):
+            arguments = app.resolve_arguments(action, arguments)
+        if action in APPROVED:
+            # This review uses effective values. Enqueue preserves those explicit
+            # values even if the user changes workspace defaults immediately after.
+            approval_args = dict(arguments)
+            approval_args.pop("approval", None)
+            review = app.call("preflight_" + action, approval_args)
+            if not args["yes"]:
+                print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+                require(
+                    sys.stdin.isatty(),
+                    "CONFIRMATION",
+                    "Noninteractive job writes require --yes after reviewing the paths",
+                )
+                require(
+                    input("Type YES to queue this exact operation: ").strip() == "YES",
+                    "NOT_APPROVED",
+                    "No job queued",
+                )
+            arguments["approval"] = review["approval"]
+        result = app.call(
+            "job_submit",
+            {
+                "action": action,
+                "arguments": arguments,
+                "idempotency_key": args.get("idempotency_key"),
+            },
+        )
+        if args["run"]:
+            _run_jobs(app, options, watch=False)
+            result = app.call("job", {"job_id": result["id"]})
+        return result
+    if command == "run":
+        return _run_jobs(app, options, args["watch"])
+    if command == "follow":
+        output = ConsoleProgress(options.quiet, options.progress_jsonl)
+        cursor = 0
+        while True:
+            page = app.call("job_events", {"job_id": args["job_id"], "after": cursor})
+            cursor = page["next_cursor"]
+            if options.progress_jsonl and not options.quiet:
+                for event in page["events"]:
+                    print(
+                        json.dumps(
+                            {"type": "job_event", "event": event},
+                            ensure_ascii=True,
+                            separators=(",", ":"),
+                        ),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            row = app.call("job", {"job_id": args["job_id"]})
+            if row["progress"]:
+                output.output(row["progress"])
+            if row["state"] not in ACTIVE and not page["has_more"]:
+                return row
+            if not page["has_more"]:
+                time.sleep(0.25)
+    action = {"list": "jobs", "show": "job", "events": "job_events", "retry": "job_resume"}.get(
+        command, "job_" + command
+    )
+    return app.call(action, args)
+
+
+def _run_jobs(app, options, watch=False):
+    from .jobs import Coordinator
+
+    coordinator = Coordinator(app)
+    output = ConsoleProgress(options.quiet, options.progress_jsonl)
+    try:
+        while True:
+            rows = coordinator.list()
+            for row in rows:
+                if row["state"] == "RUNNING" and row["progress"]:
+                    output.output(row["progress"])
+            if not watch and not coordinator.busy():
+                return {"workspace": str(app.workspace), "state": "IDLE", "jobs": rows}
+            time.sleep(0.25)
+    finally:
+        coordinator.close()
 
 
 def shell(app, quiet=False):

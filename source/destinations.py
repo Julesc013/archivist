@@ -18,6 +18,7 @@ from . import (
     recovery,
     storage_capabilities,
     storage_probe,
+    volumes,
 )
 from .artifacts import recovery_progress
 from .util import (
@@ -340,10 +341,12 @@ def register(
     identity["marker_sha256"] = hash_file(marker)
     if record.get("media_id") is not None:
         identity["media_id"] = record["media_id"]
+    volumes.guard_duplicate_attachment(store, ident, path, identity["marker_sha256"])
     store.db.execute(
         "INSERT INTO destinations VALUES (?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET label=excluded.label,path=excluded.path,kind=excluded.kind,identity=excluded.identity,capacity=excluded.capacity,max_file=excluded.max_file,reserve=excluded.reserve,enabled=1",
         (ident, label, str(path), kind, canonical(identity).decode(), capacity, max_file, reserve),
     )
+    volumes.attach(store, store.need("destinations", ident), record)
     store.commit()
     return store.need("destinations", ident)
 
@@ -367,6 +370,16 @@ def check_destination(store, ident):
         actual == expected,
         "DEST_CHANGED",
         "Destination identity or marker changed; no write was started",
+    )
+    attachment = store.one(
+        "SELECT * FROM volume_attachments WHERE volume_id=? AND detached IS NULL", (ident,)
+    )
+    require(
+        attachment is not None
+        and attachment["path"] == str(path)
+        and attachment["identity"] == canonical(actual).decode(),
+        "DEST_CHANGED",
+        "This medium has no current matching path attachment; register the attached medium again",
     )
     return dest, path
 

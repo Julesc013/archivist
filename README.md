@@ -1,6 +1,6 @@
 # Archivist
 
-**2.2.0 — multiple source disks, checked staging, independent recovery.**
+**2.3.0 — multiple staging disks, durable jobs, explicit media and independent recovery.**
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -12,10 +12,36 @@ The same operations serve a command-line interface and a local browser interface
 
 The [validation record](docs/validation/README.md) identifies the actual tested
 interpreters, operating systems, browsers and artifacts. A successful disk test
-does not qualify tape hardware. Mounted LTFS is explicitly experimental; raw tape,
-robotics and optical burning are outside this release.
+does not qualify tape hardware. Mounted LTFS and the new Linux native-tape adapter
+are explicitly experimental. Native-device model tests do not qualify a physical
+drive, HBA or cartridge. Robotics and optical burning remain outside this release.
 
-## Start with several disks and one staging drive
+## What changes in 2.3
+
+| Workflow | Implemented behavior | Operating boundary |
+|---|---|---|
+| One or many sources and staging disks | Explicit disk pools, durable placement reservations, verified artifact locations and measured allocation across partial sets | Complete packages stay on one staging member; paths sharing a filesystem share capacity |
+| Long operations | Persistent jobs, attempts, phase/byte progress, pause, cancel, inspect and reviewed retry through CLI or GUI | One local coordinator; blocked kernel I/O has no promised shutdown deadline |
+| Settings and acquisition | One typed settings service with atomic Save/Cancel, revisions, effective defaults, rescan and observation comparison | Filesystem traversal is the default; Everything is opt-in and index freshness is not presumed |
+| Removable media | Stable recorded volume identity, attachment history, explicit mixed-capacity and drive/recording compatibility reviews | Identity observations and nominal compatibility do not establish hardware reliability |
+| Collection recovery | An owned restore session can accumulate checked packages from separately attached archive sets | Final output is published only after the selected coverage is complete |
+| Sequential transport | Complete archive groups in independently readable transport images; explicit Linux native write/capture controls | Manual selected device; native model evidence only; no automatic erase, append or uncertain replay |
+| Staging retention | Explicit retire to quarantine, undo, and separately reviewed reclaim after fresh qualifying replica readback | Retained staging remains the default; reclaim is irreversible and requires an operator-specified copy policy |
+
+Read [multiple staging disks](docs/guides/multiple-staging-disks.md),
+[durable jobs](docs/guides/durable-jobs.md), [settings](docs/guides/settings.md),
+[collection recovery](docs/guides/collection-recovery.md),
+[sequential transport](docs/guides/sequential-transport.md) and
+[staging retention](docs/guides/staging-retirement.md). The release also includes
+an offline screenshot tutorial generated from its exact-source Chromium run;
+its provenance and image hashes are retained with the qualification evidence.
+
+Existing schema-1/2 workspaces receive a verified pre-migration backup before the
+schema-3 transaction. Older applications refuse the new workspace schema. Existing
+sealed archive helpers remain unchanged; use a checked evidence export/import for
+transfer and keep the pre-upgrade backup if older workspace tooling is required.
+
+## Start with source disks and retained staging
 
 Use the [multi-disk to tape guide](docs/guides/multi-disk-to-tape.md) for the
 FAT/FAT32, exFAT, NTFS, ext4/XFS and Btrfs workflow. Readable mounted ordinary
@@ -55,7 +81,7 @@ Mounted-LTFS publication remains experimental and Linux-only.
 ## Features retained from 2.1
 
 The bounded work previously scheduled across 2.1–2.6 was consolidated in 2.1
-and is retained in 2.2. Each extension has a specific scope; the [qualification record](docs/validation/README.md)
+and is retained in 2.3. Each extension has a specific scope; the [qualification record](docs/validation/README.md)
 separates implementation tests from completed native and hardware exercises.
 
 | Capability | Available behavior | Boundary |
@@ -114,10 +140,10 @@ package named `archivist` on a public registry belongs to this project.
 
 | Stage | What you do | Evidence retained |
 |---|---|---|
-| Sources | Scan a root or import an Everything export; inspect exclusions and errors | Observation, source identity, counts and issue ledger |
+| Sources | Scan/rescan roots or explicitly use Everything; compare observations, exclusions and errors | Immutable observations, stable source identity, counts and issue ledger |
 | Plan | Review grouping reasons, change encoding, move/merge members, compare or revert revisions | Immutable memberships, policy, lineage and fingerprint |
-| Archive | Review retained staging space, build and read back, then copy to registered destinations | Receipts, hashes, operation history and replica identity |
-| Recover | Search manifests, review required packages, verify or restore into a new directory | Explicit selection scope and verification result |
+| Archive | Review one staging root or a disk pool, build and read back, then copy complete groups to selected media | Reservations, receipts, hashes, durable attempts and replica identity |
+| Recover | Search manifests, verify, or continue a collection restore across separately attached sets | Explicit coverage, retained interruption state and verified final publication |
 
 The GUI starts with a small compatibility loader. Its full interface targets
 ES2017 and the required browser APIs; missing features or a failed script leave
@@ -158,10 +184,13 @@ or after the subcommand. Handled operational failures use JSON on stderr and
 exit 2. Argument-parser errors use ordinary text; interruption exits 130.
 See the [operator guide](docs/guides/operator.md) and [operation contract](docs/specs/06-operations.md).
 
-Windows defaults to required Everything acquisition. Choose `--backend filesystem`
-explicitly for ordinary traversal. Finding `es.exe` does not establish that
-Everything's service, instance or index is usable; live acquisition checks that
-separately. Frozen EFU import works without the live Windows service.
+Filesystem traversal is the default on every OS. Everything requires an explicit
+saved or per-job choice; finding `es.exe` does not enable it. This intentionally
+changes 2.2's omitted-backend behavior on Windows. Existing explicit backend
+flags and immutable observations retain their meaning. Use `settings show` to
+review defaults and `settings check everything --root PATH` for bounded readiness
+evidence. An IPC reply does not prove index coverage or freshness. Frozen EFU
+import works without the live Windows service. See [Settings](docs/guides/settings.md).
 
 ## Media planning and capacity
 
@@ -182,6 +211,10 @@ Checked bytes from an interrupted copy receive appropriate retry credit;
 orphaned or conflicting files do not become free space.
 
 Staging retains completed packages. It is not a rolling one-package buffer.
+Explicit retention can quarantine a whole owned set and later reclaim it only
+under a selected minimum-copy policy. Two directories on one observed filesystem
+do not count as independent copies. Quarantine alone frees no space; reclaim
+cannot be undone. No retention operation deletes source files.
 The [capacity contract](docs/specs/05-capacity-and-planning.md) explains units,
 estimates and the distinction between file lengths and physical media occupancy.
 Mounted Linux LTFS requires explicit opt-in and its own

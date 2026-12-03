@@ -1,0 +1,133 @@
+"""Recorded-only observation differences with bounded output and cancellation."""
+
+import os
+from unittest import mock
+
+from test_core import Fixture
+from archivist import observation_diff
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem
+
+
+class ObservationDiffTests(Fixture):
+    def compare(self, before, after, **page):
+        return self.app.call(
+            "scan_diff",
+            {
+                "target_snapshot_id": before["snapshot_id"],
+                "snapshot_id": after["snapshot_id"],
+                **page,
+            },
+        )
+
+    def test_unchanged_unhashed_observations_do_not_claim_content_identity(self):
+        self.file("entry", b"same recorded metadata")
+        before = self.scan()
+        after = self.scan(source_id=before["source_id"])
+        result = self.compare(before, after)
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(result["counts"]["unchanged_metadata"], 2)
+        self.assertEqual(result["counts"]["contents_not_compared"], 1)
+        self.assertEqual(result["counts"]["recorded_hash_equal"], 0)
+        self.assertFalse(result["source_payloads_read"])
+
+    def test_same_size_mutation_uses_recorded_hash_evidence(self):
+        path = self.file("entry", b"before")
+        before = self.scan(hash_files=True)
+        stamp = path.stat().st_mtime_ns
+        path.write_bytes(b"after!")
+        os.utime(path, ns=(stamp, stamp))
+        after = self.scan(source_id=before["source_id"], hash_files=True)
+        self.source.rename(self.base / "offline-source")
+        result = self.compare(before, after)
+        row = next(item for item in result["rows"] if item["path"] == "entry")
+        self.assertEqual(row["change"], "changed")
+        self.assertEqual(row["content_evidence"], "recorded_hash_differs")
+        self.assertIn("sha256", row["fields"])
+        self.assertEqual(result["counts"]["recorded_hash_differs"], 1)
+        self.assertFalse(result["source_payloads_read"])
+
+    def test_tree_merge_handles_names_that_sort_differently_as_flat_strings(self):
+        for name in ("A/child", "A-/file", "A0", "é/readme", "removed", "swap"):
+            self.file(name, name.encode())
+        before = self.scan(hash_files=True)
+        (self.source / "removed").unlink()
+        (self.source / "swap").unlink()
+        self.file("swap/child", b"replacement is a directory")
+        self.file(" added.txt", b"new")
+        self.file("A-/file", b"changed")
+        after = self.scan(source_id=before["source_id"], hash_files=True)
+        result = self.compare(before, after)
+        rows = {row["path"]: row for row in result["rows"]}
+        self.assertEqual(rows["removed"]["change"], "removed")
+        self.assertEqual(rows[" added.txt"]["change"], "added")
+        self.assertEqual(rows["swap"]["change"], "changed")
+        self.assertIn("kind", rows["swap"]["fields"])
+        self.assertEqual(rows["swap/child"]["change"], "added")
+        self.assertEqual(rows["A-/file"]["change"], "changed")
+        self.assertNotIn("A0", rows)
+        self.assertNotIn("é/readme", rows)
+
+    def test_change_page_is_bounded_and_offsets_follow_the_same_order(self):
+        self.file("kept", b"old")
+        before = self.scan()
+        for index in range(250):
+            self.file("items/{:04d}".format(index), b"new")
+        after = self.scan(source_id=before["source_id"])
+        full = self.compare(before, after, limit=1000)
+        page = self.compare(before, after, limit=3, offset=7)
+        self.assertEqual(len(page["rows"]), 3)
+        self.assertEqual(page["rows"], full["rows"][7:10])
+        self.assertEqual(page["counts"], full["counts"])
+        self.assertEqual(page["total"], full["total"])
+        self.assertGreater(page["total"], 250)
+
+    def test_unrelated_sources_and_incomplete_observations_are_not_compared(self):
+        self.file("entry")
+        before, unrelated = self.scan(), self.scan()
+        self.assert_problem(
+            "SCAN_DIFF_SOURCE",
+            "scan_diff",
+            {"snapshot_id": unrelated["snapshot_id"], "target_snapshot_id": before["snapshot_id"]},
+        )
+        after = self.scan(source_id=before["source_id"])
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "UPDATE snapshots SET state='RUNNING' WHERE id=?", (after["snapshot_id"],)
+            )
+            store.commit()
+        self.assert_problem(
+            "SCAN_DIFF_STATE",
+            "scan_diff",
+            {"snapshot_id": after["snapshot_id"], "target_snapshot_id": before["snapshot_id"]},
+        )
+
+    def test_cancelled_comparison_leaves_observation_and_plan_fingerprints_unchanged(self):
+        self.file("entry")
+        before = self.scan()
+        plan = self.plan(before["snapshot_id"])
+        after = self.scan(source_id=before["source_id"])
+        observations = self.app.call("scans")
+        progress = Progress()
+        progress.cancelled.set()
+        with self.assertRaises(Problem) as caught:
+            self.app.call(
+                "scan_diff",
+                {"snapshot_id": after["snapshot_id"], "target_snapshot_id": before["snapshot_id"]},
+                progress,
+            )
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertEqual(self.app.call("scans"), observations)
+        self.assertEqual(self.app.call("plans")[0]["fingerprint"], plan["fingerprint"])
+
+    def test_directory_depth_limit_is_explicit_and_does_not_modify_evidence(self):
+        self.file("A/B/file")
+        scan = self.scan()
+        with mock.patch.object(observation_diff, "MAX_DEPTH", 2):
+            self.assert_problem(
+                "SCAN_DIFF_DEPTH",
+                "scan_diff",
+                {"snapshot_id": scan["snapshot_id"], "target_snapshot_id": scan["snapshot_id"]},
+            )
+        self.assertEqual(self.compare(scan, scan)["total"], 0)

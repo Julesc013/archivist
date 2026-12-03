@@ -9,12 +9,15 @@ build.
 ## Sources: establish what was observed
 
 Run `python3 archivist.py doctor` before the first job. It reports runtime and
-actual tool capability. On Windows the default scanner requires Everything;
-choose `scan ROOT --backend filesystem` explicitly for the filesystem backend.
+actual tool capability. Filesystem traversal is the default on every OS;
+Everything requires an explicit `--backend everything` or saved opt-in.
 A tool being present is not evidence of successful live Everything IPC. Set the
 explicit ES path and `--instance` to the running instance when defaults do not
 match; the shipped instance default is `1.5a`. See
 [Windows acquisition](everything-windows.md) for setup and failure checks.
+The [Settings guide](settings.md) explains shared defaults, atomic edits and
+explicit overrides. Rescan with `--source-id SOURCE_ID` to retain source identity
+while producing another immutable observation.
 For an explicitly frozen source, [the Btrfs guide](extensions.md) describes owned
 snapshot creation, scanning, consistency boundaries and guarded removal.
 
@@ -23,6 +26,15 @@ excluded and error entries before planning. `--hash-files` adds recorded content
 hashes and costs an additional source read. It improves later change detection
 but cannot freeze a running application across multiple files. Keep source data
 available until artifacts have been built and independently checked.
+
+Use **Rescan source** to create a new observation for the same registered disk.
+**Compare observations** chooses another completed observation of that source and
+reports recorded differences without reopening the source. Load older scan pages
+if the desired baseline is not visible. CLI equivalents are
+`scan ROOT --source-id SOURCE_ID` and `scan-diff NEW_SCAN_ID BASELINE_SCAN_ID`.
+Equal size and modification time are not proof of equal bytes; the comparison
+distinguishes recorded hashes from metadata-only evidence. A report page is
+bounded, but computing its totals still walks both inventories.
 
 ## Plan: review grouping and media fit
 

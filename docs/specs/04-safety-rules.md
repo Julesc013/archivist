@@ -82,8 +82,13 @@ Windows scanning MUST obtain fresh identity with explicit filesystem stat where
 DirEntry supplies zero device/inode/link-count fields.
 
 **BOUNDARY-01.** No automatic formatting, erasing, source deletion, cross-package
-deduplication dependence, encryption/key custody, raw tape, robotics or mandatory
-cloud account. Add such capabilities only through separate explicit contracts.
+deduplication dependence, encryption/key custody, robotics or mandatory cloud
+account. Sequential transport is governed by spec 09: explicit whole-group
+selection, independently readable framing and an experimental Linux device
+adapter. Uncertain native-device writes cannot be replayed automatically.
+Staging reclaim is explicitly irreversible, separately reviewed, limited to owned
+journal-inventoried objects and conditional on a selected verified replica policy.
+Quarantine and undo are separate actions; retained staging remains the default.
 
 
 **EXT-01.** Optional tools receive explicit argument lists, never a shell command

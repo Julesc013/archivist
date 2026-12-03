@@ -1,0 +1,665 @@
+"""Capacity-aware retained staging across explicitly registered disk volumes.
+
+Placement is deterministic and reservations survive interruption. Completed
+archive sets retain the existing independent recovery and no-replace protocols.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import (
+    analytics,
+    artifact_locations,
+    build_service,
+    capacity,
+    destinations,
+    parity,
+    preservation as preservation_profiles,
+    recovery,
+    storage_capabilities,
+)
+from .util import (
+    Problem,
+    canonical,
+    digest,
+    disjoint,
+    no_links,
+    now,
+    rel_parts,
+    require,
+    uid,
+    within,
+    hash_file,
+)
+
+
+def capacity_domain(report):
+    return storage_capabilities.capacity_domain(report)
+
+
+def save_pool(store, label, members, pool_id=None, expected_revision=None):
+    require(isinstance(label, str) and 0 < len(label) <= 256, "STAGING_POOL", "Supply a pool label")
+    require(
+        isinstance(members, list) and 1 <= len(members) <= 64,
+        "STAGING_MEMBERS",
+        "Choose 1 to 64 staging members",
+    )
+    existing = store.one("SELECT * FROM staging_pools WHERE id=?", (pool_id,)) if pool_id else None
+    if pool_id:
+        require(existing is not None, "STAGING_POOL", "Unknown staging pool")
+        require(
+            type(expected_revision) is int and existing["revision"] == expected_revision,
+            "STAGING_STALE",
+            "Staging pool changed; reload before editing",
+        )
+    checked, seen = [], set()
+    for member in members:
+        require(
+            isinstance(member, dict) and set(member) <= {"destination_id", "subdir", "reserve"},
+            "STAGING_MEMBER",
+            "Unknown staging member field",
+        )
+        ident = member.get("destination_id")
+        require(
+            isinstance(ident, str) and ident not in seen,
+            "STAGING_MEMBER",
+            "Select distinct registered disks",
+        )
+        dest, root = destinations.check_destination(store, ident)
+        require(dest["kind"] == "disk", "STAGING_KIND", "Staging members must be disk destinations")
+        subdir = member.get("subdir", "Archivist-staging")
+        require(isinstance(subdir, str), "STAGING_PATH", "Staging subdirectory must be relative")
+        target = no_links(root.joinpath(*rel_parts(subdir)), missing_ok=True)
+        require(
+            target != root and within(target, root),
+            "STAGING_PATH",
+            "Use a subdirectory inside the registered disk",
+        )
+        destinations.destination_boundaries(store, target)
+        require(
+            all(disjoint(target, Path(row["root"])) for row in checked),
+            "STAGING_OVERLAP",
+            "Staging members must not overlap",
+        )
+        reserve = member.get("reserve", 0)
+        require(
+            type(reserve) is int and 0 <= reserve < 2**63, "CAPACITY", "Invalid staging reserve"
+        )
+        report = storage_capabilities.inspect_path(target, "staging")
+        require(
+            report["read_only"] is not True
+            and "ltfs" not in str(report["filesystem"]["driver"]).lower(),
+            "STAGING_KIND",
+            "Staging requires a writable ordinary filesystem",
+        )
+        checked.append(
+            {
+                "volume_id": ident,
+                "root": str(target),
+                "capacity_domain": capacity_domain(report),
+                "reserve": reserve,
+            }
+        )
+        seen.add(ident)
+    if existing:
+        previous = {
+            r["volume_id"]: r
+            for r in store.rows("SELECT * FROM staging_members WHERE pool_id=?", (pool_id,))
+        }
+        for row in store.rows(
+            "SELECT * FROM staging_reservations WHERE pool_id=? AND state IN ('RESERVED','BUILDING','FAILED')",
+            (pool_id,),
+        ):
+            replacement = next((m for m in checked if m["volume_id"] == row["volume_id"]), None)
+            require(
+                replacement and replacement["root"] == previous[row["volume_id"]]["root"],
+                "STAGING_RESERVED",
+                "Resolve interrupted reservations before removing or moving their staging member",
+            )
+    ident = pool_id or uid("pool")
+    revision = existing["revision"] + 1 if existing else 1
+    store.db.execute(
+        "INSERT INTO staging_pools VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,revision=excluded.revision",
+        (
+            ident,
+            label,
+            canonical({"mode": "retained", "automatic_eviction": False}).decode(),
+            now(),
+            revision,
+        ),
+    )
+    store.db.execute("DELETE FROM staging_members WHERE pool_id=?", (ident,))
+    store.db.executemany(
+        "INSERT INTO staging_members VALUES (?,?,?,?,?,1)",
+        [(ident, m["volume_id"], m["root"], m["capacity_domain"], m["reserve"]) for m in checked],
+    )
+    store.commit()
+    return get_pool(store, ident)
+
+
+def get_pool(store, ident):
+    row = store.one("SELECT * FROM staging_pools WHERE id=?", (ident,))
+    require(row is not None, "STAGING_POOL", "Unknown staging pool")
+    row["policy"] = json.loads(row["policy"])
+    row["members"] = store.rows(
+        "SELECT m.*,d.label AS destination_label,d.path AS destination_path "
+        "FROM staging_members m JOIN destinations d ON d.id=m.volume_id "
+        "WHERE m.pool_id=? ORDER BY m.volume_id",
+        (ident,),
+    )
+    for member in row["members"]:
+        # Keep platform path handling in the shared backend. A historical member
+        # can outlive its old mount path; reading it never silently rebinds it.
+        try:
+            member["subdir"] = (
+                Path(member["root"]).relative_to(Path(member["destination_path"])).as_posix()
+            )
+        except ValueError:
+            member["subdir"] = None
+        member["needs_rebind"] = member["subdir"] is None or not member["enabled"]
+    return row
+
+
+def pools(store, limit=100, offset=0):
+    return [
+        get_pool(store, r["id"])
+        for r in store.rows(
+            "SELECT id FROM staging_pools ORDER BY created DESC,id LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+    ]
+
+
+def _members(store, pool, plan_id, progress):
+    available, offline, domains = [], [], {}
+    for member in pool["members"]:
+        progress.check()
+        try:
+            require(
+                member["enabled"],
+                "STAGING_UNBOUND",
+                "Imported staging member needs explicit re-registration",
+            )
+            dest, root = destinations.check_destination(store, member["volume_id"])
+            target = no_links(Path(member["root"]), missing_ok=True)
+            require(
+                within(target, root),
+                "STAGING_MOVED",
+                "Staging pool path must be explicitly reconnected after a mount change",
+            )
+            report = storage_capabilities.inspect_path(target, "staging")
+            domain = capacity_domain(report)
+            require(
+                domain == member["capacity_domain"],
+                "STAGING_CHANGED",
+                "The member's capacity domain changed",
+            )
+            require(
+                report["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only"
+            )
+            reserve = dest["reserve"] + member["reserve"]
+            free = max(0, report["free_bytes"] - reserve)
+            if dest["capacity"] is not None:
+                free = min(free, max(0, dest["capacity"] - destinations.tree_size(root) - reserve))
+            # Reserve other plans before promising this plan space. Actual free
+            # bytes still account for outputs already physically present.
+            outstanding = store.one(
+                "SELECT COALESCE(SUM(r.bytes),0) AS bytes FROM staging_reservations r "
+                "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
+                "WHERE m.capacity_domain=? AND r.state IN ('RESERVED','BUILDING','FAILED') "
+                "AND (r.pool_id!=? OR r.plan_id!=?)",
+                (domain, pool["id"], plan_id),
+            )["bytes"]
+            domains[domain] = min(domains.get(domain, free), free)
+            available.append(
+                {
+                    **member,
+                    "available_bytes": free,
+                    "binding": report["binding"],
+                    "destination_identity": json.loads(dest["identity"]),
+                    "max_file": storage_capabilities.effective_file_limit(dest["max_file"], report),
+                    "other_reservations": outstanding,
+                    "packages": [],
+                    "used": 0,
+                }
+            )
+        except (Problem, OSError) as exc:
+            offline.append(
+                {
+                    "volume_id": member["volume_id"],
+                    "root": member["root"],
+                    "error": exc.record() if isinstance(exc, Problem) else {"message": str(exc)},
+                }
+            )
+    for member in available:
+        domain = member["capacity_domain"]
+        # Subtract once per domain, not once for each directory alias.
+        if not any(
+            m is not member and m.get("domain_reserved") and m["capacity_domain"] == domain
+            for m in available
+        ):
+            domains[domain] = max(0, domains[domain] - member["other_reservations"])
+            member["domain_reserved"] = True
+    return available, offline, domains
+
+
+def allocate(
+    store,
+    pool_id,
+    plan_id,
+    progress,
+    packages=None,
+    preservation="logical-files-v1",
+    parity_percent=0,
+):
+    pool = get_pool(store, pool_id)
+    plan = store.need("plans", plan_id)
+    parity.check_options(parity_percent, require_tool=False)
+    require(
+        preservation in preservation_profiles.PROFILES,
+        "PRESERVATION_PROFILE",
+        "Unsupported preservation profile",
+    )
+    logical = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
+    by_id = {p["id"]: p for p in logical}
+    if packages is not None:
+        require(
+            isinstance(packages, list)
+            and bool(packages)
+            and len(set(packages)) == len(packages)
+            and set(packages) <= by_id.keys(),
+            "PACKAGE",
+            "Choose a nonempty distinct package selection",
+        )
+    requested = set(packages) if packages is not None else set(by_id)
+    dependencies, metadata_ids = capacity.package_metadata_dependencies(logical)
+    for ident in tuple(requested):
+        requested.update(dependencies.get(ident, ()))
+    footprints, largest = {}, {}
+    for ident in requested:
+        package = by_id[ident]
+        require(
+            package["status"] != "BLOCKED",
+            "PACKAGE_LIMIT",
+            "Revise an oversized package before staging",
+        )
+        bound = analytics.tar_estimate_bound(package, preservation)
+        base = capacity.estimated_footprint(package)
+        encoded = bound["conservative_tar_bytes"]
+        if package["codec"] != "none":
+            encoded += encoded // 100 + 65536
+        manifest = base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"]
+        sidecars = parity.estimate_bytes(encoded + manifest, parity_percent)
+        footprints[ident] = encoded + manifest + base["receipt_bytes"] + sidecars
+        largest[ident] = max(encoded, manifest, base["receipt_bytes"], sidecars)
+    members, offline, domains = _members(store, pool, plan_id, progress)
+    for member in members:
+        output = Path(member["root"]) / plan_id
+        member["reusable"] = []
+        if (output / "ARCHIVE.json").is_file():
+            _, index, refs = recovery.inspect(output, progress=progress.recovery_callback())
+            require(
+                index["plan_id"] == plan_id and index["plan_fingerprint"] == plan["fingerprint"],
+                "STAGING_PLAN",
+                "Existing set belongs to another plan",
+            )
+            require(
+                index.get("preservation", preservation_profiles.BASE) == preservation
+                and index.get("parity_percent", 0) == parity_percent,
+                "RESUME_OPTIONS",
+                "Existing staging set has different preservation or parity options; choose a new output",
+            )
+            for ref in refs:
+                receipt, _, _ = recovery.validate_receipt(
+                    output, ref, progress.recovery_callback(), hash_payload=False
+                )
+                package = by_id.get(ref["package_id"])
+                require(
+                    package is not None
+                    and receipt["plan_id"] == plan_id
+                    and receipt["logical_package_id"] == package["logical_id"]
+                    and receipt["codec"] == package["codec"]
+                    and receipt["level"] == package["level"],
+                    "RESUME_MISMATCH",
+                    "Existing staging package does not implement the saved recipe",
+                )
+                require(
+                    receipt.get("preservation", preservation_profiles.BASE) == preservation
+                    and receipt.get("parity_percent", 0) == parity_percent,
+                    "RESUME_OPTIONS",
+                    "Existing staging package has different preservation or parity options",
+                )
+            member["reusable"] = [r["package_id"] for r in refs]
+    pins = {}
+    for row in store.rows(
+        "SELECT * FROM staging_reservations WHERE pool_id=? AND plan_id=? AND state!='RELEASED' ORDER BY created,id",
+        (pool_id, plan_id),
+    ):
+        if by_id[row["package_id"]]["kind"] == "data":
+            pins[row["package_id"]] = row["volume_id"]
+    allocated = set()
+
+    def place(group, preferred=None):
+        for member in members:
+            if preferred and member["volume_id"] != preferred:
+                continue
+            additions = group - set(member["packages"])
+            new_objects = additions - set(member["reusable"])
+            allowance = (
+                capacity.STAGING_SET_ALLOWANCE_BYTES
+                if new_objects and not member.get("write_allowance")
+                else 0
+            )
+            amount = sum(footprints[i] for i in new_objects) + allowance
+            if member["max_file"] is not None and any(
+                largest[i] > member["max_file"] for i in additions if i not in member["reusable"]
+            ):
+                continue
+            if (
+                amount > domains[member["capacity_domain"]]
+                or member["used"] + amount > member["available_bytes"]
+            ):
+                continue
+            domains[member["capacity_domain"]] -= amount
+            member["used"] += amount
+            member["write_allowance"] = member.get("write_allowance", 0) + allowance
+            member["packages"] = sorted(set(member["packages"]) | additions)
+            allocated.update(additions)
+            return True
+        return False
+
+    payloads = requested - set(metadata_ids)
+    # Existing interrupted placements are considered first and never moved silently.
+    order = sorted(
+        payloads,
+        key=lambda i: (
+            0 if i in pins else 1,
+            -sum(footprints[p] for p in {i, *dependencies.get(i, ())}),
+            i,
+        ),
+    )
+    for ident in order:
+        progress.check()
+        place({ident, *dependencies.get(ident, ())}, pins.get(ident))
+    for ident in sorted((requested & set(metadata_ids)) - allocated):
+        place({ident})
+    placements = []
+    for member in members:
+        if member["packages"]:
+            placements.append(
+                {
+                    **member,
+                    "output": str(Path(member["root"]) / plan_id),
+                    "package_estimates": {
+                        i: 0 if i in member["reusable"] else footprints[i]
+                        for i in member["packages"]
+                    },
+                }
+            )
+    return {
+        "pool_id": pool_id,
+        "pool_revision": pool["revision"],
+        "plan_id": plan_id,
+        "plan_fingerprint": plan["fingerprint"],
+        "placements": placements,
+        "unallocated": sorted(requested - allocated),
+        "offline_members": offline,
+        "remaining_by_capacity_domain": domains,
+        "preservation": preservation,
+        "parity_percent": parity_percent,
+        "policy": pool["policy"],
+        "basis": "Retained conservative package and metadata bounds; one shared free-space budget per observed filesystem. No compression credit or automatic deletion.",
+    }
+
+
+def preflight(
+    store,
+    pool_id,
+    plan_id,
+    progress,
+    packages=None,
+    accept_exclusions=False,
+    preservation="logical-files-v1",
+    parity_percent=0,
+):
+    from .artifacts import preflight_build
+
+    report = allocate(store, pool_id, plan_id, progress, packages, preservation, parity_percent)
+    require(
+        not report["unallocated"],
+        "STAGING_CAPACITY",
+        "The selected packages do not fit the currently attached staging pool",
+        unallocated=report["unallocated"],
+        offline=report["offline_members"],
+    )
+    for placement in report["placements"]:
+        remaining = sorted(set(placement["packages"]) - set(placement["reusable"]))
+        placement["build_packages"] = remaining
+        if remaining:
+            placement["build_review"] = preflight_build(
+                store,
+                plan_id,
+                placement["output"],
+                progress,
+                remaining,
+                accept_exclusions,
+                preservation=preservation,
+                parity_percent=parity_percent,
+            )
+        else:
+            # Independent archive verification needs the staging medium, not an
+            # original source that was intentionally disconnected after building.
+            binding = {
+                "operation": "verify_existing",
+                "root": placement["output"],
+                "packages": placement["packages"],
+                "catalogue_sha256": hash_file(Path(placement["output"]) / "ARCHIVE.json", progress),
+            }
+            placement["build_review"] = {**binding, "approval": digest(binding)}
+    binding = {
+        key: report[key]
+        for key in (
+            "pool_id",
+            "pool_revision",
+            "plan_id",
+            "plan_fingerprint",
+            "preservation",
+            "parity_percent",
+        )
+    }
+    binding["placements"] = [
+        {
+            key: row[key]
+            for key in (
+                "volume_id",
+                "root",
+                "output",
+                "packages",
+                "binding",
+                "destination_identity",
+            )
+        }
+        for row in report["placements"]
+    ]
+    binding["build_approvals"] = [row["build_review"]["approval"] for row in report["placements"]]
+    binding["accept_exclusions"] = bool(accept_exclusions)
+    report["approval"] = digest(binding)
+    return report
+
+
+def build(
+    store,
+    pool_id,
+    plan_id,
+    progress,
+    approval,
+    packages=None,
+    accept_exclusions=False,
+    preservation="logical-files-v1",
+    parity_percent=0,
+):
+    report = preflight(
+        store, pool_id, plan_id, progress, packages, accept_exclusions, preservation, parity_percent
+    )
+    require(
+        approval == report["approval"],
+        "APPROVAL",
+        "Staging build requires the current pool and source review",
+        required=report["approval"],
+    )
+    stamp = now()
+    selected_reservations = []
+    for row in report["placements"]:
+        row["reservation_ids"] = []
+        for position, ident in enumerate(row["packages"]):
+            old = store.one(
+                "SELECT id FROM staging_reservations WHERE pool_id=? AND plan_id=? AND volume_id=? AND package_id=? AND state!='RELEASED' ORDER BY created DESC LIMIT 1",
+                (pool_id, plan_id, row["volume_id"], ident),
+            )
+            detail = canonical(
+                {
+                    "root": row["output"],
+                    "pool_revision": report["pool_revision"],
+                    "approval": approval,
+                }
+            ).decode()
+            amount = row["package_estimates"][ident] + (
+                row.get("write_allowance", 0) if position == 0 else 0
+            )
+            if old:
+                reservation_id = old["id"]
+                store.db.execute(
+                    "UPDATE staging_reservations SET state='RESERVED',bytes=?,updated=?,detail=? WHERE id=?",
+                    (amount, stamp, detail, old["id"]),
+                )
+            else:
+                reservation_id = uid("reserve")
+                store.db.execute(
+                    "INSERT INTO staging_reservations VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        reservation_id,
+                        pool_id,
+                        row["volume_id"],
+                        plan_id,
+                        ident,
+                        amount,
+                        "RESERVED",
+                        stamp,
+                        stamp,
+                        detail,
+                    ),
+                )
+            row["reservation_ids"].append(reservation_id)
+            selected_reservations.append(reservation_id)
+    store.commit()
+    results = []
+    try:
+        for row in report["placements"]:
+            progress.check()
+            destinations.check_destination(store, row["volume_id"])
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='BUILDING',updated=? WHERE id=? AND state='RESERVED'",
+                [(now(), ident) for ident in row["reservation_ids"]],
+            )
+            store.commit()
+            if row["build_packages"]:
+                result = build_service.build(
+                    store,
+                    progress,
+                    plan_id=plan_id,
+                    output=row["output"],
+                    packages=row["build_packages"],
+                    approval=row["build_review"]["approval"],
+                    accept_exclusions=accept_exclusions,
+                    preservation=preservation,
+                    parity_percent=parity_percent,
+                )
+            else:
+                result = {
+                    "path": row["output"],
+                    "state": "VERIFIED_EXISTING",
+                    "packages": len(row["packages"]),
+                }
+            reusable = sorted(set(row["reusable"]) & set(row["packages"]))
+            if reusable:
+                recovery.run(
+                    row["output"], packages=reusable, progress=progress.recovery_callback()
+                )
+                root, _, refs = recovery.inspect(
+                    row["output"], reusable, progress.recovery_callback()
+                )
+                for ref in refs:
+                    receipt, _, _ = recovery.validate_receipt(
+                        root, ref, progress.recovery_callback(), hash_payload=False
+                    )
+                    recovery.sidecar_status(
+                        root, receipt, progress.recovery_callback(), required=True
+                    )
+                artifact_locations.record_verified(
+                    store, row["output"], reusable, progress, volume_id=row["volume_id"]
+                )
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='VERIFIED',updated=? WHERE id=? AND state='BUILDING'",
+                [(now(), ident) for ident in row["reservation_ids"]],
+            )
+            store.commit()
+            results.append(result)
+        return {
+            "pool_id": pool_id,
+            "plan_id": plan_id,
+            "state": "VERIFIED",
+            "sets": results,
+            "retained": True,
+            "source_deleted": False,
+            "destination_replica_verified": False,
+        }
+    except BaseException as exc:
+        try:
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='FAILED',updated=? WHERE id=? AND state IN ('RESERVED','BUILDING')",
+                [(now(), ident) for ident in selected_reservations],
+            )
+            store.commit()
+        except Exception as cleanup:
+            exc.reservation_cleanup_error = str(cleanup)
+        raise
+
+
+def reservations(store, pool_id=None, *, limit=100, offset=0):
+    where, values = (" WHERE pool_id=?", (pool_id,)) if pool_id else ("", ())
+    rows = store.rows(
+        "SELECT * FROM staging_reservations" + where + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
+        values + (limit, offset),
+    )
+    for row in rows:
+        row["detail"] = json.loads(row["detail"])
+    return rows
+
+
+def release_reservations(store, reservation_ids):
+    require(
+        isinstance(reservation_ids, list)
+        and 1 <= len(reservation_ids) <= 1000
+        and len(set(reservation_ids)) == len(reservation_ids),
+        "STAGING_RESERVATION",
+        "Choose distinct reservation IDs",
+    )
+    for ident in reservation_ids:
+        row = store.one("SELECT * FROM staging_reservations WHERE id=?", (ident,))
+        require(
+            row is not None and row["state"] in ("RESERVED", "FAILED", "VERIFIED", "RELEASED"),
+            "STAGING_RESERVATION",
+            "A running reservation cannot be released",
+        )
+    for ident in reservation_ids:
+        store.db.execute(
+            "UPDATE staging_reservations SET state='RELEASED',updated=? WHERE id=?", (now(), ident)
+        )
+    store.commit()
+    return {
+        "released": reservation_ids,
+        "files_deleted": False,
+        "meaning": "Only space claims and placement pins were released. Existing archive sets remain owned and must not be overwritten.",
+    }

@@ -11,28 +11,42 @@ import sys
 from pathlib import Path
 from . import __version__
 from . import (
+    acquisition,
     analytics,
+    artifact_locations,
     artifacts,
+    build_service,
     build_rebind,
     catalogue,
+    collection_restore,
     destinations,
     evidence,
     health,
     inventory,
     ltfs_publication,
     media_profiles,
+    tape_transport,
+    native_transport,
+    linux_tape,
+    transport_reader,
+    observation_diff,
     planning,
     preservation,
     recovery,
     replicas,
+    retention,
     review as reviews,
     sampling,
+    settings as configuration,
     snapshots,
+    staging,
     storage_capabilities,
     workflow_review,
+    volumes,
 )
 from .compat import require_runtime, runtime_capabilities
 from .progress import Progress
+from . import jobs
 from .store import Store, default_workspace
 from .util import (
     Problem,
@@ -47,11 +61,12 @@ from .util import (
     within,
 )
 
-READ_ACTIONS = frozenset(
+READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
     (
         "status",
         "sources",
         "scans",
+        "scan_diff",
         "browse",
         "types",
         "issues",
@@ -61,6 +76,15 @@ READ_ACTIONS = frozenset(
         "plan_diff",
         "members",
         "destinations",
+        "volumes",
+        "volume_history",
+        "artifact_locations",
+        "collection_allocate",
+        "staging_pools",
+        "staging_reservations",
+        "staging_allocate",
+        "preflight_staging_build",
+        "preflight_staging_retire",
         "builds",
         "replicas",
         "replica_history",
@@ -77,15 +101,27 @@ READ_ACTIONS = frozenset(
         "preflight_build",
         "preflight_copy",
         "preflight_restore",
+        "preflight_collection_restore",
         "allocate",
         "preferences",
+        "settings",
+        "settings_schema",
+        "settings_resolve",
+        "settings_check",
         "storage_inspect",
         "media_profiles",
+        "media_compatibility",
+        "preflight_transport_write",
+        "transport_inspect",
+        "preflight_transport_read",
+        "tape_inspect",
+        "preflight_tape_write",
+        "preflight_tape_capture",
         "build_resume",
         "preflight_rebind_build",
     )
 )
-WRITE_ACTIONS = frozenset(
+WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
     (
         "scan",
         "import_efu",
@@ -94,9 +130,18 @@ WRITE_ACTIONS = frozenset(
         "revert",
         "bind",
         "destination",
+        "register_artifacts",
+        "staging_pool_save",
+        "staging_release",
+        "staging_build",
+        "staging_retire",
         "build",
         "rebind_build",
         "copy",
+        "transport_write",
+        "transport_read",
+        "tape_write",
+        "tape_capture",
         "verify",
         "replica_verify",
         "export_review",
@@ -105,16 +150,36 @@ WRITE_ACTIONS = frozenset(
         "snapshot_create",
         "snapshot_remove",
         "restore",
+        "collection_restore",
         "export",
         "import",
         "migrate",
         "sample",
         "set_preferences",
+        "settings_update",
+        "settings_reset",
         "export_inventory",
     )
 )
 HEAVY_READ_ACTIONS = frozenset(
-    ("plan_review", "estimates", "duplicates", "recovery_find", "allocate")
+    (
+        "scan_diff",
+        "staging_allocate",
+        "preflight_staging_build",
+        "preflight_staging_retire",
+        "collection_allocate",
+        "plan_review",
+        "estimates",
+        "duplicates",
+        "recovery_find",
+        "allocate",
+        "preflight_transport_write",
+        "transport_inspect",
+        "preflight_transport_read",
+        "tape_inspect",
+        "preflight_tape_write",
+        "preflight_tape_capture",
+    )
 )
 
 
@@ -281,7 +346,9 @@ def diagnose_runtime(workspace=None):
             "preservation_profiles": list(preservation.PROFILES),
             "user_xattrs_api": xattrs,
             "par2": bool(par2),
-            "raw_tape": False,
+            "raw_tape": linux_tape.abi_supported(),
+            "raw_tape_state": "experimental; explicit observed attachment and per-operation enablement required",
+            "native_tape": linux_tape.capabilities(),
             "optical_burning": False,
             "full_filesystem_image": False,
         },
@@ -294,8 +361,26 @@ class Application:
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         with locked(self.workspace / ".initialise.lock"):
-            with Store(self.workspace):
-                pass
+            if (self.workspace / "workspace.sqlite").exists():
+                try:
+                    with Store(self.workspace, create=False):
+                        pass
+                    return
+                except Problem as exc:
+                    if exc.code != "WORKSPACE_MIGRATION":
+                        raise
+            with locked(self.workspace / ".writer.lock"):
+                with Store(self.workspace, migrate=True):
+                    pass
+
+    @staticmethod
+    def request_job_control(workspace, job_id, action):
+        """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
+        require_runtime()
+        require(action in ("pause", "cancel"), "JOB_CONTROL", "Only stop requests are accepted")
+        root = no_links(Path(workspace or default_workspace()))
+        require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
+        return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
 
     def call(self, action, arguments=None, progress=None):
         require(
@@ -303,15 +388,26 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+        if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
+            return jobs.dispatch(self, action, args)
         p = progress or Progress()
         if action in READ_ACTIONS:
             with Store(self.workspace) as s:
-                return self._read(s, action, args, p)
+                effective = (
+                    configuration.resolve(s, action, args)["arguments"]
+                    if action in configuration.CONFIGURABLE_ACTIONS
+                    else args
+                )
+                with p.sqlite(s.db):
+                    return self._read(s, action, effective, p)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
+                if action in configuration.CONFIGURABLE_ACTIONS:
+                    args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
                 try:
-                    result = self._write(s, action, args, p)
+                    with p.sqlite(s.db):
+                        result = self._write(s, action, args, p)
                     s.finish(op, result=result)
                     return result
                 except BaseException as exc:
@@ -339,10 +435,35 @@ class Application:
                         p.event("WARN", "OPERATION_JOURNAL_INCOMPLETE", errors=secondary)
                     raise
 
+    def resolve_arguments(self, action, arguments):
+        """Freeze effective options before enqueue or preflight; never mutate input."""
+        with Store(self.workspace) as s:
+            return configuration.resolve(s, action, arguments)["arguments"]
+
     def _read(self, s, action, a, p):
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "volumes":
+            return volumes.records(s, limit=limit, offset=offset, progress=p)
+        if action == "volume_history":
+            return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
+        if action == "artifact_locations":
+            return artifact_locations.listing(s, a.get("plan_id"), limit=limit, offset=offset)
+        if action == "staging_pools":
+            return staging.pools(s, limit=limit, offset=offset)
+        if action == "staging_reservations":
+            return staging.reservations(s, a.get("pool_id"), limit=limit, offset=offset)
+        if action == "staging_allocate":
+            return staging.allocate(s, progress=p, **a)
+        if action == "preflight_staging_build":
+            return staging.preflight(s, progress=p, **a)
+        if action == "preflight_staging_retire":
+            return retention.preflight(s, progress=p, **a)
+        if action == "collection_allocate":
+            return artifact_locations.allocate(
+                s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
+            )
         if action == "status":
             counts = {
                 name: s.db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
@@ -356,7 +477,8 @@ class Application:
                 ).fetchone()[0],
                 "counts": counts,
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
-                "preferences": s.settings(),
+                "preferences": configuration.preferences(s),
+                "operational_settings": configuration.read(s),
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }
@@ -364,6 +486,22 @@ class Application:
             return storage_capabilities.inspect_path(a["path"], role=a.get("role", "source"))
         if action == "media_profiles":
             return media_profiles.profiles()
+        if action == "tape_inspect":
+            return native_transport.call("inspect", s, p, **a)
+        if action == "preflight_tape_write":
+            return native_transport.call("preflight_write", s, p, **a)
+        if action == "preflight_tape_capture":
+            return native_transport.call("preflight_capture", s, p, **a)
+        if action == "media_compatibility":
+            return media_profiles.compatibility(**a)
+        if action == "preflight_transport_write":
+            return tape_transport.preflight(s, progress=p, **a)
+        if action == "transport_inspect":
+            return transport_reader.inspect_volume(
+                a["image"], a.get("expected_volume"), progress=p.recovery_callback()
+            )
+        if action == "preflight_transport_read":
+            return tape_transport.preflight_read(s, progress=p, **a)
         if action == "build_resume":
             return workflow_review.build_resume(s, a["build_id"], p)
         if action == "preflight_rebind_build":
@@ -381,6 +519,10 @@ class Application:
                     (limit, offset),
                 )
             ]
+        if action == "scan_diff":
+            return observation_diff.compare(
+                s, a["snapshot_id"], a["target_snapshot_id"], p, limit=limit, offset=offset
+            )
         if action == "browse":
             scan = s.need("snapshots", a["snapshot_id"])
             parent = a.get("node_id")
@@ -492,7 +634,7 @@ class Application:
             pid = a["plan_id"]
             package = a["package_id"]
             rows = s.rows(
-                "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id LIMIT ? OFFSET ?",
+                "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
                 (pid, package, limit, offset),
             )
             for r in rows:
@@ -566,7 +708,7 @@ class Application:
             return [
                 decoded_record(r, ["arguments", "result", "error"])
                 for r in s.rows(
-                    "SELECT * FROM operations ORDER BY created DESC LIMIT ? OFFSET ?",
+                    "SELECT * FROM operations ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
                     (limit, offset),
                 )
             ]
@@ -580,6 +722,11 @@ class Application:
             review = self.restore_review(progress=p, **a)
             self.restore_boundaries(s, Path(review["output"]))
             return review
+        if action == "preflight_collection_restore":
+            review = collection_restore.preflight(progress=p, **a)
+            self.restore_boundaries(s, Path(review["output"]))
+            self.restore_boundaries(s, Path(review["session"]))
+            return review
         if action == "allocate":
             return planning.allocate_plan(
                 s,
@@ -590,10 +737,33 @@ class Application:
                 progress=p,
             )
         if action == "preferences":
-            return s.settings()
+            return configuration.preferences(s)
+        if action == "settings":
+            return configuration.read(s)
+        if action == "settings_schema":
+            return configuration.schema()
+        if action == "settings_resolve":
+            require(a.get("action") in READ_ACTIONS | WRITE_ACTIONS, "ACTION", "Unknown operation")
+            return configuration.resolve(s, a["action"], a.get("arguments", {}))
+        if action == "settings_check":
+            require(
+                a.get("tool", "everything") == "everything",
+                "SETTINGS_TOOL",
+                "Unknown optional tool",
+            )
+            options = configuration.resolve(s, "scan", a)["arguments"]
+            return acquisition.everything(
+                options["es"], options["instance"], a.get("root"), min(options["timeout"], 5), p
+            )
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "settings_update":
+            return configuration.update(s, a.get("changes"), a.get("expected_revision"))
+        if action == "settings_reset":
+            return configuration.update(
+                s, {}, a.get("expected_revision"), reset=a.get("keys", list(configuration.BY_KEY))
+            )
         if action == "rebind_build":
             return build_rebind.run(s, progress=p, **a)
         if action == "scan":
@@ -613,7 +783,7 @@ class Application:
                 "SOURCE_REQUIRED",
                 "Choose a source directory or filesystem snapshot",
             )
-            backend = a.get("backend") or ("everything" if os.name == "nt" else "filesystem")
+            backend = a["backend"]
             require(
                 backend in ("everything", "filesystem", "auto"),
                 "BACKEND",
@@ -631,6 +801,18 @@ class Application:
             )
             label = a.get("label")
             source_id = a.get("source_id")
+            requested_backend = backend
+            index_reconciled = (
+                backend in ("everything", "auto") and a["index_policy"] == "reconcile"
+            )
+            if index_reconciled:
+                backend = "filesystem"
+                p.event(
+                    "INFO",
+                    "INDEX_RECONCILE",
+                    requested=requested_backend,
+                    reason="Explicit coverage policy requires filesystem enumeration",
+                )
             if backend == "everything" or (backend == "auto" and os.name == "nt"):
                 require(
                     not a.get("hash_files"),
@@ -643,6 +825,11 @@ class Application:
                     "Cross-mount policy applies to filesystem scanning, not Everything indexing.",
                 )
                 try:
+                    require(
+                        a["index_policy"] != "require-complete",
+                        "INDEX_COVERAGE_UNPROVEN",
+                        "Everything cannot prove selected-root completeness and freshness; choose report or explicit filesystem reconciliation",
+                    )
                     return inventory.scan_everything(
                         s,
                         root,
@@ -679,6 +866,20 @@ class Application:
                 source_id=source_id,
                 cross_mounts=bool(a.get("cross_mounts")),
             )
+            if index_reconciled:
+                observation = s.need("snapshots", result["snapshot_id"])
+                provenance = json.loads(observation["provenance"])
+                provenance.update(
+                    backend_requested=requested_backend,
+                    acquisition_policy="reconcile",
+                    reconciliation_reason="Index coverage and freshness are unproven; explicit filesystem enumeration selected",
+                )
+                s.db.execute(
+                    "UPDATE snapshots SET provenance=? WHERE id=?",
+                    (canonical(provenance).decode(), result["snapshot_id"]),
+                )
+                s.commit()
+                result["acquisition_policy"] = "reconcile"
             if frozen is not None:
                 try:
                     require(
@@ -754,21 +955,28 @@ class Application:
             }
         if action == "destination":
             return destinations.register(s, **a)
+        if action == "register_artifacts":
+            return artifact_locations.register(s, progress=p, **a)
+        if action == "staging_pool_save":
+            return staging.save_pool(s, **a)
+        if action == "staging_release":
+            return staging.release_reservations(s, a["reservation_ids"])
+        if action == "staging_build":
+            return staging.build(s, progress=p, **a)
+        if action == "staging_retire":
+            return retention.run(s, progress=p, **a)
         if action == "build":
-            result = artifacts.build(s, progress=p, **a)
-            try:
-                result["compression_measurements"] = analytics._record_verified_build(s, result, p)
-            except Exception as exc:
-                # A verified artifact remains completed if optional calibration
-                # persistence fails. The helper rolls back its own savepoint.
-                warning = {"state": "UNAVAILABLE", "reason": str(exc)}
-                if hasattr(exc, "calibration_cleanup_error"):
-                    warning["cleanup_error"] = str(exc.calibration_cleanup_error)
-                result["compression_measurements"] = warning
-                p.event("WARN", "CALIBRATION_UNAVAILABLE", **warning)
-            return result
+            return build_service.build(s, progress=p, **a)
         if action == "copy":
             return destinations.copy(s, progress=p, **a)
+        if action == "tape_write":
+            return native_transport.call("write", s, p, **a)
+        if action == "tape_capture":
+            return native_transport.call("capture", s, p, **a)
+        if action == "transport_write":
+            return tape_transport.write(s, progress=p, **a)
+        if action == "transport_read":
+            return tape_transport.read(s, progress=p, **a)
         if action == "verify":
             return recovery.run(
                 a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
@@ -814,6 +1022,13 @@ class Application:
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
             return result
+        if action == "collection_restore":
+            args = dict(a)
+            args.pop("approval", None)
+            review = collection_restore.preflight(progress=p, **args)
+            self.restore_boundaries(s, Path(review["output"]))
+            self.restore_boundaries(s, Path(review["session"]))
+            return collection_restore.restore(progress=p, **a)
         if action == "export":
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":
@@ -827,7 +1042,14 @@ class Application:
         if action == "export_inventory":
             return evidence.export_inventory(s, a["snapshot_id"], a["output"], p)
         if action == "set_preferences":
+            # Validate the complete update before touching the settings table.
+            # Store.set_setting commits one value and cannot make a batch atomic.
             for key, value in a.items():
+                require(
+                    key in ("appearance", "view", "selected_plan", "selected_snapshot"),
+                    "SETTING",
+                    "Unsupported preference",
+                )
                 if key == "appearance":
                     require(
                         value in ("system", "light", "dark"),
@@ -836,7 +1058,9 @@ class Application:
                     )
                 elif key == "view":
                     require(
-                        value in ("sources", "plan", "archive", "restore"), "VIEW", "Unknown view"
+                        value in ("sources", "plan", "archive", "restore", "settings", "jobs"),
+                        "VIEW",
+                        "Unknown view",
                     )
                 else:
                     require(
@@ -844,8 +1068,23 @@ class Application:
                         "PREFERENCE",
                         "Invalid selection",
                     )
-                s.set_setting(key, value)
-            return s.settings()
+            values = [(key, canonical(value).decode()) for key, value in a.items()]
+            if "appearance" in a:
+                current = configuration.read(s)
+                if current["values"]["interface.appearance"] != a["appearance"]:
+                    configuration.update(
+                        s,
+                        {"interface.appearance": a["appearance"]},
+                        current["revision"],
+                        commit=False,
+                    )
+            s.db.executemany(
+                "INSERT INTO settings VALUES (?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                values,
+            )
+            s.commit()
+            return configuration.preferences(s)
         raise Problem("ACTION", "Unknown write operation")
 
     @staticmethod

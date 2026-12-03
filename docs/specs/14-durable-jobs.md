@@ -1,0 +1,154 @@
+# 14 — Durable local jobs and progress
+
+This contract describes job protocol 1 in Archivist 2.3. The workspace schema
+version is independent of the job protocol and sealed archive formats. An old
+sealed `RESTORE.py` is not changed by adding the execution service.
+
+## Durable intent and ownership
+
+**JOB-01.** CLI and HTTP MUST submit through the same application/job service.
+Acceptance occurs after a committed `jobs` row and `QUEUED` event, before a worker
+is scheduled. The row records the action, canonical effective arguments, settings
+revision/origins when available, intent digest and optional idempotency key.
+Explicit false and zero values remain explicit. Changing saved settings cannot
+change accepted work. A repeated idempotency key identifies the same job only
+when its action and effective arguments are unchanged; a conflict is refused.
+
+**JOB-02.** One coordinator holds the workspace `.jobs.lock` OS lock throughout
+its lifetime and worker shutdown. The initial implementation has one worker and
+retains the existing payload `.writer.lock`. Expired timestamps or a missing
+heartbeat MUST NOT authorize ownership transfer. Another coordinator fails with
+`BUSY`; clients may still inspect jobs or request controls. This is one local
+host/workspace, not a distributed scheduler or a physical device fencing system.
+Native filesystem locking must work on the selected workspace.
+
+**JOB-03.** The schema contains separate `jobs`, `job_attempts`, `job_steps` and
+`job_events` tables. An attempt has a stable ID, ordinal, coordinator owner,
+start/end timestamps, outcome and error. Steps record observed phases and counters.
+`ENDED` means that a phase ended; it does not mean that content was verified.
+Job/step flags MUST NOT replace sealed manifests, publication receipts, readback
+or existing owned-partial reconciliation. A job can complete successfully when
+its requested action was only a scan or review.
+
+## State, controls and restart
+
+| State | Meaning / next action |
+|---|---|
+| `QUEUED` | Durable intent, no currently running attempt; a coordinator may claim it |
+| `RUNNING` | One claimed attempt; pending `control=PAUSE/CANCEL` does not prove it stopped |
+| `WAITING` | Attempt stopped at a known resource/tool condition; `wait_reason` gives guidance |
+| `PAUSED` | Cooperative stop or queue suspension; explicit Resume starts a new attempt |
+| `CANCELLED` | Work stopped or was removed from the runnable queue; retained outputs remain |
+| `INTERRUPTED` | Prior coordinator ended without a durable outcome; explicit reconciliation required |
+| `FAILED` | Recorded operation failure; inspect the error before an explicit retry |
+| `COMPLETE` | Requested operation returned and its outcome was committed |
+
+**JOB-04.** Startup first obtains exclusive coordinator ownership. Prior
+`RUNNING` jobs become `INTERRUPTED` with their attempt and active step histories;
+they MUST NOT be automatically replayed. Never-started `QUEUED` intents may run.
+Evidence import must revoke queued execution authority and live approvals, as
+specified by the workspace import contract. Closing a browser tab does not cancel
+a job. Graceful service shutdown requests cancellation and waits for owned workers;
+it cannot promise a bounded wait for a blocked kernel/device call.
+
+**JOB-05.** Pause/cancel controls are durable and observable by another CLI or
+browser client. Acceptance first atomically writes and flushes a bounded inbox
+record beneath the guarded workspace. It binds the job ID, immutable intent
+digest and control generation; resume increments the generation so an earlier
+request cannot stop a later attempt. Each inbox contains at most one pause and
+one cancel request, with request IDs and timestamps, and is limited to 16 KiB.
+A small published binding allows a stop request even while SQLite is exclusively
+locked. That binding conveys no execution authority. The normal database remains
+the source of execution state; a readable current row takes precedence over the
+binding. Controls are subsequently imported idempotently into typed SQL control
+receipts and lifecycle events. Importing evidence revokes local execution
+authority for every historical job; a fresh local submission is required.
+
+A queued control prevents claim. A running control is cooperative:
+the job remains `RUNNING` until its worker actually returns. Cancellation takes
+precedence over a later pause request. Existing committed packages and owned
+partials are retained. Pausing does not promise continuation at an arbitrary
+offset inside a compressed stream. Resume checks reusable completed packages and
+restarts partial streams under the ordinary archive protocol. Neither control
+deletes source files or permits overwrite of a foreign destination.
+
+**JOB-06.** Reconcile observes current preflight evidence and records a report;
+it does not infer content validity from a database flag, filename or remembered
+approval. Resume always reconciles again. A reviewed operation's current approval
+binding must match its frozen approval; changed evidence requires review and a
+new immutable job. Every payload execution retains its ordinary current identity,
+capacity and capability checks. A retry creates another attempt under the same
+intent. Native tape write/capture never use generic automatic resume after an
+uncertain attempt; they require device reconciliation and a new reviewed job.
+Future robotics needs a separate position/custody reconciliation contract.
+
+Reconciliation carries a fresh progress context bound to the exact persisted job
+ID. A dependent-operation guard may exempt that job's own review, never another
+intent with the same action or build. Explicit cancellation of `INTERRUPTED`
+intent retains attempt/result/error evidence and makes a new reviewed submission
+possible. Its control record is bound to the observed interrupted state; an old
+running-attempt cancellation cannot acquire that meaning after process death.
+
+Reconciliation can classify a retry as currently admissible without reading all
+payload bytes. Its `payload_verified=false` field remains explicit; ordinary
+build/copy/verify protocols perform any required verification during execution.
+This does not establish that a removed cartridge is online or that an interrupted
+device command had no physical effect.
+
+## Progress and event bounds
+
+**JOB-07.** Live and final progress share the existing phase, done/total/unit,
+rate, ETA, elapsed/idle time, package and overall fields. Unknown totals remain
+unknown. Final timing freezes. `pause_requested` and `cancel_requested` are control
+observations, not proof of termination. Durable checkpoints are throttled; a busy
+payload transaction may delay a checkpoint while live progress remains available.
+Lifecycle transitions MUST NOT be silently dropped. Failure to durably record a
+terminal outcome leaves an interruption to reconcile, never a fabricated success.
+
+**JOB-08.** Each event has a monotonic SQLite cursor. A page returns at most
+1,000 events, a `next_cursor` and `has_more`. Job listing defaults to 100 and has a
+1,000-row maximum. Details include at most 100 recent attempts and 100 latest-
+attempt steps (`attempt_count` and `steps_truncated` expose those bounds). The
+progress event ring remains bounded. The event journal itself is retained; this
+release has no automatic audit-history deletion or storage reclamation policy.
+
+**JOB-09.** Progress observers cannot override payload results. SQL VM work uses
+the same cooperative cancellation flags as file loops; cancellation handlers are
+removed before cleanup and journaling. Pause/cancel terminates and reaps the owned
+zstd process when a pipe would otherwise stay blocked. The worker polls its inbox
+at most once per 100 ms from cooperative checkpoints, independently of SQLite;
+SQL audit import uses short lock waits and retries after the payload transaction
+unwinds. The CLI's stop-only application entry does not require a new SQLite
+connection merely to accept the control. OS I/O can still delay observation; the
+UI must retain “requested” until it observes a stopped worker. Current counters describe their named active phase and unit;
+they are not interchangeable source, compressed and destination byte totals.
+
+## Shared operations and CLI
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `jobs` | `limit`, `offset` | Bounded durable history |
+| `job` | `job_id` | Intent, progress, result/error, attempts, recent steps |
+| `job_events` | `job_id`, `after`, `limit` | Cursor page |
+| `job_submit` | `action`, `arguments`, optional `idempotency_key` | Committed job |
+| `job_pause` / `job_cancel` | `job_id` | Durable control request; no deletion |
+| `job_reconcile` | `job_id` | Read-only payload review plus journaled audit event |
+| `job_resume` | `job_id` | Reconcile then explicitly requeue unchanged intent |
+
+The browser retains `/api/tasks`, `/api/task/ID`, `/api/task` and `/api/cancel`.
+`POST /api/job-control` accepts `{id, action}` for pause/cancel/resume/reconcile.
+Existing session token, Host/Origin validation and workspace-generation binding
+apply to every endpoint. The `task_id` is the persistent job ID. Submission accepts
+an optional idempotency key; reconnecting can inspect the same ID.
+
+`archivist jobs` provides `submit`, `run`, `list`, `show`, `events`, `follow`,
+`pause`, `cancel`, `reconcile`, `resume` and `retry` (Resume alias). A queued intent
+needs a running GUI coordinator or `jobs run`; enqueue does not secretly start a
+detached service. `run --watch` remains available for later submissions. Ordinary
+historical commands remain synchronous; use `jobs submit` for durable queuing.
+
+`--progress-jsonl` writes escaped JSONL progress/lifecycle records to **stderr**.
+The final `--json` result remains one JSON document on **stdout**. Stopping a
+`jobs follow` client does not cancel its job. Stopping the coordinator requests
+cooperative cancellation. Job inspection succeeds even when it describes a failed
+attempt; following a failed/interrupted outcome exits with an operational error.

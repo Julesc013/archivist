@@ -1,18 +1,16 @@
 """Small loopback-only GUI adapter. Exact static routes; same application operations."""
 
 from __future__ import annotations
-import concurrent.futures
 import json
 import secrets
-import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from .application import Application, HEAVY_READ_ACTIONS, READ_ACTIONS, WRITE_ACTIONS
-from .progress import Progress
+from .application import Application, READ_ACTIONS
+from .jobs import Coordinator
 from .store import remember_workspace
-from .util import Problem, canonical, now, require, uid
+from .util import Problem, canonical, require
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -23,138 +21,12 @@ ASSETS = {
 }
 
 
-class Tasks:
-    def __init__(self, app):
-        self.app = app
-        self.executor = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="archivist-worker"
-        )
-        self.lock = threading.RLock()
-        self.items = {}
-        self.closed = False
-        self.workspace_generation = secrets.token_urlsafe(24)
-
-    def require_workspace(self, generation):
-        """Check while holding lock, together with selecting the target app."""
-        require(
-            generation == self.workspace_generation,
-            "WORKSPACE_CHANGED",
-            "The workspace changed. Reload this page before submitting work; nothing was retried.",
-        )
-
-    def bound_app(self, generation):
-        with self.lock:
-            self.require_workspace(generation)
-            return self.app
-
-    def submit(self, action, args, workspace_generation=None):
-        require(
-            action in WRITE_ACTIONS | HEAVY_READ_ACTIONS
-            or (action in READ_ACTIONS and action.startswith("preflight_")),
-            "ACTION",
-            "Only work/review actions can be queued",
-        )
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            require(not self.closed, "CLOSED", "The local service is stopping")
-            require(
-                sum(x["state"] in ("QUEUED", "RUNNING") for x in self.items.values()) < 16,
-                "QUEUE_FULL",
-                "Queue limit reached",
-            )
-            for key in list(self.items):
-                if len(self.items) <= 100:
-                    break
-                if self.items[key]["state"] not in ("QUEUED", "RUNNING"):
-                    del self.items[key]
-            ident = uid("task")
-            p = Progress()
-            record = {
-                "id": ident,
-                "action": action,
-                "state": "QUEUED",
-                "created": now(),
-                "progress": p,
-                "result": None,
-                "error": None,
-                "app": self.app,
-            }
-            self.items[ident] = record
-            record["future"] = self.executor.submit(self.run, record, args)
-            return ident
-
-    def run(self, record, args):
-        with self.lock:
-            record["state"] = "RUNNING"
-        try:
-            record["progress"].check()
-            record["result"] = record["app"].call(record["action"], args, record["progress"])
-            terminal = "COMPLETE"
-        except BaseException as exc:
-            terminal = "CANCELLED" if getattr(exc, "code", "") == "CANCELLED" else "FAILED"
-            record["error"] = (
-                exc.record()
-                if isinstance(exc, Problem)
-                else {"code": type(exc).__name__, "message": str(exc)}
-            )
-        finally:
-            record["progress"].finish()
-        with self.lock:
-            record["completed"] = now()
-            record["state"] = terminal
-
-    def list(self, details=None, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            rows = []
-            for t in self.items.values():
-                if details and t["id"] != details:
-                    continue
-                r = {k: v for k, v in t.items() if k not in ("future", "progress", "result", "app")}
-                r["progress"] = t["progress"].state()
-                if details:
-                    r["result"] = t["result"]
-                rows.append(r)
-            return rows
-
-    def cancel(self, ident, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            t = self.items.get(ident)
-            require(t is not None, "TASK", "Unknown task")
-            if t["state"] not in ("QUEUED", "RUNNING"):
-                return {"id": ident, "cancel_requested": False, "state": t["state"]}
-            t["progress"].cancelled.set()
-            if t["state"] == "QUEUED" and t["future"].cancel():
-                t["progress"].finish()
-                t["completed"] = now()
-                t["state"] = "CANCELLED"
-                t["error"] = {
-                    "code": "CANCELLED",
-                    "message": "Queued operation cancelled before it started",
-                }
-            return {"id": ident, "cancel_requested": True}
-
-    def busy(self):
-        with self.lock:
-            return any(t["state"] in ("QUEUED", "RUNNING") for t in self.items.values())
-
-    def close(self):
-        # Python 3.8 has no shutdown(cancel_futures=...). Cancel queued futures
-        # explicitly and keep their observable task records terminal as well.
-        with self.lock:
-            self.closed = True
-            for ident in list(self.items):
-                self.cancel(ident)
-        self.executor.shutdown(wait=True)
+# Kept as the transport-facing name for the established internal API.
+Tasks = Coordinator
 
 
 def make_server(app, port=8765):
     token = secrets.token_urlsafe(32)
-    tasks = Tasks(app)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Archivist"
@@ -272,12 +144,26 @@ def make_server(app, port=8765):
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
                 if self.path == "/api/task":
+                    extra = (
+                        {"idempotency_key": body["idempotency_key"]}
+                        if "idempotency_key" in body
+                        else {}
+                    )
                     return self.reply(
-                        {"task_id": tasks.submit(body["action"], body.get("args", {}), generation)},
+                        {
+                            "task_id": tasks.submit(
+                                body["action"],
+                                body.get("args", {}),
+                                generation,
+                                **extra,
+                            )
+                        },
                         202,
                     )
                 if self.path == "/api/cancel":
                     return self.reply(tasks.cancel(body["id"], workspace_generation=generation))
+                if self.path == "/api/job-control":
+                    return self.reply(tasks.control(body["id"], body["action"], generation))
                 if self.path == "/api/preferences":
                     return self.reply(tasks.bound_app(generation).call("set_preferences", body))
                 if self.path == "/api/workspace":
@@ -298,9 +184,8 @@ def make_server(app, port=8765):
                         result = replacement.call("status")
                         next_generation = secrets.token_urlsafe(24)
                         result["workspace_generation"] = next_generation
-                        remember_workspace(candidate)
                         # Publish only after every fallible preparation step succeeds.
-                        tasks.app = replacement
+                        tasks.switch_app(replacement, lambda: remember_workspace(candidate))
                         tasks.workspace_generation = next_generation
                     return self.reply(result)
                 if self.path == "/api/stop":
@@ -335,6 +220,11 @@ def make_server(app, port=8765):
             )
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        tasks = Tasks(app)
+    except BaseException:
+        server.server_close()
+        raise
     server.daemon_threads = True
     server.tasks = tasks
     server.session_token = token

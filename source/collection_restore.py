@@ -1,0 +1,947 @@
+"""Checked recovery across independently sealed sets into one owned new target.
+
+The session is scratch and audit evidence, never a replacement archive format.
+Missing cartridges can be supplied in later reviewed calls. No caller may merge
+into an arbitrary existing directory or overwrite a mismatching restored member.
+"""
+
+from __future__ import annotations
+import contextlib
+import json
+import os
+import re
+import sqlite3
+import stat
+import tempfile
+from pathlib import Path
+from . import recovery, storage_capabilities
+from .compat import configure_sqlite
+from .progress import Progress
+from .util import (
+    Problem,
+    atomic_json,
+    canonical,
+    digest,
+    disjoint,
+    fsync_dir,
+    hash_file,
+    json_read,
+    locked,
+    no_links,
+    now,
+    require,
+    root_identity,
+    uid,
+)
+
+SESSION_SCHEMA = """
+CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE catalogues(sha256 TEXT PRIMARY KEY,path TEXT NOT NULL,document TEXT NOT NULL);
+CREATE TABLE packages(
+ id TEXT PRIMARY KEY,receipt TEXT NOT NULL,reference TEXT NOT NULL,root TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('AVAILABLE','RESTORED')),result TEXT,verified TEXT
+);
+"""
+
+
+def _json(value):
+    return canonical(value).decode("utf-8")
+
+
+def _identity(index):
+    sources = index.get("sources")
+    require(isinstance(sources, list) and sources, "COLLECTION_IDENTITY", "Missing source bindings")
+    bindings = []
+    for source in sources:
+        require(
+            isinstance(source, dict)
+            and all(
+                isinstance(source.get(key), str)
+                for key in ("source_id", "snapshot_id", "namespace")
+            ),
+            "COLLECTION_IDENTITY",
+            "Invalid source binding",
+        )
+        require(
+            len(recovery.parts(source["namespace"])) == 1,
+            "COLLECTION_NAMESPACE",
+            "A source namespace must be one safe path component",
+        )
+        bindings.append({key: source[key] for key in ("source_id", "snapshot_id", "namespace")})
+    require(
+        len({item["namespace"] for item in bindings}) == len(bindings),
+        "COLLECTION_NAMESPACE",
+        "Duplicate source namespace",
+    )
+    require(
+        all(
+            isinstance(index.get(key), str) and index[key]
+            for key in ("collection_id", "plan_id", "plan_fingerprint")
+        ),
+        "COLLECTION_IDENTITY",
+        "Archive set lacks a stable collection/plan identity",
+    )
+    return {
+        "collection_id": index["collection_id"],
+        "plan_id": index["plan_id"],
+        "plan_fingerprint": index["plan_fingerprint"],
+        "planned_packages": index["planned_packages"],
+        "sources": sorted(bindings, key=lambda item: item["namespace"]),
+    }
+
+
+def _package_identity(receipt):
+    return {
+        key: receipt.get(key)
+        for key in (
+            "package_id",
+            "logical_package_id",
+            "plan_id",
+            "source_namespace",
+            "codec",
+            "level",
+            "artifact_sha256",
+            "artifact_bytes",
+            "manifest_sha256",
+            "manifest_bytes",
+            "tar_bytes",
+            "logical_bytes",
+            "member_count",
+            "preservation",
+        )
+    }
+
+
+def _session_marker(session):
+    session = no_links(Path(session))
+    marker = json_read(no_links(session / "SESSION.json"))
+    require(
+        isinstance(marker, dict)
+        and marker.get("format") == "ArchivistRestoreSession/1"
+        and marker.get("session_identity") == root_identity(session),
+        "RESTORE_SESSION",
+        "The directory is not the recorded owned restore session",
+    )
+    require(
+        marker.get("intent_digest") == digest(marker.get("intent")),
+        "RESTORE_SESSION",
+        "Session intent digest differs",
+    )
+    return marker
+
+
+@contextlib.contextmanager
+def _session_db(session, create=False, read_only=False):
+    path = no_links(session / "session.sqlite", missing_ok=create)
+    db = sqlite3.connect(
+        str(path) if not read_only else path.as_uri() + "?mode=ro", uri=read_only, timeout=2
+    )
+    try:
+        db.row_factory = sqlite3.Row
+        configure_sqlite(db, read_only=read_only)
+        if create:
+            db.execute("PRAGMA journal_mode=DELETE")
+            db.executescript(SESSION_SCHEMA)
+            db.execute("PRAGMA user_version=1")
+            db.commit()
+        require(
+            db.execute("PRAGMA user_version").fetchone()[0] == 1,
+            "RESTORE_SESSION_VERSION",
+            "Unsupported restore-session schema",
+        )
+        require(
+            not db.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('trigger','view') "
+                "OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
+            ).fetchone(),
+            "RESTORE_SESSION_SCHEMA",
+            "Executable session schema is not accepted",
+        )
+        if not read_only:
+            db.execute("PRAGMA synchronous=FULL")
+            require(
+                db.execute("PRAGMA synchronous").fetchone()[0] == 2,
+                "SQLITE_DURABILITY",
+                "Restore-session durability was not enabled",
+            )
+        yield db
+    finally:
+        db.close()
+
+
+def _cached(session, progress):
+    rows = {}
+    with _session_db(session, read_only=True) as db:
+        for stored in db.execute("SELECT * FROM packages ORDER BY id"):
+            row = dict(stored)
+            require(
+                re.fullmatch(r"P[0-9]{6,}", row["id"]) is not None,
+                "RESTORE_SESSION",
+                "Invalid cached package ID",
+            )
+            row["receipt"] = json.loads(row["receipt"])
+            row["reference"] = json.loads(row["reference"])
+            row["manifest"] = no_links(session / "manifests" / (row["id"] + ".jsonl.gz"))
+            require(
+                hash_file(row["manifest"], progress) == row["receipt"]["manifest_sha256"],
+                "RESTORE_SESSION",
+                "Cached manifest differs from its recorded checksum",
+            )
+            row["available"] = False
+            rows[row["id"]] = row
+            progress.check()
+        catalogues = [json.loads(row[0]) for row in db.execute("SELECT document FROM catalogues")]
+    return rows, catalogues
+
+
+def _expected(indexes, identity, requested):
+    expected = set()
+    declarations = {}
+    have_complete_declaration = False
+    for index in indexes:
+        dependencies = index.get("directory_metadata_dependencies")
+        metadata = index.get("directory_metadata_packages", [])
+        if isinstance(dependencies, dict) and isinstance(metadata, list):
+            for ident, values in dependencies.items():
+                require(
+                    isinstance(values, list) and all(isinstance(value, str) for value in values),
+                    "COLLECTION_DEPENDENCIES",
+                    "Invalid directory metadata dependencies",
+                )
+                require(
+                    ident not in declarations or declarations[ident] == sorted(values),
+                    "COLLECTION_DEPENDENCIES",
+                    "Archive sets disagree about package dependencies",
+                )
+                declarations[ident] = sorted(values)
+            declared = set(dependencies) | set(metadata)
+            if len(declared) == identity["planned_packages"]:
+                have_complete_declaration = True
+                expected.update(declared)
+        if index["scope"] == "COMPLETE_PLAN":
+            have_complete_declaration = True
+            expected.update(reference["package_id"] for reference in index["packages"])
+    if requested:
+        selected = set(requested)
+        for ident in requested:
+            selected.update(declarations.get(ident, ()))
+        require(
+            not expected or selected <= expected,
+            "COLLECTION_SELECTION",
+            "Unknown requested package",
+        )
+        return selected, True
+    return expected, have_complete_declaration
+
+
+def _inspect(bundles, output, session, packages, permissions, discard_xattrs, progress):
+    require(
+        isinstance(bundles, (list, tuple)) and len(bundles) <= 1000,
+        "COLLECTION_ROOTS",
+        "Provide up to 1000 explicit archive-set roots",
+    )
+    require(
+        packages is None
+        or (
+            isinstance(packages, (list, tuple))
+            and packages
+            and all(
+                isinstance(value, str) and re.fullmatch(r"P[0-9]{6,}", value) for value in packages
+            )
+            and len(packages) == len(set(packages))
+        ),
+        "COLLECTION_SELECTION",
+        "Select distinct whole-package identifiers",
+    )
+    marker = _session_marker(session) if session is not None else None
+    if marker:
+        intent = marker["intent"]
+        output = output or intent["output"]
+        permissions = intent["permissions"] if permissions is None else permissions
+        discard_xattrs = intent["discard_xattrs"] if discard_xattrs is None else discard_xattrs
+        packages = intent["requested"] if packages is None else packages
+    permissions = False if permissions is None else permissions
+    discard_xattrs = False if discard_xattrs is None else discard_xattrs
+    require(
+        type(permissions) is bool and type(discard_xattrs) is bool,
+        "RESTORE_OPTIONS",
+        "Restore permission/loss choices must be booleans",
+    )
+    require(output is not None, "RESTORE_OUTPUT", "Choose a new restore output")
+    output = no_links(Path(output), missing_ok=True)
+    require(output.parent.is_dir(), "RESTORE_OUTPUT", "Restore parent directory must exist")
+    available, offline, catalogues, rows = [], [], [], {}
+    identity = marker["intent"]["collection"] if marker else None
+    if marker:
+        session = no_links(Path(session))
+        rows, catalogues = _cached(session, progress)
+    callback = progress.recovery_callback()
+    seen_roots = set()
+    for supplied in bundles:
+        root = no_links(Path(supplied), missing_ok=True)
+        if str(root) in seen_roots:
+            continue
+        seen_roots.add(str(root))
+        if not root.is_dir():
+            offline.append(str(root))
+            continue
+        require(disjoint(root, output), "RESTORE_OVERLAP", "Restore output overlaps an archive set")
+        root, index, refs = recovery.inspect(root, progress=callback)
+        observed = _identity(index)
+        require(
+            identity is None or identity == observed,
+            "COLLECTION_IDENTITY",
+            "Archive sets differ in collection, immutable plan or source namespaces",
+        )
+        identity = observed
+        catalogues.append(index)
+        available.append(
+            {
+                "root": str(root),
+                "catalogue_sha256": hash_file(root / "ARCHIVE.json"),
+                "index": index,
+            }
+        )
+        for ref in refs:
+            receipt, _, manifest = recovery.validate_receipt(
+                root, ref, callback, hash_payload=False
+            )
+            require(
+                receipt.get("plan_id") == identity["plan_id"]
+                and receipt.get("source_namespace")
+                in {item["namespace"] for item in identity["sources"]},
+                "COLLECTION_IDENTITY",
+                "Package does not belong to this plan/source binding",
+            )
+            ident = receipt["package_id"]
+            prior = rows.get(ident)
+            require(
+                prior is None or _package_identity(prior["receipt"]) == _package_identity(receipt),
+                "COLLECTION_CONFLICT",
+                "Conflicting replicas of one logical package",
+                package_id=ident,
+            )
+            if prior is None or not prior["available"]:
+                rows[ident] = {
+                    "id": ident,
+                    "receipt": receipt,
+                    "reference": ref,
+                    "root": str(root),
+                    "manifest": manifest,
+                    "available": True,
+                    "state": prior["state"] if prior else "AVAILABLE",
+                }
+    require(
+        identity is not None, "COLLECTION_OFFLINE", "No verified collection catalogue is available"
+    )
+    selected, declared = _expected(catalogues, identity, packages)
+    if not selected:
+        selected = set(rows)
+    rows = {ident: row for ident, row in rows.items() if ident in selected}
+    require(rows, "COLLECTION_EMPTY", "No selected package manifests are available")
+    intent = {
+        "collection": identity,
+        "output": str(output),
+        "output_parent_identity": root_identity(output.parent),
+        "requested": sorted(packages) if packages else None,
+        "permissions": permissions,
+        "discard_xattrs": discard_xattrs,
+    }
+    if session is None:
+        session = output.with_name("." + output.name + ".archivist-restore-" + digest(intent)[:16])
+        session = no_links(session, missing_ok=True)
+        if session.exists():
+            # Retry discovers only the deterministic, bound owned session.
+            return _inspect(
+                bundles, output, session, packages, permissions, discard_xattrs, progress
+            )
+    if marker:
+        require(
+            marker["intent"] == intent,
+            "RESTORE_SESSION_IDENTITY",
+            "Restore options, collection or destination identity differ from the owned session",
+        )
+    require(
+        disjoint(session, output) and session.parent == output.parent,
+        "RESTORE_SESSION_PATH",
+        "The restore session must be a sibling of its new output",
+    )
+    for record in available:
+        require(
+            disjoint(Path(record["root"]), session),
+            "RESTORE_OVERLAP",
+            "Restore session overlaps an archive set",
+        )
+    if output.exists():
+        require(
+            marker is not None
+            and root_identity(output) == marker["data_identity"]
+            and not (session / "data").exists(),
+            "RESTORE_OUTPUT",
+            "Existing output is not this session's published new directory",
+        )
+    storage = storage_capabilities.inspect_path(output.parent, role="restore")
+    require(
+        storage["read_only"] is not True, "RESTORE_READ_ONLY", "Restore destination is read-only"
+    )
+    require(
+        "ltfs" not in str(storage["filesystem"].get("driver") or "").lower(),
+        "RESTORE_LTFS",
+        "Restore expanded files to ordinary disk storage",
+    )
+    missing = sorted(selected - set(rows)) if declared else []
+    unavailable = sorted(
+        ident for ident, row in rows.items() if not row["available"] and row["state"] != "RESTORED"
+    )
+    expected_count = len(selected) if packages or declared else identity["planned_packages"]
+    missing_count = expected_count - len(rows) + len(unavailable)
+    require(
+        missing_count >= 0, "COLLECTION_COUNT", "Too many distinct packages for the recorded plan"
+    )
+    return {
+        "intent": intent,
+        "session": session,
+        "marker": marker,
+        "output": output,
+        "rows": rows,
+        "available": available,
+        "offline_roots": offline,
+        "storage": storage,
+        "selected": sorted(selected),
+        "expected_count": expected_count,
+        "missing_packages": sorted(set(missing + unavailable)),
+        "missing_count": missing_count,
+    }
+
+
+@contextlib.contextmanager
+def _paths(state, progress):
+    with tempfile.TemporaryDirectory(prefix="archivist-collection-paths-") as folder:
+        db = sqlite3.connect(str(Path(folder) / "paths.sqlite"))
+        try:
+            configure_sqlite(db)
+            recovery.create_path_table(db)
+            db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
+            with progress.sqlite(db):
+                for row in state["rows"].values():
+                    progress.check()
+                    recovery.prepare_manifest_paths(
+                        row["receipt"], row["manifest"], db, progress.recovery_callback()
+                    )
+                    for member in recovery.manifest_rows(row["manifest"]):
+                        progress.check()
+                        require(
+                            recovery.parts(member["name"])[0] == row["receipt"]["source_namespace"],
+                            "COLLECTION_NAMESPACE",
+                            "Member escapes its recorded source namespace",
+                        )
+                        if row["receipt"].get("preservation") == recovery.XATTR_PROFILE:
+                            db.execute(
+                                "INSERT INTO attrs VALUES(?,?)",
+                                (member["name"], _json(member["xattrs"])),
+                            )
+                db.commit()
+            yield db
+        finally:
+            db.close()
+
+
+def preflight(
+    bundles,
+    output=None,
+    *,
+    session=None,
+    packages=None,
+    permissions=None,
+    discard_xattrs=None,
+    progress=None,
+):
+    progress = progress or Progress()
+    state = _inspect(bundles, output, session, packages, permissions, discard_xattrs, progress)
+    with _paths(state, progress) as db:
+        total, largest = db.execute(
+            "SELECT COALESCE(SUM(size),0),COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
+        ).fetchone()
+        count = db.execute("SELECT COUNT(*) FROM paths WHERE explicit=1").fetchone()[0]
+    require(total <= recovery.MAX_BYTES, "RESTORE_SIZE", "Restore exceeds the reader safety limit")
+    maximum = state["storage"]["max_file_bytes"]
+    require(
+        maximum is None or largest <= maximum,
+        "RESTORE_FILE_LIMIT",
+        "An expanded member exceeds the restore filesystem's file-size limit",
+    )
+    if not state["intent"]["discard_xattrs"] and any(
+        row["receipt"].get("preservation") == recovery.XATTR_PROFILE
+        for row in state["rows"].values()
+    ):
+        require(
+            os.name == "posix"
+            and all(
+                hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr", "removexattr")
+            ),
+            "XATTR_UNSUPPORTED",
+            "Explicitly accept metadata loss on a host without user xattrs",
+        )
+    bound = {
+        "operation": "collection_restore",
+        "intent": state["intent"],
+        "session": str(state["session"]),
+        "storage_binding": state["storage"]["binding"],
+        "catalogues": [
+            {key: item[key] for key in ("root", "catalogue_sha256")} for item in state["available"]
+        ],
+        "packages": [
+            _package_identity(state["rows"][ident]["receipt"]) for ident in sorted(state["rows"])
+        ],
+    }
+    return {
+        **bound,
+        "approval": digest(bound),
+        "output": str(state["output"]),
+        "selected_package_ids": sorted(state["rows"]),
+        "expected_packages": state["expected_count"],
+        "missing_package_ids": state["missing_packages"],
+        "missing_packages": state["missing_count"],
+        "offline_roots": state["offline_roots"],
+        "logical_bytes_available": total,
+        "members_available": count,
+        "largest_expanded_file": largest,
+        "can_complete": state["missing_count"] == 0,
+        "payload_verified": False,
+        "storage_inspection": state["storage"],
+        "scope": "Whole selected packages and their declared directory metadata dependencies",
+    }
+
+
+def _initialize(state):
+    session = state["session"]
+    if state["marker"] is None:
+        # Publish only a complete session. An interrupted setup retains its
+        # distinct sibling scratch directory and cannot poison the deterministic
+        # retry pathname with a missing marker or half-created SQLite schema.
+        pending = Path(tempfile.mkdtemp(prefix=session.name + ".initializing-", dir=session.parent))
+        for name in ("data", "work", "manifests"):
+            child = pending / name
+            child.mkdir(mode=0o700)
+            fsync_dir(child)
+        marker = {
+            "format": "ArchivistRestoreSession/1",
+            "id": uid("restore"),
+            "created": now(),
+            "intent": state["intent"],
+            "intent_digest": digest(state["intent"]),
+            "session_identity": root_identity(pending),
+            "data_identity": root_identity(pending / "data"),
+        }
+        atomic_json(pending / "SESSION.json", marker)
+        with _session_db(pending, create=True) as db:
+            db.execute("INSERT INTO meta VALUES('state','INCOMPLETE')")
+            db.execute("INSERT INTO meta VALUES('intent_digest',?)", (marker["intent_digest"],))
+            db.commit()
+        fsync_dir(pending)
+        require(
+            root_identity(no_links(session.parent)) == state["intent"]["output_parent_identity"],
+            "RESTORE_DESTINATION_CHANGED",
+            "Restore destination changed during session initialization",
+        )
+        recovery.publish_new(pending, session)
+        fsync_dir(session.parent)
+        state["marker"] = marker
+    return state["marker"]
+
+
+def _cache_manifest(state, row, progress):
+    target = no_links(state["session"] / "manifests" / (row["id"] + ".jsonl.gz"), missing_ok=True)
+    if target.exists():
+        require(
+            hash_file(target, progress) == row["receipt"]["manifest_sha256"],
+            "RESTORE_SESSION",
+            "Existing cached manifest has different contents",
+        )
+        return
+    partial = state["session"] / "work" / (uid("manifest") + ".partial")
+    with partial.open("xb") as destination, row["manifest"].open("rb") as source:
+        progress.phase("Cache checked manifest", row["receipt"]["manifest_bytes"], "bytes")
+        while block := source.read(recovery.CHUNK):
+            progress.check()
+            destination.write(block)
+            progress.advance(len(block), row["id"])
+        destination.flush()
+        os.fsync(destination.fileno())
+    require(
+        hash_file(partial, progress) == row["receipt"]["manifest_sha256"],
+        "RESTORE_MANIFEST_CHANGED",
+        "Archive manifest changed while it was cached",
+    )
+    recovery.publish_new(partial, target)
+    fsync_dir(target.parent)
+
+
+def _register(state, db, progress):
+    for item in state["available"]:
+        old = db.execute(
+            "SELECT document FROM catalogues WHERE sha256=?", (item["catalogue_sha256"],)
+        ).fetchone()
+        if old is None:
+            db.execute(
+                "INSERT INTO catalogues VALUES(?,?,?)",
+                (item["catalogue_sha256"], item["root"], _json(item["index"])),
+            )
+    for row in state["rows"].values():
+        _cache_manifest(state, row, progress)
+        old = db.execute("SELECT state FROM packages WHERE id=?", (row["id"],)).fetchone()
+        if old:
+            db.execute(
+                "UPDATE packages SET receipt=?,reference=?,root=? WHERE id=?",
+                (_json(row["receipt"]), _json(row["reference"]), row["root"], row["id"]),
+            )
+        else:
+            db.execute(
+                "INSERT INTO packages(id,receipt,reference,root,state) VALUES(?,?,?,?,'AVAILABLE')",
+                (row["id"], _json(row["receipt"]), _json(row["reference"]), row["root"]),
+            )
+    db.commit()
+
+
+def _check_destination(state, root):
+    require(
+        root_identity(state["output"].parent) == state["intent"]["output_parent_identity"],
+        "RESTORE_DESTINATION_CHANGED",
+        "Restore destination parent identity changed",
+    )
+    marker = _session_marker(state["session"])
+    require(
+        marker == state["marker"] and root_identity(no_links(root)) == marker["data_identity"],
+        "RESTORE_SESSION_IDENTITY",
+        "Owned restore tree identity changed",
+    )
+
+
+def _access_private_tree(data, paths, permissions, progress):
+    if not permissions:
+        return
+    for path, kind in paths.execute("SELECT path,kind FROM paths ORDER BY LENGTH(path),path"):
+        progress.check()
+        target = data.joinpath(*recovery.parts(path))
+        if not target.exists():
+            continue
+        no_links(target)
+        value = target.stat()
+        require(
+            (kind == "directory" and stat.S_ISDIR(value.st_mode))
+            or (kind == "file" and stat.S_ISREG(value.st_mode) and value.st_nlink == 1),
+            "RESTORE_OWNERSHIP",
+            "Owned restore object type/link count changed",
+            path=path,
+        )
+        # Restrictive modes may have been applied during interrupted finalization.
+        # The encompassing session remains private and never follows a link.
+        os.chmod(target, stat.S_IMODE(value.st_mode) | (0o700 if kind == "directory" else 0o600))
+
+
+def _verify_members(row, data, progress, missing_ok=False):
+    progress.phase("Read back restored package", row["receipt"]["logical_bytes"], "bytes")
+    missing = False
+    for member in recovery.manifest_rows(row["manifest"]):
+        progress.check()
+        target = data.joinpath(*recovery.parts(member["name"]))
+        if not target.exists():
+            if missing_ok:
+                missing = True
+                continue
+            raise Problem(
+                "RESTORE_MEMBER_MISSING", "Restored member is missing", path=member["name"]
+            )
+        no_links(target)
+        value = target.stat()
+        if member["kind"] == "directory":
+            require(
+                stat.S_ISDIR(value.st_mode),
+                "RESTORE_MEMBER_CHANGED",
+                "Restored directory type changed",
+            )
+        else:
+            require(
+                stat.S_ISREG(value.st_mode)
+                and value.st_nlink == 1
+                and value.st_size == member["size"],
+                "RESTORE_MEMBER_CHANGED",
+                "Restored file type, link count or size changed",
+                path=member["name"],
+            )
+            require(
+                hash_file(target, progress) == member["sha256"],
+                "RESTORE_MEMBER_CHANGED",
+                "Restored file checksum differs; existing bytes were retained",
+                path=member["name"],
+            )
+    return not missing
+
+
+def _reject_foreign_entries(data, paths, progress):
+    for parent, directories, files in os.walk(data, followlinks=False):
+        for name in directories + files:
+            progress.check()
+            target = Path(parent) / name
+            no_links(target)
+            relative = target.relative_to(data).as_posix()
+            row = paths.execute("SELECT kind FROM paths WHERE path=?", (relative,)).fetchone()
+            require(
+                row is not None,
+                "RESTORE_FOREIGN_ENTRY",
+                "Unexpected entry in the owned restore tree; it was retained",
+                path=relative,
+            )
+            expected = "directory" if target.is_dir() else "file"
+            require(row[0] == expected, "RESTORE_MEMBER_CHANGED", "Restored member type differs")
+
+
+def _apply_metadata(state, data, paths, progress):
+    permissions = state["intent"]["permissions"]
+    report = recovery.MetadataApplication(permissions)
+    progress.phase("Apply restored file metadata", None, "files")
+    for path, mtime, mode in paths.execute(
+        "SELECT path,mtime_ns,mode FROM paths WHERE kind='file'"
+    ):
+        progress.check()
+        target = no_links(data.joinpath(*recovery.parts(path)))
+        value = target.stat()
+        require(
+            stat.S_ISREG(value.st_mode) and value.st_nlink == 1,
+            "RESTORE_OWNERSHIP",
+            "File link count changed before metadata application",
+        )
+        with target.open("r+b" if os.name == "nt" else "rb") as stream:
+            attributes = paths.execute(
+                "SELECT values_json FROM attrs WHERE path=?", (path,)
+            ).fetchone()
+            if attributes and not state["intent"]["discard_xattrs"]:
+                recovery.apply_xattrs(target, json.loads(attributes[0]))
+            os.utime(target, ns=(mtime, mtime))
+            if permissions:
+                os.chmod(target, mode & 0o777)
+            report.observe(os.fstat(stream.fileno()), path, "file", mtime, mode)
+            os.fsync(stream.fileno())
+        progress.advance(1, path)
+    progress.phase("Apply directory metadata last", None, "directories")
+    for path, mtime, mode, explicit in paths.execute(
+        "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC,path"
+    ):
+        progress.check()
+        target = data.joinpath(*recovery.parts(path))
+        target.mkdir(parents=True, exist_ok=True)
+        no_links(target)
+        fd = (
+            os.open(target, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            if os.name != "nt"
+            else None
+        )
+        try:
+            if explicit:
+                attributes = paths.execute(
+                    "SELECT values_json FROM attrs WHERE path=?", (path,)
+                ).fetchone()
+                if attributes and not state["intent"]["discard_xattrs"]:
+                    recovery.apply_xattrs(target, json.loads(attributes[0]))
+                os.utime(target, ns=(mtime, mtime))
+                if permissions:
+                    os.chmod(target, mode & 0o777)
+                report.observe(
+                    os.fstat(fd) if fd is not None else target.stat(),
+                    path,
+                    "directory",
+                    mtime,
+                    mode,
+                )
+            if fd is not None:
+                os.fsync(fd)
+        finally:
+            if fd is not None:
+                os.close(fd)
+        progress.advance(1, path)
+    fsync_dir(data)
+    return report.result()
+
+
+def _observe_published_metadata(state, data, paths, progress):
+    """Reconcile without silently changing an already published directory."""
+    report = recovery.MetadataApplication(state["intent"]["permissions"])
+    progress.phase("Read back published metadata", None, "members")
+    for path, kind, mtime, mode in paths.execute(
+        "SELECT path,kind,mtime_ns,mode FROM paths WHERE explicit=1"
+    ):
+        progress.check()
+        target = no_links(data.joinpath(*recovery.parts(path)))
+        report.observe(target.stat(), path, kind, mtime, mode)
+        attributes = paths.execute("SELECT values_json FROM attrs WHERE path=?", (path,)).fetchone()
+        if attributes and not state["intent"]["discard_xattrs"]:
+            expected = recovery.xattr_values(json.loads(attributes[0]))
+            names = {
+                name
+                for name in os.listxattr(target, follow_symlinks=False)
+                if name.startswith("user.")
+            }
+            require(
+                names == set(expected)
+                and all(
+                    os.getxattr(target, name, follow_symlinks=False) == value
+                    for name, value in expected.items()
+                ),
+                "RESTORE_METADATA_CHANGED",
+                "Published user attributes differ; existing metadata was retained",
+                path=path,
+            )
+        progress.advance(1, path)
+    return {**report.result(), "read_only_reconciliation": True}
+
+
+def restore(
+    bundles,
+    output=None,
+    *,
+    session=None,
+    packages=None,
+    permissions=None,
+    discard_xattrs=None,
+    approval=None,
+    progress=None,
+):
+    progress = progress or Progress()
+    args = {
+        "bundles": bundles,
+        "output": output,
+        "session": session,
+        "packages": packages,
+        "permissions": permissions,
+        "discard_xattrs": discard_xattrs,
+    }
+    review = preflight(progress=progress, **args)
+    require(
+        approval == review["approval"],
+        "APPROVAL",
+        "Collection restore needs its current review",
+        required=review["approval"],
+    )
+    state = _inspect(progress=progress, **args)
+    storage_check = recovery.probe_storage(
+        state["output"].parent, "restore", progress.recovery_callback()
+    )
+    marker = _initialize(state)
+    session = state["session"]
+    progress.event("INFO", "RESTORE_SESSION", session=str(session), output=str(state["output"]))
+    with locked(session / "SESSION.lock"), _session_db(session) as db, _paths(
+        state, progress
+    ) as paths:
+        data = state["output"] if state["output"].exists() else session / "data"
+        _check_destination(state, data)
+        _register(state, db, progress)
+        published = data == state["output"]
+        if not published:
+            _access_private_tree(data, paths, state["intent"]["permissions"], progress)
+        _reject_foreign_entries(data, paths, progress)
+        pending = set(state["missing_packages"])
+        results = []
+        progress.set_overall(0, state["expected_count"], "restored and verified packages")
+        for ident in sorted(state["rows"]):
+            row = state["rows"][ident]
+            progress.check()
+            progress.set_package(ident, len(results) + 1, state["expected_count"])
+            _check_destination(state, data)
+            existing_verified = _verify_members(row, data, progress, missing_ok=True)
+            if existing_verified and row["state"] == "RESTORED":
+                result = {"package_id": ident, "state": "RESTORED_BYTES_VERIFIED", "reused": True}
+            elif published:
+                raise Problem(
+                    "RESTORE_MEMBER_MISSING", "Published collection is missing a recorded member"
+                )
+            elif row["available"]:
+                result = recovery.verify_package(
+                    Path(row["root"]),
+                    row["reference"],
+                    progress.recovery_callback(),
+                    data,
+                    discard_xattrs=state["intent"]["discard_xattrs"],
+                    _transactional_work=no_links(session / "work"),
+                    _defer_directory_xattrs=True,
+                )
+                _verify_members(row, data, progress)
+                result["state"] = "RESTORED_BYTES_VERIFIED"
+            else:
+                pending.add(ident)
+                continue
+            db.execute(
+                "UPDATE packages SET state='RESTORED',result=?,verified=? WHERE id=?",
+                (_json(result), now(), ident),
+            )
+            db.commit()
+            results.append(result)
+            progress.set_overall(
+                len(results), state["expected_count"], "restored and verified packages"
+            )
+        missing_count = state["expected_count"] - len(results)
+        if missing_count:
+            require(
+                not published,
+                "RESTORE_PUBLICATION",
+                "Published output has incomplete package coverage",
+            )
+            db.execute(
+                "INSERT INTO meta VALUES('state','WAITING_MEDIA') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+            )
+            db.commit()
+            return {
+                "state": "WAITING_MEDIA",
+                "execution_state": "WAITING",
+                "session": str(session),
+                "output": str(state["output"]),
+                "published": False,
+                "packages": len(results),
+                "expected_packages": state["expected_count"],
+                "missing_packages": missing_count,
+                "missing_package_ids": sorted(pending),
+                "offline_roots": state["offline_roots"],
+                "next_action": "Attach the missing archive sets, review this owned session, and continue.",
+                "results": results,
+            }
+        _reject_foreign_entries(data, paths, progress)
+        metadata = (
+            _observe_published_metadata(state, data, paths, progress)
+            if published
+            else _apply_metadata(state, data, paths, progress)
+        )
+        _check_destination(state, data)
+        if not published:
+            db.execute(
+                "INSERT INTO meta VALUES('state','READY') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+            )
+            db.commit()
+            recovery.publish_new(data, state["output"])
+        # A previous process can die after rename but before this durability
+        # barrier. Reconciliation repeats it before recording completion.
+        fsync_dir(state["output"].parent)
+        require(
+            root_identity(state["output"]) == marker["data_identity"],
+            "RESTORE_PUBLICATION",
+            "Published restore identity differs from the owned tree",
+        )
+        db.execute(
+            "INSERT INTO meta VALUES('state','COMPLETE') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+        )
+        db.commit()
+        return {
+            "state": "RESTORED_VERIFIED",
+            "session": str(session),
+            "output": str(state["output"]),
+            "published": True,
+            "packages": len(results),
+            "expected_packages": state["expected_count"],
+            "missing_packages": 0,
+            "missing_package_ids": [],
+            "results": results,
+            "metadata_application": metadata,
+            "storage_check": storage_check,
+            "scope": "COMPLETE_PLAN"
+            if state["intent"]["requested"] is None
+            else "SELECTED_PACKAGES",
+            "source_dependency": "Cached checked manifests and restored bytes; no source filesystem or original workspace required",
+        }

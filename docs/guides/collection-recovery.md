@@ -1,0 +1,88 @@
+# Recover a collection from several archive sets
+
+Use **Collection restore** when one immutable plan was staged or copied into more
+than one separately sealed archive set. It restores into one new directory and
+can wait for another disk or cartridge while retaining already verified members.
+Ordinary `RESTORE.py` continues to recover each individual set independently.
+The collection coordinator requires Archivist, but neither the original source
+files nor their original workspace is required; a fresh workspace can run it.
+
+## Start with all sets available
+
+Keep the output parent on ordinary writable disk storage, outside every source
+archive. The output directory itself must not exist.
+
+```sh
+python archivist.py --workspace ./recovery-workspace collection-restore /media/disk-a/set /media/disk-b/set --output /restore/collection
+```
+
+Review the collection and immutable plan identities, source namespaces, package
+selection, missing packages, largest expanded file and current destination
+identity. The command asks for confirmation. `--yes` is available for a previously
+reviewed noninteractive operation. `--permissions` requests ordinary permission
+bits; absent that option, file contents and modification times are still checked.
+An archive requiring user attributes needs a capable destination, or the explicit
+`--discard-xattrs` loss choice.
+
+A repeated `--package PACKAGE_ID` selection restores whole selected packages and
+their declared directory metadata dependencies. It is not a filename filter.
+Duplicate matching replicas do not duplicate logical members. Different plans,
+conflicting package identities, colliding paths and changed existing files refuse.
+
+## Rotate disks or cartridges
+
+```sh
+python archivist.py --workspace ./recovery-workspace collection-restore /media/current/set --output /restore/collection
+```
+
+If packages remain unavailable, the result is `WAITING_MEDIA`, with an owned
+`session` path and the missing package evidence. It is not successful completion.
+Attach the next set, then use the exact returned session path:
+
+```sh
+python archivist.py --workspace ./recovery-workspace collection-restore /media/current/next-set --session /restore/.collection.archivist-restore-SESSION_ID
+```
+
+The placeholder `SESSION_ID` must be replaced by the returned path. Previously
+attached media can be offline after their members were restored and verified.
+The session caches checked manifests and collection declarations, rechecks present
+restored bytes and retains progress in its own SQLite database. It is a recovery
+work area, not a replacement archive format or an additional archival copy.
+
+## Interruption and publication
+
+A new session is initialized in a distinct private sibling directory, with its
+ownership marker and complete database, then published without replacement.
+A crash during initialization retains the `.initializing-*` scratch separately;
+it does not turn an incomplete database into a resumable session. A retry may
+initialize a fresh session without adopting or deleting that retained scratch.
+
+Each file is written to an owned temporary object, checked and published without
+replacement. Cancellation retains partial objects. Completed member bytes can be
+rechecked and reused; a conflicting file or unexpected entry is retained and
+blocks completion. A fresh call performs the current review again. No operation
+merges into an unrelated populated directory.
+
+Directory metadata is applied last. While the session remains private, a retry
+may restore the owner access needed to check bytes and reapply interrupted
+restrictive metadata. Once the final output is published, reconciliation reads
+it without silently repairing its contents, timestamps, permission bits or user
+attributes. Observed timestamp/mode differences are reported; changed required
+user attributes refuse. If published permissions prevent reading a member, that
+readback cannot complete until the operator resolves access explicitly.
+
+The final directory appears only after the required package coverage is complete.
+If a crash follows that rename, a retry recognizes the same owned directory,
+rechecks its contents and metadata, repeats the parent-directory durability
+barrier and records completion. A changed output or parent identity refuses.
+The protocol establishes these application checks; it does not establish a
+controller or filesystem's behavior during physical power loss.
+
+## Evidence
+
+`tests/test_collection_restore.py` exercises multi-set recovery without original
+sources/workspace, sequential media availability, duplicate replicas, missing or
+changed files, foreign entries, cached-manifest damage, cancellation during file
+and manifest work, restrictive metadata retry, metadata changes after publication,
+and actual process death during initialization and after member/session publication.
+Native release reports establish which operating systems ran those checks.

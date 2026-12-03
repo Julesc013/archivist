@@ -18,6 +18,26 @@ from archivist.util import Problem
 
 
 class StorageCapabilityTests(Fixture):
+    def test_capacity_domains_use_volume_identity_and_conservative_unknowns(self):
+        a = {
+            "filesystem": {"volume_id": "volume-guid", "source": "first-name"},
+            "identity": {"platform": "win32", "device": "11", "inode": "1"},
+        }
+        b = {
+            "filesystem": {"volume_id": "volume-guid", "source": "second-name"},
+            "identity": {"platform": "win32", "device": "12", "inode": "2"},
+        }
+        self.assertEqual(storage.capacity_domain(a), storage.capacity_domain(b))
+        a["filesystem"].update(driver="btrfs", source="/dev/shared")
+        b["filesystem"].update(driver="btrfs", source="/dev/shared", volume_id="subvolume-2")
+        self.assertEqual(storage.capacity_domain(a), storage.capacity_domain(b))
+        self.assertEqual(
+            storage.capacity_domain({"identity": {"inode": "1"}}),
+            storage.capacity_domain({"identity": {"inode": "2"}}),
+        )
+        b["filesystem"]["source"] = "/dev/independent"
+        self.assertNotEqual(storage.capacity_domain(a), storage.capacity_domain(b))
+
     def test_inspection_of_planned_output_is_read_only_and_bound_to_ancestor(self):
         requested = self.base / "planned" / "archive"
         before = sorted(str(path) for path in self.base.iterdir())

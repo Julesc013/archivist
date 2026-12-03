@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -236,41 +237,130 @@ def root_identity(path: Path) -> dict:
     return {"device": str(st.st_dev), "inode": str(st.st_ino), "platform": sys.platform}
 
 
+def _lock_identity(path: Path, value) -> None:
+    require(not is_link(value), "LOCK_LINK", "Lock path is a link or reparse point", path=str(path))
+    require(
+        stat.S_ISREG(value.st_mode) and value.st_nlink == 1,
+        "LOCK_TYPE",
+        "Lock path must be an ordinary file with one link",
+        path=str(path),
+    )
+
+
+def _check_lock_binding(path: Path, fd: int, parent: dict) -> None:
+    observed = path.lstat()
+    opened = os.fstat(fd)
+    _lock_identity(path, observed)
+    _lock_identity(path, opened)
+    require(
+        (observed.st_dev, observed.st_ino) == (opened.st_dev, opened.st_ino)
+        and root_identity(no_links(path.parent)) == parent,
+        "LOCK_CHANGED",
+        "Lock file or parent identity changed",
+        path=str(path),
+    )
+
+
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[None]:
+    path = no_links(Path(path), missing_ok=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    require(not path.is_symlink(), "LOCK_LINK", "Lock path is a link")
-    with path.open("a+b") as stream:
-        stream.seek(0, 2)
-        if stream.tell() == 0:
-            stream.write(b"0")
-            stream.flush()
-        stream.seek(0)
+    parent = root_identity(no_links(path.parent))
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = None
+    acquired = False
+    primary = None
+    try:
+        # Exclusive creation and post-open identity checks avoid mutating a link,
+        # special object or a replaced file before it has been validated.
+        for _ in range(3):
+            try:
+                before = path.lstat()
+            except FileNotFoundError:
+                try:
+                    fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    continue
+            else:
+                _lock_identity(path, before)
+                fd = os.open(path, flags)
+                opened = os.fstat(fd)
+                require(
+                    (before.st_dev, before.st_ino) == (opened.st_dev, opened.st_ino),
+                    "LOCK_CHANGED",
+                    "Lock identity changed before it was opened",
+                    path=str(path),
+                )
+            break
+        require(
+            fd is not None, "BUSY", "Lock file kept changing during acquisition", path=str(path)
+        )
+        _check_lock_binding(path, fd, parent)
+        if os.fstat(fd).st_size == 0:
+            os.write(fd, b"0")
+        os.lseek(fd, 0, os.SEEK_SET)
         try:
             if os.name == "nt":
                 import msvcrt
 
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
 
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
+            busy = exc.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK)
             raise Problem(
-                "BUSY", "Another operation owns this workspace or destination", path=str(path)
+                "BUSY" if busy else "LOCK_UNAVAILABLE",
+                "Another operation owns this workspace or destination"
+                if busy
+                else "The host could not establish the required exclusive file lock",
+                path=str(path),
+                errno=exc.errno,
             ) from exc
-        try:
-            yield
-        finally:
-            stream.seek(0)
-            if os.name == "nt":
-                import msvcrt
+        acquired = True
+        _check_lock_binding(path, fd, parent)
+        yield
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        failures = []
+        if acquired:
+            try:
+                _check_lock_binding(path, fd, parent)
+            except Exception as exc:
+                failures.append({"step": "identity", "error": str(exc)})
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                if os.name == "nt":
+                    import msvcrt
 
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except Exception as exc:
+                failures.append({"step": "unlock", "error": str(exc)})
+        if fd is not None:
+            try:
+                os.close(fd)
+            except Exception as exc:
+                failures.append({"step": "close", "error": str(exc)})
+        if failures:
+            if primary is not None:
+                primary.lock_cleanup_errors = failures
+                if isinstance(primary, Problem):
+                    primary.detail["lock_cleanup_errors"] = failures
             else:
-                import fcntl
-
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                raise Problem(
+                    "LOCK_CLEANUP",
+                    "The operation ended but lock cleanup or identity checks failed",
+                    path=str(path),
+                    errors=failures,
+                )
 
 
 @contextlib.contextmanager

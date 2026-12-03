@@ -18,6 +18,25 @@ MIN_PYTHON = (3, 8)
 MIN_SQLITE = (3, 31, 0)
 
 
+def wal_concurrency_safe(version=None):
+    """Known upstream WAL-reset fixes, including their exact backport lines.
+
+    https://sqlite.org/wal.html documents 3.51.3, 3.50.7 and 3.44.6.
+    A later *minor* than a backport is not automatically a fixed release.
+    """
+    version = tuple(version or sqlite3.sqlite_version_info)
+    return (
+        version >= (3, 51, 3)
+        or (version[:2] == (3, 50) and version >= (3, 50, 7))
+        or (version[:2] == (3, 44) and version >= (3, 44, 6))
+    )
+
+
+def workspace_journal_mode():
+    """Retain old Python/SQLite support without affected concurrent WAL access."""
+    return "wal" if wal_concurrency_safe() else "delete"
+
+
 def require_runtime():
     require(
         sys.version_info[:2] >= MIN_PYTHON,
@@ -78,6 +97,8 @@ def runtime_capabilities():
         "sqlite_version": sqlite3.sqlite_version,
         "sqlite_minimum": "3.31.0",
         "sqlite_version_supported": sqlite3.sqlite_version_info >= MIN_SQLITE,
+        "sqlite_wal_concurrency_safe": wal_concurrency_safe(),
+        "workspace_journal_mode": workspace_journal_mode(),
         "sqlite_pragmas": {},
         "sqlite_upsert": False,
         "sqlite_backup": False,

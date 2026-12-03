@@ -4,11 +4,13 @@ import hashlib
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 from archivist import __version__
-from scripts import prepare_ltfs_fixture, prepare_release
+from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
+from test_tutorial_builder import synthetic_tutorial_images
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -47,6 +49,7 @@ class ReleasePreparationTests(unittest.TestCase):
             ]
             return {
                 "status": "PASS",
+                "source_dirty": False,
                 "browser": engine,
                 "browser_version": "100.0.0",
                 "playwright_version": "1.65.2",
@@ -55,6 +58,91 @@ class ReleasePreparationTests(unittest.TestCase):
                 "user_xattrs_requested": True,
                 "failure": None,
                 "javascript_errors": [],
+                "screenshots": synthetic_tutorial_images(
+                    inputs / ("browser-" + engine) / ("fallback" if fallback else "native")
+                ),
+                "settings_workflow": {
+                    "status": "PASS",
+                    "save_cancel": True,
+                    "atomic_rejection": True,
+                    "stale_revision_refused": True,
+                    "filesystem_default": True,
+                },
+                "durable_jobs_workflow": {
+                    "status": "PASS",
+                    "job_id": "synthetic-paused-job",
+                    "pause_acknowledged": True,
+                    "reviewed_retry": True,
+                    "attempts": 2,
+                    "same_frozen_arguments": True,
+                },
+                "source_observation_workflow": {
+                    "status": "PASS",
+                    "source_id": "synthetic-source",
+                    "baseline_observation": "synthetic-observation-1",
+                    "new_observation": "synthetic-observation-2",
+                    "same_source_id": True,
+                    "immutable_baseline": True,
+                    "diff_rendered": True,
+                    "content_evidence_limit_visible": True,
+                },
+                "staging_pool_workflow": {
+                    "status": "PASS",
+                    "members": 2,
+                    "actual_capacity_domains": 1,
+                    "physical_disks_qualified": False,
+                    "revision_checked": True,
+                    "offline_member_reported": True,
+                    "separate_sets_built": 2,
+                    "reservations_verified": True,
+                    "release_deleted_files": False,
+                },
+                "collection_restore_workflow": {
+                    "status": "PASS",
+                    "source_roots_absent": True,
+                    "first_set_absent_on_continue": True,
+                    "owned_session_retained": True,
+                    "waiting_unpublished": True,
+                    "exact_file_comparison": True,
+                    "sets": 2,
+                },
+                "mixed_media_workflow": {
+                    "status": "PASS",
+                    "capacities": [1000000000, 2000000000],
+                    "adapters": ["disk", "ltfs"],
+                    "physical_media_qualified": False,
+                },
+                "external_artifacts_workflow": {
+                    "status": "PASS",
+                    "full_readback": True,
+                    "registered_packages": 1,
+                },
+                "media_attachment_workflow": {
+                    "status": "PASS",
+                    "historical_evidence_boundary": True,
+                },
+                "transport_workflow": {
+                    "status": "PASS",
+                    "creation_readback": True,
+                    "image_inspection": True,
+                    "decoded_groups_verified": 1,
+                    "physical_tape_qualified": False,
+                },
+                "native_controls_workflow": {
+                    "status": "PASS",
+                    "opt_ins_default_false": True,
+                    "unchecked_submission_blocked": True,
+                    "invalid_device_refused": True,
+                    "native_write_performed": False,
+                    "physical_tape_qualified": False,
+                },
+                "retention_workflow": {
+                    "status": "PASS",
+                    "same_capacity_domain_refused": True,
+                    "destructive_movement_performed": False,
+                    "staging_retained": True,
+                    "physical_independence_qualified": False,
+                },
                 "preference_ordering": {
                     "status": "PASS",
                     "held_writer_lock": True,
@@ -449,6 +537,102 @@ class ReleasePreparationTests(unittest.TestCase):
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
                 self.assertFalse((root / "out").exists())
+
+    def test_every_browser_path_requires_each_new_completed_workflow(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, _ = self.fixture(Path(temporary))
+            for engine, mode in (
+                ("chromium", "native"),
+                ("firefox", "native"),
+                ("webkit", "native"),
+                ("chromium", "fallback"),
+            ):
+                path = inputs / ("browser-" + engine) / mode / "gui-validation.json"
+                original = path.read_text()
+                for key in build_tutorial.WORKFLOWS:
+                    with self.subTest(engine=engine, mode=mode, workflow=key):
+                        row = json.loads(original)
+                        del row[key]
+                        with self.assertRaises(ValueError):
+                            prepare_release.browser_evidence(
+                                row, engine, fallback=mode == "fallback"
+                            )
+
+    def test_new_browser_pass_labels_cannot_hide_unsafe_or_incomplete_results(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, _ = self.fixture(Path(temporary))
+            original = (inputs / "browser-chromium/native/gui-validation.json").read_text()
+            for section, key, value in (
+                ("settings_workflow", "atomic_rejection", False),
+                ("settings_workflow", "stale_revision_refused", 1),
+                ("settings_workflow", "filesystem_default", False),
+                ("durable_jobs_workflow", "attempts", 1),
+                ("durable_jobs_workflow", "job_id", ""),
+                ("source_observation_workflow", "immutable_baseline", False),
+                ("source_observation_workflow", "new_observation", "synthetic-observation-1"),
+                ("staging_pool_workflow", "members", True),
+                ("staging_pool_workflow", "actual_capacity_domains", 2),
+                ("staging_pool_workflow", "release_deleted_files", True),
+                ("staging_pool_workflow", "offline_member_reported", False),
+                ("staging_pool_workflow", "physical_disks_qualified", True),
+                ("collection_restore_workflow", "waiting_unpublished", False),
+                ("collection_restore_workflow", "source_roots_absent", False),
+                ("collection_restore_workflow", "exact_file_comparison", False),
+                ("mixed_media_workflow", "capacities", [100, 100]),
+                ("mixed_media_workflow", "capacities", [True, 100]),
+                ("mixed_media_workflow", "adapters", ["disk", "disk"]),
+                ("external_artifacts_workflow", "registered_packages", 0),
+                ("external_artifacts_workflow", "full_readback", False),
+                ("media_attachment_workflow", "historical_evidence_boundary", False),
+                ("transport_workflow", "decoded_groups_verified", 0),
+                ("transport_workflow", "physical_tape_qualified", True),
+                ("native_controls_workflow", "native_write_performed", True),
+                ("native_controls_workflow", "unchecked_submission_blocked", False),
+                ("retention_workflow", "same_capacity_domain_refused", False),
+                ("retention_workflow", "destructive_movement_performed", True),
+                ("retention_workflow", "physical_independence_qualified", True),
+            ):
+                with self.subTest(section=section, key=key):
+                    row = json.loads(original)
+                    row[section][key] = value
+                    with self.assertRaisesRegex(ValueError, section):
+                        prepare_release.browser_evidence(row, "chromium")
+
+    def test_tutorial_inputs_are_checked_for_every_engine_before_output_creation(self):
+        for directory in (
+            "browser-chromium/native",
+            "browser-firefox/native",
+            "browser-webkit/native",
+            "browser-chromium/fallback",
+        ):
+            for change, error in (
+                ("dirty", "exact clean qualified source"),
+                ("missing_inventory", "complete screenshot inventory"),
+                ("missing_image", "bounded regular evidence file"),
+                ("changed_image", "digest differs"),
+            ):
+                with self.subTest(
+                    directory=directory, change=change
+                ), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    inputs, commit = self.fixture(root)
+                    path = inputs / directory / "gui-validation.json"
+                    row = json.loads(path.read_text())
+                    image = path.parent / row["screenshots"][0]["file"]
+                    if change == "dirty":
+                        row["source_dirty"] = True
+                    elif change == "missing_inventory":
+                        row["screenshots"].pop()
+                    elif change == "missing_image":
+                        image.unlink()
+                    else:
+                        image.write_bytes(b"changed tutorial image")
+                    path.write_text(json.dumps(row))
+                    with self.assertRaisesRegex(ValueError, error):
+                        prepare_release.prepare(
+                            inputs, root / "out", commit, "https://example.invalid/run"
+                        )
+                    self.assertFalse((root / "out").exists())
 
     def test_browser_requires_completed_extension_and_fallback_observations(self):
         for report, missing in (
@@ -860,6 +1044,40 @@ class ReleasePreparationTests(unittest.TestCase):
                 {"everything", "btrfs", "ltfs", "filesystems", "scaling"},
             )
             out = root / "out"
+            self.assertEqual(len(list(out.iterdir())), 8)
+            tutorial = receipt["tutorial"]
+            self.assertEqual(tutorial["source_commit"], commit)
+            self.assertFalse(tutorial["source_dirty"])
+            self.assertFalse(tutorial["physical_hardware_qualified"])
+            self.assertEqual(tutorial["screenshots"], len(build_tutorial.REQUIRED_IMAGES))
+            self.assertEqual(
+                tutorial["sha256"],
+                hashlib.sha256((out / tutorial["artifact"]).read_bytes()).hexdigest(),
+            )
+            with zipfile.ZipFile(out / tutorial["artifact"]) as archive:
+                self.assertEqual(
+                    hashlib.sha256(archive.read("gui-validation.json")).hexdigest(),
+                    tutorial["browser_report_sha256"],
+                )
+                evidence = json.loads(archive.read("tutorial-evidence.json"))
+                self.assertEqual(evidence["source_commit"], commit)
+                self.assertEqual(
+                    evidence["browser_report_sha256"], tutorial["browser_report_sha256"]
+                )
+            self.assertEqual(
+                {(row["engine"], row["dialog"]) for row in receipt["browser_workflows"]},
+                {
+                    ("chromium", "native"),
+                    ("firefox", "native"),
+                    ("webkit", "native"),
+                    ("chromium", "fallback"),
+                },
+            )
+            for row in receipt["browser_workflows"]:
+                self.assertEqual(set(row["workflows"]), set(build_tutorial.WORKFLOWS))
+                self.assertEqual(
+                    row["sha256"], hashlib.sha256((inputs / row["report"]).read_bytes()).hexdigest()
+                )
             sealed = set()
             for line in (out / "SHA256SUMS").read_text().splitlines():
                 expected, name = line.split("  ", 1)

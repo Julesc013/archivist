@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, kit_publication, preservation
-from .util import json_read, no_links, require
+from . import artifacts, build_history, kit_publication, preservation, retention
+from .util import json_read, no_links, require, hash_file
 
 
 def build_resume(store, build_id, progress):
@@ -14,6 +14,7 @@ def build_resume(store, build_id, progress):
     This validates the marker and available sealed catalogue, not payload bytes.
     The eventual build still needs a fresh preflight and verifies reused packages.
     """
+    retention.require_available(store, build_id)
     row = store.need("builds", build_id)
     root = no_links(Path(row["path"]))
     require(root.is_dir(), "BUILD_PATH", "Recorded build is not an available directory")
@@ -35,6 +36,10 @@ def build_resume(store, build_id, progress):
     view = kit_publication.inspect(root, artifacts.recovery_progress(progress))
     index = view["index"]
     if index is not None:
+        if not view["pending"]:
+            build_history.validate(
+                store, index, hash_file(root / "ARCHIVE.json"), allow_extension=True
+            )
         require(
             index.get("build_id") == build_id
             and index.get("plan_id") == row["plan_id"]

@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
-from scripts import prepare_ltfs_fixture
+from scripts import build_tutorial, prepare_ltfs_fixture
 
 REQUIRED_NATIVE_JOBS = frozenset(
     ["tests-ubuntu-22.04-3.8"]
@@ -36,7 +36,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
     (
         "Native localhost navigation and capability bootstrap under the server CSP",
         "Snapshot controls expose the native boundary and list actual workspace records",
-        "Filesystem scan via GUI calls the actual acquisition code",
+        "Retried filesystem scan via GUI calls the actual acquisition code",
         "Preference saves finish before task submission without retrying user work",
         "Workspace generation rejects stale-tab writes after another tab switches",
         "Directory-first plan created and package table populated",
@@ -70,6 +70,19 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Continue build retains metadata options and completes one staging set from another disk",
         "Measured media selection reaches copy with every package and its original plan binding",
         "Explicit staging reconnect verifies a relocated partial set before continuation",
+        "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection",
+        "Actual worker pause through durable control, explicit recovery review and verified second attempt",
+        "Rescan keeps one SourceID and an unchanged prior observation",
+        "GUI observation diff uses immutable records and exposes content-evidence limits",
+        "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator",
+        "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release",
+        "Existing archive registration performs actual readback and records explicit locations",
+        "Actual medium attachment history exposes its historical and physical-qualification boundary",
+        "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline",
+        "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
+        "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
+        "Retention review refuses same-filesystem replica independence without moving or deleting staging",
+        "Narrow pool and collection controls preserve page width and modal focus return",
     )
 )
 
@@ -135,6 +148,10 @@ def browser_evidence(row, engine, *, fallback=False):
         and row.get("failure") is None
         and row.get("javascript_errors") == [],
         "Native browser qualification is incomplete or failed",
+    )
+    require(
+        row.get("source_dirty") is False,
+        "Native browser evidence must identify the exact clean qualified source",
     )
     require(
         isinstance(row.get("browser_version"), str)
@@ -260,6 +277,115 @@ def browser_evidence(row, engine, *, fallback=False):
         and len(ids) == len(set(ids))
         and set(ids) == set(final),
         "Native browser measured media handoff evidence is incomplete",
+    )
+    # Completed workflow fields bind the detailed outcomes, not just a PASS
+    # caption. False hardware boundaries are requirements, not optional notes.
+    workflow_flags = {
+        "settings_workflow": {
+            "save_cancel": True,
+            "atomic_rejection": True,
+            "stale_revision_refused": True,
+            "filesystem_default": True,
+        },
+        "durable_jobs_workflow": {
+            "pause_acknowledged": True,
+            "reviewed_retry": True,
+            "same_frozen_arguments": True,
+        },
+        "source_observation_workflow": {
+            "same_source_id": True,
+            "immutable_baseline": True,
+            "diff_rendered": True,
+            "content_evidence_limit_visible": True,
+        },
+        "staging_pool_workflow": {
+            "revision_checked": True,
+            "offline_member_reported": True,
+            "reservations_verified": True,
+            "release_deleted_files": False,
+            "physical_disks_qualified": False,
+        },
+        "collection_restore_workflow": {
+            "source_roots_absent": True,
+            "first_set_absent_on_continue": True,
+            "owned_session_retained": True,
+            "waiting_unpublished": True,
+            "exact_file_comparison": True,
+        },
+        "mixed_media_workflow": {"physical_media_qualified": False},
+        "external_artifacts_workflow": {"full_readback": True},
+        "media_attachment_workflow": {"historical_evidence_boundary": True},
+        "transport_workflow": {
+            "creation_readback": True,
+            "image_inspection": True,
+            "physical_tape_qualified": False,
+        },
+        "native_controls_workflow": {
+            "opt_ins_default_false": True,
+            "unchecked_submission_blocked": True,
+            "invalid_device_refused": True,
+            "native_write_performed": False,
+            "physical_tape_qualified": False,
+        },
+        "retention_workflow": {
+            "same_capacity_domain_refused": True,
+            "destructive_movement_performed": False,
+            "staging_retained": True,
+            "physical_independence_qualified": False,
+        },
+    }
+    for key, flags in workflow_flags.items():
+        workflow = row.get(key)
+        require(
+            isinstance(workflow, dict)
+            and workflow.get("status") == "PASS"
+            and all(workflow.get(field) is expected for field, expected in flags.items()),
+            "Native browser " + key + " evidence is incomplete or violates its boundary",
+        )
+    for key, field, expected in (
+        ("durable_jobs_workflow", "attempts", 2),
+        ("staging_pool_workflow", "members", 2),
+        ("staging_pool_workflow", "actual_capacity_domains", 1),
+        ("staging_pool_workflow", "separate_sets_built", 2),
+        ("collection_restore_workflow", "sets", 2),
+    ):
+        require(
+            type(row[key].get(field)) is int and row[key][field] == expected,
+            "Native browser " + key + " counter is incomplete: " + field,
+        )
+    for key, field in (
+        ("external_artifacts_workflow", "registered_packages"),
+        ("transport_workflow", "decoded_groups_verified"),
+    ):
+        require(
+            type(row[key].get(field)) is int and row[key][field] > 0,
+            "Native browser " + key + " counter is incomplete: " + field,
+        )
+    for key, fields in (
+        ("durable_jobs_workflow", ("job_id",)),
+        (
+            "source_observation_workflow",
+            ("source_id", "baseline_observation", "new_observation"),
+        ),
+    ):
+        require(
+            all(isinstance(row[key].get(field), str) and row[key][field] for field in fields),
+            "Native browser " + key + " identities are missing",
+        )
+    observations = row["source_observation_workflow"]
+    require(
+        observations["baseline_observation"] != observations["new_observation"],
+        "Native browser source_observation_workflow must retain distinct observations",
+    )
+    media = row["mixed_media_workflow"]
+    capacities = media.get("capacities")
+    require(
+        isinstance(capacities, list)
+        and len(capacities) == 2
+        and all(type(value) is int and value > 0 for value in capacities)
+        and capacities[0] != capacities[1]
+        and media.get("adapters") == ["disk", "ltfs"],
+        "Native browser mixed_media_workflow must use distinct positive native capacities",
     )
     checks = row.get("checks")
     require(
@@ -647,16 +773,37 @@ def prepare(inputs, output, commit, run_url):
                 },
             }
         )
-    browser = []
+    browser, browser_workflows = [], []
+
+    def qualify_browser(path, engine, fallback=False):
+        row = read(path)
+        provenance(row, commit, "Browser " + engine + (" fallback" if fallback else ""))
+        browser_evidence(row, engine, fallback=fallback)
+        checked, _, _images = build_tutorial.load_evidence(path.parent, commit)
+        require(checked == row, "Browser evidence changed during qualification")
+        browser_workflows.append(
+            {
+                "engine": engine,
+                "dialog": "fallback" if fallback else "native",
+                "report": path.relative_to(inputs).as_posix(),
+                "sha256": sha256(path),
+                "source_commit": commit,
+                "source_dirty": False,
+                "completed_checks": row["count"],
+                "screenshots": len(row["screenshots"]),
+                "workflows": {key: row[key] for key in build_tutorial.WORKFLOWS},
+            }
+        )
+        return row
+
     for engine in ("chromium", "firefox", "webkit"):
         path = inputs / ("browser-" + engine) / "native" / "gui-validation.json"
-        row = read(path)
-        provenance(row, commit, "Browser " + engine)
-        browser_evidence(row, engine)
-        browser.append(row)
-    fallback = read(inputs / "browser-chromium" / "fallback" / "gui-validation.json")
-    provenance(fallback, commit, "Dialog fallback")
-    browser_evidence(fallback, "chromium", fallback=True)
+        browser.append(qualify_browser(path, engine))
+    qualify_browser(
+        inputs / "browser-chromium" / "fallback" / "gui-validation.json",
+        "chromium",
+        fallback=True,
+    )
     package = read(qualified / "python-distribution-check" / "qualification.json")
     floor = read(inputs / "python38-distribution-proof" / "qualification.json")
     for row in (package, floor):
@@ -709,6 +856,15 @@ def prepare(inputs, output, commit, run_url):
     require(marker in changelog, "Changelog has no entry for this version")
     section = changelog.split(marker, 1)[1].split("\n## ", 1)[0]
     output.mkdir(parents=True)
+    tutorial_name = "archivist-" + __version__ + "-tutorial.zip"
+    tutorial = build_tutorial.build(
+        inputs / "browser-chromium" / "native", output / tutorial_name, commit
+    )
+    tutorial_report = browser_workflows[0]
+    require(
+        tutorial["browser_report_sha256"] == tutorial_report["sha256"],
+        "Tutorial browser report changed after qualification",
+    )
     for path in assets:
         shutil.copyfile(path, output / path.name)
     receipt = {
@@ -721,6 +877,20 @@ def prepare(inputs, output, commit, run_url):
         "browser_engines": [
             {"engine": row["browser"], "version": row["browser_version"]} for row in browser
         ],
+        "browser_workflows": browser_workflows,
+        "tutorial": {
+            "artifact": tutorial_name,
+            "sha256": tutorial["sha256"],
+            "bytes": tutorial["bytes"],
+            "screenshots": tutorial["screenshots"],
+            "source_commit": commit,
+            "source_dirty": False,
+            "browser": "chromium",
+            "dialog": "native",
+            "browser_report": tutorial_report["report"],
+            "browser_report_sha256": tutorial_report["sha256"],
+            "physical_hardware_qualified": False,
+        },
         "python_floor_build": "PASS",
         "dialog_fallback": "PASS",
         "extension_qualifications": extensions,
@@ -747,7 +917,7 @@ def prepare(inputs, output, commit, run_url):
         + run_url
         + ").\n\n"
     )
-    notes += "Downloads include portable ZIP/TAR.GZ, wheel, source distribution, SHA-256 checksums and qualification evidence. No PyPI publication is performed.\n"
+    notes += "Downloads include portable ZIP/TAR.GZ, wheel, source distribution, an offline screenshot tutorial, SHA-256 checksums and qualification evidence. No PyPI publication is performed.\n"
     (ROOT / "release-notes.md").write_text(notes, encoding="utf-8")
     return receipt
 

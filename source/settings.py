@@ -1,0 +1,404 @@
+"""Typed workspace defaults, revision checks and immutable job argument resolution.
+
+Safety rules remain operation invariants. This service only supplies defaults for
+options that the corresponding operation already implements and validates.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from dataclasses import asdict, dataclass
+from typing import Any, Optional, Tuple
+
+from .planning import Policy
+from .util import canonical, now, require
+
+DOCUMENT_KEY = "operational_settings_v1"
+FORMAT = "ArchivistSettings/1"
+PREFERENCE_KEYS = ("appearance", "view", "selected_plan", "selected_snapshot")
+CONFIGURABLE_ACTIONS = frozenset(
+    (
+        "scan",
+        "plan",
+        "build",
+        "preflight_build",
+        "staging_allocate",
+        "staging_build",
+        "preflight_staging_build",
+    )
+)
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    label: str
+    kind: str
+    default: Any
+    group: str
+    description: str
+    choices: Tuple[str, ...] = ()
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
+    unit: str = ""
+
+    def validate(self, value):
+        valid = {
+            "boolean": type(value) is bool,
+            "integer": type(value) is int,
+            "number": type(value) is int or (type(value) is float and math.isfinite(value)),
+            "string": isinstance(value, str) and "\x00" not in value and len(value) <= 4096,
+            "choice": isinstance(value, str) and value in self.choices,
+        }[self.kind]
+        require(valid, "SETTINGS_VALUE", "Invalid setting value", key=self.key, kind=self.kind)
+        if self.minimum is not None:
+            require(value >= self.minimum, "SETTINGS_VALUE", "Setting is too small", key=self.key)
+        if self.maximum is not None:
+            require(value <= self.maximum, "SETTINGS_VALUE", "Setting is too large", key=self.key)
+
+
+FIELDS = (
+    Field(
+        "defaults.scan.backend",
+        "Acquisition backend",
+        "choice",
+        "filesystem",
+        "Acquisition",
+        "Filesystem traversal is the default on every OS. Everything and fallback require opt-in.",
+        ("filesystem", "everything", "auto"),
+    ),
+    Field(
+        "defaults.scan.hash_files",
+        "Hash source contents during scan",
+        "boolean",
+        False,
+        "Acquisition",
+        "Reads every eligible file. Every archive build hashes its actual input regardless.",
+    ),
+    Field(
+        "defaults.scan.cross_mounts",
+        "Traverse mounted filesystems",
+        "boolean",
+        False,
+        "Acquisition",
+        "Filesystem traversal only; links and unsafe special files remain excluded.",
+    ),
+    Field(
+        "defaults.scan.index_policy",
+        "Everything coverage policy",
+        "choice",
+        "report",
+        "Acquisition",
+        "Report unproven index coverage, require completeness, or explicitly reconcile by filesystem traversal.",
+        ("report", "require-complete", "reconcile"),
+    ),
+    Field(
+        "tools.everything.executable",
+        "Everything ES executable",
+        "string",
+        "",
+        "Optional tools",
+        "Full path to es.exe, or empty to discover it on PATH. Discovery never enables acquisition.",
+    ),
+    Field(
+        "tools.everything.instance",
+        "Everything instance",
+        "string",
+        "1.5a",
+        "Optional tools",
+        "The named running Everything instance; empty selects the unnamed instance.",
+    ),
+    Field(
+        "defaults.scan.timeout",
+        "Everything export timeout",
+        "integer",
+        1800,
+        "Resources",
+        "Maximum time allowed for one indexed export. A timeout stops the child process.",
+        minimum=1,
+        maximum=86400,
+        unit="seconds",
+    ),
+    Field(
+        "defaults.plan.minimum",
+        "Minimum package size",
+        "integer",
+        Policy.minimum,
+        "Planning",
+        "Directory-first grouping threshold; the final remainder may be smaller.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.plan.target",
+        "Target package size",
+        "integer",
+        Policy.target,
+        "Planning",
+        "Preferred logical package size; capacity checks also account for archive overhead.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.plan.maximum",
+        "Maximum package size",
+        "integer",
+        Policy.maximum,
+        "Planning",
+        "Upper policy bound. Oversized individual files require explicit handling.",
+        minimum=16384,
+        maximum=256 * 1024**4,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.plan.codec",
+        "Compression choice",
+        "choice",
+        Policy.codec,
+        "Planning",
+        "Auto uses the recorded type heuristic. Encoder availability is checked before building.",
+        ("auto", "none", "gzip", "zstd"),
+    ),
+    Field(
+        "defaults.plan.level",
+        "Compression level",
+        "integer",
+        Policy.level,
+        "Planning",
+        "Gzip allows 1–9; zstd allows 1–19. Changing defaults does not revise an existing plan.",
+        minimum=1,
+        maximum=19,
+    ),
+    Field(
+        "defaults.plan.outer_depth",
+        "Outer directory depth",
+        "integer",
+        Policy.outer_depth,
+        "Planning",
+        "Directory-first grouping depth.",
+        minimum=0,
+        maximum=32,
+    ),
+    Field(
+        "defaults.plan.keep_whole",
+        "Keep whole subtree threshold",
+        "integer",
+        Policy.keep_whole,
+        "Planning",
+        "Zero uses the planner's ordinary whole-subtree policy.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.plan.merge_below",
+        "Merge small packages below",
+        "integer",
+        Policy.merge_below,
+        "Planning",
+        "Zero disables this optional merge threshold.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.plan.text_fraction",
+        "Text fraction for automatic compression",
+        "number",
+        Policy.text_fraction,
+        "Planning",
+        "Heuristic fraction, from zero to one; not a measured compression ratio.",
+        minimum=0,
+        maximum=1,
+    ),
+    Field(
+        "defaults.plan.text_minimum",
+        "Minimum text bytes for automatic compression",
+        "integer",
+        Policy.text_minimum,
+        "Planning",
+        "Heuristic minimum before auto selects zstd.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
+        "defaults.build.preservation",
+        "Preservation profile",
+        "choice",
+        "logical-files-v1",
+        "Build and preservation",
+        "Optional user xattrs require host support. Unsupported metadata is reported.",
+        ("logical-files-v1", "posix-user-xattrs-v1"),
+    ),
+    Field(
+        "defaults.build.parity_percent",
+        "PAR2 redundancy",
+        "integer",
+        0,
+        "Build and preservation",
+        "Zero disables parity. Nonzero requires par2; preflight includes its extra space.",
+        minimum=0,
+        maximum=100,
+        unit="percent",
+    ),
+    Field(
+        "interface.appearance",
+        "Appearance",
+        "choice",
+        "system",
+        "Appearance",
+        "System follows the browser's colour preference; light and dark are explicit choices.",
+        ("system", "light", "dark"),
+    ),
+)
+BY_KEY = {field.key: field for field in FIELDS}
+
+
+def schema():
+    return {"format": FORMAT, "fields": [asdict(field) for field in FIELDS]}
+
+
+def preferences(store):
+    """Keep the existing presentation-preference API free of operational documents."""
+    return {key: value for key, value in store.settings().items() if key in PREFERENCE_KEYS}
+
+
+def _validate(overrides):
+    require(isinstance(overrides, dict), "SETTINGS_VALUE", "Settings changes must be an object")
+    for key, value in overrides.items():
+        require(key in BY_KEY, "SETTINGS_KEY", "Unknown or nonconfigurable setting", key=key)
+        BY_KEY[key].validate(value)
+    values = {field.key: copy.deepcopy(field.default) for field in FIELDS}
+    values.update(overrides)
+    Policy(
+        **{
+            key.rsplit(".", 1)[1]: value
+            for key, value in values.items()
+            if key.startswith("defaults.plan.")
+        }
+    ).validate()
+    return values
+
+
+def _document(store):
+    row = store.db.execute("SELECT value FROM settings WHERE key=?", (DOCUMENT_KEY,)).fetchone()
+    if row is None:
+        old = preferences(store)
+        overrides = {"interface.appearance": old["appearance"]} if "appearance" in old else {}
+        return {"format": FORMAT, "revision": 0, "overrides": overrides, "updated": None}
+    document = json.loads(row[0])
+    require(
+        isinstance(document, dict) and document.get("format") == FORMAT,
+        "SETTINGS_FORMAT",
+        "Unsupported settings document",
+    )
+    require(
+        type(document.get("revision")) is int and document["revision"] >= 0,
+        "SETTINGS_FORMAT",
+        "Invalid settings revision",
+    )
+    _validate(document.get("overrides"))
+    return document
+
+
+def read(store):
+    document = _document(store)
+    return {
+        **document,
+        "workspace": str(store.root),
+        "values": _validate(document["overrides"]),
+        "origins": {
+            field.key: "workspace" if field.key in document["overrides"] else "default"
+            for field in FIELDS
+        },
+    }
+
+
+def update(store, changes, expected_revision, reset=(), commit=True):
+    require(
+        type(expected_revision) is int and expected_revision >= 0,
+        "SETTINGS_REVISION",
+        "Supply the settings revision you reviewed",
+    )
+    require(isinstance(changes, dict), "SETTINGS_VALUE", "Settings changes must be an object")
+    require(
+        isinstance(reset, (list, tuple)) and all(isinstance(key, str) for key in reset),
+        "SETTINGS_KEY",
+        "Reset keys must be a list",
+    )
+    current = _document(store)
+    require(
+        expected_revision == current["revision"],
+        "SETTINGS_STALE",
+        "Workspace settings changed; reload and review before saving",
+        expected=expected_revision,
+        actual=current["revision"],
+    )
+    overrides = dict(current["overrides"])
+    for key in reset:
+        require(key in BY_KEY, "SETTINGS_KEY", "Unknown setting", key=key)
+        overrides.pop(key, None)
+    overrides.update(changes)
+    values = _validate(overrides)
+    if overrides == current["overrides"]:
+        return read(store)
+    document = {
+        "format": FORMAT,
+        "revision": current["revision"] + 1,
+        "overrides": overrides,
+        "updated": now(),
+    }
+    writes = [(DOCUMENT_KEY, canonical(document).decode())]
+    if "interface.appearance" in changes or "interface.appearance" in reset:
+        writes.append(("appearance", canonical(values["interface.appearance"]).decode()))
+    store.db.executemany(
+        "INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        writes,
+    )
+    if commit:
+        store.commit()
+    return read(store)
+
+
+def resolve(store, action, arguments):
+    """Resolve once; callers may persist this complete argument snapshot for a job."""
+    require(isinstance(arguments, dict), "ARGUMENTS", "Operation arguments must be an object")
+    settings = read(store)
+    result = copy.deepcopy(arguments)
+    origins = {}
+
+    def option(target, key, setting):
+        if key in target and target[key] is not None:
+            origins[setting] = "job"
+        else:
+            target[key] = copy.deepcopy(settings["values"][setting])
+            origins[setting] = settings["origins"][setting]
+        BY_KEY[setting].validate(target[key])
+
+    if action == "scan":
+        for key in ("backend", "hash_files", "cross_mounts", "timeout", "index_policy"):
+            option(result, key, "defaults.scan." + key)
+        option(result, "es", "tools.everything.executable")
+        option(result, "instance", "tools.everything.instance")
+    elif action == "plan":
+        policy = result.setdefault("policy", {})
+        require(isinstance(policy, dict), "POLICY", "Plan policy must be an object")
+        for setting in BY_KEY:
+            if setting.startswith("defaults.plan."):
+                option(policy, setting.rsplit(".", 1)[1], setting)
+        Policy(**policy).validate()
+    elif action in (
+        "build",
+        "preflight_build",
+        "staging_allocate",
+        "staging_build",
+        "preflight_staging_build",
+    ):
+        for key in ("preservation", "parity_percent"):
+            option(result, key, "defaults.build." + key)
+    return {"arguments": result, "settings_revision": settings["revision"], "origins": origins}

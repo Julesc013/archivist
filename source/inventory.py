@@ -758,6 +758,15 @@ def scan_everything(
         "Install voidtools es.exe, start Everything and select its instance. No silent fallback was performed.",
     )
     require(1 <= timeout <= 86400, "TIMEOUT", "Export timeout must be between 1 and 86400 seconds")
+    from .acquisition import everything
+
+    readiness = everything(str(exe), instance, root, min(timeout, 5), progress)
+    require(
+        readiness["status"] == "AVAILABLE_WITH_UNPROVEN_COVERAGE",
+        "EVERYTHING_FAILED",
+        "Everything readiness check failed; no implicit filesystem scan occurred",
+        readiness=readiness,
+    )
     with tempfile.TemporaryDirectory(prefix="ap20-es-") as td:
         target = Path(td) / "export.efu"
         args = es_arguments(exe, root, target, instance)
@@ -803,6 +812,8 @@ def scan_everything(
                 "argv": args,
                 "instance": instance,
                 "acquisition_seconds": time.monotonic() - started,
+                "readiness": readiness,
+                "acquisition_policy": "report",
             },
         )
         if not result["counts"]["eligible_files"]:

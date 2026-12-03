@@ -1,0 +1,116 @@
+# Durable jobs from CLI or browser
+
+Use the Jobs page to inspect queued work and past attempts after reconnecting to
+the same workspace. The browser's task ID is the durable job ID. The service owns
+one workspace worker; opening another service for the same workspace is refused.
+You can inspect and control its jobs from a separate terminal.
+
+## Queue, run and follow a scan
+
+Save operation arguments as `scan.json`:
+
+```json
+{"root":"/path/to/source","backend":"filesystem","hash_files":false}
+```
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs submit scan --arguments scan.json --idempotency-key source-a-scan-1 --json
+python archivist.py --workspace /path/to/workspace jobs list --json
+python archivist.py --workspace /path/to/workspace jobs run
+```
+
+The returned ID starts with `task-`. Use it in the following commands:
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs show JOB_ID --json
+python archivist.py --workspace /path/to/workspace jobs follow JOB_ID --progress-jsonl --json
+python archivist.py --workspace /path/to/workspace jobs events JOB_ID --after 0 --limit 100 --json
+```
+
+If the browser service is already running for this workspace, it discovers the
+new queue entry automatically; do not also start `jobs run`. Without a browser,
+`jobs run --watch` keeps a terminal coordinator available. `jobs submit ... --run`
+queues and drains available work in the foreground. With plain `jobs run`, the
+coordinator exits once no runnable work remains; waiting/paused jobs stay recorded.
+
+The optional idempotency key prevents repeating the same request from creating
+another job. Reusing the key with different effective arguments is an error.
+Saved defaults are resolved when the job is accepted, and its settings revision
+is recorded. Later settings edits affect new submissions.
+
+Host filesystem paths are made absolute when the job is accepted, including
+collection input lists and transport destinations. Running the queue or retry
+from another working directory cannot reinterpret those reviewed paths. IDs,
+relative subdirectories inside a staging pool and foreign EFU inventory-root
+names keep their original meanings. Path freezing does not replace identity,
+link, source-overlap or free-space checks at execution.
+
+## Build and copy
+
+The argument document uses the same keys as the shared operation. For example,
+`build.json` contains `plan_id` and `output`; it can also contain an explicit
+`packages` selection, preservation profile and parity percentage. Queue a build:
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs submit build --arguments build.json --yes --json
+```
+
+The CLI runs a fresh preflight before accepting the reviewed job. `--yes` is the
+explicit noninteractive approval of those paths and options. Execution performs
+the existing checks again. The worker cannot reuse an old approval to write to a
+substituted source, staging root or destination.
+
+Completed build results still point to ordinary independently recoverable archive
+sets. Job records add execution history; they do not replace `ARCHIVE.json`,
+`SHA256SUMS`, member manifests, receipts or `RESTORE.py`. Copy and restore jobs
+retain their existing checked/no-replace behavior.
+
+## Pause, cancel, restart and retry
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs pause JOB_ID
+python archivist.py --workspace /path/to/workspace jobs cancel JOB_ID
+python archivist.py --workspace /path/to/workspace jobs reconcile JOB_ID --json
+python archivist.py --workspace /path/to/workspace jobs resume JOB_ID --json
+```
+
+Pause and cancellation first show a request while the worker reaches a safe
+boundary. A blocked drive or kernel call can delay that boundary. Completed
+packages and owned partials stay on disk. Resume starts a new attempt, verifies
+reusable completed work through the ordinary operation, and restarts partial
+compressed streams. Cancellation never means deleting the source or undoing bytes
+that have already reached a tape.
+
+After a crash, a previously running job is **Interrupted**, with its old attempt
+preserved. It will not run again automatically. Inspect the error and current
+source/media attachment, run Reconcile, then explicitly Resume. Resume performs
+the current review again. If approval-bound identity or policy changed, submit a
+new job after reviewing the changed evidence. A capacity wait instead asks you
+to free space or choose a newly reviewed destination.
+
+If an interrupted intent must be replaced, explicitly Cancel it before submitting
+the new reviewed job. This retains its attempts, arguments and error; it does
+not erase partial output or reverse a device operation. A stale cancellation
+from before the crash is not silently treated as this new abandonment. Retention
+reconciliation exempts only its own exact job ID; another queued or interrupted
+consumer still pins the staged set. Native tape never gains automatic retry
+permission from cancelling its former intent.
+
+The progress percentage belongs to the current named phase; an enumeration with
+unknown totals stays indeterminate. Overall package count, current package and
+current phase are separate. Hash/readback progress does not describe tape write
+speed. `ENDED` phase history is an observation, not a verified archive receipt.
+
+For machine integration, keep stdout/stderr separate:
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs follow JOB_ID --json --progress-jsonl > result.json 2> progress.jsonl
+```
+
+A failed/interrupted followed job exits with an operational error after returning
+its detailed final record. The stderr stream may therefore contain both progress
+records and a final structured error. Exiting the follower does not stop work.
+
+Native controller, drive, cartridge, filesystem and power-loss qualification
+remain separate from these process-restart and file-backed tests. A stopped local
+process alone cannot prove that an earlier physical command had no media effect.

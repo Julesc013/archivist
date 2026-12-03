@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import (
     artifacts,
+    build_history,
     kit_publication,
     preservation,
     recovery,
@@ -51,6 +52,9 @@ def journal_path(store, build_id):
 
 
 def require_idle(store, build_id):
+    from . import retention
+
+    retention.require_available(store, build_id)
     require(
         not journal_path(store, build_id).exists(),
         "BUILD_REBIND_PENDING",
@@ -274,6 +278,9 @@ def _inventory(root, expected, progress):
 
 def preflight(store, build_id, path, progress):
     """Read-only ownership/receipt review. Payload readback happens after approval."""
+    from . import retention
+
+    retention.require_available(store, build_id)
     row = store.need("builds", build_id)
     root = no_links(Path(path))
     require(root.is_dir(), "BUILD_PATH", "Requested staging set is not a directory")
@@ -326,7 +333,10 @@ def preflight(store, build_id, path, progress):
     )
     detail = json.loads(row["detail"])
     require(isinstance(detail, dict), "BUILD_IDENTITY", "Invalid recorded build evidence")
-    recorded_catalogue = detail.get("catalogue_sha256")
+    generation = build_history.validate(store, index, kit["catalogue_sha256"])
+    recorded_catalogue = (
+        generation["catalogue_sha256"] if generation else detail.get("catalogue_sha256")
+    )
     require(
         recorded_catalogue is None or recorded_catalogue == kit["catalogue_sha256"],
         "BUILD_REBIND_GENERATION",

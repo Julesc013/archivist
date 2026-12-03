@@ -1,7 +1,8 @@
 # Archivist 2 contracts
 
-These contracts define the **2.2.0 implementation**, retaining the 2.0/2.1 baseline.
-Specs 09 and 10 are unimplemented design contracts. A requirement is not evidence of
+These contracts define the **2.3.0 implementation**, retaining valid earlier
+archive/recovery contracts. Spec 09 separates implemented complete-group transport
+from deferred spanning/robotics; spec 10 remains an unimplemented design. A requirement is not evidence of
 passing qualification: consult [validation](../validation/README.md) and the
 [root acceptance backlog](../../TODO.md) together.
 
@@ -15,12 +16,22 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [06 Public operations](06-operations.md) | Shared application/CLI/HTTP interface and evidence states |
 | [07 Extension lifecycle](07-extension-lifecycle.md) | Snapshots, device observations, replica events and optional tools |
 | [08 Publication and qualification](08-publication-and-qualification.md) | Mounted-LTFS commit protocol and release-evidence rules |
-| [09 Raw tape and libraries — design only](09-raw-tape-design.md) | Proposed media state, spanning, robotics and qualification |
+| [09 Sequential transport and future libraries](09-raw-tape-design.md) | Implemented whole-group format/experimental Linux adapter; deferred segmentation/robotics and qualification |
 | [10 Encryption — design only](10-encryption-design.md) | Proposed external format, custody, exposure and independent recovery |
 | [11 Storage capabilities](11-storage-capabilities.md) | Read-only observations, safe output, multi-disk continuation and measured media handoff |
+| [12 Settings and acquisition](12-settings-and-acquisition.md) | Typed atomic defaults, revision checks, immutable job options and explicit indexed coverage policy |
+| [13 Workspace evolution](13-workspace-evolution.md) | Verified schema migration, media attachments and imported authority revocation |
+| [14 Durable local jobs](14-durable-jobs.md) | Persistent intent, attempts, ownership, event cursors, explicit restart reconciliation and CLI/HTTP parity |
+| [15 Media capabilities](15-media-capabilities.md) | Distinct cartridge, recording, drive and transport capability; unknowns and native capacity |
+| [16 Staging and artifact locations](16-staging-and-artifact-locations.md) | Shared capacity, immutable reservations, multi-set allocation and retention boundary |
+| [17 Explicit staging retention](17-staging-retirement.md) | Owned quarantine/undo, stated replica policy, dependent-job refusal and interruption-safe reclaim |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;
 format/schema versions remain independent of product branding. Unsupported or
 corrupt inputs need not remain accepted merely because an older validator missed
 them. No contract may turn an estimate into measured or verified evidence.
+
+Operational recovery contracts also appear in the [collection guide](../guides/collection-recovery.md)
+and [retention guide](../guides/staging-retirement.md). Every state-changing path
+uses the shared application services; the guide is not a parallel implementation.

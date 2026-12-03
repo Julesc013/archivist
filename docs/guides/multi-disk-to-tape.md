@@ -55,8 +55,8 @@ particular FAT variant solely from Linux's `vfat` or macOS's `msdos` driver name
 
 Add each source root with a meaningful label, such as a physical disk label and
 project family. In the GUI the source root stays visible. Choose **Filesystem**
-for ordinary mounted directories; Windows' required Everything default remains
-available as an explicit alternative to filesystem traversal.
+for ordinary mounted directories; it is the default on every OS. Everything
+remains an explicit opt-in alternative with reported index-coverage limitations.
 
 ```sh
 python3 archivist.py --workspace /local/evidence scan /media/source-A --label Disk-A --backend filesystem --hash-files
@@ -136,7 +136,9 @@ replacement. The sealed files remain independently verifiable and recoverable.
 
 An individual file is never silently divided. A file or package larger than the
 chosen hard maximum needs a deliberate plan change. A package too large for a
-cartridge remains unallocated; raw-tape spanning is not implemented.
+cartridge remains unallocated; splitting one encoded artifact across cartridges
+is not implemented. The separate sequential transport workflow places complete
+groups on explicitly selected volumes.
 
 ## Copy from staging to a disk or mounted tape
 
@@ -153,8 +155,10 @@ See [Dell's drive specifications](https://www.delltechnologies.com/asset/en-us/p
 and [media capacities](https://www.dell.com/en-us/shop/ipovw/dell-ultrium-lto-media).
 LTO-7 Type M/M8 media is not a 9 TB upgrade usable in an LTO-7 drive.
 
-The current tape path is **Linux with an already mounted LTFS filesystem** and
-explicit experimental opt-in. An external Dell SAS drive needs a supported host
+This guide's tape path is **Linux with an already mounted LTFS filesystem** and
+explicit experimental opt-in. The separate [sequential transport guide](sequential-transport.md)
+describes reviewed raw-tape operations and their experimental qualification boundary.
+An external Dell SAS drive needs a supported host
 bus adapter, cable, driver and vendor-supported LTFS stack. A Windows build can
 be staged and verified before transferring the staged set to a Linux tape host;
 do not choose ordinary `disk` to bypass an unsupported tape adapter.
@@ -173,6 +177,30 @@ test have succeeded. A note saying “remounted” is operator context, not proo
 that physical reloading occurred.
 
 ## Recover and keep the evidence
+
+### Allocate copies from several staged sets
+
+In **Plan → Check fit on media**, enable **Use all staged sets for this plan**
+after building across several staging roots. This calls the same
+`collection_allocate` service as the CLI. It uses available recorded artifacts
+and their actual preservation profiles. The optional single-set directory and
+report preservation selector do not override those profiles.
+
+Each medium lists separate staged groups. **Copy this staged group…** carries
+that group's exact source directory, package IDs, required directory metadata
+and expected plan into ordinary copy preflight. Run each group separately on
+the intended mounted destination. Every group includes its own recovery kit;
+capacity accounting charges those kits and publication allowance individually.
+The displayed medium number is a plan label, not a detected cartridge identity.
+
+An unavailable staged root is reported. Historical measurements on offline
+disks do not count as copyable data. Packages that have not been built or cannot
+currently be found are listed separately from available packages that exceed
+the chosen capacity. Reconnect or build what is missing and calculate again.
+Changing the plan, workspace or media controls invalidates old copy handoffs.
+Copy preflight always checks current identities, capacity and artifacts again.
+
+### Verify an independent recovery
 
 From a copied archive-set directory, with source disks and the evidence database
 unavailable:

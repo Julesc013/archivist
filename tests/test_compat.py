@@ -141,7 +141,10 @@ class WindowsIdentityTests(Fixture):
             return replacement(os.stat(entry.path, follow_symlinks=False), birthtime)
 
         def descriptor_stat(descriptor):
-            observed = replacement(real_fstat(descriptor), evidence["change_time"])
+            actual = real_fstat(descriptor)
+            if (actual.st_dev, actual.st_ino) != (original.st_dev, original.st_ino):
+                return actual
+            observed = replacement(actual, evidence["change_time"])
             evidence["handles"].append(observed)
             return observed
 

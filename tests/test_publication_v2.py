@@ -123,6 +123,8 @@ Application(sys.argv[2]).call('build', json.loads(sys.argv[3]))
         }
         self.assertEqual(after, before)
         self.assertTrue(pending["kit_publication"]["pending"])
+        resume = self.app.call("build_resume", {"build_id": json_read(root / "BUILD.json")["id"]})
+        self.assertTrue(resume["kit_publication_pending"])
         self.assertEqual(pending["kit_publication"]["action"], "rollback")
         self.assertEqual(pending["approval"], review["approval"])
         result = self.app.call("build", {**args, "approval": pending["approval"]})

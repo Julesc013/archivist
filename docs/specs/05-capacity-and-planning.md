@@ -65,6 +65,14 @@ bounded by entry count. An oversized entry is not cached. Eviction never deletes
 SQLite evidence, changes identities or weakens cycle detection. These cache
 limits are not a whole-process memory guarantee.
 
+**PERF-03.** Member/node inner joins keep deterministic ascending node order.
+Where `n.id=m.node_id` is the join predicate, order by the equal `m.node_id` key
+so the existing `package_members` index can provide that order without a separate
+sort. Preserve exact rows, page boundaries, plan fingerprints and encoded member
+order. Query-plan and timing evidence is runtime/workload specific; additional
+indexes require a separate ingestion/storage tradeoff measurement. See the
+[2.3 query microbenchmark](../validation/2.3-query-performance.md).
+
 
 **CAP-06.** A media entry's `kind` is `disk` by default or explicitly `ltfs`.
 Mounted-LTFS placement includes `protocol_metadata_bytes` for its ownership

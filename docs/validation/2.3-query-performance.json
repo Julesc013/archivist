@@ -1,0 +1,695 @@
+{
+  "created_utc": "2026-12-03T00:49:53.429338+00:00",
+  "environment": {
+    "cpu_count": 9,
+    "filesystem": {
+      "basis": "/proc/self/mountinfo",
+      "driver": "tmpfs",
+      "mount_id": "165",
+      "mount_path": "/tmp",
+      "mount_root": "/",
+      "name": "tmpfs",
+      "source": "tmpfs",
+      "volume_id": "0:51"
+    },
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "sqlite": "3.53.1",
+    "version": "2.2.0"
+  },
+  "fixture": {
+    "directory_nodes": 1,
+    "file_nodes": 100000,
+    "input_order": "Member insertion reversed; node IDs ascending",
+    "package_count": 1,
+    "package_members": 100000,
+    "source_files_created": 0,
+    "synthetic_setup_seconds": 0.9379097919991182
+  },
+  "format": "ArchivistQueryMicrobenchmark/1",
+  "indexes_added": [],
+  "method": {
+    "cache": "Warm traversals; SQLite and OS caches are not evicted or controlled",
+    "fetch_batch_rows": 1024,
+    "order": "Alternate baseline/candidate and candidate/baseline by repetition",
+    "repeats_per_variant": 5,
+    "rss_scope": "No per-query RSS or memory-bound claim",
+    "statistics": "Unanalysed committed schema; no ANALYZE, added index, forced query plan, or changed SQLite durability setting",
+    "temporary_query_peak_bytes": null,
+    "temporary_query_peak_note": "Not measured; EXPLAIN QUERY PLAN reports use of a temporary sort without establishing its byte size",
+    "timed_scope": "execute plus complete fetchmany traversal; equality comparison and hashing are outside timing",
+    "warmup_passes_per_variant": 1
+  },
+  "owned_fixture_removed": true,
+  "queries": {
+    "all_package_members": {
+      "baseline": "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id",
+      "candidate": "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+      "exact_results": {
+        "rows": 100000,
+        "sha256": "cad18ae0c0ef295604bf2f7fd897de708ffe176e96849b508b61815b369b2573",
+        "typed_ordered_values_equal": true
+      },
+      "median_elapsed_reduction_percent": 18.126715474161855,
+      "median_speed_ratio": 1.2213996370017537,
+      "parameters": [
+        "bench-plan",
+        "P000001"
+      ],
+      "variants": {
+        "baseline": {
+          "median_cpu_seconds": 0.16521178300000017,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 4,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 12,
+              "notused": 45,
+              "parent": 0
+            },
+            {
+              "detail": "USE TEMP B-TREE FOR ORDER BY",
+              "id": 40,
+              "notused": 0,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.16297662000000024,
+              "position_in_pair": 1,
+              "repeat": 1,
+              "rows": 100000,
+              "wall_seconds": 0.1629813910003577
+            },
+            {
+              "cpu_seconds": 0.16540275799999993,
+              "position_in_pair": 2,
+              "repeat": 2,
+              "rows": 100000,
+              "wall_seconds": 0.16540019599960942
+            },
+            {
+              "cpu_seconds": 0.16521178300000017,
+              "position_in_pair": 1,
+              "repeat": 3,
+              "rows": 100000,
+              "wall_seconds": 0.16520933999890985
+            },
+            {
+              "cpu_seconds": 0.1638238030000001,
+              "position_in_pair": 2,
+              "repeat": 4,
+              "rows": 100000,
+              "wall_seconds": 0.16382873200018366
+            },
+            {
+              "cpu_seconds": 0.166047179,
+              "position_in_pair": 1,
+              "repeat": 5,
+              "rows": 100000,
+              "wall_seconds": 0.16604515399922093
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.16604515399922093,
+            "median": 0.16520933999890985,
+            "minimum": 0.1629813910003577
+          },
+          "warmup": {
+            "cpu_seconds": 0.17950805300000017,
+            "rows": 100000,
+            "wall_seconds": 0.17957007000040903
+          }
+        },
+        "candidate": {
+          "median_cpu_seconds": 0.13526454500000007,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 4,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 12,
+              "notused": 45,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.1402314050000002,
+              "position_in_pair": 2,
+              "repeat": 1,
+              "rows": 100000,
+              "wall_seconds": 0.14022953000130656
+            },
+            {
+              "cpu_seconds": 0.13424029599999976,
+              "position_in_pair": 1,
+              "repeat": 2,
+              "rows": 100000,
+              "wall_seconds": 0.13423756799966213
+            },
+            {
+              "cpu_seconds": 0.13526454500000007,
+              "position_in_pair": 2,
+              "repeat": 3,
+              "rows": 100000,
+              "wall_seconds": 0.1352623130005668
+            },
+            {
+              "cpu_seconds": 0.13394873100000027,
+              "position_in_pair": 1,
+              "repeat": 4,
+              "rows": 100000,
+              "wall_seconds": 0.13395261200093955
+            },
+            {
+              "cpu_seconds": 0.13598233499999957,
+              "position_in_pair": 2,
+              "repeat": 5,
+              "rows": 100000,
+              "wall_seconds": 0.1359807799999544
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.14022953000130656,
+            "median": 0.1352623130005668,
+            "minimum": 0.13395261200093955
+          },
+          "warmup": {
+            "cpu_seconds": 0.14655236500000002,
+            "rows": 100000,
+            "wall_seconds": 0.14655696699992404
+          }
+        }
+      }
+    },
+    "first_member_page": {
+      "baseline": "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id LIMIT ? OFFSET ?",
+      "candidate": "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
+      "exact_results": {
+        "rows": 100,
+        "sha256": "f7a1cdbd9bfcf6e079b0808fda018538de5b3485a3b8621dc24e34d256cf4b8f",
+        "typed_ordered_values_equal": true
+      },
+      "median_elapsed_reduction_percent": 98.71958087288337,
+      "median_speed_ratio": 78.0994268846868,
+      "parameters": [
+        "bench-plan",
+        "P000001",
+        100,
+        0
+      ],
+      "variants": {
+        "baseline": {
+          "median_cpu_seconds": 0.008307403999999963,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 8,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 16,
+              "notused": 45,
+              "parent": 0
+            },
+            {
+              "detail": "USE TEMP B-TREE FOR ORDER BY",
+              "id": 36,
+              "notused": 0,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.008190500000000434,
+              "position_in_pair": 1,
+              "repeat": 1,
+              "rows": 100,
+              "wall_seconds": 0.008189711999875726
+            },
+            {
+              "cpu_seconds": 0.008147165000000456,
+              "position_in_pair": 2,
+              "repeat": 2,
+              "rows": 100,
+              "wall_seconds": 0.008146168000166654
+            },
+            {
+              "cpu_seconds": 0.008307403999999963,
+              "position_in_pair": 1,
+              "repeat": 3,
+              "rows": 100,
+              "wall_seconds": 0.00830657699953008
+            },
+            {
+              "cpu_seconds": 0.008388945000000092,
+              "position_in_pair": 2,
+              "repeat": 4,
+              "rows": 100,
+              "wall_seconds": 0.008386948000406846
+            },
+            {
+              "cpu_seconds": 0.008384978999999682,
+              "position_in_pair": 1,
+              "repeat": 5,
+              "rows": 100,
+              "wall_seconds": 0.008384073998968233
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.008386948000406846,
+            "median": 0.00830657699953008,
+            "minimum": 0.008146168000166654
+          },
+          "warmup": {
+            "cpu_seconds": 0.00816994900000001,
+            "rows": 100,
+            "wall_seconds": 0.00817001299947151
+          }
+        },
+        "candidate": {
+          "median_cpu_seconds": 0.00010640799999972472,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 8,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 16,
+              "notused": 45,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.00012089999999975731,
+              "position_in_pair": 2,
+              "repeat": 1,
+              "rows": 100,
+              "wall_seconds": 0.00012082099965482485
+            },
+            {
+              "cpu_seconds": 6.38649999995522e-05,
+              "position_in_pair": 1,
+              "repeat": 2,
+              "rows": 100,
+              "wall_seconds": 6.379599835781846e-05
+            },
+            {
+              "cpu_seconds": 0.00010697999999997876,
+              "position_in_pair": 2,
+              "repeat": 3,
+              "rows": 100,
+              "wall_seconds": 0.00010699099948396906
+            },
+            {
+              "cpu_seconds": 6.41059999999527e-05,
+              "position_in_pair": 1,
+              "repeat": 4,
+              "rows": 100,
+              "wall_seconds": 6.409600064216647e-05
+            },
+            {
+              "cpu_seconds": 0.00010640799999972472,
+              "position_in_pair": 2,
+              "repeat": 5,
+              "rows": 100,
+              "wall_seconds": 0.00010635900071065407
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.00012082099965482485,
+            "median": 0.00010635900071065407,
+            "minimum": 6.379599835781846e-05
+          },
+          "warmup": {
+            "cpu_seconds": 7.304900000004722e-05,
+            "rows": 100,
+            "wall_seconds": 7.301999903575052e-05
+          }
+        }
+      }
+    },
+    "last_member_page": {
+      "baseline": "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id LIMIT ? OFFSET ?",
+      "candidate": "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
+      "exact_results": {
+        "rows": 100,
+        "sha256": "7f889d66fb686c5ee87c12280e0a984545399d119ecbfe22bb4ac9204511d9c5",
+        "typed_ordered_values_equal": true
+      },
+      "median_elapsed_reduction_percent": 76.94451704045497,
+      "median_speed_ratio": 4.337363054830292,
+      "parameters": [
+        "bench-plan",
+        "P000001",
+        100,
+        99900
+      ],
+      "variants": {
+        "baseline": {
+          "median_cpu_seconds": 0.03321835900000014,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 8,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 16,
+              "notused": 45,
+              "parent": 0
+            },
+            {
+              "detail": "USE TEMP B-TREE FOR ORDER BY",
+              "id": 36,
+              "notused": 0,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.033577024999999594,
+              "position_in_pair": 1,
+              "repeat": 1,
+              "rows": 100,
+              "wall_seconds": 0.03357533400048851
+            },
+            {
+              "cpu_seconds": 0.03321835900000014,
+              "position_in_pair": 2,
+              "repeat": 2,
+              "rows": 100,
+              "wall_seconds": 0.03321702699940943
+            },
+            {
+              "cpu_seconds": 0.03295185200000006,
+              "position_in_pair": 1,
+              "repeat": 3,
+              "rows": 100,
+              "wall_seconds": 0.032950296999842976
+            },
+            {
+              "cpu_seconds": 0.033767879,
+              "position_in_pair": 2,
+              "repeat": 4,
+              "rows": 100,
+              "wall_seconds": 0.03376620000017283
+            },
+            {
+              "cpu_seconds": 0.033151608999999915,
+              "position_in_pair": 1,
+              "repeat": 5,
+              "rows": 100,
+              "wall_seconds": 0.03314960600073391
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.03376620000017283,
+            "median": 0.03321702699940943,
+            "minimum": 0.032950296999842976
+          },
+          "warmup": {
+            "cpu_seconds": 0.03493669200000049,
+            "rows": 100,
+            "wall_seconds": 0.03493629200056603
+          }
+        },
+        "candidate": {
+          "median_cpu_seconds": 0.007659598000000045,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 8,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 16,
+              "notused": 45,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.0076320460000003365,
+              "position_in_pair": 2,
+              "repeat": 1,
+              "rows": 100,
+              "wall_seconds": 0.00763079500029562
+            },
+            {
+              "cpu_seconds": 0.007230347000000137,
+              "position_in_pair": 1,
+              "repeat": 2,
+              "rows": 100,
+              "wall_seconds": 0.007229312999697868
+            },
+            {
+              "cpu_seconds": 0.007867617999999688,
+              "position_in_pair": 2,
+              "repeat": 3,
+              "rows": 100,
+              "wall_seconds": 0.007865997000408242
+            },
+            {
+              "cpu_seconds": 0.007965382999999271,
+              "position_in_pair": 1,
+              "repeat": 4,
+              "rows": 100,
+              "wall_seconds": 0.007963722999193124
+            },
+            {
+              "cpu_seconds": 0.007659598000000045,
+              "position_in_pair": 2,
+              "repeat": 5,
+              "rows": 100,
+              "wall_seconds": 0.007658345999516314
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.007963722999193124,
+            "median": 0.007658345999516314,
+            "minimum": 0.007229312999697868
+          },
+          "warmup": {
+            "cpu_seconds": 0.008162286999999324,
+            "rows": 100,
+            "wall_seconds": 0.008161080000718357
+          }
+        }
+      }
+    },
+    "preservation_members": {
+      "baseline": "SELECT n.id,n.kind FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id",
+      "candidate": "SELECT n.id,n.kind FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+      "exact_results": {
+        "rows": 100000,
+        "sha256": "39de29560327bc6342acc0e564e5c433986dea633b99bd6013a674f03e49f84a",
+        "typed_ordered_values_equal": true
+      },
+      "median_elapsed_reduction_percent": 17.46612435551998,
+      "median_speed_ratio": 1.2116237026206844,
+      "parameters": [
+        "bench-plan",
+        "P000001"
+      ],
+      "variants": {
+        "baseline": {
+          "median_cpu_seconds": 0.03548820600000013,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 4,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 12,
+              "notused": 45,
+              "parent": 0
+            },
+            {
+              "detail": "USE TEMP B-TREE FOR ORDER BY",
+              "id": 20,
+              "notused": 0,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.03544875699999972,
+              "position_in_pair": 1,
+              "repeat": 1,
+              "rows": 100000,
+              "wall_seconds": 0.03544748900094419
+            },
+            {
+              "cpu_seconds": 0.035128438999999734,
+              "position_in_pair": 2,
+              "repeat": 2,
+              "rows": 100000,
+              "wall_seconds": 0.03512639700056752
+            },
+            {
+              "cpu_seconds": 0.037296813999999845,
+              "position_in_pair": 1,
+              "repeat": 3,
+              "rows": 100000,
+              "wall_seconds": 0.03732109699922148
+            },
+            {
+              "cpu_seconds": 0.03548820600000013,
+              "position_in_pair": 2,
+              "repeat": 4,
+              "rows": 100000,
+              "wall_seconds": 0.03548736899938376
+            },
+            {
+              "cpu_seconds": 0.03575818900000005,
+              "position_in_pair": 1,
+              "repeat": 5,
+              "rows": 100000,
+              "wall_seconds": 0.035756362000029185
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.03732109699922148,
+            "median": 0.03548736899938376,
+            "minimum": 0.03512639700056752
+          },
+          "warmup": {
+            "cpu_seconds": 0.035217081000000316,
+            "rows": 100000,
+            "wall_seconds": 0.03520315300011134
+          }
+        },
+        "candidate": {
+          "median_cpu_seconds": 0.029291120000000337,
+          "query_plan": [
+            {
+              "detail": "SEARCH m USING COVERING INDEX package_members (plan_id=? AND package_id=?)",
+              "id": 4,
+              "notused": 56,
+              "parent": 0
+            },
+            {
+              "detail": "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+              "id": 12,
+              "notused": 45,
+              "parent": 0
+            }
+          ],
+          "samples": [
+            {
+              "cpu_seconds": 0.028578647000000235,
+              "position_in_pair": 2,
+              "repeat": 1,
+              "rows": 100000,
+              "wall_seconds": 0.02858877099970414
+            },
+            {
+              "cpu_seconds": 0.03047787099999999,
+              "position_in_pair": 1,
+              "repeat": 2,
+              "rows": 100000,
+              "wall_seconds": 0.03047642899946368
+            },
+            {
+              "cpu_seconds": 0.029291120000000337,
+              "position_in_pair": 2,
+              "repeat": 3,
+              "rows": 100000,
+              "wall_seconds": 0.029289100999449147
+            },
+            {
+              "cpu_seconds": 0.030318513000000102,
+              "position_in_pair": 1,
+              "repeat": 4,
+              "rows": 100000,
+              "wall_seconds": 0.030317672000819584
+            },
+            {
+              "cpu_seconds": 0.028591806999999747,
+              "position_in_pair": 2,
+              "repeat": 5,
+              "rows": 100000,
+              "wall_seconds": 0.028599156999916886
+            }
+          ],
+          "wall_seconds": {
+            "maximum": 0.03047642899946368,
+            "median": 0.029289100999449147,
+            "minimum": 0.02858877099970414
+          },
+          "warmup": {
+            "cpu_seconds": 0.03171243199999996,
+            "rows": 100000,
+            "wall_seconds": 0.03171068899973761
+          }
+        }
+      }
+    }
+  },
+  "scope": "Warm synthetic metadata-query microbenchmark; no filesystem enumeration, compression, archive construction, restore or tape throughput is measured.",
+  "source": {
+    "commit": "231c6f39b0536751e08be1dcfa57934d29781bd2",
+    "schema_sha256": "f919a8cbb6aabfb188641b6136ee271ebf663e66c44384077cfe44ba8e3f945f",
+    "sha256": {
+      "scripts/benchmark_queries.py": "085b28909bf1aaaf17e02aca5556669d7f504b606b82dd4bf259e73f00ed4298",
+      "source/application.py": "35baedb8604b7442b18d158e7fb81ec14e42a0cccb2ebe1bb48b599a8f0aff51",
+      "source/artifacts.py": "1c3824997e695fdbcb86a8609568e162554a7ee472a5f7206a28e49fa4796142",
+      "source/compat.py": "de91b3c1dc64a8139cb4bfaef5de3b6000ae811ed5ac29dc6a2e13ab8b2df3fd",
+      "source/planning.py": "3013d0dfe7b0ecba90a1077f4387e38938023600d1cc47f59d62eacf9c4a32c6",
+      "source/preservation.py": "b3accf3980c7cc0d44eb651abf33a33f3452d945779c7f59e5159525a525e502",
+      "source/schema.py": "286ce5d3507ece562cd6986eeaebf295d1d3b6b2ac0bc9d88a37e90fa85a252d",
+      "source/store.py": "3848a0c537e453fcc1cf19fc03053e3618f4927754e89e39c2895ca4e054be81"
+    },
+    "tracked_changes": ""
+  },
+  "sqlite_settings": {
+    "automatic_index": 1,
+    "cache_size": -8192,
+    "journal_mode": "wal",
+    "page_size": 4096,
+    "synchronous": 2,
+    "temp_store": 1
+  },
+  "storage_after_queries": {
+    "database_bytes": 46145536,
+    "freelist_count": 0,
+    "page_count": 11266,
+    "page_size": 4096,
+    "shared_memory_bytes": 98304,
+    "wal_bytes": 0
+  },
+  "storage_before_queries": {
+    "database_bytes": 46145536,
+    "freelist_count": 0,
+    "page_count": 11266,
+    "page_size": 4096,
+    "shared_memory_bytes": 98304,
+    "wal_bytes": 0
+  },
+  "storage_unchanged": true
+}
