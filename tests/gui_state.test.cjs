@@ -51,10 +51,10 @@ function workspaceSettings(overrides = {}) {
     return { format: 'ArchivistSettings/1', revision: 0, workspace: '/workspace', values, origins: Object.fromEntries(Object.keys(values).map(key => [key, 'default'])) };
 }
 const settingsSchemaFixture = { fields: [
-    { key: 'defaults.scan.backend', label: 'Acquisition backend', kind: 'choice', group: 'Acquisition', choices: ['filesystem', 'everything', 'auto'], description: 'Everything is opt-in.' },
-    { key: 'defaults.scan.hash_files', label: 'Hash source contents', kind: 'boolean', group: 'Acquisition', description: 'Reads each source file.' },
-    { key: 'defaults.scan.timeout', label: 'Export timeout', kind: 'integer', group: 'Resources', unit: 'seconds', minimum: 1, maximum: 86400, description: 'Bounded export.' },
-    { key: 'interface.appearance', label: 'Appearance', kind: 'choice', group: 'Appearance', choices: ['system', 'light', 'dark'], description: 'Display only.' }
+    { default: 'filesystem', key: 'defaults.scan.backend', label: 'Acquisition backend', kind: 'choice', group: 'Acquisition', choices: ['filesystem', 'everything', 'auto'], description: 'Everything is opt-in.' },
+    { default: false, key: 'defaults.scan.hash_files', label: 'Hash source contents', kind: 'boolean', group: 'Acquisition', description: 'Reads each source file.' },
+    { default: 1800, key: 'defaults.scan.timeout', label: 'Export timeout', kind: 'integer', group: 'Resources', unit: 'seconds', minimum: 1, maximum: 86400, description: 'Bounded export.' },
+    { default: 'system', key: 'interface.appearance', label: 'Appearance', kind: 'choice', group: 'Appearance', choices: ['system', 'light', 'dark'], description: 'Display only.' }
 ] };
 
 function harness(options = {}) {
@@ -94,7 +94,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -178,6 +178,33 @@ async function check(name, fn) {
         h.api.waitingTasks.set(task.id, { resolve: value => { resolved = value; }, reject: error => { throw error; } });
         h.respond(url => url === '/api/tasks' ? [task] : { ...task, result: { ok: true } });
         await h.api.polling(); assert.equal(resolved.result.ok, true); assert.equal(h.api.waitingTasks.size, 0); assert.equal(h.requests.length, 2);
+    });
+    await check('Settings reset previews only the chosen saved overrides and binds their revision', async () => {
+        const h = harness(); const saved = workspaceSettings({ 'defaults.scan.backend': 'everything', 'defaults.scan.hash_files': true, 'interface.appearance': 'dark' }); saved.revision = 7; for (const key of ['defaults.scan.backend','defaults.scan.hash_files','interface.appearance']) saved.origins[key] = 'workspace';
+        h.respond(url => readAction(url) === 'settings' ? saved : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'settings_reset'); assert.equal(args.expected_revision, 7); assert.deepEqual(Array.from(args.keys), ['defaults.scan.backend','defaults.scan.hash_files']); const result = workspaceSettings({ 'interface.appearance': 'dark' }); result.revision = 8; result.origins['interface.appearance'] = 'workspace'; return result; });
+        await h.api.openSettings(); h.api.resetSettingsDialog(); assert(h.node('dialog-body').textContent.includes('2 saved override(s)')); assert(h.node('dialog-body').textContent.includes('everything')); assert(h.node('dialog-body').textContent.includes('filesystem')); await submit(h);
+        assert.equal(posted(h, 'settings_reset').length, 1); assert.equal(settingInput(h,'defaults.scan.backend').value, 'filesystem'); assert.equal(settingInput(h,'interface.appearance').value, 'dark');
+    });
+    await check('Settings reset preserves an unsaved draft and a rejected stale revision', async () => {
+        const h = harness(), saved = workspaceSettings({ 'defaults.scan.hash_files': true }); saved.origins['defaults.scan.hash_files'] = 'workspace';
+        h.respond(url => readAction(url) === 'settings' ? saved : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
+        await h.api.openSettings(); changeSetting(h,'defaults.scan.hash_files',false); assert.throws(h.api.resetSettingsDialog,/Save or cancel/); assert.equal(h.node('settings-reset').disabled,true); assert.equal(posted(h,'settings_reset').length,0);
+        h.node('settings-cancel').onclick(); h.respondWork(() => { const error = new Error('Stale settings revision'); error.code = 'SETTINGS_STALE'; throw error; });
+        h.api.resetSettingsDialog(); await submit(h); assert.equal(settingInput(h,'defaults.scan.hash_files').checked,true); assert.equal(settingInput(h,'defaults.scan.hash_files').disabled,false); assert.equal(posted(h,'settings_reset').length,1);
+    });
+    await check('Advanced plan options are explicit per-job values and leave saved defaults intact', async () => {
+        const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
+        const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
+        input(h,'Outer directory depth').value='0'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
+        await submit(h); const policy = posted(h,'plan')[0].args.policy;
+        assert.equal(policy.outer_depth,0); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
+    });
+    await check('Advanced plan option boundaries fail before a job is submitted', async () => {
+        for (const [name,value] of [['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
+            const h=harness(); h.api.S.scans=[{id:'scan-one',state:'COMPLETE',label:'Source',root:'/source',counts:{eligible_bytes:1}}]; h.api.S.scan='scan-one'; h.api.newPlan(); input(h,name).value=value; await submit(h);
+            assert(h.node('dialog-error').textContent); assert.equal(posted(h,'plan').length,0);
+        }
     });
     await check('Jobs polling preserves controls, selection containers and focus through 100 updates', async () => {
         const h = harness(); let done = 0;

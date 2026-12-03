@@ -309,7 +309,7 @@ function settingsChanged() {
     settingsDirty = true;
     $('settings-state').textContent = 'Unsaved edits · Save applies the complete batch; Cancel keeps the saved values.';
     $('settings-save').disabled = settingsBusy;
-    $('settings-cancel').disabled = settingsBusy;
+    $('settings-cancel').disabled = settingsBusy; $('settings-reset').disabled = true;
 }
 function renderSettings() {
     const body = clear($('settings-fields')), groups = new Map(); settingsInputs.clear();
@@ -335,7 +335,7 @@ function renderSettings() {
         group.append(row); settingsInputs.set(definition.key, { input: control.input, definition });
     }
     settingsDirty = false;
-    $('settings-save').disabled = true; $('settings-cancel').disabled = true;
+    $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reset').disabled = settingsBusy;
     $('settings-state').textContent = 'Saved revision ' + settingsRecord.revision + '. Changes affect new work only.';
 }
 async function openSettings(reload = false) {
@@ -364,7 +364,7 @@ async function saveSettings() {
         }
         if (value !== settingsRecord.values[key]) changes[key] = value;
     }
-    settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true;
+    settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true; $('settings-reset').disabled = true;
     for (const control of settingsInputs.values()) control.input.disabled = true;
     try {
         const result = await work('settings_update', { changes, expected_revision: revision });
@@ -375,9 +375,46 @@ async function saveSettings() {
         if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
         throw error;
     } finally {
-        if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; }
+        if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; $('settings-reset').disabled = settingsDirty; }
     }
 }
+function resetSettingsDialog() {
+    if (settingsBusy || !settingsRecord || !settingsSchema) throw new Error('Load saved settings and wait for the current settings operation.');
+    if (settingsDirty) throw new Error('Save or cancel the current draft before resetting saved defaults.');
+    const workspace = workspaceVersion, revision = settingsRecord.revision;
+    const groups = Array.from(new Set(settingsSchema.fields.map(definition => definition.group)));
+    const scope = select('Reset scope', [['group', 'One settings group'], ['key', 'One setting'], ['all', 'All saved defaults']], 'group');
+    const group = select('Settings group', groups.map(value => [value, value]), groups[0]);
+    const key = select('Setting to reset', settingsSchema.fields.map(definition => [definition.key, definition.label + ' · ' + definition.key]), settingsSchema.fields[0].key);
+    const preview = el('div'); let keys = [];
+    function update() {
+        group.label.hidden = scope.input.value !== 'group'; key.label.hidden = scope.input.value !== 'key';
+        const selected = settingsSchema.fields.filter(definition => settingsRecord.origins[definition.key] === 'workspace' && (scope.input.value === 'all' || scope.input.value === 'group' && definition.group === group.input.value || scope.input.value === 'key' && definition.key === key.input.value));
+        keys = selected.map(definition => definition.key); clear(preview);
+        preview.append(el('p', keys.length + ' saved override(s) will return to built-in values. Existing plans, queued jobs and archives keep their recorded choices.'));
+        if (keys.length) preview.append(reportTable(['Setting', 'Saved value', 'Built-in value'], selected.map(definition => [definition.label, String(settingsRecord.values[definition.key]), String(definition.default)])));
+        else preview.append(el('p', 'This scope already uses built-in defaults.', 'muted'));
+        $('dialog-submit').disabled = !keys.length;
+    }
+    for (const control of [scope, group, key]) control.input.addEventListener('change', update);
+    dialog('Reset saved workspace defaults', [scope.label, group.label, key.label, preview], 'Reset selected defaults', async () => {
+        if (workspace !== workspaceVersion || revision !== settingsRecord.revision) throw new Error('Workspace or saved revision changed; review the reset again.');
+        if (!keys.length) throw new Error('Choose at least one saved override.');
+        const selected = keys.slice(); settingsBusy = true; $('settings-reset').disabled = $('settings-reload').disabled = true;
+        for (const control of settingsInputs.values()) control.input.disabled = true;
+        closeDialog();
+        try {
+            const result = await work('settings_reset', { keys: selected, expected_revision: revision });
+            if (workspace !== workspaceVersion) return;
+            settingsRecord = result; if (S.status) S.status.operational_settings = result;
+            appearance(result.values['interface.appearance'], false); renderSettings();
+        } finally {
+            if (workspace === workspaceVersion) { settingsBusy = false; $('settings-reset').disabled = $('settings-reload').disabled = false; for (const control of settingsInputs.values()) control.input.disabled = false; }
+        }
+    });
+    update();
+}
+$('settings-reset').onclick = safe(resetSettingsDialog);
 $('settings-form').addEventListener('submit', async e => { e.preventDefault(); try { await saveSettings(); } catch (error) { $('settings-state').textContent = error.message + ' Your draft is retained. Review saved settings before retrying.'; } });
 $('settings-cancel').onclick = () => { if (!settingsBusy && settingsRecord) renderSettings(); };
 $('settings-reload').onclick = safe(() => openSettings(true));
@@ -879,12 +916,46 @@ $('snapshot-create').onclick = () => {
         return reviewAndRun('snapshot_create', { source: source.input.value, output: output.input.value }, () => snapshotList());
     });
 };
-function newPlan() { const workspace = workspaceVersion, eligible = S.scans.filter(s => ['COMPLETE', 'REVIEW'].includes(s.state)); const chosen = el('div', undefined, 'object-checks'), checks = []; for (const s of eligible) {
-    const c = checkbox(`${s.label} · ${s.root || 'Recorded root unavailable'} · ${size(s.counts.eligible_bytes)} · ${s.id}`, s.id === S.scan);
-    checks.push([s, c]);
-    chosen.append(c.label);
-} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', defaultOption('defaults.plan.minimum') / 1e9, 'number'), target = field('Target · GB', defaultOption('defaults.plan.target') / 1e9, 'number'), max = field('Maximum · GB', defaultOption('defaults.plan.maximum') / 1e9, 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], defaultOption('defaults.plan.codec')), level = field('Compression level', defaultOption('defaults.plan.level'), 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); const policyDefaults = {}; for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(policyDefaults.text_minimum) + ' of text-class files and a ' + Math.round(policyDefaults.text_fraction * 100) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.', 'muted'), el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.'); const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
-    throw new Error('Select at least one completed scan.'); const args = { snapshots, label: label.input.value, policy: Object.assign({}, policyDefaults, { minimum: Math.round(Number(min.input.value) * 1e9), target: Math.round(Number(target.input.value) * 1e9), maximum: Math.round(Number(max.input.value) * 1e9), codec: codec.input.value, level: Number(level.input.value) }) }; closeDialog(); await work('plan', args, async (r) => { S.plan = r.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); }); }); }
+function newPlan() {
+    const workspace = workspaceVersion, eligible = S.scans.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
+    const chosen = el('div', undefined, 'object-checks'), checks = [];
+    for (const scan of eligible) {
+        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan);
+        checks.push([scan, control]); chosen.append(control.label);
+    }
+    const policyDefaults = {};
+    for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
+    const label = field('Plan name', 'Archive plan');
+    const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
+    const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
+    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
+    const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
+    depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
+    const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label);
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Zero uses ordinary whole-subtree grouping or disables the optional merge threshold. These choices apply only to this plan; saved defaults remain unchanged.', 'muted'));
+    const heuristic = el('p', undefined, 'muted');
+    function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
+    fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
+    function bytes(control, name) {
+        if (!String(control.input.value).trim()) throw new Error(name + ' requires a byte amount.');
+        const value = Math.round(Number(control.input.value) * 1e9);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
+        return value;
+    }
+    dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, advanced, heuristic, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
+        const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
+        if (!snapshots.length) throw new Error('Select at least one completed scan.');
+        const policy = Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
+        if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
+        if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (policy.codec === 'gzip' ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or 1–19 for Zstandard.');
+        if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
+        const args = { snapshots, label: label.input.value, policy }; closeDialog();
+        await work('plan', args, async result => { S.plan = result.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); });
+    });
+}
+
 $('new-plan').onclick = newPlan;
 $('use-plan').onclick = newPlan;
 function renderPlanSelector() {

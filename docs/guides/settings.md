@@ -56,3 +56,17 @@ changes the workspace. Refresh/reopen the page to review a newer revision before
 saving again. Switching workspaces discards that workspace's draft and ignores
 late responses from it. Changes in the header's appearance selector are also
 settings changes and can invalidate an already-open draft's revision.
+
+## Scoped GUI reset and per-plan overrides
+
+**Reset saved defaults** previews one key, one group, or all saved overrides,
+including each old value and built-in replacement. Save or cancel an unsaved
+draft first. The reset binds the reviewed revision and uses the same atomic
+`settings_reset` service as the CLI; a stale revision retains newer values.
+Only selected overrides are removed. Queued jobs, plans and archives are unchanged.
+
+The plan dialog exposes outer directory depth, whole-subtree and merge thresholds,
+automatic text share and text-byte minimum under **Advanced grouping and
+compression**. These are explicit options for the new immutable plan. Zero and
+false remain meaningful values; editing them does not save workspace defaults.
+The heuristic is described separately from measured compression or media capacity.
