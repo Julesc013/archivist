@@ -435,6 +435,24 @@ def parser():
     s.add_argument("--operation", default="write")
     s.add_argument("--recording-format", default="ltfs")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
+    s = sub.add_parser("diagnostics", help="Inspect or export a bounded, redacted support report")
+    s.add_argument(
+        "--job",
+        dest="job_ids",
+        action="append",
+        help="Select a durable job ID; repeat up to 50 times",
+    )
+    s.add_argument(
+        "--limit", type=int, default=20, help="Recent jobs (1–50), plus bounded active jobs"
+    )
+    s.add_argument(
+        "--include-paths",
+        action="store_true",
+        help="Explicitly disclose bounded recorded filesystem paths; arguments and tokens stay excluded",
+    )
+    s.add_argument(
+        "--output", help="Export JSON into a new file outside workspace/source/archive roots"
+    )
     s = sub.add_parser(
         "inspect-storage",
         help="Read-only filesystem and capacity inspection; does not create a workspace",
@@ -774,6 +792,12 @@ def execute(argv):
             args.pop("output")
             args.pop("format")
             command = "plan_review"
+    elif command == "diagnostics":
+        if args.get("output"):
+            command = "export_diagnostics"
+        else:
+            args.pop("output")
+            command = "diagnostics_report"
     if command in ("transport-plan", "transport-write"):
         args["media"] = json_read(Path(args["media"]))
     if command == "staging":

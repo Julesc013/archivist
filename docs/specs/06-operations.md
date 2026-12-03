@@ -27,6 +27,8 @@ different capacity, packing or recovery semantics.
 | filesystem_snapshots | optional limit/offset | Recorded snapshot states; current availability not assumed |
 | preflight_snapshot_remove / snapshot_remove | snapshot_id; approval for execution | Delete only the validated owned snapshot/container |
 | doctor | optional workspace | Runtime and optional-tool capabilities without creating or opening a workspace |
+| diagnostics_report | Optional job_ids (up to 50), recent limit (1–50), include_paths=false | Bounded allowlisted runtime, typed settings origins and durable job counters; no intent, tokens or free-text evidence |
+| export_diagnostics | Same plus new output JSON file | Shared diagnostic projection; no-replace publication outside workspace and every registered source/archive/destination root; readback hash and explicit path-disclosure receipt |
 | storage_inspect | path, optional role=source/staging/destination/restore/workspace | Read-only volume/driver/capacity/known-limit facts; no implicit device discovery or writes |
 | media_profiles | none | Nominal native LTO capacities; no hardware qualification or compressed-capacity assumption |
 | build_resume | build_id | Checked marker/plan/available catalogue and exact recorded build options; payload_verified=false |
@@ -76,6 +78,17 @@ CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
 The storage workflow adds `inspect-storage`, `media-profiles`, `build-resume`
 and `build-rebind`. Reconnect has its own read-only review and confirmation;
 ordinary continuation never implicitly adopts a new staging identity.
+`diagnostics` prints the default redacted projection; `diagnostics --output NEW.json`
+exports it. `--job ID` can be repeated, and `--include-paths` explicitly discloses
+bounded recorded paths. Arguments, approvals, session/idempotency tokens, free-text
+errors/events and setting strings remain excluded even with paths enabled. Unknown
+error codes are withheld unless included in the diagnostic machine-code allowlist.
+The default scope is 20 recent jobs plus at most 16 active jobs. Reports are at most
+1 MiB; per-job JSON inputs are read only up to 256 KiB, and invalid/oversized fields
+are marked rather than copied. No source data, mounted device or executable is
+probed. This support export is not a workspace backup, execution approval or current
+device-health claim. It is queueable like `export_review`; interruption never
+grants automatic replay, and an existing output remains protected.
 The additional CLI entry points include `settings`, `jobs`, `staging`,
 `staging-retire`, `scan-diff`, `volume-history`, `register-artifacts`,
 `allocate-collection`, `collection-restore`, `transport-plan/write/inspect/read`

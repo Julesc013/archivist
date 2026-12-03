@@ -21,6 +21,7 @@ from . import (
     collection_restore,
     destination_repair,
     destinations,
+    diagnostics,
     evidence,
     health,
     inventory,
@@ -101,6 +102,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "recovery_find",
         "history",
         "doctor",
+        "diagnostics_report",
         "preflight_build",
         "preflight_copy",
         "preflight_destination_repair",
@@ -150,6 +152,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "verify",
         "replica_verify",
         "export_review",
+        "export_diagnostics",
         "calibrate",
         "drive_health",
         "snapshot_create",
@@ -729,6 +732,8 @@ class Application:
             ]
         if action == "doctor":
             return diagnose_runtime(self.workspace)
+        if action == "diagnostics_report":
+            return diagnostics.report(s, progress=p, **a)
         if action == "preflight_build":
             return artifacts.preflight_build(s, progress=p, **a)
         if action == "preflight_copy":
@@ -1004,6 +1009,8 @@ class Application:
             return replicas.verify(s, progress=p, **a)
         if action == "export_review":
             return reviews.export_review(s, progress=p, **a)
+        if action == "export_diagnostics":
+            return diagnostics.export(s, progress=p, **a)
         if action == "calibrate":
             return analytics.record_build_measurements(s, a["bundle"], p)
         if action == "drive_health":

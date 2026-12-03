@@ -65,6 +65,7 @@ PATH_ARGUMENTS = {
     "recovery_find": ("bundle",),
     "plan_review": ("bundle",),
     "export_review": ("bundle", "output"),
+    "export_diagnostics": ("output",),
     "allocate": ("bundle",),
     "duplicates": ("bundle",),
     "calibrate": ("bundle",),
