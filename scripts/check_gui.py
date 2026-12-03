@@ -205,6 +205,8 @@ def main():
     diagnostics_workflow = {"status": "NOT_RUN"}
     native_metadata_workflow = {"status": "NOT_RUN"}
     ltfs_lifecycle_workflow = {"status": "NOT_RUN"}
+    archive_fleet_workflow = {"status": "NOT_RUN"}
+    history_maintenance_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -290,6 +292,8 @@ def main():
                             "tutorial-18-collection-complete.png": "#collection-recovery",
                             "tutorial-20-transport-inspection.png": "#transport-result",
                             "tutorial-21-transport-recovery.png": "#transport-result",
+                            "tutorial-29-offline-catalogue.png": "#archive-catalogues",
+                            "tutorial-31-batch-complete.png": "#archive-fleet",
                         }
                         target = (
                             "#dialog"
@@ -1962,6 +1966,238 @@ def main():
                         passed(
                             "Missing real parity sidecar stays visible in replica completion and history"
                         )
+                    # Native browser/API fleet workflow with real archive copies.
+                    # Renaming an owned fixture models offline media; no physical
+                    # detach, drive failure or tape durability is claimed.
+                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.locator("#adopt-catalogue").click()
+                    page.get_by_label("Archive directory to catalogue", exact=True).fill(
+                        str(staging)
+                    )
+                    page.get_by_label("Catalogue label", exact=True).fill("Fleet source archive")
+                    page.get_by_role("button", name="Verify and catalogue", exact=True).click()
+                    expect(page.locator("#catalogue-result")).to_contain_text(
+                        "Catalogue verified", timeout=30000
+                    )
+                    adopted = app.call("catalogues")["rows"][0]
+                    adopted_packages = app.call(
+                        "catalogue_packages", {"catalogue_id": adopted["id"]}
+                    )
+                    assert adopted_packages["total"] == len(complete_packages)
+                    offline_staging = base / "fleet-offline-source"
+                    staging.rename(offline_staging)
+                    try:
+                        page.locator("#catalogue-close").click()
+                        page.locator("#catalogue-list").get_by_role(
+                            "button", name="Inspect recorded packages", exact=True
+                        ).first.click()
+                        expect(page.locator("#catalogue-package-list")).to_contain_text(
+                            "No source payloads are read"
+                        )
+                        assert not staging.exists()
+                        screenshot(
+                            "tutorial-29-offline-catalogue.png",
+                            "Inspect an archive while its source is offline",
+                            "The recorded package and object catalogue stays readable without the archive medium. The browser fixture temporarily moves its owned archive directory; availability and fresh content verification remain separate facts.",
+                        )
+                    finally:
+                        offline_staging.rename(staging)
+                    fleet_paths = [base / "fleet-first", base / "fleet-second"]
+                    for index, root in enumerate(fleet_paths):
+                        page.get_by_role("button", name="Register destination…", exact=True).click()
+                        page.get_by_label("Destination directory", exact=True).fill(str(root))
+                        page.get_by_label("Label", exact=True).fill(
+                            "Fleet target " + str(index + 1)
+                        )
+                        page.get_by_role("button", name="Register", exact=True).click()
+                        expect(page.locator("#destination-list")).to_contain_text(
+                            "Fleet target " + str(index + 1), timeout=15000
+                        )
+                    fleet_destinations = [
+                        next(
+                            row
+                            for row in app.call("destinations", {"limit": 1000})
+                            if Path(row["path"]) == root
+                        )
+                        for root in fleet_paths
+                    ]
+                    offline_target = base / "fleet-second-offline"
+                    fleet_paths[1].rename(offline_target)
+                    try:
+                        page.locator("#catalogue-list").get_by_role(
+                            "button", name="Create replication batch…", exact=True
+                        ).first.click()
+                        page.get_by_label("Batch label", exact=True).fill(
+                            "Workshop archive migration"
+                        )
+                        page.get_by_label("Batch purpose", exact=True).select_option("migrate")
+                        expect(page.get_by_label("Batch source kind", exact=True)).to_have_value(
+                            "catalogue_id"
+                        )
+                        for target in fleet_destinations:
+                            page.get_by_label("Batch destination", exact=True).select_option(
+                                target["id"]
+                            )
+                            page.get_by_role("button", name="Add copy target", exact=True).click()
+                        before_batch_copies = submitted_actions.count("batch_copy")
+                        page.get_by_role("button", name="Plan and review batch", exact=True).click()
+                        expect(page.locator("#dialog-title")).to_have_text(
+                            "Review replication batch", timeout=30000
+                        )
+                        expect(page.locator("#dialog-body")).to_contain_text(
+                            "1 ready · 1 waiting · 0 failed"
+                        )
+                        assert submitted_actions.count("batch_copy") == before_batch_copies
+                        screenshot(
+                            "tutorial-30-batch-review.png",
+                            "Review every replication target",
+                            "The current review freezes exact archive coverage and identifies one ready target and one unavailable target. Migration retains the original archive. Nothing has copied until confirmation.",
+                        )
+                        page.get_by_role(
+                            "button", name="Confirm replication batch", exact=True
+                        ).click()
+                        expect(page.locator("#batch-title")).to_contain_text(
+                            "PARTIAL", timeout=30000
+                        )
+                        expect(page.locator("#batch-facts")).to_contain_text(
+                            "1 of 2 targets recorded complete"
+                        )
+                        batch_id = app.call("batches")["rows"][0]["id"]
+                        partial_batch = app.call("batch", {"batch_id": batch_id})
+                        assert partial_batch["state"] == "PARTIAL"
+                        assert [item["state"] for item in partial_batch["items"]] == [
+                            "COMPLETE",
+                            "WAITING",
+                        ]
+                        first_replica = partial_batch["items"][0]["result"]["replica_id"]
+                        assert all(
+                            item["source"]["package_count"] == len(complete_packages)
+                            for item in partial_batch["manifest"]["items"]
+                        )
+                    finally:
+                        offline_target.rename(fleet_paths[1])
+                    page.locator("#batch-actions").get_by_role(
+                        "button", name="Review and continue…", exact=True
+                    ).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review replication batch", timeout=30000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "2 ready · 0 waiting · 0 failed"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Previously completed target: fresh readback"
+                    )
+                    page.get_by_role("button", name="Confirm replication batch", exact=True).click()
+                    expect(page.locator("#batch-title")).to_contain_text("COMPLETE", timeout=30000)
+                    expect(page.locator("#batch-facts")).to_contain_text(
+                        "2 of 2 targets recorded complete"
+                    )
+                    completed_batch = app.call("batch", {"batch_id": batch_id})
+                    assert completed_batch["manifest_sha256"] == partial_batch["manifest_sha256"]
+                    assert completed_batch["items"][0]["result"]["replica_id"] == first_replica
+                    assert completed_batch["items"][0]["result"]["reused"] is True
+                    assert all(item["state"] == "COMPLETE" for item in completed_batch["items"])
+                    assert all(
+                        item["result"]["verification"]["state"] == "CONTENTS_VERIFIED"
+                        for item in completed_batch["items"]
+                    )
+                    assert staging.is_dir() and (staging / "ARCHIVE.json").is_file()
+                    screenshot(
+                        "tutorial-31-batch-complete.png",
+                        "Continue the same batch after reattachment",
+                        "A fresh review verifies the earlier successful target and copies the remaining target. Both per-target readbacks are recorded under the original immutable batch; source archives remain retained.",
+                    )
+                    archive_fleet_workflow = {
+                        "status": "PASS",
+                        "catalogued_packages": adopted_packages["total"],
+                        "offline_package_lookup": True,
+                        "immutable_selection": True,
+                        "target_count": 2,
+                        "partial_state": partial_batch["state"],
+                        "resumed_state": completed_batch["state"],
+                        "successful_replica_reused": True,
+                        "source_retained": True,
+                        "physical_disconnect_tested": False,
+                    }
+                    passed(
+                        "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback"
+                    )
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    with Store(app.workspace) as history_store:
+                        eligible = history_store.one(
+                            "SELECT j.id,COUNT(s.id) AS steps FROM jobs j "
+                            "JOIN job_steps s ON s.job_id=j.id AND s.state='ENDED' "
+                            "WHERE j.state='COMPLETE' GROUP BY j.id HAVING COUNT(s.id)>1 "
+                            "ORDER BY COUNT(s.id) DESC,j.id LIMIT 1"
+                        )
+                    assert eligible is not None, (
+                        "Browser workflow must produce a completed multi-phase job"
+                    )
+                    before_history_job = app.call("job", {"job_id": eligible["id"]})
+                    history_export = base / "private-progress-history.jsonl"
+                    page.locator("#history-maintenance").click()
+                    page.get_by_label("Progress history export file", exact=True).fill(
+                        str(history_export)
+                    )
+                    page.get_by_label("Completed or cancelled job IDs (optional)", exact=True).fill(
+                        eligible["id"]
+                    )
+                    page.get_by_label("Recent phases and steps to keep per job", exact=True).fill(
+                        "1"
+                    )
+                    page.get_by_role("button", name="Review history compaction", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review progress history compaction", timeout=30000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("private export")
+                    assert not history_export.exists()
+                    screenshot(
+                        "tutorial-32-history-compaction.png",
+                        "Review export before progress compaction",
+                        "A private history export is verified before old phase/step detail is compacted. Job intent, attempts, outcomes, controls and recovery evidence stay retained; SQLite pages become reusable without a file-size promise.",
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm progress history compaction", exact=True
+                    ).click()
+                    expect(page.locator("#history-maintenance-result")).to_contain_text(
+                        "Progress history exported and compacted", timeout=30000
+                    )
+                    history_receipt = next(
+                        row["result"]
+                        for row in app.call("history")
+                        if row["kind"] == "history_compact" and row["state"] == "COMPLETE"
+                    )
+                    assert history_receipt["removed_progress_records"] > 0
+                    assert history_receipt["retained_authoritative_history"] is True
+                    assert history_receipt["database_file_shrink_claimed"] is False
+                    assert (
+                        hashlib.sha256(history_export.read_bytes()).hexdigest()
+                        == history_receipt["sha256"]
+                    )
+                    after_history_job = app.call("job", {"job_id": eligible["id"]})
+                    for preserved in ("arguments", "result", "attempts", "state", "intent_digest"):
+                        assert after_history_job[preserved] == before_history_job[preserved], (
+                            preserved
+                        )
+                    page.get_by_role(
+                        "button", name="Verify saved history export", exact=True
+                    ).click()
+                    expect(page.locator("#history-maintenance-result")).to_contain_text(
+                        "Saved export verified:", timeout=30000
+                    )
+                    history_maintenance_workflow = {
+                        "status": "PASS",
+                        "review_before_export": True,
+                        "removed_progress_records": history_receipt["removed_progress_records"],
+                        "export_sha256": history_receipt["sha256"],
+                        "independent_export_readback": True,
+                        "authoritative_job_evidence_retained": True,
+                        "database_file_shrink_claimed": False,
+                    }
+                    passed(
+                        "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence"
+                    )
                     page.set_viewport_size({"width": 390, "height": 844})
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     page.wait_for_timeout(300)
@@ -2224,6 +2460,8 @@ def main():
                         "diagnostics_workflow": diagnostics_workflow,
                         "native_metadata_workflow": native_metadata_workflow,
                         "ltfs_lifecycle_workflow": ltfs_lifecycle_workflow,
+                        "archive_fleet_workflow": archive_fleet_workflow,
+                        "history_maintenance_workflow": history_maintenance_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),
