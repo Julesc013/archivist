@@ -1512,7 +1512,7 @@ def main():
                     screenshot(
                         "tutorial-22-retention-boundary.png",
                         "Review independent-copy retention",
-                        "The software fixture deliberately refuses reclamation backed only by a copy on the same filesystem. Retirement and permanent reclaim need their explicit policy and current replica evidence.",
+                        "The software fixture deliberately refuses retirement backed only by a copy on the same filesystem. Retirement and permanent reclaim need their explicit policy and current replica evidence.",
                     )
                     retention_workflow = {
                         "status": "PASS",

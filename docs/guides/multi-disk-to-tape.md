@@ -155,8 +155,10 @@ See [Dell's drive specifications](https://www.delltechnologies.com/asset/en-us/p
 and [media capacities](https://www.dell.com/en-us/shop/ipovw/dell-ultrium-lto-media).
 LTO-7 Type M/M8 media is not a 9 TB upgrade usable in an LTO-7 drive.
 
-The current tape path is **Linux with an already mounted LTFS filesystem** and
-explicit experimental opt-in. An external Dell SAS drive needs a supported host
+This guide's tape path is **Linux with an already mounted LTFS filesystem** and
+explicit experimental opt-in. The separate [sequential transport guide](sequential-transport.md)
+describes reviewed raw-tape operations and their experimental qualification boundary.
+An external Dell SAS drive needs a supported host
 bus adapter, cable, driver and vendor-supported LTFS stack. A Windows build can
 be staged and verified before transferring the staged set to a Linux tape host;
 do not choose ordinary `disk` to bypass an unsupported tape adapter.
