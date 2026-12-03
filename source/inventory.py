@@ -15,6 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 from .path_cache import PathCache
+from .traversal import DirectoryFrontier
 from .util import (
     Problem,
     canonical,
@@ -288,21 +289,27 @@ class InventoryBuilder:
     def finish(self):
         self.p.phase("Reconcile", None, "entries")
         # All parent IDs precede child IDs, including inferred directories.
-        excluded_directories = set()
+        directory_eligibility: PathCache[int, int] = PathCache()
         n = 0
         for row in self.s.db.execute(
             "SELECT * FROM nodes WHERE snapshot_id=? ORDER BY id", (self.id,)
         ):
             r = dict(row)
             n += 1
-            if r["parent"] in excluded_directories and r["eligible"]:
+            parent_eligible = directory_eligibility.get(r["parent"])
+            if r["parent"] is not None and parent_eligible is None:
+                parent_eligible = self.s.one(
+                    "SELECT eligible FROM nodes WHERE id=?", (r["parent"],)
+                )["eligible"]
+                directory_eligibility[r["parent"]] = parent_eligible
+            if parent_eligible == 0 and r["eligible"]:
                 self.s.db.execute("UPDATE nodes SET eligible=0 WHERE id=?", (r["id"],))
                 r["eligible"] = 0
                 self.issue(
                     self.s.path(r["id"]), "EXCLUDED_ANCESTOR", "Parent is excluded", node_id=r["id"]
                 )
-            if not r["eligible"] and r["kind"] == "directory":
-                excluded_directories.add(r["id"])
+            if r["kind"] == "directory":
+                directory_eligibility[r["id"]] = r["eligible"]
             if r["kind"] == "file" and r["eligible"]:
                 cost = tar_cost(r["size"], len(self.s.path(r["id"]).encode("utf-8")) + 80)
                 self.s.db.execute(
@@ -310,7 +317,7 @@ class InventoryBuilder:
                     (r["size"], cost, r["size"] if r["class"] == "text" else 0, r["id"]),
                 )
             self.p.update(n, self.s.path(r["id"]))
-        del excluded_directories
+        del directory_eligibility
         # SQLite spills this sorted collision check to temporary storage instead of
         # retaining a Python dictionary containing every filename.
         self.s.db.create_function("ap_portable_key", 1, collision_key, deterministic=True)
@@ -438,180 +445,192 @@ def scan_filesystem(
             device=rootstat.st_dev,
             inode=rootstat.st_ino,
         )
-        queue = [root]
-        while queue:
-            directory = queue.pop()
-            progress.check()
-            try:
-                with os.scandir(directory) as entries:
-                    for e in entries:
-                        progress.check()
-                        path = Path(e.path)
-                        rel = path.relative_to(root).as_posix()
-                        seen += 1
-                        b.counts["input_rows"] += 1
-                        hashing = False
-                        if within(path, store.root):
-                            b.issue(
-                                rel,
-                                "WORKSPACE_EXCLUDED",
-                                "Working evidence is never included in its own source",
-                            )
-                            b.counts["excluded_rows"] += 1
-                            continue
-                        try:
-                            st = entry_stat(e)
-                            attrs = getattr(st, "st_file_attributes", 0)
-                            common = {
-                                "mtime_ns": st.st_mtime_ns,
-                                "ctime_ns": st.st_ctime_ns,
-                                "mode": stat.S_IMODE(st.st_mode),
-                                "device": st.st_dev,
-                                "inode": st.st_ino,
-                                "attributes": attrs,
-                            }
-                            if is_link(st):
-                                ident = b.add(rel, "link", eligible=False, **common)
+        with DirectoryFrontier(store.root) as queue:
+            queue.append(root)
+            while queue:
+                directory = no_links(queue.pop())
+                progress.check()
+                try:
+                    with os.scandir(directory) as entries:
+                        for e in entries:
+                            progress.check()
+                            path = Path(e.path)
+                            rel = path.relative_to(root).as_posix()
+                            seen += 1
+                            b.counts["input_rows"] += 1
+                            hashing = False
+                            if within(path, store.root):
                                 b.issue(
                                     rel,
-                                    "LINK_EXCLUDED",
-                                    "No link traversal or link reconstruction",
-                                    node_id=ident,
+                                    "WORKSPACE_EXCLUDED",
+                                    "Working evidence is never included in its own source",
                                 )
                                 b.counts["excluded_rows"] += 1
-                            elif stat.S_ISDIR(st.st_mode):
-                                allowed = cross_mounts or st.st_dev == rootstat.st_dev
-                                ident = b.add(rel, "directory", eligible=allowed, **common)
-                                if allowed:
-                                    queue.append(path)
-                                    b.counts["accepted_rows"] += 1
-                                else:
+                                continue
+                            try:
+                                st = entry_stat(e)
+                                attrs = getattr(st, "st_file_attributes", 0)
+                                common = {
+                                    "mtime_ns": st.st_mtime_ns,
+                                    "ctime_ns": st.st_ctime_ns,
+                                    "mode": stat.S_IMODE(st.st_mode),
+                                    "device": st.st_dev,
+                                    "inode": st.st_ino,
+                                    "attributes": attrs,
+                                }
+                                if is_link(st):
+                                    ident = b.add(rel, "link", eligible=False, **common)
                                     b.issue(
                                         rel,
-                                        "MOUNT_EXCLUDED",
-                                        "Cross-filesystem traversal is disabled",
+                                        "LINK_EXCLUDED",
+                                        "No link traversal or link reconstruction",
                                         node_id=ident,
                                     )
                                     b.counts["excluded_rows"] += 1
-                            elif stat.S_ISREG(st.st_mode):
-                                eligible = not bool(attrs & RISK_ATTRIBUTES)
-                                sha = None
-                                if hash_files and eligible:
-                                    hashing = True
-                                    # Phase/path is visible even while opening or
-                                    # waiting for the next read. Short per-file
-                                    # transitions obey the normal callback budget
-                                    # instead of forcing a SQL checkpoint each time.
-                                    progress.phase("Hash source", st.st_size, "bytes", force=False)
-                                    progress.update(0, rel)
-                                    h = hashlib.sha256()
-                                    with regular_source(root, rel) as (stream, opened):
-                                        require(
-                                            (
-                                                opened.st_dev,
-                                                opened.st_ino,
-                                                opened.st_size,
-                                                opened.st_mtime_ns,
-                                            )
-                                            == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
-                                            and (
-                                                sys.platform == "win32"
-                                                or opened.st_ctime_ns == st.st_ctime_ns
-                                            ),
-                                            "SOURCE_CHANGED",
-                                            "File changed before hashing",
-                                            path=rel,
+                                elif stat.S_ISDIR(st.st_mode):
+                                    allowed = cross_mounts or st.st_dev == rootstat.st_dev
+                                    ident = b.add(rel, "directory", eligible=allowed, **common)
+                                    if allowed:
+                                        queue.append(path)
+                                        b.counts["accepted_rows"] += 1
+                                    else:
+                                        b.issue(
+                                            rel,
+                                            "MOUNT_EXCLUDED",
+                                            "Cross-filesystem traversal is disabled",
+                                            node_id=ident,
                                         )
-                                        while block := stream.read(1024 * 1024):
-                                            progress.check()
-                                            h.update(block)
-                                            progress.advance(len(block), rel)
-                                        after = os.fstat(stream.fileno())
-                                        # On affected Windows runtimes, stat(path)
-                                        # exposes birth time as ctime while fstat
-                                        # exposes change time (CPython #157671).
-                                        # Compare the same descriptor API before
-                                        # and after reading; do not discard ctime.
-                                        require(
-                                            (
-                                                after.st_dev,
-                                                after.st_ino,
-                                                after.st_size,
-                                                after.st_mtime_ns,
-                                                after.st_ctime_ns,
-                                            )
-                                            == (
-                                                opened.st_dev,
-                                                opened.st_ino,
-                                                opened.st_size,
-                                                opened.st_mtime_ns,
-                                                opened.st_ctime_ns,
-                                            ),
-                                            "SOURCE_CHANGED",
-                                            "File changed while hashing",
-                                            path=rel,
+                                        b.counts["excluded_rows"] += 1
+                                elif stat.S_ISREG(st.st_mode):
+                                    eligible = not bool(attrs & RISK_ATTRIBUTES)
+                                    sha = None
+                                    if hash_files and eligible:
+                                        hashing = True
+                                        # Phase/path is visible even while opening or
+                                        # waiting for the next read. Short per-file
+                                        # transitions obey the normal callback budget
+                                        # instead of forcing a SQL checkpoint each time.
+                                        progress.phase(
+                                            "Hash source", st.st_size, "bytes", force=False
                                         )
-                                    sha = h.hexdigest()
-                                ident = b.add(
-                                    rel,
-                                    "file",
-                                    size=st.st_size,
-                                    eligible=eligible,
-                                    sha256=sha,
-                                    **common,
-                                )
-                                b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
-                                if not eligible:
+                                        progress.update(0, rel)
+                                        h = hashlib.sha256()
+                                        with regular_source(root, rel) as (stream, opened):
+                                            require(
+                                                (
+                                                    opened.st_dev,
+                                                    opened.st_ino,
+                                                    opened.st_size,
+                                                    opened.st_mtime_ns,
+                                                )
+                                                == (
+                                                    st.st_dev,
+                                                    st.st_ino,
+                                                    st.st_size,
+                                                    st.st_mtime_ns,
+                                                )
+                                                and (
+                                                    sys.platform == "win32"
+                                                    or opened.st_ctime_ns == st.st_ctime_ns
+                                                ),
+                                                "SOURCE_CHANGED",
+                                                "File changed before hashing",
+                                                path=rel,
+                                            )
+                                            while block := stream.read(1024 * 1024):
+                                                progress.check()
+                                                h.update(block)
+                                                progress.advance(len(block), rel)
+                                            after = os.fstat(stream.fileno())
+                                            # On affected Windows runtimes, stat(path)
+                                            # exposes birth time as ctime while fstat
+                                            # exposes change time (CPython #157671).
+                                            # Compare the same descriptor API before
+                                            # and after reading; do not discard ctime.
+                                            require(
+                                                (
+                                                    after.st_dev,
+                                                    after.st_ino,
+                                                    after.st_size,
+                                                    after.st_mtime_ns,
+                                                    after.st_ctime_ns,
+                                                )
+                                                == (
+                                                    opened.st_dev,
+                                                    opened.st_ino,
+                                                    opened.st_size,
+                                                    opened.st_mtime_ns,
+                                                    opened.st_ctime_ns,
+                                                ),
+                                                "SOURCE_CHANGED",
+                                                "File changed while hashing",
+                                                path=rel,
+                                            )
+                                        sha = h.hexdigest()
+                                    ident = b.add(
+                                        rel,
+                                        "file",
+                                        size=st.st_size,
+                                        eligible=eligible,
+                                        sha256=sha,
+                                        **common,
+                                    )
+                                    b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
+                                    if not eligible:
+                                        b.issue(
+                                            rel,
+                                            "SPECIAL_ATTRIBUTE",
+                                            "Offline, encrypted or recall-on-access file is excluded",
+                                            node_id=ident,
+                                        )
+                                    if st.st_nlink > 1:
+                                        b.issue(
+                                            rel,
+                                            "HARDLINK_FLATTENED",
+                                            "Each path is preserved as an independent regular file",
+                                            "info",
+                                            ident,
+                                        )
+                                    if (
+                                        getattr(st, "st_blocks", (st.st_size + 511) // 512) * 512
+                                        < st.st_size
+                                    ):
+                                        b.issue(
+                                            rel,
+                                            "SPARSE_EXPANDED",
+                                            "Logical bytes will be archived; sparse allocation is not preserved",
+                                            "info",
+                                            ident,
+                                        )
+                                else:
+                                    ident = b.add(rel, "special", eligible=False, **common)
                                     b.issue(
                                         rel,
-                                        "SPECIAL_ATTRIBUTE",
-                                        "Offline, encrypted or recall-on-access file is excluded",
+                                        "SPECIAL_EXCLUDED",
+                                        "Not a regular file/directory",
                                         node_id=ident,
                                     )
-                                if st.st_nlink > 1:
-                                    b.issue(
-                                        rel,
-                                        "HARDLINK_FLATTENED",
-                                        "Each path is preserved as an independent regular file",
-                                        "info",
-                                        ident,
-                                    )
-                                if (
-                                    getattr(st, "st_blocks", (st.st_size + 511) // 512) * 512
-                                    < st.st_size
-                                ):
-                                    b.issue(
-                                        rel,
-                                        "SPARSE_EXPANDED",
-                                        "Logical bytes will be archived; sparse allocation is not preserved",
-                                        "info",
-                                        ident,
-                                    )
-                            else:
-                                ident = b.add(rel, "special", eligible=False, **common)
+                                    b.counts["excluded_rows"] += 1
+                            except (OSError, Problem, UnicodeError) as exc:
+                                b.counts["invalid_rows"] += 1
                                 b.issue(
-                                    rel,
-                                    "SPECIAL_EXCLUDED",
-                                    "Not a regular file/directory",
-                                    node_id=ident,
+                                    rel.encode("utf-8", "backslashreplace").decode(),
+                                    "ENTRY_ERROR",
+                                    str(exc),
+                                    "error",
                                 )
-                                b.counts["excluded_rows"] += 1
-                        except (OSError, Problem, UnicodeError) as exc:
-                            b.counts["invalid_rows"] += 1
-                            b.issue(
-                                rel.encode("utf-8", "backslashreplace").decode(),
-                                "ENTRY_ERROR",
-                                str(exc),
-                                "error",
-                            )
-                        if hashing:
-                            progress.phase("Scan", None, "entries", force=False)
-                        progress.set_overall(seen, None, "entries", force=False)
-                        progress.update(seen, rel)
-            except OSError as exc:
-                b.issue(
-                    directory.relative_to(root).as_posix(), "ENUMERATION_ERROR", str(exc), "error"
-                )
+                            if hashing:
+                                progress.phase("Scan", None, "entries", force=False)
+                            progress.set_overall(seen, None, "entries", force=False)
+                            progress.update(seen, rel)
+                except OSError as exc:
+                    b.issue(
+                        directory.relative_to(root).as_posix(),
+                        "ENUMERATION_ERROR",
+                        str(exc),
+                        "error",
+                    )
+            b.counts.update(queue.metrics())
         progress.set_overall(seen, seen, "entries")
         return b.finish()
     except BaseException as exc:
