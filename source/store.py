@@ -245,7 +245,9 @@ class Store:
             "INSERT INTO operations VALUES (?,?,?,?,?,?,NULL,NULL)",
             (op, kind, "RUNNING", now(), now(), canonical(args).decode()),
         )
-        if kind == "replica_verify" and isinstance(args.get("replica_id"), str):
+        if kind in ("replica_verify", "replica_finalize", "replica_detached") and isinstance(
+            args.get("replica_id"), str
+        ):
             if self.one("SELECT id FROM replicas WHERE id=?", (args["replica_id"],)):
                 self.db.execute(
                     "INSERT INTO replica_verification_events VALUES (?,?,?)",
@@ -273,4 +275,10 @@ class Store:
                 op,
             ),
         )
+        if error is None and result is not None:
+            from .ltfs_lifecycle import record_completed
+
+            row = self.one("SELECT kind FROM operations WHERE id=?", (op,))
+            if row is not None:
+                record_completed(self, op, row["kind"], result)
         self.commit()

@@ -290,6 +290,17 @@ def parser():
     )
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
+        "finalize-replica", help="Read back an LTFS replica and explicitly sync its index"
+    )
+    s.add_argument("replica_id")
+    s.add_argument("--path")
+    s.add_argument("--adapter", choices=["ltfs-sync-xattr-v1"], default="ltfs-sync-xattr-v1")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "replica-detached", help="Record that the finalized LTFS filesystem is no longer mounted"
+    )
+    s.add_argument("replica_id")
+    s = sub.add_parser(
         "volume-history", help="List attachments of a physical medium across mount changes"
     )
     s.add_argument("volume_id")
@@ -867,6 +878,8 @@ def execute(argv):
         "scan-diff": "scan_diff",
         "find": "recovery_find",
         "verify-replica": "replica_verify",
+        "finalize-replica": "replica_finalize",
+        "replica-detached": "replica_detached",
         "replica-history": "replica_history",
         "volume-history": "volume_history",
         "health": "drive_health",

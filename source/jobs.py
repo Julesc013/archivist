@@ -61,6 +61,7 @@ PATH_ARGUMENTS = {
     "copy": ("bundle",),
     "verify": ("bundle",),
     "replica_verify": ("path",),
+    "replica_finalize": ("path",),
     "restore": ("bundle", "output"),
     "collection_restore": ("output", "session"),
     "recovery_find": ("bundle",),

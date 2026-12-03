@@ -395,8 +395,22 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             if retry["replica_id"] != copied["replica_id"] or not retry["reused"]:
                 raise RuntimeError("Idempotent copy changed the committed replica identity")
             checks.append("idempotent copy preserves replica identity and existing bytes")
+            final_args = {"replica_id": copied["replica_id"]}
+            final_review = app.call("preflight_replica_finalize", final_args)
+            finalized = app.call(
+                "replica_finalize", {**final_args, "approval": final_review["approval"]}
+            )
+            if finalized["state"] != "REPLICA_INDEX_FINALIZED":
+                raise RuntimeError("Native LTFS index finalization was not recorded")
+            evidence["index_finalization"] = finalized
+            checks.append("native LTFS sync xattr completes explicit index finalization")
             detach()
             checks.append("LTFS unmount completes index finalization")
+            detached = app.call("replica_detached", final_args)
+            if detached["state"] != "REPLICA_DETACHED_OBSERVED":
+                raise RuntimeError("Native finalized mount absence was not recorded")
+            evidence["detachment_observation"] = detached
+            checks.append("native mount absence is recorded independently of operator notes")
             mount("remounted", read_only=True)
             checks.append("same virtual cartridge remounted read-only")
             verify_args = {
@@ -412,6 +426,11 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
                 raise RuntimeError(
                     "Remount verification failed or incorrectly claimed physical qualification"
                 )
+            if verified.get("durability", {}).get("level") != "POST_REMOUNT_READBACK":
+                raise RuntimeError(
+                    "Native remount did not establish the required lifecycle evidence"
+                )
+            evidence["post_remount_readback"] = verified["durability"]
             checks.append("separate hash/content verification event after actual FUSE remount")
             try:
                 app.call("preflight_copy", args)

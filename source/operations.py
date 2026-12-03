@@ -21,6 +21,7 @@ APPROVALS = {
         "collection_restore",
         "rebind_build",
         "replica_verify",
+        "replica_finalize",
         "snapshot_create",
         "snapshot_remove",
         "transport_write",

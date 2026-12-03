@@ -604,6 +604,25 @@ def extension_evidence(inputs, commit):
                 "Btrfs native qualification or owned-fixture cleanup is incomplete",
             )
         elif name == "ltfs":
+            finalization = row.get("index_finalization", {})
+            detached = row.get("detachment_observation", {})
+            remounted = row.get("post_remount_readback", {})
+            require(
+                finalization.get("state") == "REPLICA_INDEX_FINALIZED"
+                and finalization.get("adapter") == "ltfs-sync-xattr-v1"
+                and detached.get("state") == "REPLICA_DETACHED_OBSERVED"
+                and remounted.get("level") == "POST_REMOUNT_READBACK"
+                and remounted.get("post_remount_candidate") is True
+                and remounted.get("finalized_operation_id")
+                == detached.get("finalized_operation_id")
+                and finalization.get("observed", {}).get("volume_uuid")
+                == remounted.get("observed", {}).get("volume_uuid")
+                and type(finalization.get("observed", {}).get("index_generation")) is int
+                and type(remounted.get("observed", {}).get("index_generation")) is int
+                and remounted["observed"]["index_generation"]
+                >= finalization["observed"]["index_generation"],
+                "LTFS index finalization, observed detachment or post-remount readback evidence is incomplete",
+            )
             require(
                 row.get("qualification") == "native-ltfs-file-backend"
                 and row.get("dummy_io") is False

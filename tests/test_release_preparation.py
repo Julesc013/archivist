@@ -352,6 +352,21 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
                 "checks": ["native fixture check " + str(i) for i in range(9)]
                 + [prepare_release.LTFS_RESUME_CHECK],
+                "index_finalization": {
+                    "state": "REPLICA_INDEX_FINALIZED",
+                    "adapter": "ltfs-sync-xattr-v1",
+                    "observed": {"volume_uuid": "model-volume", "index_generation": 2},
+                },
+                "detachment_observation": {
+                    "state": "REPLICA_DETACHED_OBSERVED",
+                    "finalized_operation_id": "model-finalization",
+                },
+                "post_remount_readback": {
+                    "level": "POST_REMOUNT_READBACK",
+                    "post_remount_candidate": True,
+                    "finalized_operation_id": "model-finalization",
+                    "observed": {"volume_uuid": "model-volume", "index_generation": 3},
+                },
                 "cancellation_resume": {
                     "state": "PASS",
                     "artifact": "packages/synthetic.tar",

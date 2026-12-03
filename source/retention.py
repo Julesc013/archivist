@@ -18,7 +18,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import artifacts, build_rebind, destinations, recovery, replicas, storage_capabilities
+from . import (
+    artifacts,
+    build_rebind,
+    destinations,
+    ltfs_lifecycle,
+    recovery,
+    replicas,
+    storage_capabilities,
+)
 from .compat import configure_sqlite
 from .progress import Progress
 from .util import (
@@ -446,6 +454,27 @@ def _load(folder, row, progress):
     return marker, rows, state
 
 
+def _replica_medium(store, review):
+    destination = store.need("destinations", review["destination_id"])
+    if destination["kind"] == "ltfs":
+        # A read-only remount is a valid retained copy. Its marker, sealed
+        # receipt, native volume UUID and lifecycle evidence bind read access;
+        # the stale writable attachment is deliberately not rebound here.
+        return no_links(Path(review["path"]).parent.parent), ltfs_lifecycle.retention_evidence(
+            store, review
+        )
+    _, medium = destinations.check_destination(store, review["destination_id"])
+    return medium, None
+
+
+def _replica_domain(medium, durability):
+    if durability:
+        return digest({"ltfs_volume_uuid": durability["observed"]["volume_uuid"]})
+    return storage_capabilities.capacity_domain(
+        storage_capabilities.inspect_path(medium, "destination")
+    )
+
+
 def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
     require(
         type(minimum_copies) is int and 1 <= minimum_copies <= 64,
@@ -471,7 +500,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
             "RETENTION_REPLICA",
             "Replica has no completed copy receipt",
         )
-        _, medium = destinations.check_destination(store, review["destination_id"])
+        medium, durability = _replica_medium(store, review)
         require(
             Path(review["path"]).parent.parent == medium,
             "RETENTION_REPLICA",
@@ -496,9 +525,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
             "RETENTION_REPLICA",
             "Replica does not contain this exact complete staged selection",
         )
-        domain = storage_capabilities.capacity_domain(
-            storage_capabilities.inspect_path(medium, "destination")
-        )
+        domain = _replica_domain(medium, durability)
         require(
             domain != marker["capacity_domain"],
             "RETENTION_COPIES",
@@ -510,6 +537,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
                 **review,
                 "capacity_domain": domain,
                 "copy_identity": root_identity(Path(review["path"])),
+                "ltfs_durability": durability,
             }
         )
     require(
@@ -660,17 +688,15 @@ def _guard_replicas(store, report, progress):
     # small repeated checks bind that evidence to the still-attached immutable
     # copies; they do not promise continuous detection of new hardware faults.
     for item in report["replicas"]:
-        _, medium = destinations.check_destination(store, item["destination_id"])
+        medium, durability = _replica_medium(store, item)
         root = no_links(Path(item["path"]))
         require(
             root_identity(root) == item["copy_identity"]
             and hash_file(no_links(root / "REPLICA.json"), progress)
             == item["replica_receipt_sha256"]
             and hash_file(no_links(root / "ARCHIVE.json"), progress) == item["catalogue_sha256"]
-            and storage_capabilities.capacity_domain(
-                storage_capabilities.inspect_path(medium, "destination")
-            )
-            == item["capacity_domain"],
+            and _replica_domain(medium, durability) == item["capacity_domain"]
+            and durability == item.get("ltfs_durability"),
             "RETENTION_REPLICA",
             "Replica identity changed during retirement",
         )

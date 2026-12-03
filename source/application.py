@@ -25,6 +25,7 @@ from . import (
     evidence,
     health,
     inventory,
+    ltfs_lifecycle,
     ltfs_publication,
     media_profiles,
     tape_transport,
@@ -101,6 +102,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_snapshot_create",
         "preflight_snapshot_remove",
         "preflight_replica_verify",
+        "preflight_replica_finalize",
         "recovery_find",
         "history",
         "doctor",
@@ -153,6 +155,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "tape_capture",
         "verify",
         "replica_verify",
+        "replica_finalize",
+        "replica_detached",
         "export_review",
         "export_diagnostics",
         "calibrate",
@@ -736,6 +740,8 @@ class Application:
             return replicas.history(s, a["replica_id"], limit=limit, offset=offset)
         if action == "preflight_replica_verify":
             return replicas.preflight(s, progress=p, **a)
+        if action == "preflight_replica_finalize":
+            return ltfs_lifecycle.preflight(s, progress=p, **a)
         if action == "history":
             return [
                 decoded_record(r, ["arguments", "result", "error"])
@@ -1022,6 +1028,10 @@ class Application:
             )
         if action == "replica_verify":
             return replicas.verify(s, progress=p, **a)
+        if action == "replica_finalize":
+            return ltfs_lifecycle.finalize(s, progress=p, **a)
+        if action == "replica_detached":
+            return ltfs_lifecycle.detached(s, progress=p, **a)
         if action == "export_review":
             return reviews.export_review(s, progress=p, **a)
         if action == "export_diagnostics":
