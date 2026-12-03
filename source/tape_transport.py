@@ -391,6 +391,43 @@ def _volume_length(volume, groups, set_id, sequence):
     )
 
 
+def _image_sidecar_bytes(volume):
+    """Exact logical lengths outside TAR files; metadata allowance is separate."""
+    marker = {
+        "format": "ArchivistTapeImage/1",
+        "volume_id": volume["volume_id"],
+        "capacity": volume["capacity"],
+        "reserve": volume["reserve"],
+        "approval": "0" * 64,
+        "model": "sequential-filemarks-v1",
+    }
+    lengths = (
+        [volume["bootstrap_bytes"]]
+        + [g["bytes"] for g in volume["groups"]]
+        + [volume["terminal_bytes"]]
+    )
+    marks = sum(
+        len(
+            canonical(
+                {
+                    "format": "ArchivistTapeFilemark/1",
+                    "volume_id": volume["volume_id"],
+                    "position": position,
+                    "bytes": length,
+                    "sha256": "0" * 64,
+                }
+            )
+        )
+        for position, length in enumerate(lengths)
+    )
+    helpers = sum(
+        item["bytes"]
+        for name, item in _bootstrap_objects()
+        if name in ("READ_TAPE.py", "READ_NATIVE_TAPE.py")
+    )
+    return len(canonical(marker)) + marks + helpers
+
+
 def preflight(store, bundles, media, progress=None):
     progress = progress or Progress()
     require(
@@ -508,7 +545,7 @@ def preflight(store, bundles, media, progress=None):
         "Not every complete group fits; use more/larger media or rebuild smaller logical packages",
         unallocated=unallocated,
     )
-    filesystem_budgets = {}
+    filesystem_budgets, filesystem_available = {}, {}
     for volume in volumes:
         volume["required_bytes"] = (
             _volume_length(volume, volume["groups"], set_id, volume["sequence"])
@@ -533,14 +570,29 @@ def preflight(store, bundles, media, progress=None):
             "TAPE_FILE_LIMIT",
             "A tape-file image exceeds the destination filesystem limit",
         )
-        key = volume["parent_identity"]["device"]
-        filesystem_budgets[key] = (
-            filesystem_budgets.get(key, 0) + volume["required_bytes"] + MODEL_OVERHEAD
+        volume["capacity_domain"] = key = storage_capabilities.capacity_domain(storage)
+        volume["storage_binding"] = storage["binding"]
+        volume["image_sidecar_bytes"] = _image_sidecar_bytes(volume) if volume["groups"] else 0
+        volume["image_file_bytes"] = volume["required_bytes"] + volume["image_sidecar_bytes"]
+        volume["image_metadata_allowance"] = MODEL_OVERHEAD if volume["groups"] else 0
+        volume["image_required_bytes"] = (
+            volume["image_file_bytes"] + volume["image_metadata_allowance"]
         )
+        if volume["groups"]:
+            filesystem_budgets[key] = (
+                filesystem_budgets.get(key, 0) + volume["image_required_bytes"]
+            )
+            filesystem_available[key] = min(
+                filesystem_available.get(key, storage["free_bytes"]), storage["free_bytes"]
+            )
+    for key, required in filesystem_budgets.items():
         require(
-            shutil.disk_usage(parent).free >= filesystem_budgets[key],
+            filesystem_available[key] >= required,
             "TAPE_IMAGE_SPACE",
-            "Aggregate transport images exceed observed free space on this filesystem",
+            "Aggregate transport images and sidecars exceed observed free space on this filesystem",
+            capacity_domain=key,
+            required_bytes=required,
+            available_bytes=filesystem_available[key],
         )
     selection = {
         "set_id": set_id,
@@ -555,6 +607,8 @@ def preflight(store, bundles, media, progress=None):
         "approval": digest(selection),
         "group_count": len(groups),
         "required_bytes": sum(v["required_bytes"] for v in volumes),
+        "image_required_bytes": sum(v["image_required_bytes"] for v in volumes),
+        "image_space_basis": "Exact logical TAR, marker, helper and filemark lengths plus explicit per-image metadata allowance; physical allocation can differ",
         "packing": "first-fit decreasing complete groups; not globally optimal",
         "physical_tape_qualified": False,
         "staging_retained": True,

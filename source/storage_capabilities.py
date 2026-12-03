@@ -7,11 +7,29 @@ import shutil
 from pathlib import Path
 
 from . import recovery
-from .util import Problem, no_links, now, require, root_identity
+from .util import Problem, digest, no_links, now, require, root_identity
 
 
 ROLES = frozenset(("source", "staging", "destination", "restore", "workspace"))
 NETWORK_DRIVERS = frozenset(("nfs", "nfs4", "cifs", "smbfs", "smb3", "fuse.sshfs"))
+
+
+def capacity_domain(report):
+    """Group aliases by observed filesystem identity, not directory/mount ID.
+
+    Btrfs subvolume device numbers may differ while their mount source shares
+    free space. Other native volume IDs (including Windows volume GUIDs and
+    Linux superblock major/minor) take precedence over a display source name.
+    Missing evidence collapses into one conservative unknown local domain.
+    This is capacity accounting, not proof of independent physical failure domains.
+    """
+    filesystem = report.get("filesystem", {})
+    identity = report.get("identity", {})
+    if str(filesystem.get("driver", "")).lower() == "btrfs" and filesystem.get("source"):
+        volume = filesystem["source"]
+    else:
+        volume = filesystem.get("volume_id") or filesystem.get("source") or identity.get("device")
+    return digest({"platform": identity.get("platform"), "volume": volume or "unknown"})
 
 
 def effective_file_limit(configured, report):

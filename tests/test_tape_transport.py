@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 from test_core import Fixture, ROOT
-from archivist import cli, recovery, tape_transport, transport_reader
+from archivist import cli, recovery, storage_capabilities, tape_transport, transport_reader
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -29,6 +30,77 @@ class TapeTransportTests(Fixture):
             }
         ]
         return built, media
+
+    def test_image_budget_includes_every_written_sidecar_and_helper(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            review = tape_transport.preflight(store, [built["path"]], media)
+            tape_transport.write(store, [built["path"]], media, review["approval"])
+        root = Path(media[0]["path"])
+        actual = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
+        volume = review["volumes"][0]
+        self.assertEqual(volume["image_file_bytes"], actual)
+        self.assertEqual(volume["image_required_bytes"], actual + tape_transport.MODEL_OVERHEAD)
+        self.assertGreater(
+            volume["image_sidecar_bytes"],
+            (root / "READ_TAPE.py").stat().st_size + (root / "READ_NATIVE_TAPE.py").stat().st_size,
+        )
+
+    def test_shared_btrfs_subvolume_capacity_cannot_be_counted_twice(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            initial = tape_transport.preflight(store, [built["path"]], media)
+            groups = initial["volumes"][0]["groups"]
+            limit = (
+                max(g["bytes"] for g in groups)
+                + initial["volumes"][0]["bootstrap_bytes"]
+                + initial["volumes"][0]["terminal_bytes"]
+            )
+            roots = []
+            for number in range(len(groups)):
+                parent = self.base / ("subvolume-" + str(number))
+                parent.mkdir()
+                roots.append(
+                    {
+                        "id": str(number),
+                        "path": str(parent / "image"),
+                        "capacity": limit,
+                        "reserve": 0,
+                    }
+                )
+            real_inspect = storage_capabilities.inspect_path
+
+            def report(path, role):
+                value = real_inspect(path, role)
+                value["filesystem"].update(
+                    driver="btrfs", source="/dev/shared-volume", volume_id=str(path)
+                )
+                value["identity"]["device"] = str(path)
+                value["free_bytes"] = limit + 180000
+                return value
+
+            with mock.patch.object(storage_capabilities, "inspect_path", side_effect=report):
+                with self.assertRaises(Problem) as caught:
+                    tape_transport.preflight(store, [built["path"]], roots)
+        self.assertEqual(caught.exception.code, "TAPE_IMAGE_SPACE")
+        self.assertFalse(any(Path(item["path"]).exists() for item in roots))
+
+    def test_existing_tar_only_free_space_is_insufficient_for_sidecars(self):
+        built, media = self.prepare()
+        with Store(self.workspace) as store:
+            initial = tape_transport.preflight(store, [built["path"]], media)
+            real_inspect = storage_capabilities.inspect_path
+
+            def report(path, role):
+                value = real_inspect(path, role)
+                value["free_bytes"] = initial["required_bytes"] + tape_transport.MODEL_OVERHEAD
+                return value
+
+            with mock.patch.object(storage_capabilities, "inspect_path", side_effect=report):
+                with self.assertRaises(Problem) as caught:
+                    tape_transport.preflight(store, [built["path"]], media)
+        self.assertEqual(caught.exception.code, "TAPE_IMAGE_SPACE")
+        self.assertFalse(Path(media[0]["path"]).exists())
 
     def test_verified_staging_spans_complete_groups_with_exact_per_group_overhead(self):
         built, media = self.prepare()
