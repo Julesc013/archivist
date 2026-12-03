@@ -1010,3 +1010,7 @@ textarea:focus { outline:2px solid #175caa; outline-color:var(--accent); outline
 #collection-recovery > label, #collection-options > label { margin:14px 0; }
 #collection-recovery > button { margin-top:12px; }
 #collection-recovery h2 { font-size:18px; }
+
+#sequential-transport > .toolbar, #sequential-transport details > .toolbar { margin-top:12px; }
+#transport-result h3 { margin:18px 0 8px; }
+#transport-result > p, .transport-review > p { margin:8px 0; }

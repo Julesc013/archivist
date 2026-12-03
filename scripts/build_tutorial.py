@@ -30,6 +30,9 @@ WORKFLOWS = (
     "mixed_media_workflow",
     "external_artifacts_workflow",
     "media_attachment_workflow",
+    "transport_workflow",
+    "native_controls_workflow",
+    "retention_workflow",
 )
 REQUIRED_IMAGES = {
     "tutorial-01-settings.png",
@@ -51,6 +54,10 @@ REQUIRED_IMAGES = {
     "tutorial-17-collection-waiting.png",
     "tutorial-18-collection-complete.png",
     "staging-reconnect-review.png",
+    "tutorial-19-transport-review.png",
+    "tutorial-20-transport-inspection.png",
+    "tutorial-21-transport-recovery.png",
+    "tutorial-22-retention-boundary.png",
 }
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -84,7 +91,7 @@ def build(input_directory, output, source_commit):
         if report.get(key, {}).get("status") != "PASS":
             raise ValueError("Missing passing browser workflow: " + key)
     images = report.get("screenshots")
-    if not isinstance(images, list) or not 19 <= len(images) <= 64:
+    if not isinstance(images, list) or not len(REQUIRED_IMAGES) <= len(images) <= 64:
         raise ValueError("Tutorial requires a bounded complete screenshot inventory")
     seen, sections, contents, image_records, total = set(), [], [], [], 0
     for number, item in enumerate(images, 1):

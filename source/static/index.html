@@ -68,6 +68,14 @@
     <section class="panel"><div class="toolbar"><h2>Built archive sets</h2><button id="register-artifacts" class="end">Register existing archive set…</button><button id="calibrate-set">Calibrate from an archive set…</button></div><div class="table-scroll"><table><thead><tr><th>State</th><th>Plan</th><th>Staging location</th><th>Actions</th></tr></thead><tbody id="build-rows"></tbody></table></div><button id="build-load-more" hidden>Load older archive sets</button><div id="artifact-registration-result" aria-live="polite"></div><div id="calibration-result"></div></section>
     <section class="panel"><h2>Stored copies</h2><p class="muted">Each copy keeps its own identity and recorded state. Verification is evidence from a particular run.</p><div class="table-scroll"><table><thead><tr><th>Recorded state</th><th>Copy</th><th>Location</th><th>Recorded</th><th>Actions</th></tr></thead><tbody id="replica-rows"></tbody></table></div><button id="replica-load-more" hidden>Load older copies</button></section>
     <section class="panel"><div class="toolbar"><h2>Destinations</h2><button id="drive-health" class="end">Query device health…</button><button id="new-destination">Register destination…</button></div><div id="destination-list"></div><div id="health-result"></div></section>
+    <section class="panel" id="sequential-transport"><h2>Sequential transport</h2>
+      <p>Prepare independently readable transport images from staged archive sets, inspect their recorded contents, and recover complete groups. Each volume uses an explicit native byte budget and retains its own recovery readers.</p>
+      <div class="toolbar"><button id="transport-write">Prepare transport images…</button><button id="image-inspect">Inspect image…</button><button id="image-read">Recover image…</button></div>
+      <details><summary>Experimental native Linux tape operations</summary><p>Use an explicit non-rewinding /dev/nstN device and observed drive and cartridge serials. Native writes require a verified image and a newly designated empty cartridge. Physical drive qualification remains open; every operation requires its own review.</p>
+        <div class="toolbar"><button id="tape-inspect">Inspect native tape…</button><button id="tape-write">Write native tape…</button><button id="tape-capture">Capture native tape…</button></div>
+      </details>
+      <div id="transport-result" aria-live="polite"></div>
+    </section>
     <details><summary>Operation history</summary><div id="history-list"></div></details>
   </section>
   <section id="view-restore" class="view" hidden>

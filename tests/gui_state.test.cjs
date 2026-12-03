@@ -108,7 +108,7 @@ function baseRead(url) {
     if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
     return [];
 }
-function input(h, title) { const found = [...descendants(h.node('dialog-body'), 'INPUT'), ...descendants(h.node('dialog-body'), 'SELECT')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
+function input(h, title) { const found = [...descendants(h.node('dialog-body'), 'INPUT'), ...descendants(h.node('dialog-body'), 'SELECT'), ...descendants(h.node('dialog-body'), 'TEXTAREA')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
 function submit(h) { return h.node('dialog-form').listeners.submit[0]({ preventDefault() {} }); }
 function flushPreferences(h) { for (const [id, timer] of h.timers) if (timer.ms === 350) { h.timers.delete(id); return timer.fn(); } }
 function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
@@ -960,6 +960,26 @@ async function check(name, fn) {
         h.api.stagingRetentionDialog({ id: 'build', path: '/staging' }); const action = input(h, 'Staging retention action'); action.value = 'undo'; action.listeners.change[0]();
         const pending = submit(h); await new Promise(resolve => setImmediate(resolve)); h.api.dialog('Newer operator choice', new Element('p'), '', null); release(); await pending;
         assert.deepEqual(posted(h, 'preflight_staging_retire')[0].args, { build_id: 'build', action: 'undo' }); assert.equal(h.node('dialog-title').textContent, 'Newer operator choice'); assert.equal(posted(h, 'staging_retire').length, 0);
+    });
+    await check('Transport image creation retains explicit volumes and routes through current preflight', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'image-current', volumes: [], image_required_bytes: 123 }));
+        await h.node('transport-write').onclick(); input(h, 'Staged archive sets (one path per line)').value = '/one\n/two'; input(h, 'Image 1 directory').value = '/new-image'; input(h, 'Image 1 capacity (bytes)').value = '10000000';
+        await submit(h); assert.deepEqual(posted(h, 'preflight_transport_write')[0].args, { bundles: ['/one', '/two'], media: [{ id: 'Volume 1', path: '/new-image', capacity: 10000000, reserve: 0 }] }); assert.equal(posted(h, 'transport_write').length, 0); assert(h.node('dialog-body').textContent.includes('including sidecars'));
+        await submit(h); assert.equal(posted(h, 'transport_write')[0].args.approval, 'image-current');
+    });
+    await check('Native write starts with separate opt-ins off and never submits until both are selected', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'native-current', device: { identity: {} } }));
+        await h.node('tape-write').onclick(); const checks = descendants(h.node('dialog-body'), 'INPUT').filter(node => node.type === 'checkbox'); assert.equal(checks.length, 2); assert(checks.every(node => !node.checked));
+        input(h, 'Tape device').value = '/fixture/missing-device'; input(h, 'Drive serial').value = 'drive'; input(h, 'Cartridge serial').value = 'medium'; input(h, 'Transport image directory').value = '/image';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('experimental')); assert.equal(posted(h, 'preflight_tape_write').length, 0);
+        checks[1].checked = true; await submit(h); assert(h.node('dialog-error').textContent.includes('empty cartridge')); assert.equal(posted(h, 'preflight_tape_write').length, 0);
+        checks[0].checked = true; await submit(h); assert.deepEqual(posted(h, 'preflight_tape_write')[0].args, { device: '/fixture/missing-device', expected_drive_serial: 'drive', expected_medium_serial: 'medium', experimental: true, image: '/image', blank_medium: true }); assert.equal(posted(h, 'tape_write').length, 0);
+    });
+    await check('Native capture requires a bounded budget and retains explicit no-rewind behavior', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'capture-current', device: { identity: {} } }));
+        await h.node('tape-capture').onclick(); input(h, 'Tape device').value = '/fixture/missing-device'; input(h, 'Drive serial').value = 'drive'; input(h, 'Cartridge serial').value = 'medium'; input(h, 'Capture image directory').value = '/new-image'; input(h, 'Maximum tape bytes').value = '0';
+        descendants(h.node('dialog-body'), 'INPUT').filter(node => node.type === 'checkbox')[1].checked = true; await submit(h); assert(h.node('dialog-error').textContent.includes('10240')); assert.equal(posted(h, 'preflight_tape_capture').length, 0);
+        input(h, 'Maximum tape bytes').value = '10000000'; await submit(h); assert.equal(posted(h, 'preflight_tape_capture')[0].args.rewind, false); assert(h.node('dialog-body').textContent.includes('changes tape position'));
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

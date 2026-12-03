@@ -97,6 +97,9 @@ def main():
     mixed_media_workflow = {"status": "NOT_RUN"}
     external_artifacts_workflow = {"status": "NOT_RUN"}
     media_attachment_workflow = {"status": "NOT_RUN"}
+    transport_workflow = {"status": "NOT_RUN"}
+    native_controls_workflow = {"status": "NOT_RUN"}
+    retention_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -1245,6 +1248,162 @@ def main():
                     detached_set.rename(pool_roots[0])
                     first_offline.rename(source)
                     second_offline.rename(second_source)
+                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.locator("#transport-write").click()
+                    page.get_by_label("Staged archive sets (one path per line)", exact=True).fill(
+                        str(staging)
+                    )
+                    image_directory = base / "transport-image"
+                    page.get_by_label("Image 1 directory", exact=True).fill(str(image_directory))
+                    page.get_by_label("Image 1 capacity (bytes)", exact=True).fill("10000000")
+                    page.get_by_label("Image 1 reserve (bytes)", exact=True).fill("1000")
+                    page.get_by_role("button", name="Review images", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review transport image creation", timeout=30000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Disk space including sidecars"
+                    )
+                    screenshot(
+                        "tutorial-19-transport-review.png",
+                        "Review sequential transport images",
+                        "The image review separates native tape bytes from disk space for data, filemarks and recovery sidecars. Complete groups are not silently split.",
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm transport image creation", exact=True
+                    ).click()
+                    expect(page.locator("#transport-result")).to_contain_text(
+                        "TRANSPORT_READBACK_VERIFIED", timeout=30000
+                    )
+                    assert image_directory.is_dir()
+                    page.locator("#image-inspect").click()
+                    page.get_by_label("Transport image directory", exact=True).fill(
+                        str(image_directory)
+                    )
+                    page.get_by_role("button", name="Inspect image", exact=True).click()
+                    expect(page.locator("#transport-result")).to_contain_text(
+                        "Transport image inspection", timeout=30000
+                    )
+                    expect(page.locator("#transport-result")).to_contain_text("READBACK_VERIFIED")
+                    screenshot(
+                        "tutorial-20-transport-inspection.png",
+                        "Inspect the recorded transport",
+                        "Inspect volume identity, complete synchronized groups and recorded verification. Image results do not qualify a physical drive or cartridge.",
+                    )
+                    page.locator("#image-read").click()
+                    page.get_by_label("Transport image directory", exact=True).fill(
+                        str(image_directory)
+                    )
+                    recovered_groups = base / "transport-groups"
+                    page.get_by_label("Recovered archive groups directory", exact=True).fill(
+                        str(recovered_groups)
+                    )
+                    page.get_by_role("button", name="Review recovery", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review transport image recovery", timeout=30000
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm transport image recovery", exact=True
+                    ).click()
+                    expect(page.locator("#transport-result")).to_contain_text(
+                        "ARCHIVE_GROUPS_VERIFIED", timeout=30000
+                    )
+                    transport_operation = next(
+                        row
+                        for row in app.call("history")
+                        if row["kind"] == "transport_read" and row["state"] == "COMPLETE"
+                    )
+                    assert transport_operation["result"]["groups"]
+                    assert all(
+                        group["verification"]["state"] == "CONTENTS_VERIFIED"
+                        for group in transport_operation["result"]["groups"]
+                    )
+                    screenshot(
+                        "tutorial-21-transport-recovery.png",
+                        "Recover verified archive groups",
+                        "Recovered groups retain ordinary archive sets and their standalone readers. Their contents are decoded and verified before they can be used for collection recovery.",
+                    )
+                    transport_workflow = {
+                        "status": "PASS",
+                        "creation_readback": True,
+                        "image_inspection": True,
+                        "decoded_groups_verified": len(transport_operation["result"]["groups"]),
+                        "physical_tape_qualified": False,
+                    }
+                    passed(
+                        "Actual sequential image creation, inspection and group extraction pass decoded archive verification"
+                    )
+                    page.locator("#sequential-transport details > summary").click()
+                    page.locator("#tape-write").click()
+                    expect(
+                        page.get_by_label("Enable this experimental native operation", exact=True)
+                    ).not_to_be_checked()
+                    expect(
+                        page.get_by_label("Designate a new empty cartridge", exact=True)
+                    ).not_to_be_checked()
+                    before_native = submitted_actions.count("preflight_tape_write")
+                    page.get_by_role("button", name="Review tape write", exact=True).click()
+                    expect(page.locator("#dialog-error")).to_contain_text("experimental")
+                    assert submitted_actions.count("preflight_tape_write") == before_native
+                    page.get_by_label("Tape device", exact=True).fill(
+                        str(base / "not-a-tape-device")
+                    )
+                    page.get_by_label("Drive serial", exact=True).fill("SYNTHETIC-NO-DEVICE")
+                    page.get_by_label("Cartridge serial", exact=True).fill("SYNTHETIC-NO-CARTRIDGE")
+                    page.get_by_label("Transport image directory", exact=True).fill(
+                        str(image_directory)
+                    )
+                    page.get_by_label(
+                        "Enable this experimental native operation", exact=True
+                    ).check()
+                    page.get_by_label("Designate a new empty cartridge", exact=True).check()
+                    page.get_by_role("button", name="Review tape write", exact=True).click()
+                    expect(page.locator("#notice")).to_contain_text("NATIVE_TAPE", timeout=30000)
+                    assert submitted_actions.count("tape_write") == 0
+                    assert not (base / "not-a-tape-device").exists()
+                    native_controls_workflow = {
+                        "status": "PASS",
+                        "opt_ins_default_false": True,
+                        "unchecked_submission_blocked": True,
+                        "invalid_device_refused": True,
+                        "native_write_performed": False,
+                        "physical_tape_qualified": False,
+                    }
+                    passed(
+                        "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write"
+                    )
+                    original_build_row = page.locator("#build-rows tr").filter(
+                        has_text=str(staging)
+                    )
+                    original_build_row.get_by_role("button", name="Retention…", exact=True).click()
+                    page.get_by_label("Minimum qualifying independent copies", exact=True).fill("1")
+                    original_replica = next(
+                        row for row in app.call("replicas") if Path(row["path"]) == replicas[0]
+                    )
+                    page.get_by_label("Qualifying replica IDs", exact=True).fill(
+                        original_replica["id"]
+                    )
+                    page.get_by_role("button", name="Review retention", exact=True).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "RETENTION_COPIES", timeout=30000
+                    )
+                    assert submitted_actions.count("staging_retire") == 0
+                    assert staging.is_dir() and replicas[0].is_dir()
+                    screenshot(
+                        "tutorial-22-retention-boundary.png",
+                        "Review independent-copy retention",
+                        "The software fixture deliberately refuses reclamation backed only by a copy on the same filesystem. Retirement and permanent reclaim need their explicit policy and current replica evidence.",
+                    )
+                    retention_workflow = {
+                        "status": "PASS",
+                        "same_capacity_domain_refused": True,
+                        "destructive_movement_performed": False,
+                        "staging_retained": True,
+                        "physical_independence_qualified": False,
+                    }
+                    passed(
+                        "Retention review refuses same-filesystem replica independence without moving or deleting staging"
+                    )
                     if a.parity_percent:
                         # Damage only an owned disposable fixture after its full
                         # recovery comparison. Real contents remain intact.
@@ -1468,6 +1627,9 @@ def main():
                         "mixed_media_workflow": mixed_media_workflow,
                         "external_artifacts_workflow": external_artifacts_workflow,
                         "media_attachment_workflow": media_attachment_workflow,
+                        "transport_workflow": transport_workflow,
+                        "native_controls_workflow": native_controls_workflow,
+                        "retention_workflow": retention_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

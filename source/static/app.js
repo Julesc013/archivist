@@ -538,6 +538,8 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
         if (review.configured_remaining_bytes !== null && review.configured_remaining_bytes !== undefined) panels.append(el('p', `Configured destination budget remaining: ${size(review.configured_remaining_bytes)}. This is a separate limit from observed free space.`, 'muted'));
         if (review.metadata_completeness && review.metadata_completeness !== 'complete') panels.append(el('p', recoveryMetadataText(review), 'error'));
+    } else if (['transport_write', 'transport_read', 'tape_write', 'tape_capture'].includes(action)) {
+        panels.append(transportReview(action, review));
     } else if (action === 'staging_retire') {
         panels.append(spaceReview(review.action === 'reclaim' ? 'Permanent staging reclamation' : review.action === 'undo' ? 'Restore retired staging' : 'Reversible staging retirement', review.original_path, null, null, review.action === 'reclaim' ? 'Permanently deletes only inventoried retired staging objects after fresh verification of qualifying replicas. This operation cannot be undone.' : review.action === 'undo' ? 'Restores the owned quarantined set to its original path without replacing an existing directory.' : 'Moves the owned set to quarantine. No disk capacity is reclaimed by retirement.'));
         if (review.quarantine_path) panels.append(el('p', 'Quarantine: ' + review.quarantine_path, 'path'));
@@ -579,7 +581,7 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', staging_retire: 'staging retention' })[action] || action;
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1130,6 +1132,146 @@ function renderReplicas() {
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
 $('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); });
+// Insert within app.js, after the common form/review helpers.
+function transportText(title, value = '') {
+    const label = el('label', title), input = el('textarea');
+    input.setAttribute('aria-label', title); input.rows = 4; input.spellcheck = false; input.value = value; label.append(input);
+    return { label, input };
+}
+function transportRequired(input, label) {
+    const value = input.value.trim();
+    if (!value) throw new Error(label + ' is required.');
+    return value;
+}
+function transportBytes(input, label, minimum = 0) {
+    const value = optionalBytes(input.value, label);
+    if (value === null || value < minimum || value > 281474976710656) throw new Error(label + ' must be a whole number from ' + minimum + ' to 281474976710656 bytes.');
+    return value;
+}
+function transportFormCurrent(workspace) {
+    if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen this operation in the current workspace.');
+}
+function showTransportResult(result, title) {
+    const panel = clear($('transport-result'));
+    panel.append(el('h3', title), el('p', result.state ? 'Recorded state: ' + result.state : 'Observation recorded.'));
+    if (result.adapter) panel.append(el('p', 'Adapter: ' + result.adapter));
+    if (result.image || result.output) panel.append(el('p', result.image || result.output, 'path'));
+    if (result.physical_tape_qualified === false) panel.append(el('p', 'Physical tape qualification is not established by this operation.', 'review-note'));
+    if (Array.isArray(result.volumes)) panel.append(reportTable(['Volume', 'Recorded state', 'Image directory'], result.volumes.map(volume => [volume.volume_id, volume.state, volume.image || volume.path])));
+    if (Array.isArray(result.groups)) panel.append(reportTable(['Complete group', 'Bytes or content verification', 'Recovered archive-set directory'], result.groups.map(group => [group.group_id, group.bytes === undefined ? 'Verified contents' : size(group.bytes), group.output || 'Not extracted'])));
+    const volume = result.volume || result;
+    if ((volume.missing_group_ids || []).length) panel.append(el('p', 'Missing groups: ' + volume.missing_group_ids.join(', '), 'error'));
+    for (const issue of volume.issues || []) panel.append(el('p', typeof issue === 'string' ? issue : JSON.stringify(issue), 'review-note'));
+    if (result.state === 'ARCHIVE_GROUPS_VERIFIED' || result.state === 'PARTIAL_ARCHIVE_GROUPS_VERIFIED') panel.append(el('p', 'Recovered archive groups have been verified. Use their ARCHIVE.json directories in Recover or as inputs to collection recovery.'));
+    panel.append(exactRecord(result));
+}
+function transportReview(action, review) {
+    const panel = el('section', undefined, 'transport-review');
+    if (action === 'transport_write') {
+        panel.append(el('h3', 'Sequential transport images'), el('p', 'Complete archive groups are placed on the listed volumes. Each used image is created in a new directory; the staged archive sets are retained.'));
+        panel.append(reportTable(['Image', 'Directory', 'Complete groups', 'Tape bytes', 'Disk space including sidecars', 'Native budget after reserve'], (review.volumes || []).map(volume => [volume.id, volume.path, (volume.groups || []).length, size(volume.required_bytes), size(volume.image_required_bytes), size(volume.capacity - volume.reserve)])));
+        panel.append(el('p', 'Total image disk space: ' + size(review.image_required_bytes) + '. Shared filesystem capacity is checked across all image directories.', 'review-note'));
+        panel.append(el('p', review.image_space_basis || 'Image space includes recovery readers, control records and filemarks.'));
+    } else if (action === 'transport_read') {
+        panel.append(spaceReview('Recover complete archive groups', review.output, review.required_bytes, null, 'Reads complete synchronized groups from this image into a new directory, then verifies the recovered archive contents. An incomplete tail is reported separately.'));
+        panel.append(el('p', 'Source image: ' + review.image, 'path'), el('p', 'Volume state: ' + review.volume_state + ' · complete groups: ' + (review.groups || []).length));
+        if ((review.missing_group_ids || []).length) panel.append(el('p', 'Unavailable groups: ' + review.missing_group_ids.join(', '), 'review-note'));
+        for (const issue of review.issues || []) panel.append(el('p', typeof issue === 'string' ? issue : JSON.stringify(issue), 'review-note'));
+    } else {
+        const identity = review.device && review.device.identity || {}, facts = el('dl', undefined, 'review-facts');
+        panel.append(el('h3', action === 'tape_write' ? 'Experimental native tape write' : 'Experimental native tape capture'));
+        for (const [label, value] of [['Device', identity.node && identity.node.path], ['Drive serial', identity.drive && identity.drive.serial], ['Cartridge serial', identity.medium && identity.medium.serial], ['Recorded volume', review.volume_id || review.expected_volume]]) {
+            if (value) facts.append(el('dt', label), el('dd', value));
+        }
+        panel.append(facts);
+        if (action === 'tape_write') {
+            panel.append(el('p', 'Source image: ' + review.image, 'path'), el('p', 'Sequential payload: ' + size(review.required_bytes)));
+            panel.append(el('p', review.blank_medium_proof, 'review-note'), el('p', review.readback));
+            panel.append(el('p', 'Confirmation can write the designated empty cartridge. Recorded staging and image files are retained.'));
+        } else {
+            panel.append(spaceReview('Capture image directory', review.output, review.image_required_bytes, null, 'The bounded capture budget includes filemark records and control files. Captured data remains an image until its complete groups are extracted and verified.'));
+            panel.append(el('p', 'Maximum tape payload: ' + size(review.max_bytes) + '. ' + (review.rewind ? 'Rewind is explicitly requested before reading.' : 'Reading requires a known beginning-of-tape position.')));
+            panel.append(el('p', 'This operation reads tape data and changes tape position. It does not request a tape data write.', 'review-note'));
+        }
+        panel.append(el('p', 'Physical tape qualification remains open. Interrupted native jobs require inspection and a new reviewed operation; generic job retry does not replay device control.', 'review-note'));
+    }
+    return panel;
+}
+$('transport-write').onclick = safe(() => {
+    const workspace = workspaceVersion, bundles = transportText('Staged archive sets (one path per line)'), mediaBox = el('div'), rows = []; let serial = 0;
+    function addMedium() {
+        if (rows.length >= 1000) throw new Error('Use at most 1,000 image volumes in one operation.');
+        serial++;
+        const row = { number: serial, node: el('fieldset'), label: field('Image ' + serial + ' label', 'Volume ' + serial), path: field('Image ' + serial + ' directory'), capacity: field('Image ' + serial + ' capacity (bytes)', '', 'number'), reserve: field('Image ' + serial + ' reserve (bytes)', '0', 'number') };
+        row.node.append(el('legend', 'Image ' + serial), row.label.label, row.path.label, row.capacity.label, row.reserve.label, button('Remove image ' + serial, () => {
+            if (rows.length === 1) throw new Error('Keep at least one destination image.');
+            rows.splice(rows.indexOf(row), 1); row.node.remove();
+        }));
+        rows.push(row); mediaBox.append(row.node);
+    }
+    addMedium();
+    dialog('Prepare transport images', [el('p', 'Select one or more verified staging sets and native byte budgets for one or more new image directories. Complete groups are never silently split. Use explicit capacity and reserve values; advertised compressed capacity is not a native budget.'), bundles.label, mediaBox, button('Add image volume', addMedium)], 'Review images', async () => {
+        transportFormCurrent(workspace);
+        const roots = bundles.input.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+        if (!roots.length) throw new Error('Enter at least one staged archive-set directory.');
+        const media = rows.map(row => {
+            const capacity = transportBytes(row.capacity.input, 'Image capacity', 1), reserve = transportBytes(row.reserve.input, 'Image reserve');
+            if (reserve >= capacity) throw new Error('Each image reserve must be smaller than its capacity.');
+            return { id: transportRequired(row.label.input, 'Image label'), path: transportRequired(row.path.input, 'New image directory'), capacity, reserve };
+        });
+        await reviewAndRun('transport_write', { bundles: roots, media }, result => showTransportResult(result, 'Transport images created and read back'));
+    });
+});
+$('image-inspect').onclick = safe(() => {
+    const workspace = workspaceVersion, image = field('Transport image directory'), expected = field('Expected recorded volume ID (optional)');
+    dialog('Inspect transport image', [el('p', 'Read the recorded volume, complete filemarks and group hashes. No destination is created. Incomplete tails remain explicit.'), image.label, expected.label], 'Inspect image', async () => {
+        transportFormCurrent(workspace);
+        const args = { image: transportRequired(image.input, 'Transport image directory') };
+        if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
+        closeDialog(); await work('transport_inspect', args, result => showTransportResult(result, 'Transport image inspection'));
+    });
+});
+$('image-read').onclick = safe(() => {
+    const workspace = workspaceVersion, image = field('Transport image directory'), output = field('Recovered archive groups directory'), expected = field('Expected recorded volume ID (optional)');
+    dialog('Recover transport image', [el('p', 'Extract complete synchronized archive groups into a new directory under an existing parent. The recovered archive sets are then verified and can be used in Recover.'), image.label, output.label, expected.label], 'Review recovery', async () => {
+        transportFormCurrent(workspace);
+        const args = { image: transportRequired(image.input, 'Transport image directory'), output: transportRequired(output.input, 'Recovered archive groups directory') };
+        if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
+        await reviewAndRun('transport_read', args, result => showTransportResult(result, 'Transport groups recovered and verified'));
+    });
+});
+$('tape-inspect').onclick = safe(() => {
+    const workspace = workspaceVersion, device = field('Tape device');
+    dialog('Inspect native tape', [el('p', 'Query the explicit Linux non-rewinding /dev/nstN device. This inspection performs no tape movement or tape data write. It requires access to the device and the kernel privileges needed for the status queries.'), device.label], 'Inspect device', async () => {
+        transportFormCurrent(workspace);
+        const args = { device: transportRequired(device.input, 'Tape device') };
+        closeDialog(); await work('tape_inspect', args, result => showTransportResult(result, 'Native tape observation'));
+    });
+});
+function nativeTapeForm(capture) {
+    const workspace = workspaceVersion, device = field('Tape device'), drive = field('Drive serial'), medium = field('Cartridge serial'), experimental = checkbox('Enable this experimental native operation'), image = field('Transport image directory'), blank = checkbox('Designate a new empty cartridge'), output = field('Capture image directory'), maximum = field('Maximum tape bytes', '', 'number'), rewind = checkbox('Rewind before capture'), expected = field('Expected recorded volume ID (optional)');
+    const body = [el('p', capture ? 'Read a bounded sequential image from one explicitly identified Linux tape device. Reading changes tape position. Choose a new image directory and an explicit maximum payload size.' : 'Write a complete verified transport image to one explicitly identified new empty cartridge. The source image must have a matching successful creation or content-verification event in this workspace.'), device.label, drive.label, medium.label];
+    if (capture) body.push(output.label, maximum.label, expected.label, rewind.label);
+    else body.push(image.label, blank.label);
+    body.push(experimental.label, el('p', 'These choices apply only to this operation. After interruption, inspect the device and recorded evidence before requesting another reviewed operation.', 'review-note'));
+    dialog(capture ? 'Capture native tape' : 'Write native tape', body, capture ? 'Review capture' : 'Review tape write', async () => {
+        transportFormCurrent(workspace);
+        if (!experimental.input.checked) throw new Error('Explicitly enable this experimental native operation.');
+        const args = { device: transportRequired(device.input, 'Tape device'), expected_drive_serial: transportRequired(drive.input, 'Drive serial'), expected_medium_serial: transportRequired(medium.input, 'Cartridge serial'), experimental: true };
+        if (capture) {
+            args.output = transportRequired(output.input, 'Capture image directory');
+            args.max_bytes = transportBytes(maximum.input, 'Maximum tape bytes', 10240);
+            args.rewind = rewind.input.checked;
+            if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
+        } else {
+            if (!blank.input.checked) throw new Error('Explicitly designate a new empty cartridge.');
+            args.image = transportRequired(image.input, 'Transport image directory'); args.blank_medium = true;
+        }
+        await reviewAndRun(capture ? 'tape_capture' : 'tape_write', args, result => showTransportResult(result, capture ? 'Native capture evidence' : 'Native write evidence'));
+    });
+}
+$('tape-write').onclick = safe(() => nativeTapeForm(false));
+$('tape-capture').onclick = safe(() => nativeTapeForm(true));
 function stagingRetentionDialog(build) {
     const workspace = workspaceVersion, action = select('Staging retention action', [['retire', 'Retire to reversible quarantine'], ['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']], 'retire'), minimum = field('Minimum qualifying independent copies', '', 'number'), ids = field('Qualifying replica IDs', '', 'text', 'Comma or space separated recorded replica IDs. Each is fully verified; distinct directory names do not establish independent storage.'), permanent = checkbox('I accept permanent removal of this staged set after fresh replica verification'), note = el('p', undefined, 'review-note');
     minimum.input.step = '1'; minimum.input.min = '1'; minimum.input.max = '64';
@@ -1584,7 +1726,7 @@ async function activateWorkspace(path) {
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
-        for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows']) clear($(id));
+        for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
         $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
