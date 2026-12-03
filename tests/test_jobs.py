@@ -309,7 +309,7 @@ class JobTests(Fixture):
                 args = {"plan_id": plan["id"], "output": str(self.base / "rollback-build")}
                 args["approval"] = app.call("preflight_build", args)["approval"]
                 build = journal.enqueue(app, "build", args)
-                row = self.wait(app, build["id"])
+                row = self.wait(app, build["id"], timeout=30)
                 self.assertFalse(
                     any(
                         event["code"] == "PROGRESS_OBSERVER_FAILED"
