@@ -87,8 +87,12 @@ Apple resource-fork descriptors use kind `resource-fork` and name
 member order is manifest order. Their intervals must be contiguous, without gaps
 or overlap, starting at zero and ending exactly at the receipt's object length.
 Zero-length streams remain explicit. Stream names are metadata, not relative
-output paths. No reference to another package or arbitrary file is permitted.
-Readers validate the complete declaration before publishing output and verify
+output paths. Exact duplicate names are refused. Windows-permitted control
+characters 1–31 remain escaped metadata; NUL, stream separators and path
+separators are refused. Python Unicode case folding is not substituted for a
+native filesystem's stream-name comparison. Exclusive creation and a matching
+complete destination inventory must independently succeed for native recovery.
+No reference to another package or arbitrary file is permitted. Readers validate the complete declaration before publishing output and verify
 both the complete object's digest and each referenced stream digest.
 
 Per member there are at most 64 streams, 64 selected attributes, 64 KiB of decoded
@@ -107,9 +111,14 @@ The shared backend and independent reader accept `native_metadata` with values
 
 * `native` requires the matching host and native API. The recovered native
   streams and selected attributes are independently read back. Ordinary data
-  and native metadata are prepared in owned temporary objects before their final
-  publication. Requested restrictive ordinary modes are applied after content
-  verification.
+  and file-native metadata are prepared in owned temporary files before their
+  final publication. Directories use immutable intent/completion records bound
+  to their identity and metadata digest: an interrupted stream prefix must match
+  the archive before it can continue, and completed metadata is never silently
+  rewritten. Requested restrictive ordinary modes are applied after content
+  verification. Apple native output requires an APFS/HFS-family mounted driver;
+  other Apple targets require portable export to avoid untracked AppleDouble
+  emulation. Known Windows FAT/exFAT targets refuse native ADS before writing.
 * `portable` writes streams to safe deterministic opaque sidecar names under the
   reserved `.archivist-native-metadata` root, with canonical mapping records that
   retain the original member, stream name/kind, hashes, and selected attributes.
@@ -166,6 +175,7 @@ Primary API references:
 
 * Microsoft, [FindFirstStreamW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirststreamw): files and directories, stream enumeration, and explicit unsupported-filesystem errors.
 * Microsoft, [WIN32_FIND_STREAM_DATA](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-win32_find_stream_data): stream length and `:name:$DATA` representation.
+* Microsoft, [Naming files and streams](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file): native name restrictions and the alternate-data-stream exception for control characters 1–31.
 * Microsoft, [File streams](https://learn.microsoft.com/en-us/windows/win32/fileio/file-streams): data streams, stream-specific properties, sharing, and owner timestamp behavior.
 * Apple, [QA1940](https://developer.apple.com/library/archive/qa/qa1940/_index.html): resource-fork and Finder information extended-attribute names.
 * Apple, [copyfile manual source](https://github.com/apple-oss-distributions/copyfile/blob/main/copyfile.3): distinctions between logical file data, resource forks, extended attributes, and other metadata.

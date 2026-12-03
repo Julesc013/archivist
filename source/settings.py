@@ -28,6 +28,10 @@ CONFIGURABLE_ACTIONS = frozenset(
         "staging_allocate",
         "staging_build",
         "preflight_staging_build",
+        "restore",
+        "preflight_restore",
+        "collection_restore",
+        "preflight_collection_restore",
     )
 )
 
@@ -237,6 +241,15 @@ FIELDS = (
         preservation.PROFILES,
     ),
     Field(
+        "defaults.restore.native_metadata",
+        "Native metadata recovery",
+        "choice",
+        "native",
+        "Recovery",
+        "Apply native forks/ADS, export a portable representation, or explicitly discard them; a continuing collection keeps its recorded policy.",
+        ("native", "portable", "discard"),
+    ),
+    Field(
         "defaults.build.parity_percent",
         "PAR2 redundancy",
         "integer",
@@ -402,4 +415,12 @@ def resolve(store, action, arguments):
     ):
         for key in ("preservation", "parity_percent"):
             option(result, key, "defaults.build." + key)
+    elif action in (
+        "restore",
+        "preflight_restore",
+        "collection_restore",
+        "preflight_collection_restore",
+    ):
+        if not result.get("session"):
+            option(result, "native_metadata", "defaults.restore.native_metadata")
     return {"arguments": result, "settings_revision": settings["revision"], "origins": origins}

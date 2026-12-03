@@ -256,8 +256,7 @@ def native_stream_name(kind, name, profile):
             kind == "alternate-data"
             and bool(name)
             and len(name.encode("utf-16-le")) <= 510
-            and not any(char in name for char in ("\0", "/", "\\", ":"))
-            and not any(ord(char) < 32 for char in name),
+            and not any(char in name for char in ("\0", "/", "\\", ":")),
             "Invalid Windows alternate-data stream name",
         )
     return name
@@ -304,7 +303,7 @@ def native_metadata_values(value, profile):
             "Invalid native stream reference",
         )
         name = native_stream_name(stream["kind"], stream["name"], profile)
-        names.append(name.casefold() if profile == WINDOWS_PROFILE else name)
+        names.append(name)
         number(stream["offset"], "native stream offset")
         number(stream["size"], "native stream size")
         check(
@@ -488,6 +487,7 @@ def _native_path_matches(path_value, opened):
         return path_value.st_birthtime_ns == opened.st_birthtime_ns
     return path_value.st_ctime_ns == opened.st_ctime_ns
 
+
 @contextlib.contextmanager
 def native_owner(path):
     """Open an ordinary owner, including Windows directories, without following links."""
@@ -597,7 +597,7 @@ def _windows_data_streams(path):
             if primary is None:
                 raise RecoveryError(problem)
             primary.native_enumeration_close_error = problem
-    names = [item["name"].casefold() for item in streams]
+    names = [item["name"] for item in streams]
     check(len(set(names)) == len(names), "Windows ADS enumeration returned duplicate names")
     return sorted(streams, key=lambda item: item["name"])
 
@@ -660,6 +660,27 @@ def _apple_attributes(descriptor):
         values[name] = base64.b64encode(value.raw[:size]).decode("ascii")
     native_attribute_values(values, APPLE_PROFILE)
     return names, values
+
+
+def _set_apple_attribute(descriptor, name, value):
+    """Darwin's descriptor API, independent of Python's Linux-only os wrappers."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    write = libc.fsetxattr
+    write.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_uint32,
+        ctypes.c_int,
+    ]
+    write.restype = ctypes.c_int
+    data = ctypes.create_string_buffer(value)
+    if write(descriptor, name.encode("utf-8"), data, len(value), 0, 0) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
 
 
 def native_stream_path(owner, descriptor, profile):
@@ -728,8 +749,7 @@ def native_source_stream(owner, descriptor, profile, expected_owner):
     try:
         actual = os.fstat(fd)
         check(
-            stat.S_ISREG(actual.st_mode)
-            and (actual.st_dev, actual.st_ino) == (expected_owner.st_dev, expected_owner.st_ino)
+            native_stream_owner_matches(actual, expected_owner)
             and actual.st_size == descriptor["size"],
             "Native source stream identity or length changed",
         )
@@ -749,6 +769,506 @@ def native_source_stream(owner, descriptor, profile, expected_owner):
             if primary is None:
                 raise
             primary.native_stream_close_error = str(secondary)
+
+
+def native_stream_owner_matches(actual, owner):
+    return stat.S_ISREG(actual.st_mode) and (actual.st_dev, actual.st_ino) == (
+        owner.st_dev,
+        owner.st_ino,
+    )
+
+
+def native_export_record(row):
+    """Opaque output names; original stream names appear only as JSON metadata."""
+    value = row["native_metadata"]
+    key = hashlib.sha256(row["name"].encode("utf-8")).hexdigest()
+    record = {
+        "format": "ArchivistNativeMetadataExport/1",
+        "member": row["name"],
+        "kind": row["kind"],
+        "data_size": row["size"],
+        "data_sha256": row.get("sha256"),
+        "profile": value["profile"],
+        "basis": value["basis"],
+        "attributes": value["attributes"],
+        "excluded": value["excluded"],
+        "streams": [
+            {
+                **{name: stream[name] for name in ("kind", "name", "size", "sha256")},
+                "file": "stream-%04d.bin" % index,
+            }
+            for index, stream in enumerate(value["streams"])
+        ],
+    }
+    return NATIVE_EXPORT_ROOT + "/" + key, record
+
+
+def native_export_objects(row):
+    directory, record = native_export_record(row)
+    encoded = canonical(record) + b"\n"
+    return [
+        {
+            "path": directory + "/metadata.json",
+            "bytes": len(encoded),
+            "sha256": hashlib.sha256(encoded).hexdigest(),
+            "role": "native-metadata-map",
+        },
+        *[
+            {
+                "path": directory + "/" + stream["file"],
+                "bytes": stream["size"],
+                "sha256": stream["sha256"],
+                "role": "native-stream-export",
+            }
+            for stream in record["streams"]
+        ],
+    ]
+
+
+def native_policy_check(policy, profiles, *, output=False, filesystem=None):
+    check(policy in NATIVE_POLICIES, "Unknown native metadata recovery policy")
+    if output and policy == "native":
+        for profile in profiles:
+            if profile in NATIVE_PROFILES:
+                require_native_host(profile, writing=True)
+            if profile == APPLE_PROFILE and filesystem is not None:
+                check(
+                    str(filesystem.get("driver", "")).lower()
+                    in ("apfs", "hfs", "hfs+", "hfsplus", "hfsx"),
+                    "Native Apple metadata needs an APFS/HFS-family target; use portable export on other mounts to avoid untracked AppleDouble emulation",
+                )
+            if profile == WINDOWS_PROFILE and filesystem is not None:
+                check(
+                    str(filesystem.get("name", "")).lower()
+                    not in ("fat", "fat12", "fat16", "fat32", "exfat")
+                    and str(filesystem.get("driver", "")).lower()
+                    not in ("fat", "fat12", "fat16", "fat32", "vfat", "msdos", "msdosfs", "exfat"),
+                    "This target does not support native Windows ADS; choose portable or discard recovery explicitly",
+                )
+
+
+def native_member_requirements(row, policy, block_size=4096):
+    """Conservative expanded allocations for one bounded metadata declaration."""
+    result = {
+        "stream_bytes": 0,
+        "portable_metadata_bytes": 0,
+        "allocation_bytes": 0,
+        "largest_file_bytes": 0,
+        "members": 0,
+        "streams": 0,
+    }
+    value = row.get("native_metadata")
+    if value is None or policy == "discard":
+        return result
+    native_metadata_values(value, value["profile"])
+    result["members"] = 1
+    result["streams"] = len(value["streams"])
+    result["stream_bytes"] = sum(item["size"] for item in value["streams"])
+    sizes = [item["size"] for item in value["streams"]]
+    if policy == "portable":
+        objects = native_export_objects(row)
+        sizes = [item["bytes"] for item in objects]
+        result["portable_metadata_bytes"] = objects[0]["bytes"]
+        result["allocation_bytes"] += 2 * block_size
+    else:
+        attributes = native_attribute_values(value["attributes"], value["profile"])
+        result["allocation_bytes"] += sum(len(item) for item in attributes.values())
+        # Selected xattrs and resumable directory intent/completion records.
+        if attributes:
+            result["allocation_bytes"] += block_size
+        if row["kind"] == "directory" and (attributes or sizes):
+            result["allocation_bytes"] += 2 * block_size
+    result["allocation_bytes"] += sum(
+        ((size + block_size - 1) // block_size) * block_size for size in sizes
+    )
+    result["largest_file_bytes"] = max(sizes, default=0)
+    return result
+
+
+def native_restore_requirements(receipts, policy, progress=None, block_size=4096):
+    result = {
+        "stream_bytes": 0,
+        "portable_metadata_bytes": 0,
+        "allocation_bytes": 0,
+        "largest_file_bytes": 0,
+        "members": 0,
+        "streams": 0,
+    }
+    for receipt, _artifact, manifest in receipts:
+        if receipt.get("preservation") not in NATIVE_PROFILES:
+            continue
+        for row in manifest_rows(manifest):
+            pulse(progress, "Review native output", result["members"], None, row["name"])
+            values = native_member_requirements(row, policy, block_size)
+            for key in result:
+                result[key] = (
+                    max(result[key], values[key])
+                    if key == "largest_file_bytes"
+                    else result[key] + values[key]
+                )
+    check(
+        result["stream_bytes"] <= MAX_BYTES and result["allocation_bytes"] <= MAX_BYTES,
+        "Native output exceeds configured safety limits",
+    )
+    return {
+        **result,
+        "policy": policy,
+        "basis": "Declared stream lengths, exact portable mapping bytes and allocation/metadata allowances; current space is rechecked during writes",
+    }
+
+
+def _native_identity(value):
+    return {
+        "device": str(value.st_dev),
+        "inode": str(value.st_ino),
+        "type": stat.S_IFMT(value.st_mode),
+    }
+
+
+def native_pending_output(path, row, policy, root, work):
+    """Read-only recognition of an owned native-directory interruption state."""
+    if policy == "portable":
+        relative, _ = native_export_record(row)
+        return not root.joinpath(*parts(relative)).exists()
+    if policy != "native" or row["kind"] != "directory" or work is None:
+        return False
+    value = row["native_metadata"]
+    with native_owner(path) as fd:
+        observed = native_snapshot(path, fd, value["profile"])
+        if not observed["streams"] and not observed["attributes"]:
+            return True
+        intent = {
+            "format": "ArchivistNativeMetadataIntent/1",
+            "member": row["name"],
+            "owner": _native_identity(os.fstat(fd)),
+            "metadata_sha256": hashlib.sha256(canonical(value)).hexdigest(),
+        }
+    key = hashlib.sha256(canonical(intent)).hexdigest()
+    journal = no_links(Path(work) / ("native-" + key + ".json"), missing=True)
+    completed = no_links(Path(work) / ("native-" + key + ".complete.json"), missing=True)
+    if not journal.exists() or completed.exists():
+        return False
+    encoded = canonical(intent) + b"\n"
+    actual = journal.stat()
+    return (
+        stat.S_ISREG(actual.st_mode)
+        and actual.st_nlink == 1
+        and actual.st_size == len(encoded)
+        and journal.read_bytes() == encoded
+    )
+
+
+def _new_native_json(path, value):
+    """Publish a bounded immutable owned intent/completion record without replace."""
+    encoded = canonical(value) + b"\n"
+    check(len(encoded) <= MAX_LINE * 2, "Native metadata journal exceeds its bound")
+    if path.exists():
+        path = no_links(path)
+        actual = path.stat()
+        check(
+            stat.S_ISREG(actual.st_mode)
+            and actual.st_nlink == 1
+            and actual.st_size == len(encoded)
+            and path.read_bytes() == encoded,
+            "Native metadata journal differs; retained output requires review",
+        )
+        return
+    temporary = path.with_name(path.name + ".partial-" + uuid.uuid4().hex)
+    with temporary.open("xb") as stream:
+        check(stream.write(encoded) == len(encoded), "Short native metadata journal write")
+        stream.flush()
+        os.fsync(stream.fileno())
+    publish_new(temporary, path)
+    sync_directory(path.parent)
+
+
+def _check_native_file(path, descriptor, profile, expected_owner, progress, label):
+    """Read a destination stream through a fresh handle after its writer closes."""
+    h = hashlib.sha256()
+    size = 0
+    with native_source_stream(path, descriptor, profile, expected_owner) as stream:
+        while block := stream.read(CHUNK):
+            size += len(block)
+            check(size <= descriptor["size"], "Restored native stream grew during readback")
+            h.update(block)
+            pulse(progress, "Read back native metadata", size, descriptor["size"], label)
+    check(
+        size == descriptor["size"] and h.hexdigest() == descriptor["sha256"],
+        "Restored native stream checksum differs: " + label,
+    )
+
+
+def verify_native_output(path, row, policy, root, progress=None):
+    """Verify restored metadata from a sealed manifest, with its archive offline."""
+    profile = row.get("native_metadata", {}).get("profile")
+    if profile not in NATIVE_PROFILES or policy == "discard":
+        return
+    native_policy_check(policy, (profile,), output=True)
+    value = native_metadata_values(row["native_metadata"], profile)
+    if policy == "portable":
+        directory, record = native_export_record(row)
+        folder = no_links(root.joinpath(*parts(directory)))
+        check(folder.is_dir(), "Portable native metadata directory is missing")
+        expected_names = {"metadata.json", *(item["file"] for item in record["streams"])}
+        observed_names = set()
+        for item in folder.iterdir():
+            check(
+                item.name in expected_names,
+                "Portable native metadata contains missing or foreign files",
+            )
+            observed_names.add(item.name)
+        check(
+            observed_names == expected_names,
+            "Portable native metadata contains missing or foreign files",
+        )
+        for item in native_export_objects(row):
+            target = located(root, item["path"])
+            actual = target.stat()
+            check(
+                actual.st_nlink == 1 and actual.st_size == item["bytes"],
+                "Portable native metadata file type, link count or length differs",
+            )
+            check(
+                file_hash(target, progress, "Read back portable native metadata") == item["sha256"],
+                "Portable native metadata checksum differs: " + row["name"],
+            )
+            check(
+                _native_owner_signature(no_links(target).stat()) == _native_owner_signature(actual),
+                "Portable native metadata identity changed during readback",
+            )
+        return
+    with native_owner(path) as fd:
+        observed = native_snapshot(path, fd, profile)
+        expected_streams = [
+            {key: item[key] for key in ("kind", "name", "size")} for item in value["streams"]
+        ]
+        check(
+            observed["attributes"] == value["attributes"]
+            and observed["streams"] == expected_streams,
+            "Restored native metadata declaration differs: " + row["name"],
+        )
+        for descriptor in value["streams"]:
+            _check_native_file(path, descriptor, profile, os.fstat(fd), progress, row["name"])
+
+
+def _portable_native_member(path, row, root, reader, progress, work):
+    profile = row["native_metadata"]["profile"]
+    relative, record = native_export_record(row)
+    final = root.joinpath(*parts(relative))
+    if final.exists():
+        verify_native_output(path, row, "portable", root, progress)
+        reader.member(row, profile)
+        return
+    export_root = root / NATIVE_EXPORT_ROOT
+    export_root.mkdir(mode=0o700, exist_ok=True)
+    no_links(export_root)
+    check(export_root.is_dir(), "Native export root is not an owned directory")
+    work = no_links(Path(work)) if work is not None else export_root
+    temporary = work / ("native-" + uuid.uuid4().hex + ".partial")
+    temporary.mkdir(mode=0o700)
+    position = 0
+
+    def consume(descriptor, blocks):
+        nonlocal position
+        stream_record = record["streams"][position]
+        target = temporary / stream_record["file"]
+        check(
+            shutil.disk_usage(temporary).free >= descriptor["size"] + 16 * 1024 * 1024,
+            "Insufficient space for the next portable native stream",
+        )
+        with target.open("xb") as sink:
+            for block in blocks:
+                check(sink.write(block) == len(block), "Short portable native stream write")
+            sink.flush()
+            os.fsync(sink.fileno())
+        check(
+            file_hash(target, progress, "Read back portable native metadata")
+            == descriptor["sha256"],
+            "Portable native stream readback differs",
+        )
+        position += 1
+
+    reader.member(row, profile, consume)
+    _new_native_json(temporary / "metadata.json", record)
+    sync_directory(temporary)
+    publish_new(temporary, final)
+    sync_directory(export_root)
+    sync_directory(root)
+    verify_native_output(path, row, "portable", root, progress)
+
+
+def _native_member(path, row, root, reader, progress, work, existing_file=False):
+    profile = row["native_metadata"]["profile"]
+    value = native_metadata_values(row["native_metadata"], profile)
+    require_native_host(profile, writing=True)
+    if existing_file:
+        verify_native_output(path, row, "native", root, progress)
+        reader.member(row, profile)
+        return
+    with native_owner(path) as fd:
+        owner = os.fstat(fd)
+        identity = _native_identity(owner)
+        check(
+            row["kind"] != "file" or owner.st_nlink == 1,
+            "Native output owner has an unexpected hard link",
+        )
+        expected_streams = [
+            {key: item[key] for key in ("kind", "name", "size")} for item in value["streams"]
+        ]
+        observed = native_snapshot(path, fd, profile)
+        intent = {
+            "format": "ArchivistNativeMetadataIntent/1",
+            "member": row["name"],
+            "owner": identity,
+            "metadata_sha256": hashlib.sha256(canonical(value)).hexdigest(),
+        }
+        journal = completed = None
+        if work is not None and row["kind"] == "directory":
+            key = hashlib.sha256(canonical(intent)).hexdigest()
+            journal = no_links(Path(work) / ("native-" + key + ".json"), missing=True)
+            completed = no_links(Path(work) / ("native-" + key + ".complete.json"), missing=True)
+        if completed is not None and completed.exists():
+            _new_native_json(journal, intent)
+            _new_native_json(
+                completed,
+                {
+                    "format": "ArchivistNativeMetadataCompletion/1",
+                    "intent_sha256": hashlib.sha256(canonical(intent)).hexdigest(),
+                },
+            )
+            verify_native_output(path, row, "native", root, progress)
+            reader.member(row, profile)
+            return
+        continuing = journal is not None and journal.exists()
+        if continuing:
+            _new_native_json(journal, intent)
+        else:
+            # A directory with exactly verified metadata may have completed just
+            # before a process died without recording its package state.
+            if (
+                observed["attributes"] == value["attributes"]
+                and observed["streams"] == expected_streams
+            ):
+                try:
+                    verify_native_output(path, row, "native", root, progress)
+                except RecoveryError:
+                    # A byte mismatch is never treated as a fresh empty owner.
+                    raise
+                reader.member(row, profile)
+                return
+            check(
+                not observed["streams"] and not observed["attributes"],
+                "Unexpected native metadata in a fresh owned output object",
+            )
+            if journal is not None:
+                _new_native_json(journal, intent)
+        expected_by_name = {item["name"]: item for item in value["streams"]}
+        check(
+            all(
+                item["name"] in expected_by_name
+                and item["size"] <= expected_by_name[item["name"]]["size"]
+                for item in observed["streams"]
+            ),
+            "Changed or foreign native stream in interrupted output",
+        )
+        check(
+            all(
+                name in value["attributes"] and encoded == value["attributes"][name]
+                for name, encoded in observed["attributes"].items()
+            ),
+            "Changed native attribute in interrupted output",
+        )
+        current_sizes = {item["name"]: item["size"] for item in observed["streams"]}
+
+        def consume(descriptor, blocks):
+            check(
+                _native_identity(no_links(path).stat()) == identity,
+                "Native output owner changed before writing",
+            )
+            present = descriptor["name"] in current_sizes
+            check(not present or continuing, "Native stream appeared before exclusive creation")
+            size = current_sizes.get(descriptor["name"], 0)
+            check(
+                shutil.disk_usage(path.parent).free >= descriptor["size"] - size + 16 * 1024 * 1024,
+                "Insufficient space for the next native stream",
+            )
+            flags = (
+                os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            )
+            if profile == WINDOWS_PROFILE and not present:
+                flags |= os.O_EXCL
+            stream_fd = os.open(native_stream_path(path, descriptor, profile), flags, 0o600)
+            try:
+                opened = os.fstat(stream_fd)
+                check(
+                    native_stream_owner_matches(opened, owner) and opened.st_size == size,
+                    "Native output stream identity or prefix length changed",
+                )
+                done = 0
+                with os.fdopen(stream_fd, "r+b", closefd=False) as sink:
+                    for block in blocks:
+                        prefix = min(len(block), max(0, size - done))
+                        if prefix:
+                            check(
+                                sink.read(prefix) == block[:prefix],
+                                "Interrupted native stream prefix differs; existing bytes retained",
+                            )
+                        if prefix < len(block):
+                            check(
+                                sink.write(block[prefix:]) == len(block) - prefix,
+                                "Short restored native stream write",
+                            )
+                        done += len(block)
+                    sink.flush()
+                    os.fsync(stream_fd)
+                check(
+                    os.fstat(stream_fd).st_size == descriptor["size"],
+                    "Restored native stream length differs",
+                )
+            finally:
+                primary = sys.exc_info()[1]
+                try:
+                    os.close(stream_fd)
+                except BaseException as secondary:
+                    if primary is None:
+                        raise
+                    primary.native_stream_close_error = str(secondary)
+            check(
+                _native_identity(no_links(path).stat()) == identity,
+                "Native output owner changed after writing",
+            )
+            _check_native_file(path, descriptor, profile, os.fstat(fd), progress, row["name"])
+
+        reader.member(row, profile, consume)
+        if profile == APPLE_PROFILE:
+            for name, attribute in native_attribute_values(value["attributes"], profile).items():
+                _set_apple_attribute(fd, name, attribute)
+        verify_native_output(path, row, "native", root, progress)
+        if os.name != "nt" and row["kind"] == "directory":
+            os.fsync(fd)
+        if completed is not None:
+            _new_native_json(
+                completed,
+                {
+                    "format": "ArchivistNativeMetadataCompletion/1",
+                    "intent_sha256": hashlib.sha256(canonical(intent)).hexdigest(),
+                },
+            )
+
+
+def restore_native_member(
+    path, row, root, reader, policy, progress=None, work=None, existing_file=False
+):
+    profile = row.get("native_metadata", {}).get("profile")
+    if profile not in NATIVE_PROFILES:
+        return
+    native_policy_check(policy, (profile,), output=path is not None)
+    if path is None or policy == "discard":
+        reader.member(row, profile)
+    elif policy == "portable":
+        _portable_native_member(path, row, root, reader, progress, work)
+    else:
+        _native_member(path, row, root, reader, progress, work, existing_file)
 
 
 def check_member_profile(row, profile):
@@ -2165,6 +2685,7 @@ def verify_package(
     _transactional_work=None,
     _defer_directory_xattrs=False,
     _restored_files=None,
+    native_metadata="native",
 ):
     if _transactional_work is not None:
         _transactional_work = no_links(Path(_transactional_work))
@@ -2176,10 +2697,11 @@ def verify_package(
     expected = iter(manifest_rows(manifest))
     count = done = 0
     profile = r.get("preservation", BASE_PROFILE)
-    check(
-        output is None or profile not in NATIVE_PROFILES,
-        "Native metadata restore requires a supported explicit recovery policy",
-    )
+    native_policy_check(native_metadata, (profile,), output=output is not None)
+    if output is not None and profile == APPLE_PROFILE and native_metadata == "native":
+        native_policy_check(
+            native_metadata, (profile,), output=True, filesystem=filesystem_facts(output)
+        )
     xattrs_count = excluded_xattrs = 0
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
@@ -2204,7 +2726,6 @@ def verify_package(
                 check(entry.size == row["size"], "TAR member length differs")
                 check(not entry.issparse(), "Sparse TAR members are not part of this profile")
                 validate_member_metadata(entry, row, profile)
-                native_reader.member(row, profile)
                 if profile == XATTR_PROFILE:
                     xattrs_count += len(row["xattrs"])
                     excluded_xattrs += len(row["xattr_excluded"])
@@ -2220,6 +2741,20 @@ def verify_package(
                             and not _defer_directory_xattrs
                         ):
                             apply_xattrs(dst, row["xattrs"])
+                    restore_native_member(
+                        dst,
+                        row,
+                        output,
+                        native_reader,
+                        native_metadata,
+                        progress,
+                        _transactional_work,
+                    )
+                    if _restored_files is not None and profile in NATIVE_PROFILES:
+                        _restored_files.execute(
+                            "INSERT INTO restored_native VALUES (?,?)",
+                            (name, canonical(row).decode("ascii")),
+                        )
                     continue
                 sink = None
                 temporary = None
@@ -2275,6 +2810,15 @@ def verify_package(
                     if sink:
                         sink.flush()
                         written = temporary if temporary is not None else dst
+                        restore_native_member(
+                            written,
+                            row,
+                            output,
+                            native_reader,
+                            native_metadata,
+                            progress,
+                            _transactional_work,
+                        )
                         if profile == XATTR_PROFILE and not discard_xattrs:
                             apply_xattrs(written, row["xattrs"])
                         if _restored_files is None:
@@ -2304,6 +2848,22 @@ def verify_package(
                             sink = None
                             publish_new(temporary, dst)
                             sync_directory(dst.parent)
+                    else:
+                        restore_native_member(
+                            dst,
+                            row,
+                            output,
+                            native_reader,
+                            native_metadata,
+                            progress,
+                            _transactional_work,
+                            existing_file=dst is not None,
+                        )
+                    if _restored_files is not None and profile in NATIVE_PROFILES:
+                        _restored_files.execute(
+                            "INSERT INTO restored_native VALUES (?,?)",
+                            (name, canonical(row).decode("ascii")),
+                        )
                 finally:
                     if sink:
                         sink.close()
@@ -2321,7 +2881,18 @@ def verify_package(
         "state": "CONTENTS_VERIFIED",
         "preservation": profile,
         "native_metadata": {
-            "state": "VERIFIED" if profile in NATIVE_PROFILES else "NOT_REQUESTED",
+            "state": "NOT_REQUESTED"
+            if profile not in NATIVE_PROFILES
+            else "VERIFIED"
+            if output is None
+            else "NATIVE_VERIFIED"
+            if native_metadata == "native"
+            else "PORTABLE_EXPORTED"
+            if native_metadata == "portable"
+            else "DISCARDED",
+            "policy": native_metadata
+            if output is not None and profile in NATIVE_PROFILES
+            else None,
             "streams": native_reader.members,
             "stream_bytes": native_reader.done,
             "attributes": native_reader.attributes,
@@ -2414,6 +2985,7 @@ def run(
     progress=None,
     permissions=False,
     discard_xattrs=False,
+    native_metadata="native",
     *,
     _pending_copy=None,
     _output_parent_identity=None,
@@ -2468,6 +3040,12 @@ def run(
         ]
         maximum_file = min(limits) if limits else None
     root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
+    native_policy_check(
+        native_metadata,
+        (index.get("preservation", BASE_PROFILE),),
+        output=output is not None,
+        filesystem=destination_filesystem,
+    )
     if output:
         check(
             root != output and output not in root.parents and root not in output.parents,
@@ -2478,22 +3056,34 @@ def run(
         db = sqlite3.connect(str(Path(td) / "paths.sqlite"))
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
+            native_requirements = (
+                native_restore_requirements(receipts, native_metadata, progress) if output else None
+            )
             if output:
+                check(
+                    total + native_requirements["stream_bytes"] <= MAX_BYTES,
+                    "Combined ordinary and native output exceeds configured safety limits",
+                )
                 db.execute(
                     "CREATE TABLE restored_files(path TEXT PRIMARY KEY,device TEXT,inode TEXT,"
                     "size INTEGER,sha256 TEXT,mtime_ns INTEGER,mode INTEGER)"
+                )
+                db.execute(
+                    "CREATE TABLE restored_native(path TEXT PRIMARY KEY,row_json TEXT NOT NULL)"
                 )
                 check_parent()
                 largest = (
                     db.execute("SELECT MAX(size) FROM paths WHERE kind='file'").fetchone()[0] or 0
                 )
+                largest = max(largest, native_requirements["largest_file_bytes"])
                 check(
                     maximum_file is None or largest <= maximum_file,
                     "An expanded file exceeds the restore filesystem's per-file limit; choose a capable destination",
                 )
                 check(
-                    shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
-                    "Insufficient restore space for expanded logical bytes",
+                    shutil.disk_usage(output.parent).free
+                    >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
+                    "Insufficient restore space for expanded logical and native metadata bytes",
                 )
                 storage_check = probe_storage(output.parent, "restore", progress)
                 check_parent()
@@ -2516,6 +3106,7 @@ def run(
                         partial,
                         permissions,
                         discard_xattrs=discard_xattrs,
+                        native_metadata=native_metadata,
                         _metadata_application=metadata_application,
                         _restored_files=db if output else None,
                     )
@@ -2527,6 +3118,16 @@ def run(
                     "Restore partial directory changed",
                 )
                 db.commit()
+                for name, row_json in db.execute(
+                    "SELECT path,row_json FROM restored_native ORDER BY path"
+                ):
+                    verify_native_output(
+                        partial.joinpath(*parts(name)),
+                        json.loads(row_json),
+                        native_metadata,
+                        partial,
+                        progress,
+                    )
                 destination_readback = readback_restored_files(
                     partial, db, total, progress, permissions, metadata_application
                 )
@@ -2587,6 +3188,7 @@ def run(
                 "destination_filesystem": destination_filesystem,
                 "storage_check": storage_check,
                 "destination_readback": destination_readback,
+                "native_metadata_requirements": native_requirements,
                 "metadata_application": metadata_application.result()
                 if metadata_application
                 else {"state": "NOT_REQUESTED"},
@@ -2595,6 +3197,21 @@ def run(
                     and discard_xattrs
                     and any(item["preservation"] == XATTR_PROFILE for item in results)
                 ),
+                "native_metadata_policy": native_metadata if output else None,
+                "native_metadata_applied": bool(
+                    output
+                    and native_metadata == "native"
+                    and index.get("preservation") in NATIVE_PROFILES
+                ),
+                "native_metadata_representation": (
+                    "NATIVE"
+                    if native_metadata == "native"
+                    else "PORTABLE_EXPORT"
+                    if native_metadata == "portable"
+                    else "DISCARDED"
+                )
+                if output and index.get("preservation") in NATIVE_PROFILES
+                else "NOT_REQUESTED",
                 "packages": len(results),
                 "members": members,
                 "logical_bytes": total,
@@ -2615,6 +3232,10 @@ def run(
                         or (
                             discard_xattrs
                             and any(item["preservation"] == XATTR_PROFILE for item in results)
+                        )
+                        or (
+                            native_metadata == "discard"
+                            and index.get("preservation") in NATIVE_PROFILES
                         )
                     )
                 ),
@@ -2647,6 +3268,12 @@ def main():
         help="Explicitly restore file bytes while discarding recorded user xattrs; reported as metadata loss",
     )
     parser.add_argument(
+        "--native-metadata",
+        choices=NATIVE_POLICIES,
+        default="native",
+        help="Apply native forks/ADS, export portable sidecars, or explicitly discard metadata",
+    )
+    parser.add_argument(
         "--permissions",
         action="store_true",
         help="Restore ordinary mode bits where supported; never ownership, ACLs or set-id bits",
@@ -2661,6 +3288,7 @@ def main():
                     args.package,
                     permissions=args.permissions,
                     discard_xattrs=args.discard_xattrs,
+                    native_metadata=args.native_metadata,
                 ),
                 indent=2,
             )

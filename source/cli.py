@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
-from . import media_profiles, operations, preservation, storage_capabilities
+from . import media_profiles, operations, preservation, recovery, storage_capabilities
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
 
@@ -295,6 +295,7 @@ def parser():
         action="store_true",
         help="Explicitly accept loss of recorded user xattrs on this restore",
     )
+    s.add_argument("--native-metadata", choices=recovery.NATIVE_POLICIES)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "collection-restore",
@@ -306,6 +307,7 @@ def parser():
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--permissions", action="store_true", default=None)
     s.add_argument("--discard-xattrs", action="store_true", default=None)
+    s.add_argument("--native-metadata", choices=recovery.NATIVE_POLICIES, default=None)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "verify-replica", help="Record a new readback event, including reconnected media"

@@ -6,6 +6,7 @@ import base64
 import contextlib
 import copy
 import io
+import json
 import os
 import subprocess
 import sys
@@ -289,6 +290,43 @@ class NativeCaptureHostTests(Fixture):
         result = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30)
         return bytes.fromhex(result.stdout) if value is None else None
 
+    def restore_native_and_standalone(self, root, check_output):
+        output = self.base / "native-restored"
+        args = {"bundle": str(root), "output": str(output), "native_metadata": "native"}
+        review = self.app.call("preflight_restore", args)
+        result = self.app.call("restore", {**args, "approval": review["approval"]})
+        self.assertTrue(result["native_metadata_applied"])
+        check_output(output)
+        output = self.base / "native-collection"
+        args = {"bundles": [str(root)], "output": str(output), "native_metadata": "native"}
+        review = self.app.call("preflight_collection_restore", args)
+        result = self.app.call("collection_restore", {**args, "approval": review["approval"]})
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        check_output(output)
+        self.source.rename(self.base / "offline-source")
+        self.workspace.rename(self.base / "offline-workspace")
+        output = self.base / "native-standalone"
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(root / "RESTORE.py"),
+                str(root),
+                "--to",
+                str(output),
+                "--native-metadata",
+                "native",
+                "--permissions",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertTrue(json.loads(process.stdout)["native_metadata_applied"])
+        check_output(output)
+
     @unittest.skipUnless(sys.platform == "darwin", "Requires actual macOS resource-fork APIs")
     def test_actual_apple_resource_fork_and_selected_attributes_are_captured(self):
         file = self.file("document", b"ordinary data")
@@ -307,6 +345,19 @@ class NativeCaptureHostTests(Fixture):
         self.assertGreaterEqual(
             sum(row["native_metadata"]["attributes"] for row in result["results"]), 2
         )
+        namespace = json_read(root / "ARCHIVE.json")["sources"][0]["namespace"]
+
+        def check_output(output):
+            file = output / namespace / "document"
+            self.assertEqual(file.read_bytes(), b"ordinary data")
+            with open(str(file) + "/..namedfork/rsrc", "rb") as stream:
+                self.assertEqual(stream.read(), resource)
+            self.assertEqual(self.apple_xattr(file, "com.apple.FinderInfo"), finder)
+            self.assertEqual(
+                self.apple_xattr(output / namespace, "user.directory-test"), b"directory metadata"
+            )
+
+        self.restore_native_and_standalone(root, check_output)
 
     @unittest.skipUnless(sys.platform == "win32", "Requires actual Windows ADS APIs")
     def test_actual_windows_file_and_directory_ads_are_captured(self):
@@ -317,12 +368,14 @@ class NativeCaptureHostTests(Fixture):
             (file, "details", b"stream data\0" * 90000),
             (file, "empty", b""),
             (file, "$DATA", b"literal name"),
+            (file, "line\nname", b"control character in ADS name"),
             (directory, "directory", b"directory stream"),
         ]
         for owner, name, data in values:
             Path(str(owner) + ":" + name + ":$DATA").write_bytes(data)
         built = self.build(preservation=recovery.WINDOWS_PROFILE)
-        result = recovery.run(Path(built["path"]))
+        root = Path(built["path"])
+        result = recovery.run(root)
         self.assertEqual(
             sum(row["native_metadata"]["streams"] for row in result["results"]), len(values)
         )
@@ -330,6 +383,15 @@ class NativeCaptureHostTests(Fixture):
             sum(row["native_metadata"]["stream_bytes"] for row in result["results"]),
             sum(len(value[2]) for value in values),
         )
+        namespace = json_read(root / "ARCHIVE.json")["sources"][0]["namespace"]
+
+        def check_output(output):
+            self.assertEqual((output / namespace / "document").read_bytes(), b"ordinary data")
+            for owner, name, data in values:
+                target = output / namespace / owner.relative_to(self.source)
+                self.assertEqual(Path(str(target) + ":" + name + ":$DATA").read_bytes(), data)
+
+        self.restore_native_and_standalone(root, check_output)
 
 
 if __name__ == "__main__":

@@ -180,7 +180,7 @@ class NativeMetadataFormatTests(Fixture):
         with self.assertRaisesRegex(recovery.RecoveryError, "coverage differs"):
             recovery.run(root)
 
-    def test_native_names_cannot_be_paths_or_case_aliases(self):
+    def test_native_names_cannot_be_paths_or_exact_duplicates(self):
         for name in ("../escape", "a\\b", "name:$DATA", "\0", "", "a" * 256):
             root = self.native_bundle(name="name-" + str(len(list(self.base.iterdir()))))
             row = next(recovery.manifest_rows(root / "members.jsonl.gz"))
@@ -190,7 +190,7 @@ class NativeMetadataFormatTests(Fixture):
                 recovery.run(root)
         root = self.native_bundle(name="aliases")
         row = next(recovery.manifest_rows(root / "members.jsonl.gz"))
-        row["native_metadata"]["streams"][1]["name"] = "DETAILS"
+        row["native_metadata"]["streams"][1]["name"] = "details"
         self.write_row(root, row)
         with self.assertRaisesRegex(recovery.RecoveryError, "Duplicate native stream name"):
             recovery.run(root)

@@ -138,7 +138,9 @@ def native_finish(path, descriptor, profile, before, sink, progress, *, maximum_
                 )
                 h.update(block)
                 size += len(block)
-                progress.advance(len(block), str(path) + " [native stream: " + stream["name"] + "]")
+                progress.advance(
+                    len(block), str(path) + " [native stream: " + repr(stream["name"]) + "]"
+                )
             require(not source.read(1), "SOURCE_NATIVE_GREW", "Native source stream became longer")
         value["streams"].append({**stream, "offset": offset, "sha256": h.hexdigest()})
     require(

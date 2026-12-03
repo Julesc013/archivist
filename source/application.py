@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import contextlib
 import os
 import platform
 import shutil
@@ -1074,6 +1075,7 @@ class Application:
                 a.get("packages"),
                 a.get("permissions", False),
                 a.get("discard_xattrs", False),
+                native_metadata=a.get("native_metadata", "native"),
                 progress=p,
             )
             require(
@@ -1090,6 +1092,7 @@ class Application:
                 artifacts.recovery_progress(p),
                 bool(a.get("permissions")),
                 discard_xattrs=bool(a.get("discard_xattrs")),
+                native_metadata=a.get("native_metadata", "native"),
                 _output_parent_identity=review["output_parent_identity"],
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
             )
@@ -1177,7 +1180,14 @@ class Application:
 
     @staticmethod
     def restore_review(
-        bundle, output, packages=None, permissions=False, discard_xattrs=False, *, progress=None
+        bundle,
+        output,
+        packages=None,
+        permissions=False,
+        discard_xattrs=False,
+        *,
+        native_metadata="native",
+        progress=None,
     ):
         progress = progress or Progress()
         progress.check()
@@ -1210,6 +1220,12 @@ class Application:
             "Restore output must not overlap the archive set",
         )
         storage = storage_capabilities.inspect_path(output.parent, role="restore")
+        recovery.native_policy_check(
+            native_metadata,
+            (index.get("preservation", recovery.BASE_PROFILE),),
+            output=True,
+            filesystem=storage["filesystem"],
+        )
         require(
             "ltfs" not in str(storage["filesystem"].get("driver") or "").lower(),
             "RESTORE_LTFS",
@@ -1220,18 +1236,22 @@ class Application:
             "RESTORE_READ_ONLY",
             "Restore destination is mounted read-only",
         )
-        total = members = largest_member = 0
-        for ref in refs:
-            progress.check()
-            receipt, _, manifest = recovery.validate_receipt(
-                root, ref, callback, hash_payload=False
+        with contextlib.closing(sqlite3.connect("")) as paths, progress.sqlite(paths):
+            paths.execute("PRAGMA temp_store=FILE")
+            paths.execute("PRAGMA cache_size=-4096")
+            receipts, total, members = recovery.prepare_paths(root, refs, paths, callback)
+            largest_member = paths.execute(
+                "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
+            ).fetchone()[0]
+            native_requirements = recovery.native_restore_requirements(
+                receipts, native_metadata, callback
             )
-            total += receipt["logical_bytes"]
-            members += receipt["member_count"]
-            if storage["max_file_bytes"] is not None:
-                for member in recovery.manifest_rows(manifest):
-                    progress.check()
-                    largest_member = max(largest_member, member["size"])
+            largest_member = max(largest_member, native_requirements["largest_file_bytes"])
+        require(
+            total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
+            "RESTORE_SIZE",
+            "Combined ordinary and native output exceeds the reader safety limit",
+        )
         require(
             storage["max_file_bytes"] is None or largest_member <= storage["max_file_bytes"],
             "RESTORE_FILE_LIMIT",
@@ -1240,7 +1260,8 @@ class Application:
             max_file_bytes=storage["max_file_bytes"],
         )
         require(
-            shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
+            shutil.disk_usage(output.parent).free
+            >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
             "RESTORE_SPACE",
             "Insufficient expanded restore space",
         )
@@ -1256,6 +1277,8 @@ class Application:
             "members": members,
             "permissions": bool(permissions),
             "discard_xattrs": bool(discard_xattrs),
+            "native_metadata": native_metadata,
+            "native_metadata_requirements": native_requirements,
             "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
         }
