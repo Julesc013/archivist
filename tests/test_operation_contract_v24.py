@@ -11,18 +11,38 @@ from archivist.jobs import Journal
 
 
 APPROVAL_ACTIONS = (
-    "build", "staging_build", "staging_retire", "copy", "restore",
-    "collection_restore", "rebind_build", "replica_verify", "snapshot_create",
-    "snapshot_remove", "transport_write", "transport_read", "tape_write", "tape_capture",
+    "build",
+    "staging_build",
+    "staging_retire",
+    "copy",
+    "restore",
+    "collection_restore",
+    "rebind_build",
+    "replica_verify",
+    "snapshot_create",
+    "snapshot_remove",
+    "transport_write",
+    "transport_read",
+    "tape_write",
+    "tape_capture",
 )
 
 
 class OperationContractTests(Fixture):
     def invoke(self, *arguments):
         return subprocess.run(
-            [sys.executable, str(ROOT / "archivist.py"), "--workspace", str(self.workspace),
-             "--quiet", "--json", *arguments],
-            capture_output=True, text=True, timeout=30,
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--quiet",
+                "--json",
+                *arguments,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
 
     def test_real_queued_transport_image_write_and_read_complete(self):
@@ -31,16 +51,22 @@ class OperationContractTests(Fixture):
         image = self.base / "image"
         output = self.base / "extracted"
         cases = (
-            ("transport_write", {"bundles": [built["path"]], "media": [
-                {"id": "fixture", "path": str(image), "capacity": 10_000_000}]}),
+            (
+                "transport_write",
+                {
+                    "bundles": [built["path"]],
+                    "media": [{"id": "fixture", "path": str(image), "capacity": 10_000_000}],
+                },
+            ),
             ("transport_read", {"image": str(image), "output": str(output)}),
         )
         for action, arguments in cases:
             with self.subTest(action=action):
                 document = self.base / (action + ".json")
                 document.write_text(json.dumps(arguments))
-                process = self.invoke("jobs", "submit", action, "--arguments", str(document),
-                                      "--yes", "--run")
+                process = self.invoke(
+                    "jobs", "submit", action, "--arguments", str(document), "--yes", "--run"
+                )
                 self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
                 row = json.loads(process.stdout)
                 self.assertEqual(row["state"], "COMPLETE", row)
@@ -53,8 +79,9 @@ class OperationContractTests(Fixture):
             for args in ({}, {"approval": ""}, {"approval": False}):
                 with self.subTest(action=action, arguments=args):
                     self.assert_problem("APPROVAL_REQUIRED", action, args)
-                    self.assert_problem("APPROVAL_REQUIRED", "job_submit", {
-                        "action": action, "arguments": args})
+                    self.assert_problem(
+                        "APPROVAL_REQUIRED", "job_submit", {"action": action, "arguments": args}
+                    )
         self.assertEqual(self.app.call("jobs"), [])
 
     def test_queued_clients_use_same_current_preflight_for_every_approved_action(self):
@@ -71,8 +98,17 @@ class OperationContractTests(Fixture):
                         return {"approval": "current-" + action}
                     return {"id": "observed", "state": "QUEUED"}
 
-            cli.execute_jobs(Client(), {"job_command": "submit", "action": action,
-                "arguments": str(path), "yes": True, "run": False}, options)
+            cli.execute_jobs(
+                Client(),
+                {
+                    "job_command": "submit",
+                    "action": action,
+                    "arguments": str(path),
+                    "yes": True,
+                    "run": False,
+                },
+                options,
+            )
             self.assertEqual(calls[0], ("preflight_" + action, {}))
             self.assertEqual(calls[1][1]["arguments"]["approval"], "current-" + action)
 
@@ -96,8 +132,14 @@ class OperationContractTests(Fixture):
 
     def test_lookup_observes_committed_idempotency_without_submitting(self):
         self.assertIsNone(self.app.call("job_lookup", {"idempotency_key": "unknown"})["job"])
-        row = self.app.call("job_submit", {"action": "scan", "arguments": {
-            "root": str(self.source), "backend": "filesystem"}, "idempotency_key": "request-1"})
+        row = self.app.call(
+            "job_submit",
+            {
+                "action": "scan",
+                "arguments": {"root": str(self.source), "backend": "filesystem"},
+                "idempotency_key": "request-1",
+            },
+        )
         found = self.app.call("job_lookup", {"idempotency_key": "request-1"})["job"]
         self.assertEqual(found["id"], row["id"])
         self.assertEqual(found["state"], "QUEUED")
@@ -111,8 +153,9 @@ class OperationContractTests(Fixture):
         catalogue = json.loads(result.stdout)
         self.assertEqual(catalogue["format"], "ArchivistOperationContracts/1")
         rows = {row["name"]: row for row in catalogue["operations"]}
-        self.assertGreaterEqual({name for name, row in rows.items() if row["approval_required"]},
-                         set(APPROVAL_ACTIONS))
+        self.assertGreaterEqual(
+            {name for name, row in rows.items() if row["approval_required"]}, set(APPROVAL_ACTIONS)
+        )
         for action in APPROVAL_ACTIONS:
             self.assertEqual(rows[action]["preflight_action"], "preflight_" + action)
             self.assertIn(rows[action]["preflight_action"], rows)

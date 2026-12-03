@@ -34,7 +34,9 @@ class StorageRoleTests(Fixture):
 
     def test_existing_workspace_changed_to_ltfs_is_not_opened(self):
         before = (self.app.workspace / "workspace.sqlite").read_bytes()
-        with self.native_model(driver="fuse.ltfs"), mock.patch("archivist.store.sqlite3.connect") as connect:
+        with self.native_model(driver="fuse.ltfs"), mock.patch(
+            "archivist.store.sqlite3.connect"
+        ) as connect:
             with self.assertRaises(Problem) as caught:
                 Store(self.app.workspace)
         self.assertEqual(caught.exception.code, "WORKSPACE_LTFS")
@@ -53,7 +55,9 @@ class StorageRoleTests(Fixture):
             return facts
 
         with mock.patch.object(recovery, "filesystem_facts", side_effect=observed):
-            self.assert_problem("DEST_LTFS_KIND", "destination", {"path": str(target), "label": "Tape"})
+            self.assert_problem(
+                "DEST_LTFS_KIND", "destination", {"path": str(target), "label": "Tape"}
+            )
         self.assertEqual(list(target.iterdir()), [])
 
     def test_readonly_archive_source_is_allowed_without_files(self):
@@ -70,7 +74,10 @@ class StorageRoleTests(Fixture):
 
     def test_ltfs_optin_only_applies_to_replica_roles(self):
         with self.native_model(driver="fuse.ltfs"):
-            self.assertEqual(storage_capabilities.require_role(self.base, "replica", ltfs=True)["role"], "replica")
+            self.assertEqual(
+                storage_capabilities.require_role(self.base, "replica", ltfs=True)["role"],
+                "replica",
+            )
             for role in ("workspace", "scratch", "staging", "restore"):
                 with self.subTest(role=role), self.assertRaises(Problem):
                     storage_capabilities.require_role(self.base, role, ltfs=True)

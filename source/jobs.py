@@ -433,7 +433,8 @@ class Journal:
     def lookup(self, idempotency_key):
         require(
             isinstance(idempotency_key, str) and 1 <= len(idempotency_key) <= 128,
-            "IDEMPOTENCY_KEY", "Idempotency key must contain 1 to 128 characters",
+            "IDEMPOTENCY_KEY",
+            "Idempotency key must contain 1 to 128 characters",
         )
         with self.connection() as store:
             row = store.one("SELECT id FROM jobs WHERE idempotency_key=?", (idempotency_key,))

@@ -15,6 +15,7 @@ class StoragePreflightTests(Fixture):
         original = recovery.filesystem_facts
         value = original(self.base)
         value.update(changes)
+
         # Model the output volume, not the separately mounted evidence workspace.
         def observed(path):
             if Path(path).resolve() == self.app.workspace.resolve():

@@ -450,7 +450,10 @@ class Application:
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
         if action == "operations":
             return operations.describe(
-                READ_ACTIONS, WRITE_ACTIONS, HEAVY_READ_ACTIONS, jobs.CONTROL_ACTIONS,
+                READ_ACTIONS,
+                WRITE_ACTIONS,
+                HEAVY_READ_ACTIONS,
+                jobs.CONTROL_ACTIONS,
                 name=a.get("name"),
             )
         if action == "volumes":

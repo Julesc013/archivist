@@ -11,7 +11,9 @@ from .util import Problem, digest, no_links, now, require, root_identity
 
 
 READ_ROLES = frozenset(("source", "archive_source"))
-ROLES = READ_ROLES | frozenset(("staging", "destination", "replica", "restore", "workspace", "scratch"))
+ROLES = READ_ROLES | frozenset(
+    ("staging", "destination", "replica", "restore", "workspace", "scratch")
+)
 NETWORK_DRIVERS = frozenset(("nfs", "nfs4", "cifs", "smbfs", "smb3", "fuse.sshfs"))
 
 

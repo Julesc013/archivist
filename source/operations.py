@@ -12,9 +12,20 @@ from .util import require
 APPROVALS = {
     name: "preflight_" + name
     for name in (
-        "build", "staging_build", "staging_retire", "copy", "restore",
-        "collection_restore", "rebind_build", "replica_verify", "snapshot_create",
-        "snapshot_remove", "transport_write", "transport_read", "tape_write", "tape_capture",
+        "build",
+        "staging_build",
+        "staging_retire",
+        "copy",
+        "restore",
+        "collection_restore",
+        "rebind_build",
+        "replica_verify",
+        "snapshot_create",
+        "snapshot_remove",
+        "transport_write",
+        "transport_read",
+        "tape_write",
+        "tape_capture",
     )
 }
 
@@ -52,15 +63,20 @@ def describe(reads, writes, heavy_reads, controls, name=None):
     rows = []
     for action in sorted(known if name is None else (name,)):
         preparation = approval_action(action)
-        rows.append({
-            "name": action,
-            "read_only": action in reads,
-            "heavy": action in heavy_reads,
-            "queueable": queueable(action, reads, writes, heavy_reads, controls),
-            "approval_required": preparation is not None,
-            "preflight_action": preparation,
-            "retry_class": "device_reconciliation" if device_reconciliation_required(action)
-                else "current_approval" if preparation else "explicit_reconcile",
-            "automatic_replay_after_interruption": False,
-        })
+        rows.append(
+            {
+                "name": action,
+                "read_only": action in reads,
+                "heavy": action in heavy_reads,
+                "queueable": queueable(action, reads, writes, heavy_reads, controls),
+                "approval_required": preparation is not None,
+                "preflight_action": preparation,
+                "retry_class": "device_reconciliation"
+                if device_reconciliation_required(action)
+                else "current_approval"
+                if preparation
+                else "explicit_reconcile",
+                "automatic_replay_after_interruption": False,
+            }
+        )
     return {"format": "ArchivistOperationContracts/1", "operations": rows}
