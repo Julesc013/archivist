@@ -17,6 +17,7 @@ class Progress:
         self.cancelled = threading.Event()
         self.paused = threading.Event()
         self.control_poll = None
+        self.job_id = None
         self.lock = threading.RLock()
         self.started = time.monotonic()
         self.finished = None

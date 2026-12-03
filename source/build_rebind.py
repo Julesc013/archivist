@@ -52,6 +52,9 @@ def journal_path(store, build_id):
 
 
 def require_idle(store, build_id):
+    from . import retention
+
+    retention.require_available(store, build_id)
     require(
         not journal_path(store, build_id).exists(),
         "BUILD_REBIND_PENDING",
@@ -275,6 +278,9 @@ def _inventory(root, expected, progress):
 
 def preflight(store, build_id, path, progress):
     """Read-only ownership/receipt review. Payload readback happens after approval."""
+    from . import retention
+
+    retention.require_available(store, build_id)
     row = store.need("builds", build_id)
     root = no_links(Path(path))
     require(root.is_dir(), "BUILD_PATH", "Requested staging set is not a directory")

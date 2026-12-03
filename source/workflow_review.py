@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, build_history, kit_publication, preservation
+from . import artifacts, build_history, kit_publication, preservation, retention
 from .util import json_read, no_links, require, hash_file
 
 
@@ -14,6 +14,7 @@ def build_resume(store, build_id, progress):
     This validates the marker and available sealed catalogue, not payload bytes.
     The eventual build still needs a fresh preflight and verifies reused packages.
     """
+    retention.require_available(store, build_id)
     row = store.need("builds", build_id)
     root = no_links(Path(row["path"]))
     require(root.is_dir(), "BUILD_PATH", "Recorded build is not an available directory")

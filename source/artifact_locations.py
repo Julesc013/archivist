@@ -100,7 +100,11 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
 
 def register(store, bundle, progress, packages=None):
     """Explicitly verify an external or historical set before adding locations."""
-    root, _, refs = recovery.inspect(bundle, packages, progress.recovery_callback())
+    from . import retention
+
+    root, index, refs = recovery.inspect(bundle, packages, progress.recovery_callback())
+    if store.one("SELECT id FROM builds WHERE id=?", (index.get("build_id"),)):
+        retention.require_available(store, index["build_id"], root)
     recovery.run(root, packages=packages, progress=progress.recovery_callback())
     return record_verified(store, root, [r["package_id"] for r in refs], progress)
 

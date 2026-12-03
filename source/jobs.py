@@ -37,6 +37,7 @@ APPROVED = frozenset(
     (
         "build",
         "staging_build",
+        "staging_retire",
         "copy",
         "restore",
         "collection_restore",
@@ -876,6 +877,10 @@ class Coordinator:
             record["progress"].finish()
             return
         p = record["progress"]
+        # Retention must exclude only this exact durable attempt when checking
+        # dependent work; a generic same-action exemption could retire data
+        # required by another queued or interrupted job.
+        p.job_id = record["id"]
         p.callback = lambda state: journal.checkpoint(record["id"], attempt, state)
         result, error, terminal = None, None, "COMPLETE"
         try:

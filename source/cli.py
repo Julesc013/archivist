@@ -426,6 +426,14 @@ def parser():
     s.add_argument("--path", required=True)
     s.add_argument("--yes", action="store_true")
     sub.add_parser("status")
+    s = sub.add_parser(
+        "staging-retire", help="Review retirement, undo, or irreversible owned staging reclamation"
+    )
+    s.add_argument("build_id")
+    s.add_argument("--action", choices=("retire", "undo", "reclaim"), default="retire")
+    s.add_argument("--replica", dest="replica_ids", action="append")
+    s.add_argument("--minimum-copies", type=int)
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("staging", help="Configure and execute retained multi-disk staging")
     stage_commands = s.add_subparsers(dest="staging_command", required=True)
     stage_commands.add_parser("list", help="List explicit staging pools")
@@ -766,6 +774,7 @@ def execute(argv):
         "transport-read": "transport_read",
         "media-compatibility": "media_compatibility",
         "collection-restore": "collection_restore",
+        "staging-retire": "staging_retire",
         "build-resume": "build_resume",
         "artifact-locations": "artifact_locations",
         "register-artifacts": "register_artifacts",
@@ -792,6 +801,7 @@ def execute(argv):
         if command in (
             "build",
             "staging_build",
+            "staging_retire",
             "rebind_build",
             "copy",
             "transport_write",

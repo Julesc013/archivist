@@ -34,6 +34,7 @@ from . import (
     preservation,
     recovery,
     replicas,
+    retention,
     review as reviews,
     sampling,
     settings as configuration,
@@ -83,6 +84,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "staging_reservations",
         "staging_allocate",
         "preflight_staging_build",
+        "preflight_staging_retire",
         "builds",
         "replicas",
         "replica_history",
@@ -132,6 +134,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "staging_pool_save",
         "staging_release",
         "staging_build",
+        "staging_retire",
         "build",
         "rebind_build",
         "copy",
@@ -163,6 +166,7 @@ HEAVY_READ_ACTIONS = frozenset(
         "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
+        "preflight_staging_retire",
         "collection_allocate",
         "plan_review",
         "estimates",
@@ -454,6 +458,8 @@ class Application:
             return staging.allocate(s, progress=p, **a)
         if action == "preflight_staging_build":
             return staging.preflight(s, progress=p, **a)
+        if action == "preflight_staging_retire":
+            return retention.preflight(s, progress=p, **a)
         if action == "collection_allocate":
             return artifact_locations.allocate(
                 s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
@@ -957,6 +963,8 @@ class Application:
             return staging.release_reservations(s, a["reservation_ids"])
         if action == "staging_build":
             return staging.build(s, progress=p, **a)
+        if action == "staging_retire":
+            return retention.run(s, progress=p, **a)
         if action == "build":
             return build_service.build(s, progress=p, **a)
         if action == "copy":
