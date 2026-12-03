@@ -82,6 +82,13 @@ intent. Native tape write/capture never use generic automatic resume after an
 uncertain attempt; they require device reconciliation and a new reviewed job.
 Future robotics needs a separate position/custody reconciliation contract.
 
+Reconciliation carries a fresh progress context bound to the exact persisted job
+ID. A dependent-operation guard may exempt that job's own review, never another
+intent with the same action or build. Explicit cancellation of `INTERRUPTED`
+intent retains attempt/result/error evidence and makes a new reviewed submission
+possible. Its control record is bound to the observed interrupted state; an old
+running-attempt cancellation cannot acquire that meaning after process death.
+
 Reconciliation can classify a retry as currently admissible without reading all
 payload bytes. Its `payload_verified=false` field remains explicit; ordinary
 build/copy/verify protocols perform any required verification during execution.

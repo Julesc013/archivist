@@ -26,6 +26,18 @@ descriptors and explicit lifetimes while retaining source/path identity guards.
 The expanded Windows suite also needed a larger time budget; no checks were
 removed to make it fit.
 
+Run [47006250425](https://github.com/Julesc013/archivist/actions/runs/47006250425),
+at `2149a08ce524683d8407dbdd11d30bfe80075abf`, exposed more precise fixture and
+workflow failures. A macOS lock-replacement injector compared `/var` with
+`/private/var` and never fired; the corrected fixture canonicalizes its target
+and asserts one replacement. Windows intentionally denied reading a locked byte
+through another handle, and its short temporary path differed textually from
+the long spelling in a flush assertion. Tests now respect the lock lifetime and
+compare the actual flushed directory identity. The real browser transport flow
+also rejected legitimate source-derived names and PAR2 sidecar names; correcting
+that requires bounded portable paths and matching extended-header byte accounting,
+not a claim that the failed browser run passed.
+
 Subsequent independent review produced concrete regressions and repairs:
 
 - A reused staging set could claim a newly requested preservation recipe, and a

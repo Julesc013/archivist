@@ -136,7 +136,9 @@ replacement. The sealed files remain independently verifiable and recoverable.
 
 An individual file is never silently divided. A file or package larger than the
 chosen hard maximum needs a deliberate plan change. A package too large for a
-cartridge remains unallocated; raw-tape spanning is not implemented.
+cartridge remains unallocated; splitting one encoded artifact across cartridges
+is not implemented. The separate sequential transport workflow places complete
+groups on explicitly selected volumes.
 
 ## Copy from staging to a disk or mounted tape
 

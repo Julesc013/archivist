@@ -42,7 +42,7 @@ If a crash occurs after marker publication but before the catalogue transaction,
 the marker remains. A later registration validates and adopts that same ID into
 the transaction. It neither replaces the marker nor invents a different medium.
 
-Opening a schema-one workspace through the shared Application boundary obtains
+Opening a schema-one or schema-two workspace through the shared Application boundary obtains
 both initialization and writer locks. Before DDL, create a SQLite backup, perform
 integrity/reference checks and compare a streamed logical digest to the original.
 Publish the backup without replacement and record its byte hash, logical hash,

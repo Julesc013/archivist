@@ -10,14 +10,22 @@ or `planner` Python package is installed.
 | application.py | Shared operations, locking, orchestration and preflight boundary |
 | compat.py | Runtime floor and verified SQLite connection/capability requirements |
 | store.py | Normalized SQLite schema, queries and working evidence |
+| schema.py | Versioned schema and verified pre-upgrade backup/transactional migration |
+| settings.py / acquisition.py | Typed atomic defaults, effective argument resolution and explicit indexed-source readiness/coverage |
+| jobs.py | Durable intent, attempts/events, one local coordinator, separate stop journal and reviewed reconciliation |
+| volumes.py | Stable medium records, observed attachments and same-endpoint rotation |
 | contracts.py | Runtime-checked page/measurement records; isolated strict typing scope |
 | analytics.py | Verified compression history, no-source-read profile allowances and duplicate coverage |
 | review.py | Bounded plan/media JSON and escaped offline HTML; guarded export |
 | path_cache.py | Disposable LRU path caches with finite entry/scalar-byte budgets |
 | inventory.py | Filesystem/Everything observations, reconciliation and issues |
+| observation_diff.py | Bounded comparison of immutable observations of the same source |
 | planning.py | Deterministic grouping, exact-once membership, immutable revisions and allocation |
 | capacity.py | Explicit package/kit/staging byte accounting |
 | artifacts.py | Source guards, encoders, committed package builds and archive-set publication |
+| build_service.py / build_history.py | Shared verified-build orchestration and durable accepted catalogue/receipt anchors |
+| staging.py / artifact_locations.py | Pool placement, shared capacity/reservations, verified locations and multi-set measured allocation |
+| retention.py | Explicit owned quarantine, undo and policy-bound journalled reclaim |
 | build_rebind.py | Explicit full-readback staging reconnect with a recoverable marker/catalogue-location journal |
 | workflow_review.py | Checked continuation options from owned build markers and sealed catalogues |
 | storage_capabilities.py / storage_probe.py | Read-only storage observations and an approved owned write exercise using shared standalone primitives |
@@ -30,6 +38,9 @@ or `planner` Python package is installed.
 | replicas.py | Separate marker-bound verification events and history |
 | destinations.py | Registered disk/experimental LTFS roots, copy/readback and replica reconciliation |
 | recovery.py | Standalone parser, path checks, seals, decoder, validation and extraction |
+| collection_restore.py | Owned multi-set recovery session, verified coverage and final no-replace publication |
+| tape_transport.py / transport_reader.py | Complete-group image framing, exact size planning and independently executable transport reader |
+| native_transport.py / linux_tape.py | Experimental explicit Linux device adapter, mode/identity guards and separate write/readback passes |
 | catalogue.py | Bounded plan diffs and archive-manifest search/dependency diagnostics |
 | archive_html.py | Escaped offline catalogue view from the same set selection |
 | evidence.py | Data-only transfer and sealed V12/V13 migration |
@@ -42,9 +53,12 @@ or `planner` Python package is installed.
 ## State and transactions
 
 The database retains normalized observations and memberships rather than repeated
-expanded JSON trees. Writes use a cross-process workspace lock, checked SQLite foreign
-keys, WAL and full synchronous mode. Runtime compatibility is checked before
-workspace creation; safety settings are confirmed on actual connections. Builds publish individually verified package
+expanded JSON trees. Writes use a cross-process workspace lock, checked SQLite
+foreign keys and FULL synchronization. Known fixed SQLite versions use WAL;
+other supported versions use checked DELETE rollback journalling. Runtime
+compatibility is checked before workspace creation; settings are confirmed on
+actual connections. Schema-1/2 upgrades make a verified backup before the atomic
+schema-3 migration. Builds publish individually verified package
 directories; a set catalogue is a separately sealed scope of those packages.
 
 Filesystem publication and SQL insertion are not one atomic transaction. Replica
@@ -65,6 +79,20 @@ catalogues, package bytes and recovery helpers are unchanged. Root/mount changes
 during a pending reconnect are refused, and missing historical generation
 anchors remain visible rather than being inferred from a valid archive.
 
+Durable jobs freeze effective options and host paths at submission. One local
+coordinator claims attempts; a separate durable stop journal allows cancellation
+while a payload holds a long database transaction. Process death leaves prior
+attempt evidence and requires explicit reconciliation. A job state never proves
+that a payload is valid, a medium is online or a native command had no effect.
+
+Multi-staging placement records retain complete-package assignments and account
+for shared filesystems once. Accepted catalogue generations and immutable package
+receipt hashes survive later attempt failures. Collection recovery keeps its own
+owned session database so separately attached archive sets can contribute verified
+members without the original workspace. Retention uses a separate inventory and
+deletion journal: quarantine is reversible before reclamation, while reclaim is
+explicitly irreversible and requires fresh qualifying replicas.
+
 ## Deliberate limits
 
 No daemon framework, plugin ecosystem, ORM, remote service, UI component
@@ -82,11 +110,11 @@ measurement records. This is a narrow, actual type-checking gate, not a universa
 strict-typing claim. Grow typed boundaries where they clarify evidence rather
 than duplicating every SQLite row in a second object hierarchy.
 
-Compression measurements reuse the existing measurements store; replica
-verification uses the existing operation journal. Owned filesystem snapshot
+Compression measurements reuse the measurements store; replica verification
+links operation evidence through a normalized indexed relation. Owned filesystem snapshot
 records remain local lifecycle evidence; transferring a `.ap20` database does
 not convey ownership or cleanup authority over an external snapshot container.
-No mandatory database migration or alternate archival payload format is needed
-for these working records. Format-2 archive feature requirements are independent
-of the unchanged workspace schema.
+The workspace migration changes working evidence, not existing sealed archive
+bytes. Format-1/2 payload feature requirements and version-1 sequential transport
+are separate from workspace schema 3 and the product's semantic version.
 

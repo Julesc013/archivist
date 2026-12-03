@@ -38,6 +38,13 @@ another job. Reusing the key with different effective arguments is an error.
 Saved defaults are resolved when the job is accepted, and its settings revision
 is recorded. Later settings edits affect new submissions.
 
+Host filesystem paths are made absolute when the job is accepted, including
+collection input lists and transport destinations. Running the queue or retry
+from another working directory cannot reinterpret those reviewed paths. IDs,
+relative subdirectories inside a staging pool and foreign EFU inventory-root
+names keep their original meanings. Path freezing does not replace identity,
+link, source-overlap or free-space checks at execution.
+
 ## Build and copy
 
 The argument document uses the same keys as the shared operation. For example,
@@ -80,6 +87,14 @@ source/media attachment, run Reconcile, then explicitly Resume. Resume performs
 the current review again. If approval-bound identity or policy changed, submit a
 new job after reviewing the changed evidence. A capacity wait instead asks you
 to free space or choose a newly reviewed destination.
+
+If an interrupted intent must be replaced, explicitly Cancel it before submitting
+the new reviewed job. This retains its attempts, arguments and error; it does
+not erase partial output or reverse a device operation. A stale cancellation
+from before the crash is not silently treated as this new abandonment. Retention
+reconciliation exempts only its own exact job ID; another queued or interrupted
+consumer still pins the staged set. Native tape never gains automatic retry
+permission from cancelling its former intent.
 
 The progress percentage belongs to the current named phase; an enumeration with
 unknown totals stays indeterminate. Overall package count, current package and
