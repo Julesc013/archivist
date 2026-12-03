@@ -7,6 +7,16 @@ paths, empty directories, recorded modification times and ordinary permission
 bits where the destination platform supports them. Restore applies modes only
 with explicit `--permissions`; platform limitations remain visible.
 
+Ordinary restore independently reopens and hashes its written files after all
+payload writer handles close, before publishing the final directory. A temporary
+disk-backed table binds each name to the written file identity, length and digest;
+replacement, truncation, mutation or readback cancellation retains the partial.
+File metadata follows byte readback through the retained handle, and restrictive
+directory modes are applied last. `destination_readback` reports the separate
+`DESTINATION_READBACK_VERIFIED` evidence; verification without restoration reports
+`NOT_REQUESTED`. This is immediate logical output verification, not a claim about
+controller power-loss behavior or future media degradation.
+
 In 2.2, recovery observes actual post-application timestamps and requested
 ordinary modes for files and directories. A successful file-byte restore may
 report quantization/limited-mode differences in `metadata_application`, with

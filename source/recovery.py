@@ -1499,6 +1499,7 @@ def verify_package(
     _metadata_application=None,
     _transactional_work=None,
     _defer_directory_xattrs=False,
+    _restored_files=None,
 ):
     if _transactional_work is not None:
         _transactional_work = no_links(Path(_transactional_work))
@@ -1604,13 +1605,28 @@ def verify_package(
                         written = temporary if temporary is not None else dst
                         if profile == XATTR_PROFILE and not discard_xattrs:
                             apply_xattrs(written, row["xattrs"])
-                        if permissions:
-                            os.chmod(written, row["mode"] & 0o777)
-                        os.utime(written, ns=(row["mtime_ns"], row["mtime_ns"]))
-                        _metadata_application.observe(
-                            os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
-                        )
+                        if _restored_files is None:
+                            if permissions:
+                                os.chmod(written, row["mode"] & 0o777)
+                            os.utime(written, ns=(row["mtime_ns"], row["mtime_ns"]))
+                            _metadata_application.observe(
+                                os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
+                            )
                         os.fsync(sink.fileno())
+                        if _restored_files is not None:
+                            written_stat = os.fstat(sink.fileno())
+                            _restored_files.execute(
+                                "INSERT INTO restored_files VALUES (?,?,?,?,?,?,?)",
+                                (
+                                    name,
+                                    str(written_stat.st_dev),
+                                    str(written_stat.st_ino),
+                                    row["size"],
+                                    row["sha256"],
+                                    row["mtime_ns"],
+                                    row["mode"],
+                                ),
+                            )
                         if temporary is not None:
                             sink.close()
                             sink = None
@@ -1649,6 +1665,68 @@ def verify_package(
     return result
 
 
+def readback_restored_files(output, db, total, progress, permissions, metadata_application):
+    """Reopen written bytes independently, with bounded handles and identity checks.
+
+    The private tree has not received restrictive modes yet. Read each file
+    before applying its final metadata, retaining its handle through that step.
+    A legitimate mode-000 member therefore remains restorable. The handle permits the
+    metadata durability flush on Windows, where a read-only handle is inadequate.
+    """
+    done = count = 0
+    for name, device, inode, size, expected, mtime, mode in db.execute(
+        "SELECT path,device,inode,size,sha256,mtime_ns,mode FROM restored_files ORDER BY path"
+    ):
+        pulse(progress, "Read back restored files", done, total, name)
+        target = no_links(output.joinpath(*parts(name)))
+
+        def matches(value):
+            return (
+                stat.S_ISREG(value.st_mode)
+                and value.st_nlink == 1
+                and str(value.st_dev) == device
+                and str(value.st_ino) == inode
+                and value.st_size == size
+            )
+
+        check(matches(target.stat()), "Restored file identity or length changed: " + name)
+        with target.open("r+b") as stream:
+            check(matches(os.fstat(stream.fileno())), "Restored file identity changed: " + name)
+            before = os.fstat(stream.fileno())
+            check(matches(before), "Restored file identity or length changed: " + name)
+            h = hashlib.sha256()
+            length = 0
+            while block := stream.read(CHUNK):
+                length += len(block)
+                check(length <= size, "Restored file grew during readback: " + name)
+                h.update(block)
+                done += len(block)
+                pulse(progress, "Read back restored files", done, total, name)
+            after = os.fstat(stream.fileno())
+            check(
+                matches(after)
+                and before.st_mtime_ns == after.st_mtime_ns
+                and before.st_ctime_ns == after.st_ctime_ns,
+                "Restored file changed during readback: " + name,
+            )
+            check(
+                length == size and h.hexdigest() == expected,
+                "Restored file checksum mismatch: " + name,
+            )
+            check(matches(no_links(target).stat()), "Restored file identity changed: " + name)
+            if permissions:
+                os.chmod(target, mode & 0o777)
+            os.utime(target, ns=(mtime, mtime))
+            os.fsync(stream.fileno())
+            final = os.fstat(stream.fileno())
+            check(matches(final), "Restored file identity or length changed: " + name)
+            check(matches(no_links(target).stat()), "Restored file identity changed: " + name)
+            metadata_application.observe(final, name, "file", mtime, mode)
+        count += 1
+    check(done == total, "Restored output readback totals differ")
+    return {"state": "DESTINATION_READBACK_VERIFIED", "files": count, "logical_bytes": done}
+
+
 def run(
     root,
     output=None,
@@ -1671,6 +1749,7 @@ def run(
     maximum_file = None
     storage_check = None
     metadata_application = MetadataApplication(permissions) if output is not None else None
+    destination_readback = {"state": "NOT_REQUESTED"}
 
     def destination_identity(path):
         return directory_identity(path)
@@ -1720,6 +1799,10 @@ def run(
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
             if output:
+                db.execute(
+                    "CREATE TABLE restored_files(path TEXT PRIMARY KEY,device TEXT,inode TEXT,"
+                    "size INTEGER,sha256 TEXT,mtime_ns INTEGER,mode INTEGER)"
+                )
                 check_parent()
                 largest = (
                     db.execute("SELECT MAX(size) FROM paths WHERE kind='file'").fetchone()[0] or 0
@@ -1754,6 +1837,7 @@ def run(
                         permissions,
                         discard_xattrs=discard_xattrs,
                         _metadata_application=metadata_application,
+                        _restored_files=db if output else None,
                     )
                 )
             if partial:
@@ -1761,6 +1845,10 @@ def run(
                 check(
                     destination_identity(partial) == partial_identity,
                     "Restore partial directory changed",
+                )
+                db.commit()
+                destination_readback = readback_restored_files(
+                    partial, db, total, progress, permissions, metadata_application
                 )
                 for path, mtime, mode, explicit in db.execute(
                     "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC"
@@ -1818,6 +1906,7 @@ def run(
                 "output": str(output) if output else None,
                 "destination_filesystem": destination_filesystem,
                 "storage_check": storage_check,
+                "destination_readback": destination_readback,
                 "metadata_application": metadata_application.result()
                 if metadata_application
                 else {"state": "NOT_REQUESTED"},
