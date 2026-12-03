@@ -38,6 +38,7 @@ WORKFLOWS = (
     "request_recovery_workflow",
     "diagnostics_workflow",
     "native_metadata_workflow",
+    "ltfs_lifecycle_workflow",
 )
 REQUIRED_IMAGES = {
     "tutorial-01-settings.png",
@@ -67,6 +68,7 @@ REQUIRED_IMAGES = {
     "tutorial-25-diagnostics-preview.png",
     "tutorial-26-diagnostics-export.png",
     "tutorial-27-native-metadata-policy.png",
+    "tutorial-28-ltfs-lifecycle.png",
 }
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024

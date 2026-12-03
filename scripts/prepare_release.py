@@ -88,6 +88,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
         "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
         "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+        "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
     )
 )
 
@@ -505,6 +506,14 @@ def browser_evidence(row, engine, *, fallback=False):
             "continuation_preserves_policy": True,
             "ordinary_fixture_no_native_stream_claim": True,
             "native_stream_fidelity_qualified": False,
+        },
+        "ltfs_lifecycle_workflow": {
+            "explicit_steps_visible": True,
+            "native_observation_refused_incompatible_registration": True,
+            "finalization_not_submitted": True,
+            "archive_and_marker_unchanged": True,
+            "native_ltfs_success_qualified": False,
+            "physical_tape_qualified": False,
         },
         "durable_jobs_workflow": {
             "pause_acknowledged": True,

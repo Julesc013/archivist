@@ -186,6 +186,16 @@ Keep staging and source data until your chosen independent copies and recovery
 test have succeeded. A note saying “remounted” is operator context, not proof
 that physical reloading occurred.
 
+For a registered LTFS replica, **Archive → LTFS lifecycle** exposes each step:
+review and confirm index finalization while mounted writable, unmount through
+the supported vendor procedure, select **Record detached mount** while the old
+filesystem is absent, remount, then select **Verify after remount**. Finalization
+reads the archive and parity before the LTFS index-sync request. Recording
+detachment observes the host; it does not unmount or eject anything. Verification
+reaches post-remount evidence only when the native volume, index and mount
+transition agree with complete readback. An unchanged attachment stays at mounted
+readback. The history records these operations separately, including failures.
+
 ## Recover and keep the evidence
 
 ### Allocate copies from several staged sets

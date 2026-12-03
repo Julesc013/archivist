@@ -137,7 +137,7 @@ def history(store, replica_id, limit=100, offset=0):
         "SELECT COUNT(*) FROM replica_verification_events WHERE replica_id=?", args
     ).fetchone()[0]
     rows = store.rows(
-        "SELECT o.id,o.state,o.created,o.updated,o.arguments,o.result,o.error "
+        "SELECT o.id,o.kind,o.state,o.created,o.updated,o.arguments,o.result,o.error "
         "FROM replica_verification_events e JOIN operations o ON o.id=e.operation_id "
         "WHERE e.replica_id=? ORDER BY e.created DESC,e.operation_id DESC LIMIT ? OFFSET ?",
         (*args, limit, offset),

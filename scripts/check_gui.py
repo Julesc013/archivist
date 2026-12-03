@@ -204,6 +204,7 @@ def main():
     request_recovery_workflow = {"status": "NOT_RUN"}
     diagnostics_workflow = {"status": "NOT_RUN"}
     native_metadata_workflow = {"status": "NOT_RUN"}
+    ltfs_lifecycle_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -1220,6 +1221,76 @@ def main():
                     passed("Destination registration, identity review, copy and decoded readback")
                     replicas = list((base / "disk" / "AP20-archives").glob("replica-*"))
                     assert len(replicas) == 1
+                    # This is an incompatible-registration fixture, not an
+                    # LTFS mount. The actual GUI must expose the explicit steps
+                    # and the native observation must refuse before any sync.
+                    medium_root = base / "disk"
+
+                    def medium_hashes():
+                        return {
+                            item.relative_to(medium_root).as_posix(): hashlib.sha256(
+                                item.read_bytes()
+                            ).hexdigest()
+                            for item in medium_root.rglob("*")
+                            if item.is_file()
+                        }
+
+                    lifecycle_before = medium_hashes()
+                    with Store(app.workspace) as fixture_store:
+                        fixture_store.db.execute(
+                            "UPDATE destinations SET kind='ltfs' WHERE id=?",
+                            (copy_arguments["destination"],),
+                        )
+                        fixture_store.commit()
+                    try:
+                        page.locator("#refresh").click()
+                        page.get_by_role("button", name="LTFS lifecycle…", exact=True).click()
+                        expect(page.locator("#dialog-body")).to_contain_text(
+                            "Unmount using the installed LTFS or vendor procedure"
+                        )
+                        expect(
+                            page.get_by_role("button", name="Record detached mount", exact=True)
+                        ).to_be_visible()
+                        expect(
+                            page.get_by_role("button", name="Verify after remount…", exact=True)
+                        ).to_be_visible()
+                        screenshot(
+                            "tutorial-28-ltfs-lifecycle.png",
+                            "Review the LTFS copy lifecycle",
+                            "The running interface exposes finalization, vendor unmount, observed detachment and separate remount readback. This ordinary-disk registration fixture is refused by native LTFS observation before any index sync; successful FUSE and physical-tape qualification remain separate.",
+                        )
+                        before_syncs = submitted_actions.count("replica_finalize")
+                        page.get_by_role(
+                            "button", name="Review index finalization…", exact=True
+                        ).click()
+                        expect(page.locator("#notice")).to_contain_text(
+                            "LTFS_OBSERVATION", timeout=30000
+                        )
+                        assert submitted_actions.count("replica_finalize") == before_syncs
+                        assert medium_hashes() == lifecycle_before
+                        ltfs_lifecycle_workflow = {
+                            "status": "PASS",
+                            "explicit_steps_visible": True,
+                            "native_observation_refused_incompatible_registration": True,
+                            "finalization_not_submitted": True,
+                            "archive_and_marker_unchanged": True,
+                            "native_ltfs_success_qualified": False,
+                            "physical_tape_qualified": False,
+                        }
+                        passed(
+                            "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync"
+                        )
+                    finally:
+                        with Store(app.workspace) as fixture_store:
+                            fixture_store.db.execute(
+                                "UPDATE destinations SET kind='disk' WHERE id=?",
+                                (copy_arguments["destination"],),
+                            )
+                            fixture_store.commit()
+                        page.locator("#refresh").click()
+                        expect(
+                            page.get_by_role("button", name="LTFS lifecycle…", exact=True)
+                        ).to_have_count(0)
                     page.get_by_role("button", name="Verify copy…", exact=True).first.click()
                     page.get_by_label("Verification context", exact=True).select_option(
                         "after_remount"
@@ -2152,6 +2223,7 @@ def main():
                         "request_recovery_workflow": request_recovery_workflow,
                         "diagnostics_workflow": diagnostics_workflow,
                         "native_metadata_workflow": native_metadata_workflow,
+                        "ltfs_lifecycle_workflow": ltfs_lifecycle_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

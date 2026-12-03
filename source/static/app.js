@@ -816,6 +816,22 @@ function spaceReview(title, path, required, available, description) {
     }
     panel.append(el('p', description, 'muted')); return panel;
 }
+function ltfsObservation(observed) {
+    const facts = el('dl', undefined, 'review-facts');
+    for (const [label, value] of [['LTFS volume UUID', observed.volume_uuid], ['Index generation', observed.index_generation], ['Observed mount', observed.mount_path], ['Mount instance', observed.mount_instance && observed.mount_instance.mount_id]]) if (value !== undefined && value !== null) facts.append(el('dt', label), el('dd', value));
+    return facts;
+}
+function durabilityEvidence(record, reviewing = false) {
+    const evidence = record.durability; if (!evidence) return null;
+    const panel = el('section', undefined, 'space-review'); panel.append(el('h3', 'Observed copy durability'));
+    if (!reviewing && evidence.level === 'POST_REMOUNT_READBACK') panel.append(el('p', 'Post-remount readback recorded: finalized LTFS volume/index and a separately observed mount transition agree with this completed readback.', 'good'));
+    else if (reviewing && evidence.post_remount_candidate === true) panel.append(el('p', 'The finalized LTFS volume/index and observed mount transition agree. Confirmation must still read back every selected package and declared parity before post-remount evidence is recorded.', 'review-note'));
+    else panel.append(el('p', 'Mounted readback only. This does not establish a completed post-remount readback.', 'review-note'));
+    if (evidence.reason) panel.append(el('p', evidence.reason, 'muted'));
+    if (evidence.observed) panel.append(ltfsObservation(evidence.observed));
+    panel.append(el('p', 'Physical cartridge reload, drive independence and power-loss behavior require separate hardware qualification. Operator notes cannot provide missing native mount/index observations.', 'muted'));
+    return panel;
+}
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
     if (action === 'build') {
@@ -864,9 +880,14 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Snapshot container', review.output, null, null, 'Creates or reuses one owned read-only Btrfs snapshot on the same filesystem. Nested subvolumes are refused. This does not establish application consistency.'));
     } else if (action === 'snapshot_remove') {
         panels.append(spaceReview('Owned snapshot to remove', review.path || review.container, null, null, review.already_removed ? 'This snapshot is already recorded as removed.' : 'Deletes this snapshot after ownership and identity checks. Future builds from its recorded observation will fail until a suitable source is scanned again.'));
+    } else if (action === 'replica_finalize') {
+        panels.append(spaceReview('LTFS replica to finalize', review.path, null, null, 'Confirmation reads every selected package and declared parity, then requests an LTFS index sync on this observed mounted volume. It does not unmount or eject the cartridge.'));
+        if (review.observed) panels.append(ltfsObservation(review.observed));
+        panels.append(el('p', 'After successful finalization, unmount through the supported vendor procedure, record the absent mount, remount and perform a separate after-remount readback. Physical tape qualification remains separate.', 'review-note'));
     } else if (action === 'replica_verify') {
         panels.append(spaceReview('Replica readback', review.path, null, null, 'Reads and checks this recorded copy. Its original copy receipt is unchanged; a separate verification event is recorded.'));
         panels.append(el('p', 'Verification context: ' + String(review.kind || 'readback').replace(/_/g, ' ') + '. Reconnection and independent readback labels are operator declarations, not proof of a physical tape reload.', 'muted'));
+        const observed = durabilityEvidence(review, true); if (observed) panels.append(observed);
         if (review.root_identity_changed) panels.append(el('p', 'The operating system identity changed. The registered medium marker and original copy receipt were checked; this does not rebind the destination for writes.', 'muted'));
     } else if (action === 'rebind_build' || action === 'rebase_rebind') {
         panels.append(spaceReview('Previously recorded staging location', review.old_path, null, null, 'This location belongs to the selected build. Reconnection updates its ownership marker and workspace record after verifying the existing archive contents.'));
@@ -891,7 +912,7 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1525,6 +1546,7 @@ function renderReplicas() {
     const rows = clear($('replica-rows'));
     for (const r of S.replicas) {
         const row = el('tr'), state = el('td'), actions = el('td'); state.append(badge(r.state));
+        if (S.destinations.some(destination => destination.id === r.destination_id && destination.kind === 'ltfs')) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
         actions.append(button('Verify copy…', () => replicaVerifyDialog(r)), button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
         row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions); rows.append(row);
     }
@@ -1898,11 +1920,31 @@ function calibrateDialog(bundle = '') {
     });
 }
 $('calibrate-set').onclick = () => calibrateDialog();
-function replicaVerifyDialog(replica) {
-    const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · operator declared'], ['independent_readback', 'Independent readback · operator declared']], 'readback'), note = field('Verification note (optional)');
-    dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'After remount means that you have unmounted and remounted or reloaded the medium. The program validates the medium marker and copy receipt but cannot infer a physical reload. This operation records a separate readback event and never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
+function replicaLifecycleDialog(replica, result = null) {
+    if (!S.destinations.some(destination => destination.id === replica.destination_id && destination.kind === 'ltfs')) throw new Error('LTFS lifecycle controls require a replica registered with the mounted LTFS adapter.');
+    const workspace = workspaceVersion, path = field('Current LTFS replica directory', replica.path), body = el('div');
+    body.append(el('p', 'Replica ' + replica.id, 'path'));
+    if (result) {
+        body.append(el('h2', result.state === 'REPLICA_INDEX_FINALIZED' ? 'LTFS index finalization recorded' : result.state === 'REPLICA_DETACHED_OBSERVED' ? 'Absent mount recorded' : result.state));
+        if (result.observed) body.append(ltfsObservation(result.observed));
+        if (result.state === 'REPLICA_DETACHED_OBSERVED') body.append(el('p', 'The previous mount is absent according to native observations. Physical cartridge movement has not been observed.', 'review-note'));
+        body.append(exactRecord(result, 'Recorded lifecycle outcome'));
+    }
+    const steps = el('ol');
+    for (const text of ['Review and confirm index finalization while the LTFS volume is mounted writable.', 'Unmount using the installed LTFS or vendor procedure.', 'While the old filesystem is absent, record observed detachment here.', 'Remount the cartridge, preferably read-only for verification.', 'Review and run after-remount verification; inspect its observed evidence level.']) steps.append(el('li', text));
+    body.append(steps, path.label, el('p', 'These controls never eject or mount media automatically. Each index sync and readback needs its own current review. A context label or note cannot replace native volume, index and mount observations.', 'review-note'));
+    const current = () => { if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the LTFS lifecycle.'); if (!path.input.value.trim()) throw new Error('Enter the current LTFS replica directory.'); return Object.assign({}, replica, { path: path.input.value.trim() }); };
+    body.append(button('Review index finalization…', () => { const selected = current(); return reviewAndRun('replica_finalize', { replica_id: selected.id, path: selected.path, adapter: 'ltfs-sync-xattr-v1' }, outcome => replicaLifecycleDialog(selected, outcome)); }), button('Record detached mount', async () => {
+        const selected = current(); closeDialog(); await work('replica_detached', { replica_id: selected.id }, outcome => replicaLifecycleDialog(selected, outcome));
+    }), button('Verify after remount…', () => replicaVerifyDialog(current(), 'after_remount')), button('Lifecycle history', () => replicaHistory(replica.id)));
+    dialog('LTFS copy lifecycle', body, '', null);
+}
+function replicaVerifyDialog(replica, initialKind = 'readback') {
+    const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · native evidence checked for LTFS'], ['independent_readback', 'Independent readback · operator declared']], initialKind), note = field('Verification note (optional)');
+    dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'For LTFS, an after-remount result is promoted only when completed index finalization and independently observed mount/index evidence agree with full readback. An unchanged mount remains mounted readback. Physical reload or independent-drive labels alone are operator declarations. This operation never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
         const verification = result.verification, degraded = verification.parity_state === 'DEGRADED';
-        showRecovery(verification); notice('Replica contents verified · ' + result.kind.replace(/_/g, ' ') + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
+        showRecovery(verification); const observed = durabilityEvidence(result); if (observed) $('recovery-result').append(observed);
+        notice('Replica contents verified · ' + (result.durability && result.durability.level || result.kind.replace(/_/g, ' ')) + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
         return replicaHistory(replica.id);
     }));
 }
@@ -1912,11 +1954,16 @@ async function replicaHistory(replicaId, offset = 0) {
     const version = dialogVersion, result = await read('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
     if (!currentRead('replica-history', ticket) || version !== dialogVersion || !dialogOpen()) return;
     const body = el('div'), pages = el('div', undefined, 'pager');
-    body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. An after-remount or independent context is the operator’s declaration; it does not establish physical tape qualification.', 'muted'));
+    body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. Native LTFS finalization, observed detachment and corroborated post-remount readback remain separate steps. An operator context alone does not establish physical tape qualification.', 'muted'));
     if (result.rows.some(row => row.result && row.result.verification && row.result.verification.parity_state === 'DEGRADED')) body.append(el('p', 'A listed readback found degraded PAR2 protection. Its payload contents passed, but missing or corrupt repair sidecars still need attention.', 'error'));
-    body.append(reportTable(['Recorded', 'Operation state', 'Context', 'Preservation / repair evidence', 'Operator note'], result.rows.map(row => {
-        const verification = row.result && row.result.verification, evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
-        return [row.created, row.state, String((row.arguments || {}).kind || 'readback').replace(/_/g, ' '), evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
+    body.append(reportTable(['Recorded', 'Operation state', 'Operation / context', 'Preservation / durability evidence', 'Operator note'], result.rows.map(row => {
+        const value = row.result || {}, verification = value.verification, durability = value.durability;
+        let evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
+        if (value.state === 'REPLICA_INDEX_FINALIZED') evidence = 'Index finalization recorded; a later mount transition and readback are still required.';
+        else if (value.state === 'REPLICA_DETACHED_OBSERVED') evidence = 'Previous mount absence observed; physical reload not established.';
+        if (durability) evidence += durability.level === 'POST_REMOUNT_READBACK' ? ' Post-remount readback corroborated by native volume/index and mount evidence.' : ' Mounted readback only.';
+        const context = row.kind === 'replica_finalize' ? 'Index finalization' : row.kind === 'replica_detached' ? 'Observed detachment' : String((row.arguments || {}).kind || 'readback').replace(/_/g, ' ');
+        return [row.created, row.state, context, evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n)); body.append(pages, exactRecord(result));
