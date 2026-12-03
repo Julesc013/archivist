@@ -774,8 +774,12 @@ def main():
                     plan_tasks = [t for t in server.tasks.list() if t["action"] == "plan"]
                     assert len(plan_tasks) == 1 and plan_tasks[0]["state"] == "COMPLETE"
                     assert submitted_actions.count("plan") == 1
-                    assert plan_tasks[0]["arguments"]["policy"]["text_fraction"] == 0
-                    assert plan_tasks[0]["arguments"]["policy"]["text_minimum"] == 0
+                    # Compact coordinator summaries deliberately omit private
+                    # arguments. Read the one durable ID for the policy oracle.
+                    plan_detail = app.call("job", {"job_id": plan_tasks[0]["id"]})
+                    assert plan_detail["state"] == "COMPLETE"
+                    assert plan_detail["arguments"]["policy"]["text_fraction"] == 0
+                    assert plan_detail["arguments"]["policy"]["text_minimum"] == 0
                     assert app.call("settings")["values"]["defaults.plan.text_fraction"] != 0
                     settings_workflow["per_plan_overrides_preserve_defaults"] = True
                     preference_ordering.update(
