@@ -66,23 +66,36 @@ class LockBoundaryTests(Fixture):
     def test_replacement_between_open_and_acquisition_is_not_mutated(self):
         if os.name == "nt":
             self.skipTest("Windows open handles prohibit this POSIX unlink race fixture")
-        path = self.base / "ownership.lock"
-        path.touch()
-        original = os.open
+        paths = (
+            self.base / "ownership.lock",
+            Path(os.path.relpath(self.base)) / "relative-ownership.lock",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                path.touch()
+                # Production expands protected macOS /var to /private/var and
+                # makes relative paths absolute. The controlled fault injector
+                # must match that same fixture, independent of its spelling.
+                expected = path.resolve()
+                original = os.open
+                replacements = []
 
-        def replace_after_open(candidate, flags, *args):
-            fd = original(candidate, flags, *args)
-            if Path(candidate) == path:
-                path.unlink()
-                path.write_bytes(b"replacement must be preserved")
-            return fd
+                def replace_after_open(candidate, flags, *args):
+                    fd = original(candidate, flags, *args)
+                    if Path(candidate).resolve() == expected:
+                        path.unlink()
+                        path.write_bytes(b"replacement must be preserved")
+                        replacements.append(expected)
+                    return fd
 
-        with mock.patch.object(util.os, "open", side_effect=replace_after_open):
-            with self.assertRaises(Problem) as error:
-                with locked(path):
-                    self.fail("A substituted path was locked")
-        self.assertIn(error.exception.code, ("LOCK_TYPE", "LOCK_CHANGED"))
-        self.assertEqual(path.read_bytes(), b"replacement must be preserved")
+                with mock.patch.object(util.os, "open", side_effect=replace_after_open):
+                    with self.assertRaises(Problem) as error:
+                        with locked(path):
+                            self.assertTrue(replacements, "The fault injector did not run")
+                            self.fail("A substituted path was locked")
+                self.assertEqual(replacements, [expected])
+                self.assertIn(error.exception.code, ("LOCK_TYPE", "LOCK_CHANGED"))
+                self.assertEqual(path.read_bytes(), b"replacement must be preserved")
 
     def test_unlock_failure_preserves_the_primary_body_failure(self):
         path = self.base / "ownership.lock"
