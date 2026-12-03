@@ -53,6 +53,26 @@ class NativeOutputModel:
 
     def __enter__(self):
         self.stack = contextlib.ExitStack()
+        unlink = Path.unlink
+        # Probe cleanup deletes owners before recovery allocates new ones.
+        # Separate model stream files must not outlive that deletion: real
+        # native streams cannot attach themselves to a later recycled inode.
+        for operation in ("unlink", "rmdir"):
+            original = getattr(Path, operation)
+
+            def remove(path, *args, _original=original, **kwargs):
+                try:
+                    key = self.key(path)
+                except FileNotFoundError:
+                    key = None
+                result = _original(path, *args, **kwargs)
+                if key is not None:
+                    for stream in self.streams.pop(key, {}).values():
+                        if stream.exists():
+                            unlink(stream)
+                return result
+
+            self.stack.enter_context(mock.patch.object(Path, operation, remove))
         self.stack.enter_context(mock.patch.object(recovery, "require_native_host"))
         self.stack.enter_context(mock.patch.object(recovery, "native_snapshot", self.snapshot))
         self.stack.enter_context(mock.patch.object(recovery, "native_stream_path", self.path))
@@ -67,6 +87,20 @@ class NativeOutputModel:
 
 class NativeCollectionTests(Fixture):
     run_restore = test_collection_restore.CollectionRestoreTests.run_restore
+
+    def test_model_deleted_owner_does_not_leave_streams_on_reused_inode(self):
+        # FAT and POSIX allocators may recycle file identifiers. Native ADS
+        # disappear with their owner; the separately stored model must do so too.
+        owner = self.base / "probe-directory"
+        owner.mkdir()
+        descriptor = {"name": "probe", "kind": "alternate-data"}
+        with NativeOutputModel(self.base / "native-model") as model:
+            with mock.patch.object(model, "key", return_value="recycled-id"):
+                Path(model.path(owner, descriptor, recovery.WINDOWS_PROFILE)).write_bytes(b"probe")
+                owner.rmdir()
+                owner.mkdir()
+                self.assertEqual(model.snapshot(owner, None, recovery.WINDOWS_PROFILE)["streams"], [])
+                self.assertFalse(Path(model.path(owner, descriptor, recovery.WINDOWS_PROFILE)).exists())
 
     def prepare_native_sets(self):
         bodies = {
