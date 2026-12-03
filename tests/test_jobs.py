@@ -176,6 +176,7 @@ class JobTests(Fixture):
                     "output": str(root / "restore"),
                     "session": None,
                     "packages": ["P000001"],
+                    "native_metadata": "native",
                 },
             ),
             (

@@ -1371,7 +1371,7 @@ def main():
                     page.get_by_label("Restore into a new directory", exact=True).fill(
                         str(base / "restored")
                     )
-                    page.get_by_label("Native metadata recovery", exact=True).select_option(
+                    page.get_by_label("Restore native metadata recovery", exact=True).select_option(
                         "portable"
                     )
                     page.get_by_role("button", name="Review restoration…", exact=True).click()
