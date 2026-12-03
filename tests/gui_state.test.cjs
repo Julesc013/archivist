@@ -981,5 +981,10 @@ async function check(name, fn) {
         descendants(h.node('dialog-body'), 'INPUT').filter(node => node.type === 'checkbox')[1].checked = true; await submit(h); assert(h.node('dialog-error').textContent.includes('10240')); assert.equal(posted(h, 'preflight_tape_capture').length, 0);
         input(h, 'Maximum tape bytes').value = '10000000'; await submit(h); assert.equal(posted(h, 'preflight_tape_capture')[0].args.rewind, false); assert(h.node('dialog-body').textContent.includes('changes tape position'));
     });
+    await check('Retired builds expose undo/reclaim while reclaimed builds expose evidence only', async () => {
+        const h = harness(); h.api.S.builds = [{ id: 'retired', state: 'RETIRED', path: '/quarantine', plan_id: plan.id }, { id: 'gone', state: 'RECLAIMED', path: '/missing', plan_id: plan.id }]; h.api.renderBuilds();
+        const rows = h.node('build-rows').children; assert.deepEqual(descendants(rows[0], 'BUTTON').map(button => button.textContent), ['Retention…', 'Evidence']); assert.deepEqual(descendants(rows[1], 'BUTTON').map(button => button.textContent), ['Evidence']);
+        h.api.stagingRetentionDialog(h.api.S.builds[0]); assert.equal(input(h, 'Staging retention action').value, 'undo'); assert.equal(input(h, 'Staging retention action').children.length, 2);
+    });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

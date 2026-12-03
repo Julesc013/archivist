@@ -1112,7 +1112,9 @@ function renderBuilds() { const rows = clear($('build-rows')); for (const b of S
     const tr = el('tr'), state = el('td');
     state.append(badge(b.state));
     const actions = el('td');
-    actions.append(button('Continue build…', () => resumeBuild(b)), button('Reconnect staging…', () => rebindBuildDialog(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Retention…', () => stagingRetentionDialog(b)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+    if (!['RETIRED', 'RECLAIMED'].includes(b.state)) actions.append(button('Continue build…', () => resumeBuild(b)), button('Reconnect staging…', () => rebindBuildDialog(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+    if (b.state !== 'RECLAIMED') actions.append(button('Retention…', () => stagingRetentionDialog(b)));
+    actions.append(button('Evidence', () => dialog('Build evidence', exactRecord(b), '', null)));
     tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions);
     rows.append(tr);
 } if (!S.builds.length) {
@@ -1132,7 +1134,6 @@ function renderReplicas() {
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
 $('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); });
-// Insert within app.js, after the common form/review helpers.
 function transportText(title, value = '') {
     const label = el('label', title), input = el('textarea');
     input.setAttribute('aria-label', title); input.rows = 4; input.spellcheck = false; input.value = value; label.append(input);
@@ -1273,7 +1274,7 @@ function nativeTapeForm(capture) {
 $('tape-write').onclick = safe(() => nativeTapeForm(false));
 $('tape-capture').onclick = safe(() => nativeTapeForm(true));
 function stagingRetentionDialog(build) {
-    const workspace = workspaceVersion, action = select('Staging retention action', [['retire', 'Retire to reversible quarantine'], ['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']], 'retire'), minimum = field('Minimum qualifying independent copies', '', 'number'), ids = field('Qualifying replica IDs', '', 'text', 'Comma or space separated recorded replica IDs. Each is fully verified; distinct directory names do not establish independent storage.'), permanent = checkbox('I accept permanent removal of this staged set after fresh replica verification'), note = el('p', undefined, 'review-note');
+    const workspace = workspaceVersion, action = select('Staging retention action', (build.state === 'RETIRED' ? [['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']] : [['retire', 'Retire to reversible quarantine'], ['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']]), build.state === 'RETIRED' ? 'undo' : 'retire'), minimum = field('Minimum qualifying independent copies', '', 'number'), ids = field('Qualifying replica IDs', '', 'text', 'Comma or space separated recorded replica IDs. Each is fully verified; distinct directory names do not establish independent storage.'), permanent = checkbox('I accept permanent removal of this staged set after fresh replica verification'), note = el('p', undefined, 'review-note');
     minimum.input.step = '1'; minimum.input.min = '1'; minimum.input.max = '64';
     const show = () => { const undo = action.input.value === 'undo', reclaim = action.input.value === 'reclaim'; minimum.label.hidden = ids.label.hidden = undo; permanent.label.hidden = !reclaim; permanent.input.checked = false; note.textContent = reclaim ? 'Reclaim permanently removes inventoried staging bytes after current replica and ownership checks. It cannot be undone. Source files are outside this operation.' : undo ? 'Undo restores this owned quarantined set to its original staging path after current identity checks. It does not overwrite another directory.' : 'Retire moves the owned set to reversible quarantine. It frees no disk capacity; retained replicas are checked against the explicit policy first.'; };
     action.input.addEventListener('change', show); show();
@@ -1408,7 +1409,7 @@ function registerArtifactsDialog(bundle = '') {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive registration.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
         const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
-        closeDialog(); await work('register_artifacts', args, result => { const out = clear($('artifact-registration-result')); out.append(el('h3', 'Archive locations recorded after verification'), exactRecord(result)); });
+        closeDialog(); await work('register_artifacts', args, result => { const out = clear($('artifact-registration-result')); out.append(el('h3', 'Archive locations recorded after verification'), el('p', (result.registered_packages || []).length + ' packages read back and registered.'), el('p', result.root, 'path'), exactRecord(result)); });
     });
 }
 $('new-staging-pool').onclick = safe(() => stagingPoolDialog());

@@ -171,10 +171,34 @@ def main():
 
                     def screenshot(filename, title, explanation):
                         path = out / filename
-                        page.screenshot(path=str(path), full_page=True)
+                        targets = {
+                            "tutorial-01-settings.png": "#view-settings",
+                            "tutorial-02-jobs.png": "#view-jobs",
+                            "tutorial-03-sources.png": "#view-sources",
+                            "tutorial-04-plan.png": "#view-plan",
+                            "tutorial-05-archive.png": "#view-archive",
+                            "tutorial-06-recover.png": "#recovery-result",
+                            "tutorial-07-mixed-media.png": "#allocation",
+                            "tutorial-14-register-existing.png": "#artifact-registration-result",
+                            "tutorial-17-collection-waiting.png": "#collection-recovery",
+                            "tutorial-18-collection-complete.png": "#collection-recovery",
+                            "tutorial-20-transport-inspection.png": "#transport-result",
+                            "tutorial-21-transport-recovery.png": "#transport-result",
+                        }
+                        target = (
+                            "#dialog"
+                            if page.locator("#dialog").is_visible()
+                            else targets.get(filename)
+                        )
+                        if target:
+                            page.locator(target).screenshot(path=str(path))
+                        else:
+                            page.locator("#notice").scroll_into_view_if_needed()
+                            page.screenshot(path=str(path), full_page=False)
                         screenshots.append(
                             {
                                 "file": filename,
+                                "capture_target": target or "application viewport",
                                 "title": title,
                                 "explanation": explanation,
                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -1437,6 +1461,28 @@ def main():
                         "document.documentElement.scrollWidth <= window.innerWidth+1"
                     )
                     passed("Narrow screen stacks panels without page-level horizontal overflow")
+                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    expect(page.locator("#staging-pool-list")).to_contain_text(
+                        "Workshop retained staging", timeout=15000
+                    )
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth+1"
+                    )
+                    page.locator("#new-staging-pool").click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Create staging pool", timeout=15000
+                    )
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#new-staging-pool")).to_be_focused()
+                    page.get_by_role("button", name="4 Recover", exact=True).click()
+                    page.locator("#collection-session").scroll_into_view_if_needed()
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth+1"
+                    )
+                    passed(
+                        "Narrow pool and collection controls preserve page width and modal focus return"
+                    )
+
                     page.set_viewport_size({"width": 1440, "height": 1000})
                     page.get_by_text("File", exact=True).first.click()
                     page.get_by_role("button", name="Export workspace…", exact=True).click()
