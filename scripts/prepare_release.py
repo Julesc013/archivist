@@ -83,6 +83,10 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
         "Retention review refuses same-filesystem replica independence without moving or deleting staging",
         "Narrow pool and collection controls preserve page width and modal focus return",
+        "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+        "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+        "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+        "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
     )
 )
 
@@ -386,6 +390,27 @@ def browser_evidence(row, engine, *, fallback=False):
             "atomic_rejection": True,
             "stale_revision_refused": True,
             "filesystem_default": True,
+            "scoped_reset": True,
+            "per_plan_overrides_preserve_defaults": True,
+        },
+        "live_jobs_workflow": {
+            "same_card": True,
+            "same_focused_control": True,
+            "selection_retained": True,
+            "disclosure_open": True,
+            "narrow_keyboard_navigation": True,
+            "reduced_motion_preference": True,
+        },
+        "request_recovery_workflow": {
+            "lost_acknowledgement_after_durable_acceptance": True,
+            "same_job_id": True,
+            "headers_deadline_and_reconnect": True,
+            "body_deadline_and_reconnect": True,
+        },
+        "diagnostics_workflow": {
+            "default_paths_omitted": True,
+            "private_intent_excluded": True,
+            "shared_backend_export": True,
         },
         "durable_jobs_workflow": {
             "pause_acknowledged": True,
@@ -444,6 +469,10 @@ def browser_evidence(row, engine, *, fallback=False):
         )
     for key, field, expected in (
         ("durable_jobs_workflow", "attempts", 2),
+        ("live_jobs_workflow", "synthetic_history_rows", 150),
+        ("live_jobs_workflow", "poll_cycles", 100),
+        ("live_jobs_workflow", "active_count", 1),
+        ("request_recovery_workflow", "submission_count", 1),
         ("staging_pool_workflow", "members", 2),
         ("staging_pool_workflow", "actual_capacity_domains", 1),
         ("staging_pool_workflow", "separate_sets_built", 2),
@@ -463,6 +492,8 @@ def browser_evidence(row, engine, *, fallback=False):
         )
     for key, fields in (
         ("durable_jobs_workflow", ("job_id",)),
+        ("live_jobs_workflow", ("actual_active_job", "active_job")),
+        ("diagnostics_workflow", ("selected_job_id", "sha256")),
         (
             "source_observation_workflow",
             ("source_id", "baseline_observation", "new_observation"),
@@ -472,6 +503,20 @@ def browser_evidence(row, engine, *, fallback=False):
             all(isinstance(row[key].get(field), str) and row[key][field] for field in fields),
             "Native browser " + key + " identities are missing",
         )
+    live = row["live_jobs_workflow"]
+    require(
+        live["actual_active_job"] == live["active_job"] == row["durable_jobs_workflow"]["job_id"]
+        and type(live.get("scroll_change")) in (int, float)
+        and 0 <= live["scroll_change"] <= 1,
+        "Native browser live_jobs_workflow identity or scroll evidence is incomplete",
+    )
+    diagnostic = row["diagnostics_workflow"]
+    require(
+        diagnostic["selected_job_id"] == live["actual_active_job"]
+        and len(diagnostic["sha256"]) == 64
+        and all(char in "0123456789abcdef" for char in diagnostic["sha256"]),
+        "Native browser diagnostics_workflow must bind its selected job and output digest",
+    )
     observations = row["source_observation_workflow"]
     require(
         observations["baseline_observation"] != observations["new_observation"],

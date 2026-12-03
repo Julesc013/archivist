@@ -34,6 +34,9 @@ WORKFLOWS = (
     "transport_workflow",
     "native_controls_workflow",
     "retention_workflow",
+    "live_jobs_workflow",
+    "request_recovery_workflow",
+    "diagnostics_workflow",
 )
 REQUIRED_IMAGES = {
     "tutorial-01-settings.png",
@@ -59,6 +62,9 @@ REQUIRED_IMAGES = {
     "tutorial-20-transport-inspection.png",
     "tutorial-21-transport-recovery.png",
     "tutorial-22-retention-boundary.png",
+    "tutorial-24-scoped-reset.png",
+    "tutorial-25-diagnostics-preview.png",
+    "tutorial-26-diagnostics-export.png",
 }
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
