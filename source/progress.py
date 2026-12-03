@@ -18,6 +18,8 @@ class Progress:
         self.paused = threading.Event()
         self.control_poll = None
         self.job_id = None
+        self.operation_id = None
+        self.batch = None
         self.lock = threading.RLock()
         self.started = time.monotonic()
         self.finished = None
@@ -95,6 +97,17 @@ class Progress:
                 if package_id is not None
                 else None
             )
+        self.emit(True)
+
+    def set_batch(self, batch_id, target_index, total, completed, destination_id):
+        with self.lock:
+            self.batch = {
+                "id": batch_id,
+                "target_index": target_index,
+                "total": total,
+                "completed": completed,
+                "destination_id": destination_id,
+            }
         self.emit(True)
 
     def recovery_callback(self):
@@ -181,6 +194,7 @@ class Progress:
                 "pause_requested": self.paused.is_set(),
                 "finished": self.finished is not None,
                 "overall": dict(self.overall) if self.overall is not None else None,
+                "batch": dict(self.batch) if self.batch is not None else None,
                 "package": dict(self.package) if self.package is not None else None,
                 "events": list(self.events) if include_events else [],
                 "liveness": {

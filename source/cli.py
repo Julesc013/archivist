@@ -37,6 +37,21 @@ class JobOutcome(Problem):
         )
 
 
+class BatchOutcome(Problem):
+    """A foreground batch retained useful copies but still needs an operator."""
+
+    exit_status = 3
+
+    def __init__(self, result):
+        super().__init__(
+            "BATCH_WAITING",
+            "Requested replication batch is incomplete; inspect its per-target state",
+            batch_id=result["id"],
+            state=result["state"],
+            exit_status=self.exit_status,
+        )
+
+
 def parser():
     p = argparse.ArgumentParser(
         prog="archivist",
@@ -175,6 +190,30 @@ def parser():
         choices=preservation.PROFILES,
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
+    s = sub.add_parser("batch", help="Plan and resume exact multi-target archive replication")
+    batch_commands = s.add_subparsers(dest="batch_command", required=True)
+    command = batch_commands.add_parser("plan")
+    command.add_argument(
+        "--copies",
+        required=True,
+        help="JSON list of bundle/catalogue, destination and optional package selections",
+    )
+    command.add_argument("--label", default="Archive replication")
+    command.add_argument("--purpose", choices=["duplicate", "migrate"], default="duplicate")
+    for name in ("review", "copy"):
+        command = batch_commands.add_parser(name)
+        identity = command.add_mutually_exclusive_group(required=True)
+        identity.add_argument("--manifest", help="JSON manifest or batch plan output")
+        identity.add_argument("--batch-id", help="Continue a recorded immutable batch")
+        if name == "copy":
+            command.add_argument("--yes", action="store_true")
+    for name in ("list", "show", "history", "cancel"):
+        command = batch_commands.add_parser(name)
+        if name != "list":
+            command.add_argument("batch_id")
+        if name in ("list", "history"):
+            command.add_argument("--limit", type=int, default=100)
+            command.add_argument("--offset", type=int, default=0)
     s = sub.add_parser(
         "catalogue", help="Adopt and inspect independently verified external archives"
     )
@@ -881,6 +920,28 @@ def execute(argv):
             command = "diagnostics_report"
     if command in ("transport-plan", "transport-write"):
         args["media"] = json_read(Path(args["media"]))
+    if command == "batch":
+        operation = args.pop("batch_command")
+        if operation == "plan":
+            args["copies"] = json_read(Path(args["copies"]))
+        elif operation in ("review", "copy"):
+            if args.get("manifest"):
+                supplied = json_read(Path(args["manifest"]), limit=1024 * 1024)
+                args["manifest"] = (
+                    supplied.get("manifest", supplied) if isinstance(supplied, dict) else supplied
+                )
+                args.pop("batch_id", None)
+            else:
+                args.pop("manifest", None)
+        command = {
+            "plan": "batch_plan",
+            "review": "preflight_batch_copy",
+            "copy": "batch_copy",
+            "list": "batches",
+            "show": "batch",
+            "history": "batch_history",
+            "cancel": "batch_cancel",
+        }[operation]
     if command == "catalogue":
         command = {
             "adopt": "catalogue_adopt",
@@ -961,6 +1022,8 @@ def execute(argv):
             args["approval"] = review["approval"]
         result = app.call(command, args, progress)
     print_result(result, global_args.json)
+    if command == "batch_copy" and result.get("execution_state") == "WAITING":
+        raise BatchOutcome(result)
     return result
 
 
@@ -1111,4 +1174,4 @@ def main(argv=None):
             else {"code": type(exc).__name__, "message": str(exc)}
         )
         print(json.dumps({"error": data}, ensure_ascii=True), file=sys.stderr)
-        raise SystemExit(exc.exit_status if isinstance(exc, JobOutcome) else 2)
+        raise SystemExit(exc.exit_status if isinstance(exc, (JobOutcome, BatchOutcome)) else 2)

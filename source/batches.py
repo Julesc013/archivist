@@ -1,0 +1,855 @@
+"""Immutable reviewed replication batches with durable per-target readback."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from . import archive_catalogues, destinations, replicas, selections, storage_capabilities
+from .util import Problem, canonical, digest, no_links, now, require, uid
+
+FORMAT = "ArchivistReplicationBatch/1"
+MAX_MANIFEST = 768 * 1024
+MAX_ITEMS = 256
+WAIT_CODES = frozenset(
+    (
+        "MISSING_PATH",
+        "DEST_OFFLINE",
+        "REPLICA_OFFLINE",
+        "DEST_UNBOUND",
+        "DEST_CHANGED",
+        "SOURCE_OFFLINE",
+        "DEST_SPACE",
+        "DEST_CAPACITY",
+        "BATCH_CAPACITY",
+        "BUSY",
+        "STORAGE_IO",
+    )
+)
+
+
+def error_record(exc):
+    return (
+        exc.record()
+        if isinstance(exc, Problem)
+        else {"code": type(exc).__name__, "message": str(exc)}
+    )
+
+
+def _destination(store, ident):
+    row = store.need("destinations", ident)
+    require(
+        row["kind"] in ("disk", "ltfs"),
+        "BATCH_DESTINATION",
+        "Batch replication requires an ordinary disk or explicit mounted-LTFS destination",
+    )
+    identity = json.loads(row["identity"])
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "marker_sha256": identity["marker_sha256"],
+        "media_id": identity.get("media_id"),
+    }
+
+
+def _source_binding(value):
+    # Root attachment identity is reviewed afresh; the immutable batch binds
+    # the source catalogue/objects, while an explicit current review binds I/O.
+    return {
+        key: item
+        for key, item in value.items()
+        if key not in ("packages", "root_identity", "metadata_package_ids")
+    }
+
+
+def _cached_source(store, intent, progress):
+    row = archive_catalogues.get(store, intent["catalogue_id"])
+    index = row["detail"]["catalogue"]
+    records = {item["package_id"]: item for item in row["detail"]["packages"]}
+    require(
+        not intent.get("selection"),
+        "BATCH_CACHED_SELECTION",
+        "Use explicit package IDs or the complete cached set when planning an offline external catalogue",
+    )
+    packages = intent.get("packages")
+    selected = set(records) if packages is None else set(packages)
+    require(
+        selected and selected <= records.keys(),
+        "PACKAGE",
+        "Cached archive selection is empty or unknown",
+    )
+    dependencies = index.get("directory_metadata_dependencies")
+    if dependencies is None:
+        require(
+            packages is None,
+            "BATCH_CACHED_METADATA",
+            "A legacy subset needs an attached source to inspect directory metadata",
+        )
+    else:
+        for ident in tuple(selected):
+            selected.update(dependencies.get(ident, ()))
+        require(
+            selected <= records.keys(),
+            "ARCHIVE_METADATA_MISSING",
+            "Required metadata is absent from the cached set",
+        )
+    hasher = hashlib.sha256(b"ArchivistArchiveObjects/1\n")
+    objects = byte_count = 0
+    for ident in sorted(selected):
+        progress.check()
+        for item in sorted(records[ident]["objects"], key=lambda entry: entry["path"]):
+            require(
+                type(item.get("bytes")) is int and item["bytes"] >= 0,
+                "CATALOGUE_REFRESH_REQUIRED",
+                "Cached object lengths need a fresh catalogue adoption",
+            )
+            hasher.update(
+                canonical([ident, item["role"], item["path"], item["bytes"], item["sha256"]])
+            )
+            hasher.update(b"\n")
+            objects += 1
+            byte_count += item["bytes"]
+    return (
+        {
+            "bundle": intent["bundle"],
+            "catalogue_sha256": row["catalogue_sha256"],
+            "build_id": row["build_id"],
+            "plan_id": row["plan_id"],
+            "plan_fingerprint": row["plan_fingerprint"],
+            "archive_scope": index["scope"],
+            "package_count": len(selected),
+            "objects_digest": hasher.hexdigest(),
+            "object_count": objects,
+            "package_object_bytes": byte_count,
+            "metadata_completeness": "complete" if dependencies is not None else "unknown",
+        },
+        sorted(selected),
+        set(index.get("directory_metadata_packages", ())),
+    )
+
+
+def _intent(store, value):
+    require(
+        isinstance(value, dict)
+        and set(value) <= {"bundle", "catalogue_id", "destination", "packages", "selection"},
+        "BATCH_ITEM",
+        "Unknown batch copy argument",
+    )
+    require(
+        isinstance(value.get("destination"), str),
+        "BATCH_ITEM",
+        "Each copy needs a registered destination ID",
+    )
+    intent = {
+        key: value[key]
+        for key in ("bundle", "catalogue_id", "packages", "selection")
+        if value.get(key) is not None
+    }
+    if "catalogue_id" in intent:
+        require(isinstance(intent["catalogue_id"], str), "CATALOGUE", "Invalid catalogue ID")
+        known = archive_catalogues.get(store, intent["catalogue_id"])
+        intent.setdefault("bundle", known["root"])
+    require(
+        isinstance(intent.get("bundle"), str) and intent["bundle"],
+        "BATCH_SOURCE",
+        "Each copy needs an archive root or adopted catalogue ID",
+    )
+    intent["bundle"] = str(no_links(Path(intent["bundle"]), missing_ok=True))
+    require(
+        not ("selection" in intent and "packages" in intent),
+        "SELECTION_CONFLICT",
+        "Choose a selection receipt or explicit package IDs",
+    )
+    if "packages" in intent:
+        ids = intent["packages"]
+        require(
+            isinstance(ids, list)
+            and bool(ids)
+            and all(isinstance(ident, str) for ident in ids)
+            and len(set(ids)) == len(ids),
+            "PACKAGES",
+            "Explicit package IDs must be nonempty and unique",
+        )
+        intent["packages"] = sorted(ids)
+    return intent
+
+
+def _current_source(store, intent, progress):
+    root = no_links(Path(intent["bundle"]))
+    require(root.is_dir(), "SOURCE_OFFLINE", "Archive source directory is unavailable")
+    args = {key: value for key, value in intent.items() if key != "catalogue_id"}
+    args, _ = selections.arguments(store, "preflight_copy", args, progress)
+    return archive_catalogues.source_recipe(store, args["bundle"], args.get("packages"), progress)[
+        0
+    ]
+
+
+def plan(store, copies, progress, label="Archive replication", purpose="duplicate"):
+    require(
+        isinstance(label, str) and 0 < len(label) <= 256,
+        "BATCH_LABEL",
+        "Supply a bounded batch label",
+    )
+    require(
+        purpose in ("duplicate", "migrate"),
+        "BATCH_PURPOSE",
+        "Choose duplicate or byte-preserving migrate",
+    )
+    require(
+        isinstance(copies, list) and 0 < len(copies) <= MAX_ITEMS,
+        "BATCH_ITEMS",
+        "Batch needs between 1 and 256 copy items",
+    )
+    items, seen, logical, closures = [], set(), {}, {}
+    source_cache = {}
+    for value in copies:
+        progress.check()
+        intent = _intent(store, value)
+        key = digest(intent)
+        if key not in source_cache:
+            if intent.get("catalogue_id"):
+                binding, selected, metadata = _cached_source(store, intent, progress)
+            else:
+                source = _current_source(store, intent, progress)
+                binding, selected = _source_binding(source), source["packages"]
+                metadata = set(source["metadata_package_ids"])
+            source_cache[key] = binding, selected, metadata
+        source, selected, metadata = source_cache[key]
+        destination = _destination(store, value["destination"])
+        item = {"intent": intent, "source": source, "destination": destination}
+        item["id"] = "item-" + digest(item)[:24]
+        require(
+            item["id"] not in seen, "BATCH_DUPLICATE", "Identical copy appears twice in the batch"
+        )
+        seen.add(item["id"])
+        # Different partial sets may intentionally repeat directory metadata.
+        # Payload duplication is refused when the source catalogues declare it.
+        payload_key = (source["catalogue_sha256"], destination["id"])
+        payloads = logical.setdefault(payload_key, set())
+        requested_payloads = set(selected) - metadata
+        require(
+            not (payloads & requested_payloads),
+            "BATCH_DUPLICATE",
+            "Payload packages overlap for one source catalogue and target",
+        )
+        payloads.update(requested_payloads)
+        accepted_closures = closures.setdefault(payload_key, set())
+        # Exact same closure is always duplicate logical work, independent of
+        # equivalent source-selection criteria or aliases in the input list.
+        closure = digest(sorted(selected))
+        require(
+            closure not in accepted_closures,
+            "BATCH_DUPLICATE",
+            "Equivalent source closure is repeated for one target",
+        )
+        accepted_closures.add(closure)
+        items.append(item)
+    manifest = {
+        "format": FORMAT,
+        "id": uid("batch"),
+        "created": now(),
+        "label": label,
+        "purpose": purpose,
+        "items": items,
+    }
+    require(
+        len(canonical(manifest)) <= MAX_MANIFEST,
+        "BATCH_LIMIT",
+        "Batch manifest is too large; use compact selections or smaller batches",
+    )
+    return {
+        "batch_id": manifest["id"],
+        "manifest_sha256": digest(manifest),
+        "manifest": manifest,
+        "item_count": len(items),
+        "mode": "SEQUENTIAL",
+        "source_deletion": False,
+        "transformation": "none; package objects retain their original encoding and preservation",
+    }
+
+
+def _manifest(store, manifest=None, batch_id=None):
+    require(
+        (manifest is None) != (batch_id is None),
+        "BATCH_ARGUMENTS",
+        "Provide one manifest or recorded batch ID",
+    )
+    row = None
+    if batch_id is not None:
+        row = store.one("SELECT * FROM archive_batches WHERE id=?", (batch_id,))
+        require(row is not None, "BATCH", "Batch not found")
+        manifest = json.loads(row["manifest"])
+    require(
+        isinstance(manifest, dict)
+        and set(manifest) == {"format", "id", "created", "label", "purpose", "items"}
+        and manifest.get("format") == FORMAT
+        and isinstance(manifest.get("id"), str)
+        and re.fullmatch(r"batch-[0-9a-f]{16}", manifest["id"]) is not None
+        and isinstance(manifest.get("created"), str)
+        and len(manifest["created"]) <= 128
+        and isinstance(manifest.get("label"), str)
+        and 0 < len(manifest["label"]) <= 256
+        and manifest.get("purpose") in ("duplicate", "migrate")
+        and isinstance(manifest.get("items"), list)
+        and 0 < len(manifest["items"]) <= MAX_ITEMS,
+        "BATCH_FORMAT",
+        "Invalid immutable batch manifest",
+    )
+    require(
+        len(canonical(manifest)) <= MAX_MANIFEST, "BATCH_LIMIT", "Batch manifest exceeds its bound"
+    )
+    seen, closures = set(), set()
+    for item in manifest["items"]:
+        require(
+            isinstance(item, dict)
+            and set(item) == {"id", "intent", "source", "destination"}
+            and all(isinstance(item.get(key), dict) for key in ("intent", "source", "destination")),
+            "BATCH_FORMAT",
+            "Invalid batch item",
+        )
+        expected = "item-" + digest({key: value for key, value in item.items() if key != "id"})[:24]
+        require(
+            item["id"] == expected and item["id"] not in seen,
+            "BATCH_FORMAT",
+            "Changed or duplicate batch item",
+        )
+        seen.add(item["id"])
+        require(
+            isinstance(item["intent"].get("bundle"), str)
+            and Path(item["intent"]["bundle"]).is_absolute()
+            and set(item["intent"]) <= {"bundle", "catalogue_id", "packages", "selection"},
+            "BATCH_FORMAT",
+            "Batch source paths must be frozen absolute paths",
+        )
+        require(
+            isinstance(item["source"].get("build_id"), str)
+            and isinstance(item["source"].get("catalogue_sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", item["source"]["catalogue_sha256"]) is not None
+            and isinstance(item["destination"].get("id"), str),
+            "BATCH_FORMAT",
+            "Incomplete source/target binding",
+        )
+        closure = (
+            item["source"]["catalogue_sha256"],
+            item["destination"]["id"],
+            item["source"].get("objects_digest"),
+        )
+        require(
+            isinstance(closure[2], str) and re.fullmatch(r"[0-9a-f]{64}", closure[2]) is not None,
+            "BATCH_FORMAT",
+            "Source object closure must be sealed",
+        )
+        require(
+            closure not in closures,
+            "BATCH_DUPLICATE",
+            "Equivalent source closure is repeated for one target",
+        )
+        closures.add(closure)
+    row = row or store.one("SELECT * FROM archive_batches WHERE id=?", (manifest["id"],))
+    if row:
+        require(
+            row["manifest_sha256"] == digest(manifest)
+            and row["manifest"] == canonical(manifest).decode(),
+            "BATCH_CHANGED",
+            "Recorded batch intent is immutable",
+        )
+        require(
+            row["local_authority"] == 1,
+            "BATCH_IMPORTED",
+            "Imported batch evidence cannot execute; create a newly reviewed local batch",
+        )
+    return manifest, row
+
+
+def _item_review(store, item, recorded, progress):
+    require(
+        _destination(store, item["destination"]["id"]) == item["destination"],
+        "BATCH_DESTINATION_CHANGED",
+        "Target marker, medium kind or identity differs from the immutable manifest",
+    )
+    if recorded and recorded.get("result"):
+        result = json.loads(recorded["result"])
+        review = replicas.preflight(store, result["replica_id"], progress=progress)
+        return {"mode": "verify", "review": review, "required_bytes": 0, "result": result}
+    source = _current_source(store, item["intent"], progress)
+    require(
+        _source_binding(source) == item["source"],
+        "BATCH_SOURCE_CHANGED",
+        "Source catalogue or selected object closure differs from the immutable manifest",
+    )
+    review = destinations.preflight_copy(
+        store,
+        source["bundle"],
+        item["destination"]["id"],
+        progress,
+        packages=source["packages"],
+        expected_plan_id=source["plan_id"],
+    )
+    required = review["estimated_additional_bytes"]
+    if review["publication"] == "atomic-no-replace" and Path(review["target"]).exists():
+        required = 0
+    return {
+        "mode": "copy",
+        "review": review,
+        "required_bytes": required,
+        "packages": source["packages"],
+        "payload_packages": set(source["packages"]) - set(source["metadata_package_ids"]),
+        "source_identity": source["root_identity"],
+    }
+
+
+def _prepare(store, progress, manifest=None, batch_id=None):
+    manifest, _ = _manifest(store, manifest, batch_id)
+    recorded = {
+        row["ordinal"]: row
+        for row in store.rows(
+            "SELECT * FROM archive_batch_items WHERE batch_id=? ORDER BY ordinal", (manifest["id"],)
+        )
+    }
+    rows, domains, targets, payloads = [], {}, {}, {}
+    for ordinal, item in enumerate(manifest["items"]):
+        progress.check()
+        entry = {
+            "ordinal": ordinal,
+            "item_id": item["id"],
+            "destination_id": item["destination"]["id"],
+            "source_evidence": item["source"],
+        }
+        try:
+            ready = _item_review(store, item, recorded.get(ordinal), progress)
+            requested = ready.pop("payload_packages", set())
+            key = (item["source"]["catalogue_sha256"], item["destination"]["id"])
+            previous = payloads.setdefault(key, set())
+            require(
+                not requested.intersection(previous),
+                "BATCH_DUPLICATE",
+                "Payload packages overlap for one source catalogue and target",
+            )
+            previous.update(requested)
+            entry.update(state="READY", **ready)
+            if ready["mode"] == "copy":
+                review = ready["review"]
+                domain = storage_capabilities.capacity_domain(review["storage_inspection"])
+                dest = store.need("destinations", entry["destination_id"])
+                free = max(
+                    0,
+                    min(
+                        review["observed_free_bytes"],
+                        review["storage_inspection"]["free_bytes"] - dest["reserve"],
+                    ),
+                )
+                domains[domain] = min(domains.get(domain, free), free)
+                target_free = review["configured_remaining_bytes"]
+                if target_free is not None:
+                    targets[dest["id"]] = min(targets.get(dest["id"], target_free), target_free)
+                entry["capacity_domain"] = domain
+        except Exception as exc:
+            if isinstance(exc, Problem) and exc.code in ("CANCELLED", "PAUSED"):
+                raise
+            error = error_record(exc)
+            entry.update(state="WAITING" if error["code"] in WAIT_CODES else "FAILED", error=error)
+        rows.append(entry)
+    for row in rows:
+        if row["state"] != "READY" or row["mode"] != "copy":
+            continue
+        domain, target, required = (
+            row["capacity_domain"],
+            row["destination_id"],
+            row["required_bytes"],
+        )
+        if required > domains[domain] or required > targets.get(target, required):
+            row.update(
+                state="WAITING",
+                error={
+                    "code": "BATCH_CAPACITY",
+                    "message": "Earlier reviewed batch items consume the shared filesystem or medium budget",
+                    "required_bytes": required,
+                },
+            )
+        else:
+            domains[domain] -= required
+            if target in targets:
+                targets[target] -= required
+    binding = {
+        "manifest_sha256": digest(manifest),
+        "items": [
+            {
+                "item_id": row["item_id"],
+                "state": row["state"],
+                "mode": row.get("mode"),
+                "approval": row.get("review", {}).get("approval"),
+                "source_identity": row.get("source_identity"),
+                "error_code": row.get("error", {}).get("code"),
+            }
+            for row in rows
+        ],
+    }
+    return {
+        "operation": "batch_copy",
+        "batch_id": manifest["id"],
+        "manifest_sha256": digest(manifest),
+        "label": manifest["label"],
+        "purpose": manifest["purpose"],
+        "items": rows,
+        "ready": sum(row["state"] == "READY" for row in rows),
+        "waiting": sum(row["state"] == "WAITING" for row in rows),
+        "failed": sum(row["state"] == "FAILED" for row in rows),
+        "approval": digest(binding),
+        "mode": "SEQUENTIAL",
+        "source_deletion": False,
+        "remaining_by_capacity_domain": domains,
+    }
+
+
+def _result_view(result):
+    if result is None:
+        return None
+    value = {
+        key: result[key]
+        for key in ("state", "path", "replica_id", "reused", "lineage_id")
+        if key in result
+    }
+    verified = result.get("verification") or {}
+    value["verification"] = {
+        key: verified[key]
+        for key in (
+            "state",
+            "packages",
+            "members",
+            "logical_bytes",
+            "catalogue_sha256",
+            "parity_state",
+        )
+        if key in verified
+    }
+    return value
+
+
+def preflight(store, progress, manifest=None, batch_id=None):
+    report = _prepare(store, progress, manifest, batch_id)
+    for row in report["items"]:
+        if "packages" in row:
+            row["package_count"] = len(row.pop("packages"))
+        if "result" in row:
+            row["result"] = _result_view(row["result"])
+        review = row.get("review", {})
+        for key in (
+            "packages",
+            "selected_package_ids",
+            "payload_package_ids",
+            "required_metadata_package_ids",
+            "missing_metadata_package_ids",
+            "directory_metadata_package_ids",
+        ):
+            if isinstance(review.get(key), list) and len(review[key]) > 100:
+                review[key + "_count"] = len(review.pop(key))
+                review[key + "_omitted"] = True
+    return report
+
+
+def _ensure(store, manifest):
+    row = store.one("SELECT * FROM archive_batches WHERE id=?", (manifest["id"],))
+    if row:
+        return
+    stamp = now()
+    store.db.execute(
+        "INSERT INTO archive_batches VALUES (?,?,?,?,?,'PENDING',?,1,'{}')",
+        (
+            manifest["id"],
+            manifest["created"],
+            manifest["label"],
+            digest(manifest),
+            canonical(manifest).decode(),
+            stamp,
+        ),
+    )
+    for ordinal, item in enumerate(manifest["items"]):
+        store.db.execute(
+            "INSERT INTO archive_batch_items VALUES (?,?,?,?,?,'PENDING',0,?,NULL,NULL)",
+            (
+                manifest["id"],
+                ordinal,
+                item["source"]["build_id"],
+                item["source"]["catalogue_sha256"],
+                item["destination"]["id"],
+                stamp,
+            ),
+        )
+    store.commit()
+
+
+def _start_item(store, batch_id, ordinal):
+    row = store.one(
+        "SELECT attempts FROM archive_batch_items WHERE batch_id=? AND ordinal=?",
+        (batch_id, ordinal),
+    )
+    require(row is not None, "BATCH_ITEM", "Recorded batch item is absent")
+    attempt = row["attempts"] + 1
+    operation_id = "batchstep-" + batch_id[6:] + "-%04d-%012d" % (ordinal, attempt)
+    stamp = now()
+    store.db.execute(
+        "INSERT INTO operations VALUES (?,'batch_item','RUNNING',?,?,?,NULL,NULL)",
+        (
+            operation_id,
+            stamp,
+            stamp,
+            canonical({"batch_id": batch_id, "ordinal": ordinal, "attempt": attempt}).decode(),
+        ),
+    )
+    store.db.execute(
+        "UPDATE archive_batch_items SET state='RUNNING',updated=?,attempts=?,error=NULL WHERE batch_id=? AND ordinal=?",
+        (stamp, attempt, batch_id, ordinal),
+    )
+    store.commit()
+    return operation_id
+
+
+def _item_state(store, batch_id, ordinal, state, *, result=None, error=None, operation_id=None):
+    encoded = canonical(result).decode() if result is not None else None
+    failure = canonical(error).decode() if error is not None else None
+    stamp = now()
+    store.db.execute(
+        "UPDATE archive_batch_items SET state=?,updated=?,result=COALESCE(?,result),error=? WHERE batch_id=? AND ordinal=?",
+        (
+            state,
+            stamp,
+            encoded,
+            failure,
+            batch_id,
+            ordinal,
+        ),
+    )
+    if operation_id is not None:
+        store.db.execute(
+            "UPDATE operations SET state=?,updated=?,result=?,error=? WHERE id=? AND kind='batch_item'",
+            (
+                state,
+                stamp,
+                encoded,
+                failure,
+                operation_id,
+            ),
+        )
+    store.commit()
+
+
+def run(store, progress, approval, manifest=None, batch_id=None):
+    manifest, _ = _manifest(store, manifest, batch_id)
+    review = _prepare(store, progress, manifest=manifest)
+    require(
+        approval == review["approval"],
+        "APPROVAL",
+        "Batch requires its current source, target and partial-success review",
+        required=review["approval"],
+    )
+    _ensure(store, manifest)
+    ident = manifest["id"]
+    store.db.execute(
+        "UPDATE archive_batches SET state='RUNNING',updated=? WHERE id=?", (now(), ident)
+    )
+    store.commit()
+    complete = 0
+    active = active_operation = None
+    try:
+        for item, viewed in zip(manifest["items"], review["items"]):
+            progress.check()
+            ordinal = viewed["ordinal"]
+            progress.set_batch(
+                ident, ordinal + 1, len(manifest["items"]), complete, viewed["destination_id"]
+            )
+            if viewed["state"] != "READY":
+                _item_state(store, ident, ordinal, viewed["state"], error=viewed["error"])
+                continue
+            active = ordinal
+            active_operation = _start_item(store, ident, ordinal)
+            try:
+                if viewed["mode"] == "verify":
+                    result = dict(viewed["result"])
+                    verified = replicas.verify(
+                        store, result["replica_id"], progress, viewed["review"]["approval"]
+                    )
+                    result.update(reused=True, verification=verified["verification"])
+                else:
+                    result = destinations.copy(
+                        store,
+                        item["intent"]["bundle"],
+                        viewed["destination_id"],
+                        progress,
+                        viewed["review"]["approval"],
+                        packages=viewed["packages"],
+                        expected_plan_id=item["source"]["plan_id"],
+                    )
+                result["lineage_id"] = archive_catalogues.record_lineage(
+                    store,
+                    item["source"]["catalogue_sha256"],
+                    result,
+                    batch_id=ident,
+                    operation_id=getattr(progress, "operation_id", None),
+                )
+                _item_state(
+                    store, ident, ordinal, "COMPLETE", result=result, operation_id=active_operation
+                )
+                complete += 1
+            except Exception as exc:
+                if isinstance(exc, Problem) and exc.code in ("CANCELLED", "PAUSED"):
+                    raise
+                error = error_record(exc)
+                try:
+                    _item_state(
+                        store,
+                        ident,
+                        ordinal,
+                        "WAITING" if error["code"] in WAIT_CODES else "FAILED",
+                        error=error,
+                        operation_id=active_operation,
+                    )
+                except Exception as secondary:
+                    exc.batch_journal_error = str(secondary)
+                    if isinstance(exc, Problem):
+                        exc.detail["batch_journal_error"] = str(secondary)
+                    raise exc from secondary
+            active = active_operation = None
+        summary = get(store, ident)
+        states = [row["state"] for row in summary["items"]]
+        state = (
+            "COMPLETE"
+            if all(value == "COMPLETE" for value in states)
+            else "PARTIAL"
+            if "COMPLETE" in states
+            else "FAILED"
+            if "FAILED" in states
+            else "WAITING"
+        )
+        detail = {
+            "complete": states.count("COMPLETE"),
+            "waiting": states.count("WAITING"),
+            "failed": states.count("FAILED"),
+            "items": len(states),
+        }
+        store.db.execute(
+            "UPDATE archive_batches SET state=?,updated=?,detail=? WHERE id=?",
+            (state, now(), canonical(detail).decode(), ident),
+        )
+        store.commit()
+        progress.set_batch(ident, len(states), len(states), detail["complete"], None)
+        summary = get(store, ident)
+        if detail["failed"]:
+            raise Problem(
+                "BATCH_FAILED",
+                "Some replication items failed; completed copies and exact retry evidence remain",
+                batch_id=ident,
+                counts=detail,
+                items=[
+                    {key: item[key] for key in ("ordinal", "state", "error")}
+                    for item in summary["items"]
+                ],
+            )
+        if state != "COMPLETE":
+            summary["execution_state"] = "WAITING"
+        return summary
+    except BaseException as exc:
+        if isinstance(exc, Problem) and exc.code == "BATCH_FAILED":
+            raise
+        error = error_record(exc)
+        state = (
+            "CANCELLED"
+            if error["code"] == "CANCELLED"
+            else "WAITING"
+            if error["code"] == "PAUSED"
+            else "INTERRUPTED"
+        )
+        try:
+            if active is not None:
+                _item_state(store, ident, active, state, error=error, operation_id=active_operation)
+            if state == "CANCELLED":
+                store.db.execute(
+                    "UPDATE archive_batch_items SET state='CANCELLED',updated=? WHERE batch_id=? AND state!='COMPLETE'",
+                    (now(), ident),
+                )
+            store.db.execute(
+                "UPDATE archive_batches SET state=?,updated=? WHERE id=?", (state, now(), ident)
+            )
+            store.commit()
+        except Exception as secondary:
+            exc.batch_journal_error = str(secondary)
+            if isinstance(exc, Problem):
+                exc.detail["batch_journal_error"] = str(secondary)
+        raise
+
+
+def get(store, batch_id):
+    row = store.one("SELECT * FROM archive_batches WHERE id=?", (batch_id,))
+    require(row is not None, "BATCH", "Batch not found")
+    for key in ("manifest", "detail"):
+        row[key] = json.loads(row[key])
+    row["items"] = store.rows(
+        "SELECT * FROM archive_batch_items WHERE batch_id=? ORDER BY ordinal", (batch_id,)
+    )
+    for item in row["items"]:
+        for key in ("result", "error"):
+            item[key] = json.loads(item[key]) if item[key] else None
+        item["result"] = _result_view(item["result"])
+    row["needs_reconciliation"] = any(item["state"] == "RUNNING" for item in row["items"])
+    return row
+
+
+def listing(store, limit=100, offset=0):
+    rows = store.rows(
+        "SELECT id,created,label,manifest_sha256,state,updated,local_authority,detail FROM archive_batches ORDER BY created DESC,id LIMIT ? OFFSET ?",
+        (limit, offset),
+    )
+    for row in rows:
+        row["detail"] = json.loads(row["detail"])
+    return {
+        "rows": rows,
+        "total": store.db.execute("SELECT COUNT(*) FROM archive_batches").fetchone()[0],
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+def cancel(store, batch_id):
+    row = get(store, batch_id)
+    require(
+        row["local_authority"] == 1,
+        "BATCH_IMPORTED",
+        "Imported evidence cannot change local execution state",
+    )
+    if row["state"] != "COMPLETE":
+        store.db.execute(
+            "UPDATE archive_batches SET state='CANCELLED',updated=? WHERE id=?", (now(), batch_id)
+        )
+        store.db.execute(
+            "UPDATE archive_batch_items SET state='CANCELLED',updated=? WHERE batch_id=? AND state!='COMPLETE'",
+            (now(), batch_id),
+        )
+        store.commit()
+    return get(store, batch_id)
+
+
+def history(store, batch_id, limit=100, offset=0):
+    require(
+        store.one("SELECT id FROM archive_batches WHERE id=?", (batch_id,)) is not None,
+        "BATCH",
+        "Batch not found",
+    )
+    prefix = "batchstep-" + batch_id[6:] + "-"
+    bounds = (prefix, prefix + "~")
+    rows = store.rows(
+        "SELECT * FROM operations WHERE id>=? AND id<? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+        (*bounds, limit, offset),
+    )
+    for row in rows:
+        for key in ("arguments", "result", "error"):
+            row[key] = json.loads(row[key]) if row[key] is not None else None
+    return {
+        "batch_id": batch_id,
+        "rows": rows,
+        "total": store.db.execute(
+            "SELECT COUNT(*) FROM operations WHERE id>=? AND id<?", bounds
+        ).fetchone()[0],
+        "limit": limit,
+        "offset": offset,
+    }

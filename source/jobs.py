@@ -123,6 +123,16 @@ def _freeze_paths(action, arguments):
         for item in arguments["media"]:
             if "path" in item:
                 item["path"] = freeze(item["path"], "media.path")
+    if operation == "batch_plan" and "copies" in arguments:
+        require(
+            isinstance(arguments["copies"], list)
+            and all(isinstance(item, dict) for item in arguments["copies"]),
+            "ARGUMENTS",
+            "Batch copies must be a list of objects",
+        )
+        for item in arguments["copies"]:
+            if "bundle" in item:
+                item["bundle"] = freeze(item["bundle"], "copies.bundle")
     if operation == "scan" and arguments.get("es"):
         executable = arguments["es"]
         require(isinstance(executable, str), "JOB_PATH", "ES executable must be a string")

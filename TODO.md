@@ -39,8 +39,8 @@ exact-source release qualification. Historical 2.3 results do not close new gate
 | N24-010 | P1 | Native fixtures implemented; Apple rerun pending | Native APFS four variants and HFS+/HFSX cells; original HFS separately scoped; fixture availability is reported honestly. |
 | N24-011 | P1 | Capture implemented; restore in progress | Target-aware names plus explicit Apple/Windows/Linux metadata profiles; streamed forks/ADS, loss mapping and standalone decoding tests. |
 | N24-012 | P1 | Existing Linux and native Windows cells; extensions open | Additional native FS/driver cells with exact host/version records; AIX/Solaris/Storage Scale/BSD remain separate specialist gates. |
-| N24-013 | P1 | In progress | Immutable durable batch replication manifests, per-target readback, partial success and resume without duplicate logical work. |
-| N24-014 | P1 | Adoption implemented; batch migration in progress | Fresh-workspace external catalogue/adoption and migration lineage; byte-preserving copy distinguished from transformation. |
+| N24-013 | P1 | Implemented; qualification in progress | Immutable durable batch replication manifests, per-target readback, partial success and resume without duplicate logical work. |
+| N24-014 | P1 | Implemented; qualification in progress | Fresh-workspace external catalogue/adoption and migration lineage; byte-preserving copy distinguished from transformation. |
 | N24-015 | P2 | Conditional extension | Optional bounded local concurrency with per-medium/resource locks and shared capacity; sequential mode fully works first. |
 | N24-016 | P1 | Partial; selection/query improvements present | Physical-scan and topology benchmarks; bounded traversal/query/event memory; no unsupported whole-system speed claims. |
 | N24-017 | P1 | In progress; settings/diagnostics/selections present | Readable reviews/settings/error recovery and bounded redacted diagnostics; per-job overrides and large frozen selections; documented CLI/GUI operation parity. |

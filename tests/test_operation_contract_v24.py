@@ -6,26 +6,11 @@ import sys
 from types import SimpleNamespace
 
 from test_core import Fixture, ROOT
-from archivist import cli
+from archivist import cli, operations
 from archivist.jobs import Journal
 
 
-APPROVAL_ACTIONS = (
-    "build",
-    "staging_build",
-    "staging_retire",
-    "copy",
-    "restore",
-    "collection_restore",
-    "rebind_build",
-    "replica_verify",
-    "snapshot_create",
-    "snapshot_remove",
-    "transport_write",
-    "transport_read",
-    "tape_write",
-    "tape_capture",
-)
+APPROVAL_ACTIONS = tuple(operations.APPROVALS)
 
 
 class OperationContractTests(Fixture):

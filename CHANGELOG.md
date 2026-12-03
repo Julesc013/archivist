@@ -46,6 +46,10 @@ behavior; it does not claim a released or physically qualified product.
   offline-source protection and shared CLI/GUI services.
 - Verified schema-4 migration backups, external-archive adoption and an offline
   package/object catalogue without fabricated local source or plan records.
+- Reviewed immutable replication batches with per-target readback, durable
+  partial success, process-death reconciliation, target-only reuse verification,
+  shared-capacity budgets and byte-preserving migration lineage. Originals and
+  successfully copied objects remain retained after interruption or cancellation.
 - Expanded real-browser workflow gates and tutorial capture points for live
   Jobs, lost acknowledgements, settings and diagnostics.
 

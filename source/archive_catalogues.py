@@ -46,6 +46,7 @@ def source_recipe(store, bundle, packages, progress):
                 directories.setdefault(record["source_namespace"], []).append(ident)
         for ident in tuple(selected):
             selected.update(directories.get(receipts[ident]["source_namespace"], ()))
+        metadata_ids = [ident for members in directories.values() for ident in members]
     elif dependencies is not None:
         evidence = capacity.metadata_plan_selection(
             selected, dependencies, known_metadata_ids=metadata_ids
@@ -69,6 +70,7 @@ def source_recipe(store, bundle, packages, progress):
                 root, reference, progress.recovery_callback(), hash_payload=False
             )
         objects = recovery.package_objects(record, reference)
+        measured_objects = []
         for item in sorted(objects, key=lambda obj: obj["path"]):
             path = recovery.located(root, item["path"])
             size = path.stat().st_size
@@ -82,6 +84,7 @@ def source_recipe(store, bundle, packages, progress):
             hasher.update(b"\n")
             object_count += 1
             byte_count += size
+            measured_objects.append({**item, "bytes": size})
         package_records.append(
             {
                 "package_id": ident,
@@ -93,7 +96,7 @@ def source_recipe(store, bundle, packages, progress):
                 "logical_bytes": record["logical_bytes"],
                 "members": record["member_count"],
                 "receipt_sha256": reference["receipt_sha256"],
-                "objects": objects,
+                "objects": measured_objects,
             }
         )
     descriptor = {
@@ -109,6 +112,7 @@ def source_recipe(store, bundle, packages, progress):
         "objects_digest": hasher.hexdigest(),
         "object_count": object_count,
         "package_object_bytes": byte_count,
+        "metadata_package_ids": sorted(set(metadata_ids) & selected),
         "metadata_completeness": (
             "complete"
             if dependencies is not None
@@ -263,7 +267,8 @@ def record_lineage(store, source_catalogue_sha256, result, *, batch_id=None, ope
     catalogue = store.one(
         "SELECT id FROM archive_catalogues WHERE catalogue_sha256=?", (source_catalogue_sha256,)
     )
-    replica = store.need("replicas", result["replica_id"])
+    replica = store.one("SELECT * FROM replicas WHERE id=?", (result["replica_id"],))
+    require(replica is not None, "REPLICA_MISSING", "Verified copy has no recorded replica")
     detail = {
         "source_catalogue_sha256": source_catalogue_sha256,
         "target_catalogue_sha256": result["verification"]["catalogue_sha256"],

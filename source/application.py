@@ -19,6 +19,7 @@ from . import (
     archive_catalogues,
     artifacts,
     build_service,
+    batches,
     build_rebind,
     catalogue,
     collection_restore,
@@ -92,6 +93,11 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "catalogues",
         "catalogue",
         "catalogue_packages",
+        "batch_plan",
+        "preflight_batch_copy",
+        "batches",
+        "batch",
+        "batch_history",
         "collection_allocate",
         "staging_pools",
         "staging_reservations",
@@ -150,6 +156,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "destination_repair",
         "register_artifacts",
         "catalogue_adopt",
+        "batch_copy",
+        "batch_cancel",
         "staging_pool_save",
         "staging_release",
         "staging_build",
@@ -187,6 +195,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "batch_plan",
+        "preflight_batch_copy",
         "package_selection",
         "scan_diff",
         "staging_allocate",
@@ -434,6 +444,7 @@ class Application:
                 if action in configuration.CONFIGURABLE_ACTIONS:
                     args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
+                p.operation_id = op
                 try:
                     with p.sqlite(s.db):
                         call_args, selection = selections.arguments(s, action, args, p)
@@ -489,6 +500,16 @@ class Application:
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
+        if action == "batch_plan":
+            return batches.plan(s, progress=p, **a)
+        if action == "preflight_batch_copy":
+            return batches.preflight(s, progress=p, **a)
+        if action == "batches":
+            return batches.listing(s, limit=limit, offset=offset)
+        if action == "batch":
+            return batches.get(s, a["batch_id"])
+        if action == "batch_history":
+            return batches.history(s, a["batch_id"], limit=limit, offset=offset)
         if action == "catalogues":
             return archive_catalogues.listing(s, limit=limit, offset=offset)
         if action == "catalogue":
@@ -1024,6 +1045,10 @@ class Application:
             return destination_repair.execute(s, progress=p, **a)
         if action == "register_artifacts":
             return artifact_locations.register(s, progress=p, **a)
+        if action == "batch_copy":
+            return batches.run(s, progress=p, **a)
+        if action == "batch_cancel":
+            return batches.cancel(s, a["batch_id"])
         if action == "catalogue_adopt":
             return archive_catalogues.adopt(s, progress=p, **a)
         if action == "staging_pool_save":
