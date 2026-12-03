@@ -360,6 +360,7 @@ class Application:
     def __init__(self, workspace=None):
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
+        storage_capabilities.require_role(self.workspace, "workspace")
         with locked(self.workspace / ".initialise.lock"):
             if (self.workspace / "workspace.sqlite").exists():
                 try:

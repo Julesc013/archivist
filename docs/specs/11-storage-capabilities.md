@@ -46,6 +46,15 @@ staging/restore and an incorrect disk destination MUST reject detected LTFS.
 The application does not automatically format/mount media or bypass a missing
 native operation with an unsafe replacing rename.
 
+**STOR-07 (2.4).** Application initialization MUST inspect the workspace role
+before creating initialization/writer locks. Store opening MUST repeat the known
+role checks before creating directories or opening SQLite. Destination registration
+MUST inspect its role before creating an ownership marker; disk-kind registration
+on detected LTFS MUST refuse with the explicit adapter requirement. Read-only
+source and archive-source roles remain permitted. Unknown native facts remain
+unknown rather than becoming a blanket filesystem-brand refusal. These guards
+do not replace identity checks, write exercises or physical qualification.
+
 **FLOW-01.** A Continue build handoff validates recorded build ID, immutable
 plan/fingerprint, marker and available sealed catalogue before returning the
 stored path/profile/parity options. It does not claim payload verification or

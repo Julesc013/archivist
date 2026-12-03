@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
+from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
@@ -99,6 +100,7 @@ class Store:
             "Invalid SQLite busy timeout",
         )
         self.root = no_links(Path(workspace), missing_ok=create)
+        require_role(self.root, "workspace")
         if create:
             self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / "workspace.sqlite"

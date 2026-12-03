@@ -307,7 +307,9 @@ def register(
     )
     path = no_links(Path(path), missing_ok=(kind == "disk"))
     destination_boundaries(store, path)
+    storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
     path.mkdir(parents=True, exist_ok=True)
+    storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
     identity = mount_identity(path, kind)
     marker = no_links(path / MARKER, missing_ok=True)
     if marker.exists():

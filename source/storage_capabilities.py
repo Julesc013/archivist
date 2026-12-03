@@ -10,8 +10,37 @@ from . import recovery
 from .util import Problem, digest, no_links, now, require, root_identity
 
 
-ROLES = frozenset(("source", "staging", "destination", "restore", "workspace"))
+READ_ROLES = frozenset(("source", "archive_source"))
+ROLES = READ_ROLES | frozenset(("staging", "destination", "replica", "restore", "workspace", "scratch"))
 NETWORK_DRIVERS = frozenset(("nfs", "nfs4", "cifs", "smbfs", "smb3", "fuse.sshfs"))
+
+
+def require_role(path, role, *, ltfs=False):
+    """Reject known incompatible roles before creating locks, databases or markers.
+
+    Unknown native facts remain unknown. This does not replace write probes,
+    ownership/identity checks or the mounted-LTFS publication protocol.
+    """
+    report = inspect_path(path, role)
+    if role in READ_ROLES:
+        return report
+    prefix = "DEST" if role in ("destination", "replica") else role.upper()
+    require(
+        report["read_only"] is not True,
+        prefix + "_READ_ONLY",
+        "The selected storage is mounted read-only for this output role",
+        role=role,
+        path=report["requested_path"],
+    )
+    is_ltfs = "ltfs" in str(report["filesystem"].get("driver", "")).lower()
+    require(
+        not is_ltfs or (ltfs and role in ("destination", "replica")),
+        "DEST_LTFS_KIND" if prefix == "DEST" else prefix + "_LTFS",
+        "Mounted LTFS needs its explicit publication adapter; workspace databases, scratch and ordinary staging/restore need random-access storage",
+        role=role,
+        path=report["requested_path"],
+    )
+    return report
 
 
 def capacity_domain(report):
@@ -110,7 +139,7 @@ def inspect_path(path, role="source"):
         warning(
             "FILESYSTEM_UNKNOWN", "Filesystem format is unknown; no format support is inferred."
         )
-    if facts["read_only"] is True and role != "source":
+    if facts["read_only"] is True and role not in READ_ROLES:
         warning("READ_ONLY", "This mounted volume is read-only and cannot serve this output role.")
     if facts["max_file_bytes"] is not None:
         warning(
@@ -132,7 +161,7 @@ def inspect_path(path, role="source"):
             "LTFS_PROTOCOL",
             "Mounted LTFS requires the explicit experimental LTFS destination and commit protocol. It is not a staging or evidence-database disk.",
         )
-    if role == "source":
+    if role in READ_ROLES:
         warning(
             "LOGICAL_FILES_ONLY",
             "A mounted readable source exposes logical file bytes. ACLs, ADS, EFS, link topology and sparse allocation are not preserved by the baseline profile.",
