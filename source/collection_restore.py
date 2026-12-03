@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
@@ -446,6 +447,119 @@ def _paths(state, progress):
             db.close()
 
 
+def _capacity_review(state, paths, progress):
+    """Budget present work; only fresh byte checks earn payload reuse credit."""
+    data = state["output"] if state["output"].exists() else state["session"] / "data"
+    if state["marker"] is not None:
+        _check_destination(state, data)
+    try:
+        block_size = max(512, os.statvfs(state["output"].parent).f_frsize)
+        allocation_basis = "Observed filesystem allocation unit"
+    except (AttributeError, OSError):
+        block_size = 4096
+        allocation_basis = "4096-byte allowance; native allocation unit unavailable"
+    total = reused = remaining = available_remaining = allocation = uncertain_reuse = 0
+    cache_bytes = state_bytes = 0
+    for row in state["rows"].values():
+        progress.check()
+        state_bytes += len(canonical(row["receipt"])) + len(canonical(row["reference"])) + 4096
+        cached = state["session"] / "manifests" / (row["id"] + ".jsonl.gz")
+        if state["marker"] is not None and cached.exists():
+            require(
+                hash_file(no_links(cached), progress) == row["receipt"]["manifest_sha256"],
+                "RESTORE_MANIFEST_CHANGED",
+                "Existing cached manifest has different contents",
+            )
+        else:
+            cache_bytes += row["receipt"]["manifest_bytes"]
+        for member in recovery.manifest_rows(row["manifest"]):
+            progress.check()
+            if member["kind"] != "file":
+                continue
+            size = member["size"]
+            total += size
+            target = data.joinpath(*recovery.parts(member["name"]))
+            verified = False
+            try:
+                present = target.exists()
+                if present:
+                    value = no_links(target).stat()
+                    require(
+                        stat.S_ISREG(value.st_mode)
+                        and value.st_nlink == 1
+                        and value.st_size == size,
+                        "RESTORE_MEMBER_CHANGED",
+                        "Restored file type, link count or size changed",
+                        path=member["name"],
+                    )
+                    progress.phase("Review restored bytes for capacity", size, "bytes")
+                    require(
+                        hash_file(target, progress) == member["sha256"],
+                        "RESTORE_MEMBER_CHANGED",
+                        "Restored file checksum differs; existing bytes were retained",
+                        path=member["name"],
+                    )
+                    verified = True
+            except PermissionError:
+                # Read-only review never changes restrictive owned modes. They
+                # may be reconciled at execution, but earn no speculative credit.
+                uncertain_reuse += size
+            if verified:
+                reused += size
+            else:
+                remaining += size
+                if row["available"]:
+                    available_remaining += size
+                    allocation += ((size + block_size - 1) // block_size) * block_size
+    missing_directories = 4 if state["marker"] is None else 0
+    for (path,) in paths.execute("SELECT path FROM paths WHERE kind='directory'"):
+        progress.check()
+        try:
+            present = data.joinpath(*recovery.parts(path)).exists()
+        except PermissionError:
+            present = False
+        if not present:
+            missing_directories += 1
+    state_bytes += sum(len(canonical(item["index"])) for item in state["available"])
+    # Session metadata may be written both to its database and rollback/WAL
+    # journal; directory allocation and a working reserve are explicit estimates.
+    state_allowance = state_bytes * 2
+    directory_allowance = missing_directories * block_size
+    reserve = 16 * 1024 * 1024
+    required = allocation + cache_bytes + state_allowance + directory_allowance + reserve
+    free = min(state["storage"]["free_bytes"], shutil.disk_usage(state["output"].parent).free)
+    return {
+        "free_bytes": free,
+        "known_logical_bytes": total,
+        "verified_reusable_bytes": reused,
+        "unverified_reuse_bytes": uncertain_reuse,
+        "remaining_known_expanded_bytes": remaining,
+        "available_expanded_bytes_to_write": available_remaining,
+        "expanded_allocation_bytes": allocation,
+        "allocation_unit_bytes": block_size,
+        "allocation_basis": allocation_basis,
+        "manifest_cache_bytes": cache_bytes,
+        "session_state_allowance_bytes": state_allowance,
+        "directory_allowance_bytes": directory_allowance,
+        "reserve_bytes": reserve,
+        "required_now_bytes": required,
+        "capacity_ready": free >= required,
+        "future_coverage_bytes_known": len(state["rows"]) == state["expected_count"],
+        "basis": "Current available work plus verified reuse, manifest cache, metadata/journal and directory allowances; future missing manifests are not estimated",
+    }
+
+
+def _require_capacity(capacity, coverage_complete):
+    require(
+        capacity["capacity_ready"],
+        "RESTORE_SPACE",
+        "Insufficient space for available expanded files and restore session state",
+        capacity=capacity,
+        coverage_complete=coverage_complete,
+        capacity_ready=False,
+    )
+
+
 def preflight(
     bundles,
     output=None,
@@ -463,7 +577,10 @@ def preflight(
             "SELECT COALESCE(SUM(size),0),COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
         ).fetchone()
         count = db.execute("SELECT COUNT(*) FROM paths WHERE explicit=1").fetchone()[0]
+        capacity = _capacity_review(state, db, progress)
     require(total <= recovery.MAX_BYTES, "RESTORE_SIZE", "Restore exceeds the reader safety limit")
+    coverage_complete = state["missing_count"] == 0
+    _require_capacity(capacity, coverage_complete)
     maximum = state["storage"]["max_file_bytes"]
     require(
         maximum is None or largest <= maximum,
@@ -506,7 +623,10 @@ def preflight(
         "logical_bytes_available": total,
         "members_available": count,
         "largest_expanded_file": largest,
-        "can_complete": state["missing_count"] == 0,
+        "coverage_complete": coverage_complete,
+        "capacity_ready": capacity["capacity_ready"],
+        "capacity": capacity,
+        "can_complete": coverage_complete and capacity["capacity_ready"],
         "payload_verified": False,
         "storage_inspection": state["storage"],
         "scope": "Whole selected packages and their declared directory metadata dependencies",
@@ -826,6 +946,8 @@ def restore(
     storage_check = recovery.probe_storage(
         state["output"].parent, "restore", progress.recovery_callback()
     )
+    with _paths(state, progress) as paths:
+        _require_capacity(_capacity_review(state, paths, progress), state["missing_count"] == 0)
     marker = _initialize(state)
     session = state["session"]
     progress.event("INFO", "RESTORE_SESSION", session=str(session), output=str(state["output"]))

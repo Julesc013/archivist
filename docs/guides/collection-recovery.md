@@ -24,6 +24,22 @@ bits; absent that option, file contents and modification times are still checked
 An archive requiring user attributes needs a capable destination, or the explicit
 `--discard-xattrs` loss choice.
 
+The review separates `coverage_complete` from `capacity_ready`. Its `capacity`
+record budgets available expanded file bytes, filesystem allocation rounding,
+missing directories, cached manifests, session database/journal allowance and a
+16 MiB working reserve. The stated allowances are estimates, not a guarantee
+against every filesystem's metadata allocation or a later loss of free space.
+Only freshly read and checksum-matched existing files receive reuse credit;
+restrictive unreadable files receive no speculative credit during read-only
+review. Unknown manifests on missing media remain unknown, and do not produce
+a claim that the complete future collection fits.
+
+Insufficient current space refuses before session creation. Execution repeats
+the current review and rechecks after the owned storage exercise, before caching
+manifests or reading payloads. It continues to check space at member boundaries.
+Other processes can still consume space during an operation; refusal retains the
+owned partial session and never publishes incomplete output.
+
 A repeated `--package PACKAGE_ID` selection restores whole selected packages and
 their declared directory metadata dependencies. It is not a filename filter.
 Duplicate matching replicas do not duplicate logical members. Different plans,

@@ -17,6 +17,113 @@ from archivist.util import Problem, hash_file
 
 
 class CollectionRestoreTests(Fixture):
+    def test_zero_space_preflight_refuses_before_session_creation(self):
+        self.prepare_sets()
+        usage = shutil.disk_usage(self.base)
+        with mock.patch.object(
+            collection_restore.shutil, "disk_usage", return_value=usage._replace(free=0)
+        ):
+            with self.assertRaises(Problem) as error:
+                self.app.call(
+                    "preflight_collection_restore",
+                    {
+                        "bundles": [str(root) for root in self.sets],
+                        "output": str(self.output),
+                    },
+                )
+        self.assertEqual(error.exception.code, "RESTORE_SPACE")
+        self.assertFalse(error.exception.detail["capacity_ready"])
+        self.assertTrue(error.exception.detail["coverage_complete"])
+        self.assertGreater(error.exception.detail["capacity"]["required_now_bytes"], 0)
+        self.assertFalse(list(self.base.glob(".restored.archivist-restore-*")))
+        self.assertFalse(self.output.exists())
+
+    def test_review_distinguishes_unknown_future_coverage_from_available_capacity(self):
+        self.prepare_sets()
+        review = self.app.call(
+            "preflight_collection_restore",
+            {
+                "bundles": [str(self.sets[0])],
+                "output": str(self.output),
+            },
+        )
+        self.assertFalse(review["coverage_complete"])
+        self.assertTrue(review["capacity_ready"])
+        self.assertFalse(review["can_complete"])
+        self.assertFalse(review["capacity"]["future_coverage_bytes_known"])
+        self.assertEqual(review["capacity"]["verified_reusable_bytes"], 0)
+        self.assertEqual(
+            review["capacity"]["available_expanded_bytes_to_write"], len(b"source one")
+        )
+
+    def test_resume_capacity_credits_only_freshly_verified_existing_bytes(self):
+        self.prepare_sets()
+        waiting, _ = self.run_restore([self.sets[0]])
+        self.sets[0].rename(self.base / "detached-first-set")
+        args = {"bundles": [str(self.sets[1])], "session": waiting["session"]}
+        review = self.app.call("preflight_collection_restore", args)
+        capacity = review["capacity"]
+        self.assertTrue(review["coverage_complete"])
+        self.assertEqual(capacity["verified_reusable_bytes"], len(b"source one"))
+        self.assertEqual(capacity["available_expanded_bytes_to_write"], len(b"source two"))
+        self.assertEqual(capacity["remaining_known_expanded_bytes"], len(b"source two"))
+        self.assertGreater(capacity["manifest_cache_bytes"], 0)
+        self.assertGreater(capacity["session_state_allowance_bytes"], 0)
+        file = next((Path(waiting["session"]) / "data").rglob("one.txt"))
+        file.write_bytes(b"corrupted!")
+        with self.assertRaises(Problem) as error:
+            self.app.call("preflight_collection_restore", args)
+        self.assertEqual(error.exception.code, "RESTORE_MEMBER_CHANGED")
+        self.assertEqual(file.read_bytes(), b"corrupted!")
+
+    def test_capacity_uses_expanded_bytes_and_refuses_one_byte_below_review_requirement(self):
+        content = b"z" * (4 * 1024 * 1024)
+        self.file("compressed.bin", content)
+        built = self.build(
+            self.plan(codec="gzip", target=8 * 1024 * 1024, maximum=16 * 1024 * 1024)
+        )
+        args = {"bundles": [built["path"]], "output": str(self.base / "expanded")}
+        review = self.app.call("preflight_collection_restore", args)
+        self.assertEqual(review["capacity"]["available_expanded_bytes_to_write"], len(content))
+        usage = shutil.disk_usage(self.base)
+        with mock.patch.object(
+            collection_restore.shutil,
+            "disk_usage",
+            return_value=usage._replace(free=review["capacity"]["required_now_bytes"] - 1),
+        ):
+            with self.assertRaises(Problem) as error:
+                self.app.call("preflight_collection_restore", args)
+        self.assertEqual(error.exception.code, "RESTORE_SPACE")
+        self.assertFalse((self.base / "expanded").exists())
+
+    def test_space_lost_after_review_and_probe_refuses_before_payload_or_session(self):
+        self.prepare_sets()
+        args = {"bundles": [str(root) for root in self.sets], "output": str(self.output)}
+        review = self.app.call("preflight_collection_restore", args)
+        original_probe, original_usage = recovery.probe_storage, shutil.disk_usage
+        shrunk = []
+
+        def probe(*args, **kwargs):
+            result = original_probe(*args, **kwargs)
+            shrunk.append(True)
+            return result
+
+        def usage(path):
+            result = original_usage(path)
+            return result._replace(free=0) if shrunk else result
+
+        with mock.patch.object(recovery, "probe_storage", probe), mock.patch.object(
+            collection_restore.shutil, "disk_usage", usage
+        ), mock.patch.object(
+            recovery, "verify_package", side_effect=AssertionError("payload read too early")
+        ):
+            with self.assertRaises(Problem) as error:
+                self.app.call("collection_restore", {**args, "approval": review["approval"]})
+        self.assertEqual(error.exception.code, "RESTORE_SPACE")
+        self.assertTrue(shrunk)
+        self.assertFalse(list(self.base.glob(".restored.archivist-restore-*")))
+        self.assertFalse(self.output.exists())
+
     def prepare_sets(self):
         self.file("A/one.txt", b"source one")
         self.second = self.base / "second-source"

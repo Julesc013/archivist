@@ -137,3 +137,10 @@ version/feature negotiation; do not silently change an existing field's meaning.
 The persisted AP20 identifiers remain unchanged by the Archivist product rename.
 Software SemVer, workspace schema versions and archive format versions are
 separate contracts.
+
+Collection-restore review separately exposes `coverage_complete`,
+`capacity_ready` and a `capacity` breakdown. `can_complete` is true only when
+coverage and current available-work capacity both pass. Missing future manifests
+have unknown size; `WAITING_MEDIA` remains an incomplete outcome. New capacity
+refusals use `RESTORE_SPACE` and include the same machine-readable breakdown.
+Current free-space movement is rechecked without becoming approval identity.
