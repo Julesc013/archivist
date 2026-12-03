@@ -78,7 +78,9 @@ class NativeFixtureSafetyTests(Fixture):
                 image.shared_pool_check()
         arguments = elevated.call_args.args[0]
         self.assertEqual(arguments[:5], ["diskutil", "apfs", "addVolume", "disk9", "APFS"])
-        self.assertEqual(arguments[arguments.index("-mountpoint") + 1], str(self.base / "quota-volume"))
+        self.assertEqual(
+            arguments[arguments.index("-mountpoint") + 1], str(self.base / "quota-volume")
+        )
         self.assertEqual(arguments[arguments.index("-quota") + 1], str(128 * 1024 * 1024))
 
     def test_apple_detach_can_outlast_transient_native_service_busy_period(self):
@@ -97,7 +99,9 @@ class NativeFixtureSafetyTests(Fixture):
             image,
             "associated",
             side_effect=lambda: [{"dev-entry": "/dev/disk9"}] if mounted[0] else [],
-        ), mock.patch.object(native, "command", command), mock.patch.object(native.time, "sleep") as delay:
+        ), mock.patch.object(native, "command", command), mock.patch.object(
+            native.time, "sleep"
+        ) as delay:
             image.detach()
         self.assertEqual(attempted, [["hdiutil", "detach", "/dev/disk9"]] * 7)
         self.assertLessEqual(sum(call.args[0] for call in delay.call_args_list), 30)

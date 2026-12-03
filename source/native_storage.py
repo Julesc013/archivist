@@ -2,7 +2,8 @@
 
 Native volume facts remain the authorization identity. Pool facts only constrain
 capacity accounting; neither a pool UUID nor a volume UUID proves independent
-physical storage. Missing tools/fields collapse shared families conservatively.
+physical storage. Missing tools/fields remain unknown; aggregate consumers must
+not treat unknown pool identity as independent of an observed sibling.
 """
 
 from __future__ import annotations
@@ -111,6 +112,10 @@ def _zfs(facts):
     pool = dataset.split("/", 1)[0].split("@", 1)[0]
     result = {
         "id": "zfs-name:" + pool,
+        # A tool failure may remove GUID enrichment on just one sibling.
+        # Native pool names are unique in this host namespace and therefore
+        # remain the stable accounting key across optional query outcomes.
+        "accounting_id": "zfs-name:" + pool,
         "state": "OBSERVED",
         "basis": "native-mounted-dataset-pool-name",
         "shared": True,

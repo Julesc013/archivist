@@ -70,8 +70,13 @@ the explicitly selected APFS volume and its containing container identify the
 pool and constrain available space by observed quota. Native ZFS mount source,
 optional pool GUID and effective dataset `available` observations identify and
 constrain shared capacity. Reservations MUST NOT be added as extra free space.
-Unknown APFS/ZFS pool identity conservatively groups that filesystem family on
-the host; it MUST NOT treat sibling volume free-space reports as independent.
+Unknown APFS/ZFS pool identity MUST refuse aggregate-capacity and independent-
+replica accounting with `STORAGE_POOL_UNKNOWN`; an unknown family key must never
+become independent of a simultaneously observed sibling pool. Read-only inspection
+and ordinary single-path build/copy remain available under their current checks.
+ZFS accounting uses the native mounted pool name consistently even when optional
+GUID enrichment succeeds for only some datasets; that enrichment cannot split
+one pool's budget into separate domains. Distinct observed pools remain separate.
 Pool observations are allocation evidence, not proof of independent hardware.
 Approval binds an observed pool identity, never volatile free-byte readings.
 Ordinary workspace role checks MUST NOT launch these optional pool queries.

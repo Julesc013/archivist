@@ -51,20 +51,31 @@ def capacity_domain(report):
     Btrfs subvolume device numbers may differ while their mount source shares
     free space. Other native volume IDs (including Windows volume GUIDs and
     Linux superblock major/minor) take precedence over a display source name.
-    Missing evidence collapses into one conservative unknown local domain.
+    Shared families need an observed pool before aggregate accounting or
+    independent-replica qualification. Unknown inspection remains readable.
     This is capacity accounting, not proof of independent physical failure domains.
     """
     filesystem = report.get("filesystem", {})
     identity = report.get("identity", {})
     pool = report.get("allocation_pool") or {}
     driver = str(filesystem.get("driver", "")).lower()
-    if pool.get("state") == "OBSERVED" and isinstance(pool.get("id"), str) and pool["id"]:
-        return digest({"platform": identity.get("platform"), "allocation_pool": pool["id"]})
     if driver in ("apfs", "zfs"):
-        # Missing pool data must not turn sibling volumes into extra capacity.
-        return digest(
-            {"platform": identity.get("platform"), "shared_family": driver, "pool": "unknown"}
+        require(
+            pool.get("state") == "OBSERVED" and isinstance(pool.get("id"), str) and pool["id"],
+            "STORAGE_POOL_UNKNOWN",
+            "Shared allocation-pool identity is unavailable. Aggregate staging, batch capacity and retention cannot treat this volume as independent; restore native pool inspection or use an ordinary single-path build/copy operation.",
+            filesystem=driver,
+            path=report.get("requested_path"),
+            issues=pool.get("issues", []),
         )
+    if pool.get("state") == "OBSERVED" and isinstance(pool.get("id"), str) and pool["id"]:
+        accounting_id = pool.get("accounting_id", pool["id"])
+        require(
+            isinstance(accounting_id, str) and bool(accounting_id),
+            "STORAGE_POOL_UNKNOWN",
+            "Shared allocation accounting identity is invalid",
+        )
+        return digest({"platform": identity.get("platform"), "allocation_pool": accounting_id})
     if driver == "btrfs" and filesystem.get("source"):
         volume = filesystem["source"]
     else:
@@ -153,7 +164,7 @@ def inspect_path(path, role="source", *, inspect_pool=True):
         if pool["shared"] and pool["state"] != "OBSERVED":
             warning(
                 "SHARED_POOL_UNKNOWN",
-                "Shared-pool identity is unavailable; capacity accounting conservatively groups this filesystem family instead of adding sibling free-space reports.",
+                "Shared-pool identity is unavailable. Aggregate capacity and independent-replica qualification require native pool inspection; ordinary single-path operations remain available with current space checks.",
             )
     if facts["name"] == "unknown":
         warning(

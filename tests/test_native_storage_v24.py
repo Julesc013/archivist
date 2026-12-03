@@ -5,6 +5,7 @@ from unittest import mock
 
 from test_core import Fixture
 from archivist import native_storage, recovery, storage_capabilities
+from archivist.util import Problem
 
 
 class NativePoolTests(Fixture):
@@ -70,13 +71,25 @@ class NativePoolTests(Fixture):
                 self.base, {"driver": "apfs"}, platform_name="darwin"
             )
         self.assertTrue(pool["issues"])
+        for observation in (pool, None):
+            with self.assertRaises(Problem) as caught:
+                storage_capabilities.capacity_domain(self.report(observation, "unknown sibling"))
+            self.assertEqual(caught.exception.code, "STORAGE_POOL_UNKNOWN")
+
+    def test_zfs_accounting_identity_survives_partial_optional_guid_query_failure(self):
+        facts = {"driver": "zfs", "source": "tank/a"}
+        with mock.patch.object(native_storage.shutil, "which", return_value=None):
+            no_tools = native_storage.allocation_pool(self.base, facts)
+        with mock.patch.object(
+            native_storage.shutil,
+            "which",
+            side_effect=lambda name: "/sbin/zpool" if name == "zpool" else None,
+        ), mock.patch.object(native_storage, "_query", return_value="987654321\n"):
+            with_guid = native_storage.allocation_pool(self.base, {**facts, "source": "tank/b"})
+        self.assertNotEqual(no_tools["id"], with_guid["id"])
         self.assertEqual(
-            storage_capabilities.capacity_domain(self.report(pool, "one")),
-            storage_capabilities.capacity_domain(self.report(pool, "two")),
-        )
-        self.assertEqual(
-            storage_capabilities.capacity_domain(self.report(None, "one")),
-            storage_capabilities.capacity_domain(self.report(None, "two")),
+            storage_capabilities.capacity_domain(self.report(no_tools, "one")),
+            storage_capabilities.capacity_domain(self.report(with_guid, "two")),
         )
 
     def test_zfs_native_pool_name_groups_datasets_without_external_tools(self):
