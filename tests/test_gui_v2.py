@@ -83,7 +83,17 @@ class ProgressLifecycleTests(unittest.TestCase):
             tasks.items[ident]["future"].result(timeout=2)
             before = tasks.list(ident)[0]
             self.assertFalse(tasks.cancel(ident)["cancel_requested"])
-            self.assertEqual(tasks.list(ident)[0], before)
+            after = tasks.list(ident)[0]
+            # Response liveness may advance; durable job content and frozen
+            # terminal progress must remain exactly unchanged by late cancel.
+            self.assertIsInstance(before["coordinator_responded_at"], str)
+            self.assertGreaterEqual(
+                after["coordinator_responded_at"], before["coordinator_responded_at"]
+            )
+            self.assertEqual(after["progress"], before["progress"])
+            before.pop("coordinator_responded_at")
+            after.pop("coordinator_responded_at")
+            self.assertEqual(after, before)
         finally:
             tasks.close()
 
