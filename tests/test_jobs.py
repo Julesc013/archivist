@@ -897,7 +897,7 @@ with locked(workspace/'.jobs.lock'):
         job = self.app.call("job_submit", {"action": "build", "arguments": args})
         coordinator = Coordinator(self.app)
         try:
-            row = self.wait(self.app, job["id"])
+            row = self.wait(self.app, job["id"], timeout=30)
             self.assertEqual(row["result"]["state"], "COMPLETE")
             with Store(self.workspace) as store:
                 steps = store.rows("SELECT state FROM job_steps WHERE job_id=?", (job["id"],))
