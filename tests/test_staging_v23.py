@@ -6,10 +6,91 @@ from unittest import mock
 
 from test_core import Fixture
 from archivist import build_service, staging
+from archivist.store import Store
 from archivist.util import Problem
 
 
 class StagingPoolTests(Fixture):
+    def completed_single_disk_pool(self):
+        plan, pool, disks = self.plan_and_pool()
+        self.app.call("destination", {"path": disks[0]["path"], "label": "Single stage"})
+        pool = self.app.call(
+            "staging_pool_save",
+            {
+                "pool_id": pool["id"],
+                "expected_revision": pool["revision"],
+                "label": "Single stage",
+                "members": [{"destination_id": disks[0]["id"]}],
+            },
+        )
+        args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+        review = self.app.call("preflight_staging_build", args)
+        result = self.app.call("staging_build", {**args, "approval": review["approval"]})
+        return plan, pool, args, result
+
+    def test_existing_packages_cannot_claim_a_different_preservation_profile(self):
+        _, _, args, result = self.completed_single_disk_pool()
+        original = (Path(result["sets"][0]["path"]) / "ARCHIVE.json").read_bytes()
+        self.assert_problem(
+            "RESUME_OPTIONS",
+            "preflight_staging_build",
+            {**args, "preservation": "posix-user-xattrs-v1"},
+        )
+        self.assertEqual(original, (Path(result["sets"][0]["path"]) / "ARCHIVE.json").read_bytes())
+
+    def test_subset_reverification_does_not_complete_unselected_reservations(self):
+        plan, _, args, _ = self.completed_single_disk_pool()
+        packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+        selected = next(p for p in packages if p["kind"] == "data")
+        other_ids = {p["id"] for p in packages if p["snapshot_id"] != selected["snapshot_id"]}
+        # A crash may leave committed reservation intent before any worker runs.
+        with Store(self.workspace) as store:
+            store.db.execute("UPDATE staging_reservations SET state='RESERVED'")
+            store.commit()
+        before = {
+            r["id"]: r
+            for r in self.app.call("staging_reservations")
+            if r["package_id"] in other_ids
+        }
+        args = {**args, "packages": [selected["id"]]}
+        review = self.app.call("preflight_staging_build", args)
+        self.app.call("staging_build", {**args, "approval": review["approval"]})
+        after = {
+            r["id"]: r
+            for r in self.app.call("staging_reservations")
+            if r["package_id"] in other_ids
+        }
+        self.assertTrue(before)
+        self.assertEqual(before, after)
+
+    def test_subset_failure_does_not_change_unselected_reservations(self):
+        plan, _, args, _ = self.completed_single_disk_pool()
+        packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+        selected = next(p for p in packages if p["kind"] == "data")
+        other_ids = {p["id"] for p in packages if p["snapshot_id"] != selected["snapshot_id"]}
+        with Store(self.workspace) as store:
+            store.db.execute("UPDATE staging_reservations SET state='RESERVED'")
+            store.commit()
+        before = {
+            r["id"]: r
+            for r in self.app.call("staging_reservations")
+            if r["package_id"] in other_ids
+        }
+        args = {**args, "packages": [selected["id"]]}
+        review = self.app.call("preflight_staging_build", args)
+        with mock.patch.object(
+            staging.recovery, "run", side_effect=Problem("CANCELLED", "fixture")
+        ):
+            self.assert_problem(
+                "CANCELLED", "staging_build", {**args, "approval": review["approval"]}
+            )
+        after = {
+            r["id"]: r
+            for r in self.app.call("staging_reservations")
+            if r["package_id"] in other_ids
+        }
+        self.assertEqual(before, after)
+
     def plan_and_pool(self):
         self.file("first.txt", b"a" * 100000)
         first = self.scan()

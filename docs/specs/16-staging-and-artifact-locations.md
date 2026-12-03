@@ -59,6 +59,14 @@ After an interruption, fresh review may reuse sealed packages only with full
 readback. Already completed sets can be reverified with the original source
 disks offline. Unknown files or changed identities are not adopted.
 
+Reuse MUST match the sealed set and every package's immutable plan, logical
+package, codec, level, preservation profile and parity recipe. A fully reused
+set cannot acquire a new preservation claim merely because no payload writes
+are needed. Reverification requires declared sidecars to be intact; an absent
+PAR2 generator does not prevent readback of existing sidecars. State changes on
+success or failure apply only to reservation IDs selected by the current
+operation, preserving unselected interrupted work unchanged.
+
 The initial policy is retained staging: no automatic eviction or source deletion.
 Releasing reservations removes space claims and placement pins only; it never
 removes an archive or grants permission to overwrite its directory. A later

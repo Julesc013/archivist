@@ -13,13 +13,13 @@ import os
 from .util import hash_file, no_links, require
 
 
-def check_options(percent):
+def check_options(percent, *, require_tool=True):
     require(
         type(percent) is int and 0 <= percent <= 100,
         "PARITY_PERCENT",
         "PAR2 redundancy must be an integer from 0 (disabled) to 100 percent",
     )
-    if percent:
+    if percent and require_tool:
         require(
             shutil.which("par2") is not None,
             "PAR2_MISSING",

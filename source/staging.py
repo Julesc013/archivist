@@ -16,6 +16,7 @@ from . import (
     capacity,
     destinations,
     parity,
+    preservation as preservation_profiles,
     recovery,
     storage_capabilities,
 )
@@ -258,7 +259,12 @@ def allocate(
 ):
     pool = get_pool(store, pool_id)
     plan = store.need("plans", plan_id)
-    parity.check_options(parity_percent)
+    parity.check_options(parity_percent, require_tool=False)
+    require(
+        preservation in preservation_profiles.PROFILES,
+        "PRESERVATION_PROFILE",
+        "Unsupported preservation profile",
+    )
     logical = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
     by_id = {p["id"]: p for p in logical}
     if packages is not None:
@@ -298,10 +304,36 @@ def allocate(
         if (output / "ARCHIVE.json").is_file():
             _, index, refs = recovery.inspect(output, progress=progress.recovery_callback())
             require(
-                index["plan_fingerprint"] == plan["fingerprint"],
+                index["plan_id"] == plan_id and index["plan_fingerprint"] == plan["fingerprint"],
                 "STAGING_PLAN",
                 "Existing set belongs to another plan",
             )
+            require(
+                index.get("preservation", preservation_profiles.BASE) == preservation
+                and index.get("parity_percent", 0) == parity_percent,
+                "RESUME_OPTIONS",
+                "Existing staging set has different preservation or parity options; choose a new output",
+            )
+            for ref in refs:
+                receipt, _, _ = recovery.validate_receipt(
+                    output, ref, progress.recovery_callback(), hash_payload=False
+                )
+                package = by_id.get(ref["package_id"])
+                require(
+                    package is not None
+                    and receipt["plan_id"] == plan_id
+                    and receipt["logical_package_id"] == package["logical_id"]
+                    and receipt["codec"] == package["codec"]
+                    and receipt["level"] == package["level"],
+                    "RESUME_MISMATCH",
+                    "Existing staging package does not implement the saved recipe",
+                )
+                require(
+                    receipt.get("preservation", preservation_profiles.BASE) == preservation
+                    and receipt.get("parity_percent", 0) == parity_percent,
+                    "RESUME_OPTIONS",
+                    "Existing staging package has different preservation or parity options",
+                )
             member["reusable"] = [r["package_id"] for r in refs]
     pins = {}
     for row in store.rows(
@@ -481,7 +513,9 @@ def build(
         required=report["approval"],
     )
     stamp = now()
+    selected_reservations = []
     for row in report["placements"]:
+        row["reservation_ids"] = []
         for position, ident in enumerate(row["packages"]):
             old = store.one(
                 "SELECT id FROM staging_reservations WHERE pool_id=? AND plan_id=? AND volume_id=? AND package_id=? AND state!='RELEASED' ORDER BY created DESC LIMIT 1",
@@ -498,15 +532,17 @@ def build(
                 row.get("write_allowance", 0) if position == 0 else 0
             )
             if old:
+                reservation_id = old["id"]
                 store.db.execute(
                     "UPDATE staging_reservations SET state='RESERVED',bytes=?,updated=?,detail=? WHERE id=?",
                     (amount, stamp, detail, old["id"]),
                 )
             else:
+                reservation_id = uid("reserve")
                 store.db.execute(
                     "INSERT INTO staging_reservations VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (
-                        uid("reserve"),
+                        reservation_id,
                         pool_id,
                         row["volume_id"],
                         plan_id,
@@ -518,15 +554,17 @@ def build(
                         detail,
                     ),
                 )
+            row["reservation_ids"].append(reservation_id)
+            selected_reservations.append(reservation_id)
     store.commit()
     results = []
     try:
         for row in report["placements"]:
             progress.check()
             destinations.check_destination(store, row["volume_id"])
-            store.db.execute(
-                "UPDATE staging_reservations SET state='BUILDING',updated=? WHERE pool_id=? AND plan_id=? AND volume_id=? AND state='RESERVED'",
-                (now(), pool_id, plan_id, row["volume_id"]),
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='BUILDING',updated=? WHERE id=? AND state='RESERVED'",
+                [(now(), ident) for ident in row["reservation_ids"]],
             )
             store.commit()
             if row["build_packages"]:
@@ -552,12 +590,22 @@ def build(
                 recovery.run(
                     row["output"], packages=reusable, progress=progress.recovery_callback()
                 )
+                root, _, refs = recovery.inspect(
+                    row["output"], reusable, progress.recovery_callback()
+                )
+                for ref in refs:
+                    receipt, _, _ = recovery.validate_receipt(
+                        root, ref, progress.recovery_callback(), hash_payload=False
+                    )
+                    recovery.sidecar_status(
+                        root, receipt, progress.recovery_callback(), required=True
+                    )
                 artifact_locations.record_verified(
                     store, row["output"], reusable, progress, volume_id=row["volume_id"]
                 )
-            store.db.execute(
-                "UPDATE staging_reservations SET state='VERIFIED',updated=? WHERE pool_id=? AND plan_id=? AND volume_id=? AND state='BUILDING'",
-                (now(), pool_id, plan_id, row["volume_id"]),
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='VERIFIED',updated=? WHERE id=? AND state='BUILDING'",
+                [(now(), ident) for ident in row["reservation_ids"]],
             )
             store.commit()
             results.append(result)
@@ -572,9 +620,9 @@ def build(
         }
     except BaseException as exc:
         try:
-            store.db.execute(
-                "UPDATE staging_reservations SET state='FAILED',updated=? WHERE pool_id=? AND plan_id=? AND state IN ('RESERVED','BUILDING')",
-                (now(), pool_id, plan_id),
+            store.db.executemany(
+                "UPDATE staging_reservations SET state='FAILED',updated=? WHERE id=? AND state IN ('RESERVED','BUILDING')",
+                [(now(), ident) for ident in selected_reservations],
             )
             store.commit()
         except Exception as cleanup:
