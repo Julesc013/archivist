@@ -105,6 +105,106 @@ REQUIRED_FILESYSTEM_CHECKS = frozenset(
         "read-only-restore-refusal",
     )
 )
+REQUIRED_NATIVE_FILESYSTEMS = {
+    "macos-15-intel": frozenset(
+        (
+            "apfs",
+            "apfs-case",
+            "apfs-encrypted",
+            "apfs-case-encrypted",
+            "hfsplus",
+            "hfsplus-journaled",
+            "hfsx",
+            "hfsx-journaled",
+        )
+    ),
+    "macos-15": frozenset(
+        (
+            "apfs",
+            "apfs-case",
+            "apfs-encrypted",
+            "apfs-case-encrypted",
+            "hfsplus",
+            "hfsplus-journaled",
+            "hfsx",
+            "hfsx-journaled",
+        )
+    ),
+    "windows-2022": frozenset(("ntfs", "exfat", "fat32")),
+}
+
+
+def native_filesystem_evidence(row, host):
+    require(
+        row.get("format") == "ArchivistNativeFilesystemQualification/1"
+        and row.get("state") == "PASS"
+        and row.get("success") is True
+        and row.get("physical_media_qualification") == "NOT_PERFORMED",
+        "Native filesystem qualification is incomplete or claims physical media",
+    )
+    cells = row.get("filesystems")
+    required = REQUIRED_NATIVE_FILESYSTEMS[host]
+    require(
+        isinstance(cells, list)
+        and len(cells) == len(required)
+        and all(isinstance(cell, dict) for cell in cells)
+        and {cell.get("format") for cell in cells} == required,
+        "Native filesystem qualification has missing, duplicate or foreign cells",
+    )
+    for cell in cells:
+        name = cell["format"]
+        driver = "apfs" if name.startswith("apfs") else "hfs" if host.startswith("macos") else name
+        initial = cell.get("initial_inspection", {})
+        checks = cell.get("checks", [])
+        require(
+            isinstance(checks, list) and all(isinstance(check, dict) for check in checks),
+            "Native filesystem checks are malformed",
+        )
+        names = [check.get("name") for check in checks]
+        require(
+            cell.get("state") == "PASS"
+            and cell.get("cleanup_complete") is True
+            and not cell.get("cleanup_error")
+            and not cell.get("retained_fixture")
+            and cell.get("format_command", {}).get("returncode") == 0
+            and str(initial.get("filesystem", {}).get("driver")).lower() == driver
+            and cell.get("readonly_inspection", {}).get("read_only") is True
+            and len(names) == len(set(names))
+            and REQUIRED_FILESYSTEM_CHECKS <= set(names)
+            and all(check.get("status") == "PASS" for check in checks),
+            "Native filesystem cell lacks completed native workflow or cleanup evidence",
+        )
+        codecs = cell.get("codecs", {})
+        require(
+            codecs.get("none") == codecs.get("gzip") == "PASS"
+            and codecs.get("zstd") in ("PASS", "NOT_AVAILABLE"),
+            "Native filesystem baseline codec evidence is incomplete",
+        )
+        if host.startswith("macos"):
+            require(
+                initial.get("case_sensitive") is ("case" in name or name.startswith("hfsx")),
+                "Native Apple case behavior is missing or contradictory",
+            )
+        if name.startswith("apfs"):
+            require(
+                initial.get("allocation_pool", {}).get("state") == "OBSERVED",
+                "Native APFS container observation is missing",
+            )
+        if "encrypted" in name:
+            require(
+                cell.get("native_encryption", {}).get("FileVault") is True
+                and cell.get("encryption_command", {}).get("returncode") == 0,
+                "APFS fixture lacks actual volume encryption evidence",
+            )
+        restored = next(check for check in checks if check["name"] == "native-restore-output")
+        require(
+            restored.get("isolated_python") is True
+            and restored.get("restored_state") == "RESTORED_VERIFIED"
+            and restored.get("command", {}).get("returncode") == 0
+            and type(restored.get("metadata_loss")) is bool
+            and restored.get("metadata_application", {}).get("state") in ("VERIFIED", "DEGRADED"),
+            "Native filesystem restore verification or loss evidence is missing",
+        )
 
 
 def read(path):
@@ -713,6 +813,19 @@ def extension_evidence(inputs, commit):
             "evidence": paths[0].relative_to(inputs).as_posix(),
             "sha256": sha256(paths[0]),
             "checks": len(names) if minimum_checks else len(row["runs"]),
+        }
+    for host in REQUIRED_NATIVE_FILESYSTEMS:
+        name = "native-filesystems-" + host
+        paths = list((inputs / ("extension-" + name)).rglob("native-filesystems.json"))
+        require(len(paths) == 1, "Expected exactly one " + name + " extension report")
+        row = read(paths[0])
+        provenance(row, commit, name)
+        native_filesystem_evidence(row, host)
+        result[name] = {
+            "state": "PASS",
+            "evidence": paths[0].relative_to(inputs).as_posix(),
+            "sha256": sha256(paths[0]),
+            "cells": len(row["filesystems"]),
         }
     return result
 

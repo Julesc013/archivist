@@ -411,6 +411,47 @@ class ReleasePreparationTests(unittest.TestCase):
                 ],
             },
         )
+        for host, formats in prepare_release.REQUIRED_NATIVE_FILESYSTEMS.items():
+            cells = []
+            for name in sorted(formats):
+                driver = (
+                    "apfs"
+                    if name.startswith("apfs")
+                    else "hfs"
+                    if host.startswith("macos")
+                    else name
+                )
+                cells.append(
+                    {
+                        "format": name,
+                        "state": "PASS",
+                        "cleanup_complete": True,
+                        "format_command": {"returncode": 0},
+                        "encryption_command": {"returncode": 0},
+                        "native_encryption": {"FileVault": True},
+                        "initial_inspection": {
+                            "filesystem": {"driver": driver},
+                            "case_sensitive": "case" in name or name.startswith("hfsx"),
+                            "allocation_pool": {"state": "OBSERVED"},
+                        },
+                        "readonly_inspection": {"read_only": True},
+                        "codecs": {"none": "PASS", "gzip": "PASS", "zstd": "NOT_AVAILABLE"},
+                        "checks": [
+                            filesystem_check(name, check)
+                            for check in sorted(prepare_release.REQUIRED_FILESYSTEM_CHECKS)
+                        ],
+                    }
+                )
+            write(
+                "extension-native-filesystems-" + host + "/native-filesystems.json",
+                {
+                    "format": "ArchivistNativeFilesystemQualification/1",
+                    "state": "PASS",
+                    "success": True,
+                    "physical_media_qualification": "NOT_PERFORMED",
+                    "filesystems": cells,
+                },
+            )
         write(
             "extension-scaling/scaling.json",
             {
@@ -1041,7 +1082,11 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertEqual(receipt["physical_tape_qualification"], "NOT_PERFORMED")
             self.assertEqual(
                 set(receipt["extension_qualifications"]),
-                {"everything", "btrfs", "ltfs", "filesystems", "scaling"},
+                {"everything", "btrfs", "ltfs", "filesystems", "scaling"}
+                | {
+                    "native-filesystems-" + host
+                    for host in prepare_release.REQUIRED_NATIVE_FILESYSTEMS
+                },
             )
             out = root / "out"
             self.assertEqual(len(list(out.iterdir())), 8)
