@@ -36,11 +36,7 @@ from .util import (
 
 
 def capacity_domain(report):
-    fs = report["filesystem"]
-    # Linux mount IDs differ between aliases/subvolumes. The filesystem volume
-    # or backing-source observation, not a directory inode, identifies the pool.
-    identity = fs.get("source") or fs.get("volume_id") or report["identity"].get("device")
-    return digest({"platform": report["identity"].get("platform"), "volume": identity})
+    return storage_capabilities.capacity_domain(report)
 
 
 def save_pool(store, label, members, pool_id=None, expected_revision=None):
@@ -212,8 +208,9 @@ def _members(store, pool, plan_id, progress):
             outstanding = store.one(
                 "SELECT COALESCE(SUM(r.bytes),0) AS bytes FROM staging_reservations r "
                 "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
-                "WHERE m.capacity_domain=? AND r.state IN ('RESERVED','BUILDING','FAILED') AND r.plan_id!=?",
-                (domain, plan_id),
+                "WHERE m.capacity_domain=? AND r.state IN ('RESERVED','BUILDING','FAILED') "
+                "AND (r.pool_id!=? OR r.plan_id!=?)",
+                (domain, pool["id"], plan_id),
             )["bytes"]
             domains[domain] = min(domains.get(domain, free), free)
             available.append(

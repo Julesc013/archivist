@@ -136,6 +136,43 @@ class StagingPoolTests(Fixture):
         self.assertTrue(report["unallocated"])
         self.assertEqual(len(report["remaining_by_capacity_domain"]), 1)
 
+    def test_other_pool_reservations_count_even_for_the_same_plan(self):
+        plan, pool, disks = self.plan_and_pool()
+        other = self.app.call(
+            "staging_pool_save",
+            {
+                "label": "Independent placement",
+                "members": [{"destination_id": disks[0]["id"], "subdir": "Other-staging"}],
+            },
+        )
+        package = next(
+            p["id"]
+            for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            if p["kind"] == "data"
+        )
+        args = {"pool_id": pool["id"], "plan_id": plan["id"], "packages": [package]}
+        before = self.app.call("staging_allocate", args)
+        self.assertFalse(before["unallocated"])
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "INSERT INTO staging_reservations VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "reserve-other-pool",
+                    other["id"],
+                    disks[0]["id"],
+                    plan["id"],
+                    package,
+                    before["placements"][0]["used"],
+                    "RESERVED",
+                    "now",
+                    "now",
+                    "{}",
+                ),
+            )
+            store.commit()
+        after = self.app.call("staging_allocate", args)
+        self.assertTrue(after["unallocated"])
+
     def test_two_capacity_domains_build_and_independently_verify_complete_sets(self):
         with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
             plan, pool, _ = self.plan_and_pool()
