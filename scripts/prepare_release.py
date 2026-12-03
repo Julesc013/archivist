@@ -372,6 +372,11 @@ def browser_evidence(row, engine, *, fallback=False):
     require(
         handoff.get("status") == "PASS"
         and handoff.get("measured_selection") is True
+        and handoff.get("stored_selection") is True
+        and handoff.get("compact_request") is True
+        and handoff.get("selection_count") == len(final)
+        and isinstance(handoff.get("selection_digest"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", handoff["selection_digest"]) is not None
         and handoff.get("preserved_source_path") is True
         and handoff.get("copy_state") == "COPY_READBACK"
         and isinstance(handoff.get("expected_plan_id"), str)

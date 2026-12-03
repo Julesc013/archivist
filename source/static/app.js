@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -1221,75 +1221,108 @@ $('export-review').onclick = safe(() => {
         closeDialog(); await work('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
     });
 });
+function allocationCount(group, name = 'packages') {
+    return Number.isSafeInteger(group[name + '_count']) ? group[name + '_count'] : (group[name] || []).length;
+}
+function allocationPreview(group, name = 'packages') {
+    const rows = group[name] || [], count = allocationCount(group, name);
+    return rows.join(', ') + (count > rows.length ? ` · ${count - rows.length} further IDs retained in the exact selection` : '');
+}
+function validSelection(receipt, planId, criteria) {
+    return receipt && receipt.format === 'ArchivistPackageSelection/1' && receipt.plan_id === planId
+        && [receipt.plan_fingerprint, receipt.package_digest, receipt.selection_digest].every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))
+        && Number.isSafeInteger(receipt.package_count) && receipt.package_count > 0
+        && Number.isSafeInteger(receipt.matched_count) && receipt.matched_count > 0 && receipt.matched_count <= receipt.package_count
+        && Number.isSafeInteger(receipt.metadata_count) && receipt.metadata_count >= 0 && receipt.metadata_count <= receipt.package_count
+        && receipt.criteria && typeof receipt.criteria === 'object'
+        && (criteria === undefined || JSON.stringify(canonicalArguments(receipt.criteria)) === JSON.stringify(canonicalArguments(criteria)))
+        && JSON.stringify(receipt).length <= 65536;
+}
+function allocationHandoff(group, planId, medium) {
+    const receipt = group.selection, binding = group.allocation_binding;
+    if (!group.copy_ready || group.selection_state !== 'FROZEN' || group.metadata_completeness !== 'complete'
+        || !validSelection(receipt, planId) || !binding || binding.format !== 'ArchivistAllocatedGroup/1'
+        || binding.plan_id !== planId || binding.plan_fingerprint !== receipt.plan_fingerprint
+        || binding.selection_digest !== receipt.selection_digest || binding.medium_label !== medium
+        || binding.measurement_basis !== 'measured' || typeof binding.source_bundle !== 'string' || !binding.source_bundle
+        || group.bundle && group.bundle !== binding.source_bundle
+        || binding.payload_verified !== false || binding.execution_approved !== false
+        || allocationCount(group) !== receipt.package_count
+        || Object.keys(receipt.criteria).length !== 1 || typeof receipt.criteria.selection_id !== 'string') return null;
+    return { plan_id: planId, medium, selection: JSON.parse(JSON.stringify(receipt)), allocation_binding: Object.assign({}, binding) };
+}
 function mediaFitPanel(m) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
-    title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${m.packages.length} packages`));
-    const bar = el('div', undefined, 'fit-bar');
-    const fill = el('span');
+    title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${allocationCount(m).toLocaleString()} packages`));
+    const bar = el('div', undefined, 'fit-bar'), fill = el('span');
     fill.style.width = `${100 * m.used / m.capacity}%`;
-    fill.title = m.packages.join(', ');
+    fill.title = allocationPreview(m);
     const reserved = el('span', undefined, 'reserve');
     reserved.style.width = `${100 * m.reserve / m.capacity}%`;
     reserved.title = 'Configured reserve';
-    bar.append(fill, reserved);
-    panel.append(title, bar);
+    bar.append(fill, reserved); panel.append(title, bar);
     return panel;
 }
 function collectionFit(result, out, planId, ticket) {
-    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately.`, 'review-note'));
+    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately. Exact group membership is saved in the workspace.`, 'review-note'));
     for (const medium of result.media) {
         const panel = mediaFitPanel(medium);
         for (const group of medium.copy_groups) {
-            const item = el('section', undefined, 'copy-group');
-            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('pre', group.packages.join(', '), 'medium-packages'));
-            if (group.plan_id === planId && group.metadata_completeness === 'complete' && group.packages.length && group.packages.length <= BUILD_SELECTION_LIMIT) {
-                item.append(button('Copy this staged group…', () => {
+            const item = el('section', undefined, 'copy-group'), context = allocationHandoff(group, planId, medium.id);
+            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('p', `${allocationCount(group).toLocaleString()} packages · displayed IDs are a bounded preview.`, 'muted'), el('pre', allocationPreview(group), 'medium-packages'));
+            if (context) {
+                item.append(selectionSummary(context.selection), button('Copy this staged group…', () => {
                     if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
-                    return copyDialog(group.bundle, { plan_id: planId, packages: group.packages.slice(), medium: medium.id });
+                    return copyDialog(context.allocation_binding.source_bundle, context);
                 }));
-            } else item.append(el('p', 'This group cannot be handed to GUI copy review. Check metadata completeness and the 10,000-package selection limit.', 'review-note'));
+            } else item.append(el('p', 'This group has no complete measured selection receipt. Reconnect the source set or complete its metadata, then calculate fit again.', 'review-note'));
             panel.append(item);
         }
         if (medium.copy_groups.length) panel.append(el('p', 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
         out.append(panel);
     }
-    const missing = result.unbuilt_or_unavailable || [];
-    if (missing.length) out.append(el('p', 'Not built or unavailable now: ' + missing.join(', ') + '. Historical offline measurements are not credited to this allocation.', 'error'));
+    const missing = allocationCount(result, 'unbuilt_or_unavailable'), unallocated = allocationCount(result, 'unallocated');
+    if (missing) out.append(el('p', 'Not built or unavailable now: ' + allocationPreview(result, 'unbuilt_or_unavailable') + '. Historical offline measurements are not credited to this allocation.', 'error'));
     if (result.unavailable_roots && result.unavailable_roots.length) out.append(el('p', `${result.unavailable_roots.length} recorded staged roots are unavailable. Reconnect them and calculate fit again.`, 'review-note'));
-    out.append(el('p', result.unallocated.length ? 'Available packages that did not fit: ' + result.unallocated.join(', ') : missing.length ? 'All currently available package objects fit. The missing packages above still need staging or reconnection.' : 'All package objects fit this capacity model. Copy preflight still checks the destination.', result.unallocated.length || missing.length ? 'review-note' : 'good'), el('p', result.basis, 'muted'), exactRecord(result, 'Exact collection allocation'));
+    out.append(el('p', unallocated ? `${unallocated.toLocaleString()} unallocated packages: ` + allocationPreview(result, 'unallocated') : missing ? 'All currently available package objects fit. The missing packages above still need staging or reconnection.' : 'All package objects fit this capacity model. Copy preflight still checks the destination.', unallocated || missing ? 'review-note' : 'good'), el('p', result.basis, 'muted'), exactRecord(result, 'Exact collection allocation'));
 }
-$('fit-media').onclick = safe(async () => { if (!S.plan)
-    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim();
+$('fit-media').onclick = safe(async () => {
+    if (!S.plan) throw new Error('Select a plan.');
+    const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked,
+        args = { plan_id: planId, media: mediaSettings(), collection }, bundle = $('report-bundle').value.trim();
     if (!collection) { args.preservation = $('report-preservation').value || 'logical-files-v1'; if (bundle) args.bundle = bundle; }
-    const r = await work(collection ? 'collection_allocate' : 'allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results'));
+    const r = await work('freeze_allocation', args);
+    if (S.plan !== planId || !currentRead('allocation', ticket)) return;
+    const out = clear($('allocation-results'));
     if (collection) { collectionFit(r, out, planId, ticket); return; }
     for (const m of r.media) {
-    const panel = mediaFitPanel(m);
-    panel.append(el('p', 'Package selection for this medium (including required directory metadata):', 'muted'), el('pre', m.packages.join(', '), 'medium-packages'));
-    if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
-    if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
-    if (m.replicated_metadata_package_ids && m.replicated_metadata_package_ids.length) panel.append(el('p', 'Metadata also present on other media: ' + m.replicated_metadata_package_ids.join(', ') + '. Each physical copy is charged.', 'muted'));
-    if (m.missing_metadata_package_ids && m.missing_metadata_package_ids.length) panel.append(el('p', `Directory metadata also needed: ${m.missing_metadata_package_ids.join(', ')}. This medium does not yet have a complete recovery selection.`, 'error'));
-    if (r.measurement && r.measurement.basis === 'measured' && r.measurement.bundle && m.packages.length && m.packages.length <= BUILD_SELECTION_LIMIT && !(m.missing_metadata_package_ids && m.missing_metadata_package_ids.length)) {
-        panel.append(button('Copy this medium…', () => {
-            if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
-            return copyDialog(r.measurement.bundle, { plan_id: planId, packages: m.packages.slice(), medium: m.id });
-        }), el('p', 'Hands this exact selection to copy review. Choose the currently mounted destination; the medium number is a planning label, not a detected cartridge.', 'muted'));
-    } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated or oversized GUI selections remain planning evidence.', 'muted'));
-    out.append(panel);
-} if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note')); if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
+        const panel = mediaFitPanel(m), context = allocationHandoff(m, planId, m.id);
+        panel.append(el('p', 'Package selection for this medium, including required directory metadata. Displayed IDs are a bounded preview:', 'muted'), el('pre', allocationPreview(m), 'medium-packages'));
+        if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
+        if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
+        if (allocationCount(m, 'replicated_metadata_package_ids')) panel.append(el('p', 'Metadata also present on other media: ' + allocationPreview(m, 'replicated_metadata_package_ids') + '. Each physical copy is charged.', 'muted'));
+        if (allocationCount(m, 'missing_metadata_package_ids')) panel.append(el('p', `Directory metadata also needed: ${allocationPreview(m, 'missing_metadata_package_ids')}. This medium does not yet have a complete recovery selection.`, 'error'));
+        if (context) {
+            panel.append(selectionSummary(context.selection), button('Copy this medium…', () => {
+                if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
+                return copyDialog(context.allocation_binding.source_bundle, context);
+            }), el('p', 'Hands the complete stored selection to fresh copy review. Choose the mounted destination; the medium number is a planning label. Allocation does not read back the payload or approve copying.', 'muted'));
+        } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated, mixed or incomplete selections remain planning evidence.', 'muted'));
+        out.append(panel);
+    }
+    if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note'));
+    if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted'));
+    const unallocated = allocationCount(r, 'unallocated');
+    out.append(el('p', unallocated ? `${unallocated.toLocaleString()} unallocated packages: ${allocationPreview(r, 'unallocated')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', unallocated ? 'error' : 'good'));
+    if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error'));
+    out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted'));
+});
 const BUILD_SELECTION_LIMIT = 10000;
 async function frozenPackageSelection(planId, criteria, isCurrent) {
     if (!isCurrent()) throw new Error('The package selection review changed. Reopen it before freezing scope.');
     const receipt = await work('package_selection', { plan_id: planId, criteria });
     if (!isCurrent()) throw new Error('The package selection review changed. No build or copy was submitted.');
-    const supported = receipt && receipt.format === 'ArchivistPackageSelection/1' && receipt.plan_id === planId
-        && [receipt.plan_fingerprint, receipt.package_digest, receipt.selection_digest].every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))
-        && Number.isSafeInteger(receipt.package_count) && receipt.package_count > 0
-        && Number.isSafeInteger(receipt.matched_count) && receipt.matched_count > 0 && receipt.matched_count <= receipt.package_count
-        && Number.isSafeInteger(receipt.metadata_count) && receipt.metadata_count >= 0 && receipt.metadata_count <= receipt.package_count
-        && JSON.stringify(canonicalArguments(receipt.criteria)) === JSON.stringify(canonicalArguments(criteria))
-        && JSON.stringify(receipt).length <= 65536;
+    const supported = validSelection(receipt, planId, criteria);
     if (!supported) throw new Error('The service did not return the complete frozen selection for these criteria. No operation was submitted.');
     return receipt;
 }
@@ -1825,17 +1858,27 @@ $('drive-health').onclick = () => {
     });
 };
 function copyDialog(bundle, selection = null) {
-    if (selection && (!selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
+    const receipt = selection && selection.selection, binding = selection && selection.allocation_binding;
+    if (selection && (receipt ? !validSelection(receipt, selection.plan_id) || !binding || binding.format !== 'ArchivistAllocatedGroup/1' || binding.source_bundle !== bundle
+        || binding.plan_id !== selection.plan_id || binding.plan_fingerprint !== receipt.plan_fingerprint
+        || binding.selection_digest !== receipt.selection_digest || binding.measurement_basis !== 'measured'
+        || binding.medium_label !== selection.medium || binding.payload_verified !== false || binding.execution_approved !== false
+        : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
     if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
+    const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
     const workspace = workspaceVersion, dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.kind} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id),
-        source = field('Archive-set directory', bundle), packages = field('Package IDs (optional)', selection ? selection.packages.join(', ') : '', 'text', 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
+        source = field('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (selection) source.input.disabled = packages.input.disabled = true;
-    const context = selection ? el('p', `${selection.medium}: ${selection.packages.length} package IDs including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
-    dialog('Copy verified artifacts', [context, source.label, dest.label, packages.label, el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted')], 'Review copy', () => {
+    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
+    const body = [context, source.label, dest.label, packages.label];
+    if (receipt) body.push(selectionSummary(receipt));
+    body.push(el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted'));
+    dialog('Copy verified artifacts', body, 'Review copy', () => {
         if (workspace !== workspaceVersion || selection && S.plan !== selection.plan_id) throw new Error('Plan or workspace changed. Reopen the copy selection.');
         if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
-        const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT), args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
-        if (ids.length) args.packages = ids;
+        const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
+        if (receipt) args.selection = receipt;
+        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
         return reviewAndRun('copy', args, async () => { view('archive'); await archiveView(); });
     });

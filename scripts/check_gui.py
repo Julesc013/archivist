@@ -1142,16 +1142,12 @@ def main():
                             "Archive-set directory", exact=True
                         )
                     ).to_be_disabled()
-                    expect(page.get_by_label("Package IDs (optional)", exact=True)).to_be_disabled()
+                    expect(
+                        page.get_by_label("Frozen package selection", exact=True)
+                    ).to_be_disabled()
                     expected_copy_ids = sorted(complete_packages)
-                    assert (
-                        sorted(
-                            page.get_by_label("Package IDs (optional)", exact=True)
-                            .input_value()
-                            .split(", ")
-                        )
-                        == expected_copy_ids
-                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("Frozen package selection")
+                    expect(page.locator("#dialog-body")).to_contain_text("Selection SHA-256:")
                     page.get_by_role("button", name="Review copy", exact=True).click()
                     expect(
                         page.get_by_role(
@@ -1173,11 +1169,33 @@ def main():
                         if entry["kind"] == "copy" and entry["state"] == "COMPLETE"
                     )
                     copy_arguments = copy_operation["arguments"]
-                    assert sorted(copy_arguments["packages"]) == expected_copy_ids
+                    assert "packages" not in copy_arguments
+                    copy_selection = copy_arguments["selection"]
+                    assert copy_selection["package_count"] == len(expected_copy_ids)
+                    assert copy_selection == app.call(
+                        "package_selection",
+                        {
+                            "plan_id": complete_index["plan_id"],
+                            "criteria": copy_selection["criteria"],
+                        },
+                    )
+                    with Store(app.workspace) as stored_scope:
+                        actual_copy_ids = [
+                            item[0]
+                            for item in stored_scope.db.execute(
+                                "SELECT package_id FROM frozen_selection_members WHERE selection_id=? ORDER BY package_id",
+                                (copy_selection["criteria"]["selection_id"],),
+                            )
+                        ]
+                    assert actual_copy_ids == expected_copy_ids
                     assert copy_arguments["expected_plan_id"] == complete_index["plan_id"]
                     media_copy_handoff = {
                         "status": "PASS",
                         "measured_selection": True,
+                        "stored_selection": True,
+                        "compact_request": True,
+                        "selection_count": copy_selection["package_count"],
+                        "selection_digest": copy_selection["selection_digest"],
                         "package_ids": expected_copy_ids,
                         "expected_plan_id": copy_arguments["expected_plan_id"],
                         "preserved_source_path": copy_arguments["bundle"] == str(staging),

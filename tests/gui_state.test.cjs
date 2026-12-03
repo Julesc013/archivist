@@ -60,6 +60,10 @@ const settingsSchemaFixture = { fields: [
 function selectionReceipt(planId, criteria, extra = {}) {
     return Object.assign({ format: 'ArchivistPackageSelection/1', plan_id: planId, plan_fingerprint: 'a'.repeat(64), criteria, matched_count: 2, package_count: 3, metadata_count: 1, source_count: 1, snapshot_count: 1, namespace_count: 1, package_digest: 'b'.repeat(64), selection_digest: 'c'.repeat(64) }, extra);
 }
+function allocatedGroup(group, bundle, medium, basis = 'measured', count = group.packages.length) {
+    const receipt = selectionReceipt('plan-one', { selection_id: 'selection-' + bundle }, { package_count: count, matched_count: count, metadata_count: 1 });
+    return Object.assign({}, group, { packages_count: count, packages_omitted: count - group.packages.length, metadata_completeness: 'complete', selection: receipt, selection_state: 'FROZEN', copy_ready: basis === 'measured', allocation_binding: { format: 'ArchivistAllocatedGroup/1', plan_id: 'plan-one', plan_fingerprint: receipt.plan_fingerprint, selection_digest: receipt.selection_digest, medium_label: medium, source_bundle: bundle, measurement_basis: basis, payload_verified: false, execution_approved: false, binding_sha256: 'd'.repeat(64) } });
+}
 function harness(options = {}) {
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
@@ -82,7 +86,7 @@ function harness(options = {}) {
             if (respondRaw) return respondRaw(url, options);
             let value;
             const submission = url === '/api/task' ? JSON.parse(options.body) : null;
-            if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'package_selection'].includes(submission.action))) {
+            if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'package_selection', 'freeze_allocation'].includes(submission.action))) {
                 // Simulate the documented task transport, while executing the actual UI handlers.
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
                 try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
@@ -336,7 +340,7 @@ async function check(name, fn) {
         assert.equal(h.node('media-capacity').value, '12000');
         h.node('media-count').value = '1'; h.node('media-reserve').value = '5';
         h.respond(url => {
-            assert.equal(readAction(url), 'allocate');
+            assert.equal(readAction(url), 'freeze_allocation');
             const args = readArgs(url); assert.equal(args.media[0].capacity, 12000000000000);
             return {media: [{...args.media[0], used: 1000, packages: ['P000001'], missing_metadata_package_ids: ['P000002']}],
                 unallocated: [], measurement: {basis: 'measured'}, metadata_dependencies_complete: false, basis: 'Measured package objects'};
@@ -352,7 +356,7 @@ async function check(name, fn) {
         h.respond(url => { const args = readArgs(url); assert.equal(args.media[0].kind, 'ltfs'); assert.equal(args.media[0].capacity, 12000000000000); assert.equal(args.preservation, 'posix-user-xattrs-v1'); return { media: [{ ...args.media[0], used: 12000, packages: ['P000001'], protocol_metadata_bytes: 4096 }], unallocated: [], basis: 'Conservative object and publication budget', measurement: { unbuilt_parity: 'Build PAR2 sidecars to measure their allocation cost.' } }; });
         await h.node('fit-media').onclick(); assert(h.node('allocation-results').textContent.includes('LTFS publication and object-ownership metadata budget'));
         assert(h.node('allocation-results').textContent.includes('Build PAR2 sidecars to measure their allocation cost.'));
-        assert.equal(posted(h, 'allocate')[0].args.media[0].kind, 'ltfs');
+        assert.equal(posted(h, 'freeze_allocation')[0].args.media[0].kind, 'ltfs');
     });
     await check('Diagnostics show actionable checks before optional exact details', async () => {
         const h = harness(); h.respond(() => ({ platform: 'Linux', zstd: { path: null }, checks: [{ label: 'Zstandard', state: 'missing', detail: 'Not on PATH', action: 'Choose TAR or install zstd.' }] }));
@@ -825,12 +829,12 @@ async function check(name, fn) {
     await check('Measured media handoff retains all metadata IDs and the original plan through copy review', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];
         h.node('media-count').value = '1'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5';
-        h.respond(baseRead); h.respondWork((action, args) => action === 'allocate' ? { media: [{ id: 'Medium 1', capacity: 6000000000000, reserve: 300000000000, used: 12000, packages: ['P000001', 'P000101'] }], unallocated: [], measurement: { basis: 'measured', bundle: '/sealed/build' } } : { approval: 'copy-review', ...args });
+        h.respond(baseRead); h.respondWork((action, args) => action === 'freeze_allocation' ? { media: [allocatedGroup({ id: 'Medium 1', capacity: 6000000000000, reserve: 300000000000, used: 12000, packages: ['P000001', 'P000101'] }, '/sealed/build', 'Medium 1')], unallocated: [], measurement: { basis: 'measured', bundle: '/sealed/build' } } : { approval: 'copy-review', ...args });
         await h.node('fit-media').onclick(); const copy = descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…'); assert(copy); await copy.listeners.click[0]();
-        assert(input(h, 'Archive-set directory').disabled); assert(input(h, 'Package IDs (optional)').disabled);
-        input(h, 'Archive-set directory').value = '/tampered'; input(h, 'Package IDs (optional)').value = ''; await submit(h);
-        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/sealed/build'); assert.deepEqual(args.packages, ['P000001', 'P000101']); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
-        await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.packages, ['P000001', 'P000101']); assert.equal(posted(h, 'copy')[0].args.expected_plan_id, plan.id);
+        assert(input(h, 'Archive-set directory').disabled); assert(input(h, 'Frozen package selection').disabled);
+        input(h, 'Archive-set directory').value = '/tampered'; input(h, 'Frozen package selection').value = ''; await submit(h);
+        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/sealed/build'); assert.equal(args.selection.package_count, 2); assert.equal(args.selection.criteria.selection_id, 'selection-/sealed/build'); assert(!Object.hasOwn(args, 'packages')); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
+        await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.selection, args.selection); assert.equal(posted(h, 'copy')[0].args.expected_plan_id, plan.id);
     });
     await check('Registering the first destination preserves a pending exact medium selection', async () => {
         const h = harness(); h.api.S.plan = plan.id; const dest = { id: 'dest-one', label: 'A', kind: 'disk', path: '/copy', enabled: true };
@@ -843,9 +847,10 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];
         h.node('media-count').value = '1'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5'; h.node('media-all-staged').checked = true;
         h.node('report-bundle').value = '/ignored'; h.node('report-preservation').value = 'posix-user-xattrs-v1';
-        const groups = [{ bundle: '/staging-one/set', plan_id: plan.id, packages: ['P000001', 'P000101'], required_bytes: 12000, metadata_completeness: 'complete' }, { bundle: '/staging-two/set', plan_id: plan.id, packages: ['P000002', 'P000102'], required_bytes: 14000, metadata_completeness: 'complete' }];
+        const groups = [{ bundle: '/staging-one/set', plan_id: plan.id, packages: ['P000001', 'P000101'], required_bytes: 12000 }, { bundle: '/staging-two/set', plan_id: plan.id, packages: ['P000002', 'P000102'], required_bytes: 14000 }].map(group => allocatedGroup(group, group.bundle, 'Medium 1'));
         h.respond(baseRead); h.respondWork((action, args) => {
-            if (action === 'collection_allocate') {
+            if (action === 'freeze_allocation') {
+                assert.equal(args.collection, true);
                 assert.equal(args.bundle, undefined); assert.equal(args.preservation, undefined);
                 return { source_roots: groups.map(group => group.bundle), media: [{ ...args.media[0], used: 26000, packages: groups.flatMap(group => group.packages), copy_groups: groups }], unallocated: [], unbuilt_or_unavailable: ['P000003'], unavailable_roots: ['/offline'], basis: 'Available artifact lengths and separate recovery kits' };
             }
@@ -855,22 +860,39 @@ async function check(name, fn) {
         assert.equal(copies.length, 2); assert.equal(posted(h, 'allocate').length, 0);
         assert(h.node('allocation-results').textContent.includes('Not built or unavailable now: P000003')); assert(h.node('allocation-results').textContent.includes('Historical offline measurements are not credited'));
         await copies[1].listeners.click[0](); assert(input(h, 'Archive-set directory').disabled); assert.equal(input(h, 'Archive-set directory').value, '/staging-two/set'); await submit(h);
-        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/staging-two/set'); assert.deepEqual(args.packages, ['P000002', 'P000102']); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
+        const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/staging-two/set'); assert.deepEqual(args.selection, groups[1].selection); assert(!Object.hasOwn(args, 'packages')); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
     });
     await check('Changing all-staged selection invalidates earlier per-group copy handoffs', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0'; h.node('media-all-staged').checked = true;
-        h.respond(baseRead); h.respondWork((action, args) => ({ source_roots: ['/set'], media: [{ ...args.media[0], used: 10000, packages: ['P000001'], copy_groups: [{ bundle: '/set', plan_id: plan.id, packages: ['P000001'], required_bytes: 10000, metadata_completeness: 'complete' }] }], unallocated: [], basis: 'Measured' }));
+        h.respond(baseRead); h.respondWork((action, args) => ({ source_roots: ['/set'], media: [{ ...args.media[0], used: 10000, packages: ['P000001'], copy_groups: [allocatedGroup({ bundle: '/set', plan_id: plan.id, packages: ['P000001'], required_bytes: 10000 }, '/set', args.media[0].id)] }], unallocated: [], basis: 'Measured' }));
         await h.node('fit-media').onclick(); const old = descendants(h.node('allocation-results'), 'BUTTON')[0]; assert(old);
         h.node('media-all-staged').checked = false; h.node('media-all-staged').listeners.change.forEach(listener => listener()); await old.listeners.click[0]();
         assert(h.node('notice').textContent.includes('allocation changed')); assert.equal(posted(h, 'preflight_copy').length, 0);
     });
     await check('Estimated media does not offer an executable copy handoff and changed settings invalidate measured handoffs', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
-        let basis = 'mixed'; h.respond(baseRead); h.respondWork(() => ({ media: [{ id: 'M', capacity: 100000000000, reserve: 0, used: 1024, packages: ['P000001'] }], unallocated: [], measurement: { basis, bundle: '/build' } }));
+        let basis = 'mixed'; h.respond(baseRead); h.respondWork(() => ({ media: [allocatedGroup({ id: 'M', capacity: 100000000000, reserve: 0, used: 1024, packages: ['P000001'] }, '/build', 'M', basis)], unallocated: [], measurement: { basis, bundle: '/build' } }));
         await h.node('fit-media').onclick(); assert(!descendants(h.node('allocation-results'), 'BUTTON').some(item => item.textContent === 'Copy this medium…'));
         basis = 'measured'; await h.node('fit-media').onclick(); const old = descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…'); assert(old);
         h.node('media-capacity').value = '200'; h.node('media-capacity').listeners.input.forEach(listener => listener()); assert.equal(h.node('allocation-results').textContent, ''); await old.listeners.click[0]();
         assert(h.node('notice').textContent.includes('allocation changed')); assert.equal(posted(h, 'preflight_copy').length, 0);
+    });
+    await check('Large arbitrary media groups submit the complete compact receipt, never the displayed preview', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Copy', kind: 'disk', path: '/copy', enabled: true }];
+        h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
+        const group = allocatedGroup({ id: 'Large', capacity: 100000000000, reserve: 0, used: 12000, packages: ['P000001', 'P000002'] }, '/large-set', 'Large', 'measured', 12002);
+        h.respond(baseRead); h.respondWork((action, args) => action === 'freeze_allocation' ? { media: [group], unallocated: [], measurement: { basis: 'measured', bundle: '/large-set' } } : { approval: 'large-copy', ...args });
+        await h.node('fit-media').onclick(); assert(h.node('allocation-results').textContent.includes('12,002 packages')); assert(h.node('allocation-results').textContent.includes('12000 further IDs retained'));
+        await descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…').listeners.click[0](); await submit(h);
+        const args = posted(h, 'preflight_copy')[0].args; assert.deepEqual(args.selection, group.selection); assert(!Object.hasOwn(args, 'packages')); assert(JSON.stringify(args).length < 1100);
+        assert(h.requests.every(row => readAction(row.url) !== 'packages')); await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.selection, group.selection);
+    });
+    await check('A mismatched allocation source or selection binding cannot become a copy handoff', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
+        const group = allocatedGroup({ id: 'M', capacity: 100000000000, reserve: 0, used: 1024, packages: ['P000001'] }, '/source', 'M');
+        group.allocation_binding.selection_digest = 'e'.repeat(64); h.respond(baseRead); h.respondWork(() => ({ media: [group], unallocated: [], measurement: { basis: 'measured', bundle: '/source' } }));
+        await h.node('fit-media').onclick(); assert.equal(descendants(h.node('allocation-results'), 'BUTTON').length, 0); assert.equal(posted(h, 'preflight_copy').length, 0);
+        assert.throws(() => h.api.copyDialog('/different', { plan_id: plan.id, medium: 'M', selection: group.selection, allocation_binding: group.allocation_binding }), /complete supported package selection/);
     });
     await check('Settings drafts do not write until Save and Cancel restores saved values', async () => {
         const h = harness(), record = workspaceSettings();

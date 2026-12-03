@@ -181,14 +181,19 @@ that physical reloading occurred.
 ### Allocate copies from several staged sets
 
 In **Plan → Check fit on media**, enable **Use all staged sets for this plan**
-after building across several staging roots. This calls the same
-`collection_allocate` service as the CLI. It uses available recorded artifacts
+after building across several staging roots. This uses the shared `freeze_allocation` operation with `collection: true`,
+also available through CLI `allocate-collection --freeze-selections`. It records
+exact immutable group membership in the workspace; ordinary CLI allocation
+remains read-only. It uses available recorded artifacts
 and their actual preservation profiles. The optional single-set directory and
 report preservation selector do not override those profiles.
 
 Each medium lists separate staged groups. **Copy this staged group…** carries
-that group's exact source directory, package IDs, required directory metadata
-and expected plan into ordinary copy preflight. Run each group separately on
+that group's exact source directory, complete frozen selection (including
+required directory metadata) and expected plan into ordinary copy preflight.
+The displayed IDs are bounded previews. The full checked membership crosses the
+copy boundary through a compact receipt, so large groups do not need a client
+package-ID limit or a download of every package page. Run each group separately on
 the intended mounted destination. Every group includes its own recovery kit;
 capacity accounting charges those kits and publication allowance individually.
 The displayed medium number is a plan label, not a detected cartridge identity.
