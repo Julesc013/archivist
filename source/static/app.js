@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan', 'history_review', 'history_inspect'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -510,6 +510,24 @@ function diagnosticsDialog(jobIds = []) {
         });
     });
 }
+function historyMaintenanceDialog() {
+    const workspace = workspaceVersion, output = field('Progress history export file'), jobs = field('Completed or cancelled job IDs (optional)'), keep = field('Recent phases and steps to keep per job', '100', 'number');
+    keep.input.step = '1'; keep.input.min = '1'; keep.input.max = '10000';
+    dialog('Export and compact progress history', [output.label, jobs.label, keep.label, el('p', 'Empty job IDs choose a bounded recent group of completed or cancelled jobs. The next review lists the exact selection before any files or history change.', 'muted'), el('p', 'The export contains private progress history, including paths and event text. Choose a file outside source, archive, destination and workspace roots. A matching previous export can be verified for interrupted continuation; unrelated files are never replaced.', 'review-note'), el('p', 'Active, paused, waiting and interrupted job evidence is retained. Compaction makes SQLite pages reusable and does not promise that the database file shrinks.', 'muted')], 'Review history compaction', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen history maintenance.');
+        const ids = jobs.input.value.trim().split(/[\s,]+/).filter(Boolean), count = Number(keep.input.value), path = output.input.value.trim();
+        if (!path) throw new Error('Choose the progress-history export filename.');
+        if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error('Keep between 1 and 10,000 recent phases and steps per job.');
+        if (ids.length > 50 || new Set(ids).size !== ids.length || ids.some(id => !/^task-[0-9a-f]{16}$/.test(id))) throw new Error('Enter at most 50 distinct durable job IDs, as shown in Jobs.');
+        const args = { output: path, keep_steps: count }; if (ids.length) args.job_ids = ids;
+        await reviewAndRun('history_compact', args, result => {
+            view('jobs'); const out = clear($('history-maintenance-result'));
+            out.append(el('h3', 'Progress history exported and compacted'), el('p', result.path, 'path'), el('p', result.removed_progress_records + ' old progress records compacted. Authoritative job and archive evidence remains retained.'), el('p', 'SHA-256: ' + result.sha256, 'path'), el('p', 'Keep the verified private export with your workspace records. Database pages are reusable; file size need not shrink.', 'muted'), exactRecord(result, 'Compaction and export receipt'));
+            out.append(button('Verify saved history export', () => work('history_inspect', { path: result.path }, checked => { out.append(el('p', 'Saved export verified: ' + size(checked.bytes) + ' · SHA-256 ' + checked.sha256, 'path')); })));
+        });
+    });
+}
+$('history-maintenance').onclick = safe(historyMaintenanceDialog);
 $('settings-form').addEventListener('submit', async e => { e.preventDefault(); try { await saveSettings(); } catch (error) { $('settings-state').textContent = error.message + ' Your draft is retained. Review saved settings before retrying.'; } });
 $('settings-cancel').onclick = () => { if (!settingsBusy && settingsRecord) renderSettings(); };
 $('settings-reload').onclick = safe(() => openSettings(true));
@@ -838,6 +856,12 @@ function reviewSpaces(action, review) {
     if (action === 'build') {
         panels.append(spaceReview('Staging · retained archive set', review.output, review.estimated_required_bytes, review.free_bytes, 'All remaining selected packages and metadata are retained together. Staging is not just the largest package; completed artifacts are kept for later copies.'));
         panels.append(spaceReview('Final destination · separate copy', '', null, null, 'No destination write is part of this build. Choose a destination after building; copy preflight checks its identity, capacity, reserve and required metadata.'));
+    } else if (action === 'history_compact') {
+        panels.append(spaceReview('Verified private progress-history export', review.output, null, null, 'Publishes and independently verifies the selected old phase and ended-step records before compacting them. Job intents, attempts, results, errors, lifecycle events, controls and recovery evidence stay retained.'));
+        panels.append(el('p', review.records_to_compact + ' records to compact across ' + (review.job_ids || []).length + ' completed or cancelled jobs. Keep the latest ' + review.keep_steps + ' phases and steps per job.'));
+        if (review.already_compacted_records) panels.append(el('p', review.already_compacted_records + ' records are already preserved in the matching export.', 'muted'));
+        if (review.bounded_prefix) panels.append(el('p', 'This review covers a bounded prefix. More historical records remain; they are not silently deleted.', 'review-note'));
+        panels.append(el('p', 'This private export can contain recorded paths and free-text progress. Store it with your workspace evidence and review it before sharing.', 'review-note'), el('p', review.space_effect || 'SQLite pages become reusable. The database file need not shrink.', 'muted'));
     } else if (action === 'batch_copy') {
         panels.append(batchReviewReport(review));
     } else if (action === 'copy') {
@@ -915,7 +939,7 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -2430,7 +2454,7 @@ async function activateWorkspace(path) {
         S.status = null;
         appearancePending = false;
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
-        for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
+        for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
         for (const key of ['batches', 'batch-details', 'batch-history', 'catalogues', 'catalogue-packages']) beginRead(key);
@@ -2498,6 +2522,8 @@ else {
         totalBar.hidden = overall.total === null || overall.total <= 0;
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
     } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
+    $('task-batch').hidden = !p.batch;
+    $('task-batch').textContent = p.batch ? `Batch: ${p.batch.completed} of ${p.batch.total} targets recorded complete · target ${p.batch.target_index} · ${p.batch.destination_id}.` : '';
     $('task-package').textContent = p.package ? `Package ${p.package.index !== null && p.package.index !== undefined ? p.package.index + (p.package.total !== null && p.package.total !== undefined ? ' of ' + p.package.total : '') + ' · ' : ''}${p.package.id}` : '';
     $('task-path').textContent = (t.error && t.error.message) || p.path || (S.active ? 'Waiting for the next recorded path or progress checkpoint.' : 'No active operation.'); $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
 $('cancel-task').onclick = safe(async () => {
