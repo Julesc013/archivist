@@ -1,0 +1,23 @@
+{
+  "commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "scope": "Controlled temporary SQLite EXCLUSIVE interval in DELETE mode; same coordinator list/control methods used by HTTP; no storage-I/O latency or universal bound claimed",
+  "gui_control_completed_while_list_blocked": false,
+  "direct_stop": {
+    "id": "task-d8253a580f0f4171",
+    "state": "RUNNING",
+    "cancel_requested": true,
+    "pause_requested": false,
+    "control_generation": 1,
+    "acceptance": "DURABLE_INBOX"
+  },
+  "direct_stop_seconds": 0.06289166100032162,
+  "list_rows": 1,
+  "list_seconds": 1.03105331200004,
+  "gui_control": {
+    "id": "task-d8253a580f0f4171",
+    "state": "CANCELLED",
+    "cancel_requested": false,
+    "pause_requested": false
+  },
+  "gui_control_seconds": 0.9125203230005354
+}

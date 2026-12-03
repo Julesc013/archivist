@@ -5,6 +5,33 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
+## 2.4.0 — proposed reliability and interoperability release
+
+The [review package](docs/plans/2.4/archivist-2.4-review-and-plan.md) and
+[N24 acceptance backlog](TODO.md#24-proposed-reliability-and-interoperability-work)
+are a plan, not an implemented release. The review found reproducible restored-byte
+verification, queued approval/exit-status, role-preflight, progress/control and GUI
+polling defects. Those corrections precede broader support claims.
+
+The proposed core adds shared operation/storage/progress contracts, native
+APFS/HFS+ qualification, explicit names and preservation profiles, stronger
+Windows/Linux qualification, sequential bulk archive duplication, external archive
+cataloguing/migration, usable settings/reviews and measured performance gates.
+Separate filesystem type, host/driver, role, preservation and evidence in the
+published support matrix. Shared capacity is distinct from write authorization
+identity and physical failure-domain independence.
+
+LTFS index finalization and retention eligibility need explicit evidence. A
+dedicated sequential sealed-staging mode, additional native hosts, APFS/VSS
+snapshots and bounded parallel execution have separate conditional gates; they
+are not enabled by recognizing more filesystem names. Physical tape/drive/HBA
+qualification remains separate from disk images and modeled device calls.
+
+Preserve existing archives and sealed readers. New required archive features need
+versioned contracts and independent readers; an intentional incompatible public
+contract requires an explicit major-version decision. No 2.4 tag, source change
+or new qualification claim is created by this planning checkpoint.
+
 ## 2.3.0 — durable multi-disk and media workflows
 
 The accepted [2.3 plan](docs/plans/2.3/archivist-2.3-development-plan.md) extends

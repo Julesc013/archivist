@@ -1,0 +1,11 @@
+{
+  "commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "scope": "Shipped app.js executed through repository minimal-DOM harness; structural node retention only, no renderer or screen-reader claim",
+  "focused_node_initially_attached": true,
+  "original_focused_control_attached_after_one_poll": false,
+  "control_identity_retained": false,
+  "scheduled_poll_intervals_ms": [
+    2500
+  ],
+  "native_browser_attempt": "Not executed: Playwright browser payload absent and /usr/bin/chromium points to missing /usr/lib/chromium/chromium; no dependencies downloaded"
+}

@@ -1,0 +1,104 @@
+{
+  "reviewed_commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "items": [
+    {
+      "kind": "unmodified-audit",
+      "path": "backend-storage-recovery-audit.md",
+      "original_sha256": "be644a2fd5dfeea9ae96d1abbe2e0a09c2a8faafd89094c4624e54083188283d"
+    },
+    {
+      "kind": "unmodified-audit",
+      "path": "ux-progress-performance-audit.md",
+      "original_sha256": "c1710aa6764c50473d80e2987effad3128ed9602e6873b12a7b2c6b1aaa44616"
+    },
+    {
+      "kind": "unmodified-audit",
+      "path": "filesystem-research.md",
+      "original_sha256": "8b986a36de7e69350cfa13ac5d947efd1ae9aa05499b59d0816535e2d672aff9"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_storage_recovery.py",
+      "original_sha256": "bde060bf066cdea9f9dc284c484db3ef5c6f5704f94fe91e525219c7516be6ac",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/reproduce_storage_recovery.json",
+      "original_sha256": "605e73854ce28ae3c61588fcfdaf809deb6b4d9558ad21ee56d9b75b82c554ae"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_cli.py",
+      "original_sha256": "38f202bfdcc38dae6f732cd1f3c67d3d95abaf484f008e2fc88c4928c9b96388",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/cli-reproduction.json",
+      "original_sha256": "987b5cef19dacfddd8d55a45e370abc4e0d0c5ac870e3fe9f8d96b8e94b3490d"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_scan_progress.py",
+      "original_sha256": "50332192ca6b5d15b3ff70ef7c69c9cbebd8d88b5ba2556583daf25b0312b9b5",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/hash-progress-reproduction.json",
+      "original_sha256": "b2a8b0efdd70fd433d36f1b7635b44a0dcd92318294ebbfcb70c294a12e33283"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_progress_lock.py",
+      "original_sha256": "b033b7128f266c6f016b2ae0990e339ec30348d91803a228e2026e622a3e488b",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/progress-lock-reproduction.json",
+      "original_sha256": "b3334e1e9db58d0417a690065dae4e3092b8b9b440410f9bf7ce78da4b5aba13"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_follower_liveness.py",
+      "original_sha256": "054aa26a8076863403c15898e04ee5de482487b5c3f1dc327c27fb21e228d085",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/follower-liveness-reproduction.json",
+      "original_sha256": "29d0579b4ba1fdfdeeff728b8a5c7512041a4f6966c6485d4d968d52f7687bb6"
+    },
+    {
+      "kind": "portable-reproducer",
+      "path": "evidence/reproduce_jobs_dom.cjs",
+      "original_sha256": "8c751d9ab41d7418410b87b1feb30eb4b1f27e5c3f4697ea8e6cf980921a7bb1",
+      "changes": [
+        "Repository root derived from file location or ARCHIVIST_REVIEW_ROOT",
+        "Checkout commit reported dynamically where the original used a literal; no fixture or operation changes"
+      ]
+    },
+    {
+      "kind": "unmodified-baseline-output",
+      "path": "evidence/baseline/jobs-focus-reproduction.json",
+      "original_sha256": "2a374a110203124f1877edb75774babde2fa310e084c93d3a4d5ace661a46d83"
+    }
+  ]
+}
