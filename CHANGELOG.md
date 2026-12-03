@@ -4,6 +4,96 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.3.0] — 2026-12-03
+
+Focus: one or many source/staging disks, durable local execution, explicit media
+selection and recovery across separately attached archive sets. The published
+receipt identifies the exact qualified commit, platforms, skips and assets;
+implemented code alone is not a physical-media qualification claim.
+
+### Added
+
+- Typed workspace settings shared by CLI and GUI, atomic batch updates, revision
+  checks, explicit field origins and frozen effective options for queued work.
+  The Settings page retains rejected drafts and supports Save/Cancel.
+- Durable jobs with persisted intent, attempts, events and progress; CLI submit,
+  list/show/follow, pause/cancel, reconcile and reviewed retry. Stop requests can
+  interrupt a long SQLite operation without waiting for its writer transaction.
+  A restarted coordinator never silently repeats uncertain native tape writes.
+- Stable volume identities separated from mount attachments, bounded attachment
+  history, same-path medium rotation and recovery after marker publication but
+  before database registration. A live copied marker is refused.
+- Multi-disk staging pools with revision checks, deterministic placement,
+  capacity-domain accounting, retained reservations and full readback before
+  reuse. Verified artifact locations and collection allocation include every
+  available partial set and charge each repeated recovery kit/metadata group.
+- Rescanning under the existing source identity and bounded immutable observation
+  comparison. Everything remains explicit, with readiness and coverage policies
+  that do not equate executable presence or live IPC with a fresh complete index.
+- Collection restore sessions that accumulate exact package coverage across
+  separately mounted sets, retain crash state and publish the final directory
+  without replacement. Standalone recovery remains independent of the workspace.
+- Media profiles separating cartridge, recording format, drive compatibility,
+  capacity and transport. Whole-group sequential image writing and independent
+  readers, plus experimental explicit Linux non-rewinding native write/capture.
+  Native preflight is motion-free; execution checks blank logical media, known
+  driver modes, identity, reservation, filemarks and a separate readback pass.
+- Explicit staging retirement to owned quarantine, undo and separately reviewed
+  reclaim. Retire/reclaim require an operator-selected minimum-copy policy and
+  fresh exact-replica readback on distinct observed capacity domains. Reclaim
+  deletes only journal-inventoried owned objects; source deletion and automatic
+  eviction are absent.
+- GUI controls for pools, jobs, mixed media, attachment history, external artifact
+  registration, collection continuation, transport and retention. Native device
+  controls remain disabled until explicitly selected for the reviewed operation.
+- An offline HTML screenshot tutorial as an eighth release asset. Preparation
+  requires all four browser paths, complete workflow results, 23 hash-bound PNGs
+  per path and clean exact-source provenance before assembling release assets.
+
+### Corrected and hardened
+
+- Staging reuse checks the sealed compression/preservation/parity recipe; subset
+  success/failure updates only the reservations selected by that operation.
+  Different pools on the same filesystem cannot double-count reserved capacity.
+- Workspace schema 3 retains accepted catalogue generations and package digest
+  anchors independently of mutable build attempt details. A later failed build
+  cannot erase the evidence that rejects an older partial staging copy. Replica
+  verification history uses indexed relationships instead of JSON text searches.
+- Verified schema-1/2 migration backups, atomic migration and interruption retry;
+  imported evidence revokes live attachments, approvals and execution authority.
+- Owned collection initialization and final publication survive recorded process
+  exits; retries verify existing bytes, metadata and output identity. Windows
+  durability flushes use valid writable handles and SQLite handles close before
+  fixture cleanup; macOS fixtures retain the narrow protected-system-alias rules.
+- Shared locks refuse links, special files, replaced parents and changed lock
+  identities, distinguish contention from unsupported locking, and preserve the
+  primary failure if cleanup also fails.
+- Transport capacity includes all sidecars and repeated framing, common output
+  filesystems share one budget, and native capture validates bounded framing and
+  capacity. An uncertain device outcome requires reconciliation and new review.
+- Equivalent indexed join ordering removes temporary sorts without additional
+  indexes or weaker database durability. The reproducible metadata benchmark
+  records exact queries, output equivalence, plans and its environment; it does
+  not measure source scanning, compression or tape throughput.
+
+### Compatibility and qualification boundaries
+
+- Python 3.8 and SQLite 3.31 remain supported. Libraries outside the known fixed
+  WAL versions use checked FULL rollback journaling. Product version, workspace
+  schema and archive/transport formats remain independently versioned.
+- **Windows acquisition default changes:** omitted-backend scans now use ordinary
+  filesystem traversal, as on other hosts. Everything is disabled by default.
+  Explicit backend flags and saved opt-ins retain their meanings; automation
+  that requires Everything must select it. This is an intentional behavior
+  change, not a claim that every default is identical to 2.2.
+- Existing sealed archive helpers and valid archive formats remain readable.
+  Whole-group transport does not split an encoded artifact across cartridges.
+  Raw tape is Linux-only and experimental; native kernel-emulator and physical
+  drive/HBA/cartridge qualification remain unperformed in the supplied environment.
+- Automatic eviction, parallel-drive or multi-host scheduling, robotics,
+  erase/format/append, encryption, additional native snapshot adapters and full
+  filesystem metadata/image preservation remain separate future contracts.
+
 ## [2.2.0] — 2026-12-02
 
 Focus: multiple heterogeneous source disks, one retained staging disk and an

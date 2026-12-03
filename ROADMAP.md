@@ -5,7 +5,38 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
-## 2.2.0 — checked multi-disk staging and media handoff
+## 2.3.0 — durable multi-disk and media workflows
+
+The accepted [2.3 plan](docs/plans/2.3/archivist-2.3-development-plan.md) extends
+the existing logical-file and independent-recovery contracts. The implementation
+adds shared settings, durable local jobs, source observation comparison, stable
+media attachments, staging pools, verified artifact locations, collection restore,
+explicit retention and whole-group sequential transport. The GUI and CLI call
+the same services; tests and release evidence travel with the implementation.
+
+| Workstream | Delivered scope | Qualification boundary |
+|---|---|---|
+| Staging and identity | Multiple explicit members, shared capacity domains, immutable reservations, accepted catalogue generations and full readback before reuse | A path or UUID alone is not an independent physical failure domain |
+| Durable work | Persistent intent/attempts/events, progress, pause/cancel, reconciliation and reviewed retry | One coordinator per local workspace; no parallel-drive or multi-host scheduler |
+| Settings and sources | Atomic typed defaults and GUI Save/Cancel, filesystem default, opt-in Everything, rescan/diff | An index cannot prove current complete source coverage without reconciliation |
+| Recovery and retention | Cross-set owned restore, final no-replace publication, explicit quarantine/undo/reclaim | No automatic eviction; reclaim is irreversible and needs current verified replicas under a stated policy |
+| Media and transport | Separate drive/cartridge/recording compatibility, mixed allocations, complete-group transport images and standalone readers | Linux native tape is experimental and model-tested; kernel-emulator and physical evidence remain open |
+| UI and release evidence | All workflow controls, actual multi-engine browser runs, hash-bound screenshots and offline tutorial asset | Browser automation does not establish every assistive-technology or operator experience |
+| Efficiency | Equivalent indexed join ordering and reproducible 100,000-member metadata measurement without an extra index | Source scan, codec, controller and physical tape throughput need separate measurements |
+
+The Windows omitted-backend default intentionally changes to filesystem traversal.
+Explicit backend flags and saved opt-ins remain available; affected scripts must
+select Everything when that provider is required. The requested 2.3 product
+version retains explicit APIs and valid archive readers but does not claim that
+all defaults are behaviorally identical. Workspace schema 3 has verified backups
+and explicit migrations; no higher Python or SQLite minimum is introduced.
+
+The final receipt, not a development checkpoint, establishes which exact source
+passed the required release gates. No implementation claim closes the physical
+Dell/LTO pilot, robotics, intra-artifact segmentation, encryption, additional
+metadata profiles or snapshot adapters.
+
+## 2.2.0 — published multi-source staging and media handoff
 
 The immediate workflow is several mounted source disks, one large retained
 staging disk, verified disk replicas and an explicit experimental Linux LTFS
@@ -65,7 +96,7 @@ A new main-branch `[release]` commit is intentional publication. Failed gates
 block it. Existing tags and assets are not replaced. Native file-backed LTFS
 qualification cannot close the physical cartridge/drive gate.
 
-## 2.2.x — maintenance of the current contract
+## 2.3.x — maintenance of the current contract
 
 Prioritize reproducible correctness, source-change detection, recovery, path and
 filename behavior, interruption/resume, performance regressions and operator
@@ -79,7 +110,7 @@ Valid sealed helpers in existing sets are never silently rewritten during an
 application upgrade. Wider type coverage is incremental and must not create a
 parallel model whose values drift from the live SQLite/manifest evidence.
 
-## After 2.2: capability extensions with their own acceptance gates
+## After 2.3: capability extensions with their own acceptance gates
 
 Additional compatible work can ship as a minor release after its own evidence
 exists: more native snapshot adapters, additional explicit preservation profiles,
@@ -97,12 +128,13 @@ copy beyond current capacity and file limits.
 
 ## Raw tape, libraries and encryption implementation
 
-[Raw-tape/library design](docs/specs/09-raw-tape-design.md) and
-[encryption design](docs/specs/10-encryption-design.md) are delivered design
-contracts with unimplemented interfaces. Their acceptance work includes an
-independent reader, wrong-medium/key cases, interruption recovery, explicit
-custody and real hardware where applicable. A model or file-backed test can
-exercise the state machine; it cannot establish cartridge behavior.
+[Raw-tape/library specification](docs/specs/09-raw-tape-design.md) records the
+implemented complete-group format and experimental Linux adapter separately
+from deferred spanning and robotics. The [encryption design](docs/specs/10-encryption-design.md)
+remains unimplemented. Further acceptance work includes wrong-medium/key cases,
+independent readers, interruption recovery, custody and named hardware where
+applicable. A model or file-backed test can exercise a state machine; it cannot
+establish cartridge behavior.
 
 Adopt **3.0.0** when implementation breaks a promised public contract. Feature
 size alone does not require a major version. An incompatible format/API change
@@ -112,7 +144,7 @@ mistaken for a baseline archive.
 
 ## Evidence and version rules
 
-`source/__init__.py` owns product version `2.2.0` and its Python package version.
+`source/__init__.py` owns product version `2.3.0` and its Python package version.
 Product SemVer, SQLite schema, archive formats and operation contracts are
 separate. Historical `20.0.0-eval.1` is input lineage, not a newer release in this
 repository. The original MIT notice, `.ap20` transfer format and existing valid

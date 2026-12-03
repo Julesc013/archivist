@@ -31,6 +31,23 @@ different capacity, packing or recovery semantics.
 | media_profiles | none | Nominal native LTO capacities; no hardware qualification or compressed-capacity assumption |
 | build_resume | build_id | Checked marker/plan/available catalogue and exact recorded build options; payload_verified=false |
 | preflight_rebind_build / rebind_build | build_id, path; approval for execution | Explicit reconnect of an owned sealed staging set; full readback before recoverable marker/catalogue rebinding |
+| settings / settings_schema / settings_resolve | Optional operation arguments for resolution | Typed defaults, saved origins/revision and effective frozen options |
+| settings_update / settings_reset / settings_check | Changes or reset keys/current revision; named capability for check | Atomic mutation or read-only readiness; Everything remains opt-in |
+| scan_diff | source observation IDs, bounded page/filter options | Immutable observation comparison; no new scan or inferred freshness |
+| jobs / job / job_events / job_reconcile | Stable job ID and bounded cursor/page where applicable | Persisted intent, attempts, progress, result and current retry review |
+| job_submit / job_pause / job_cancel / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
+| volumes / volume_history | Optional paging; volume_id for history | Stable medium identity and separate observed attachment history |
+| artifact_locations / register_artifacts | Optional plan/paging; bundle and selected packages for registration | Historical locations; registration requires full readback and may not reactivate retired staging |
+| collection_allocate | plan_id, media, optional preservation | Measured complete copy groups across all available verified staging sets |
+| staging_pools / staging_pool_save | Paging or definition/current revision | Explicit registered disk members and atomic pool configuration |
+| staging_allocate / preflight_staging_build / staging_build | pool_id, plan_id, selection/recipe; approval for execution | Capacity-domain planning, retained reservations and checked build/reuse |
+| staging_reservations / staging_release | Optional pool/paging or exact reservation IDs | Inspect/release claims without deleting archive files |
+| preflight_staging_retire / staging_retire | build_id, action=retire/undo/reclaim; explicit replica_ids/minimum_copies except undo; approval for execution | Reviewed owned quarantine, conflict-checked undo or irreversible journalled reclaim after fresh independent-domain replica verification |
+| preflight_collection_restore / collection_restore | Exact archive/session/selection arguments; approval for execution | Accumulate selected coverage across separately attached sets; WAITING is incomplete, final output is no-replace |
+| media_compatibility | Explicit drive/cartridge/recording/transport choices | Read/write compatibility result with unknown/unsupported boundaries |
+| preflight_transport_write / transport_write | Explicit staged groups, media and new image output; approval for execution | Whole-group sequential images, native-capacity/framing accounting and independent reader |
+| transport_inspect / preflight_transport_read / transport_read | Image and explicit new output/selection | Bounded read-only inventory or checked independent extraction |
+| tape_inspect / preflight_tape_write / tape_write / preflight_tape_capture / tape_capture | Explicit Linux device, media/profile arguments and per-operation experimental opt-in; approval for execution | Motion-free preflight; guarded native write/capture; no erase, append or generic automatic retry |
 
 Build/preflight additionally accept `preservation` and `parity_percent`; their
 defaults preserve format-1 behavior. Restore/preflight accept `discard_xattrs`,
@@ -59,6 +76,11 @@ CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
 The storage workflow adds `inspect-storage`, `media-profiles`, `build-resume`
 and `build-rebind`. Reconnect has its own read-only review and confirmation;
 ordinary continuation never implicitly adopts a new staging identity.
+The additional CLI entry points include `settings`, `jobs`, `staging`,
+`staging-retire`, `scan-diff`, `volume-history`, `register-artifacts`,
+`allocate-collection`, `collection-restore`, `transport-plan/write/inspect/read`
+and `tape-inspect/write/capture`. Run each command's `--help` for its exact flags;
+the slash notation here groups commands, not shell syntax.
 `--json` writes escaped JSON to stdout; structured errors use stderr. Success
 exits 0, operational errors exit 2, keyboard interruption exits 130. Help/version
 and `doctor` must not create a workspace. A remembered offline workspace is

@@ -78,8 +78,9 @@ approval. Resume always reconciles again. A reviewed operation's current approva
 binding must match its frozen approval; changed evidence requires review and a
 new immutable job. Every payload execution retains its ordinary current identity,
 capacity and capability checks. A retry creates another attempt under the same
-intent. The service does not blindly replay future raw-tape/robotics actions;
-those require their own position/custody reconciliation contracts.
+intent. Native tape write/capture never use generic automatic resume after an
+uncertain attempt; they require device reconciliation and a new reviewed job.
+Future robotics needs a separate position/custody reconciliation contract.
 
 Reconciliation can classify a retry as currently admissible without reading all
 payload bytes. Its `payload_verified=false` field remains explicit; ordinary

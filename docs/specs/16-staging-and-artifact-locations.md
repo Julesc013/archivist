@@ -48,7 +48,7 @@ uses conservative uncompressed/PAX, manifest, codec-expansion and requested pari
 bounds. Every used set that needs writes carries staging headroom. Native limits,
 configured capacities and reserves constrain placement; two paths on the same
 observed filesystem share one free-space budget. Outstanding reservations for
-other plans are deducted once per capacity domain. File-size limits cannot be
+other pool/plan placements are deducted once per capacity domain. File-size limits cannot be
 relaxed by user settings or assumed compression gains.
 
 Before work begins, commit all selected placement reservations. Interrupted
@@ -69,8 +69,17 @@ operation, preserving unselected interrupted work unchanged.
 
 The initial policy is retained staging: no automatic eviction or source deletion.
 Releasing reservations removes space claims and placement pins only; it never
-removes an archive or grants permission to overwrite its directory. A later
-destructive retention policy needs separate replica and ownership evidence.
+removes an archive or grants permission to overwrite its directory.
+
+Explicit retention is a separate reviewed operation. Retire moves a whole owned
+set to a bound sibling quarantine and updates the catalogue through a recoverable
+journal; it frees no bytes. Undo restores only to the unoccupied original path.
+Reclaim is irreversible: it requires a stated minimum-copy policy, freshly
+verified exact replicas on distinct observed capacity domains outside staging,
+no dependent active/interrupted jobs and an exact owned inventory. Each deletion
+is journalled so an interrupted retry accepts only proven owned state. New,
+changed, linked or foreign objects refuse. Build/reconnect/registration cannot
+silently reactivate retired staging. See the [retention guide](../guides/staging-retirement.md).
 
 ## Evidence
 

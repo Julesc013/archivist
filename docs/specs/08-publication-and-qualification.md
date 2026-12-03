@@ -108,6 +108,16 @@ refresh, then reject the stale tab's destination write with HTTP 400
 dependency success and same-run artifact collection remain required in addition
 to report checks.
 
+The 2.3 gate also requires the Settings, durable Jobs, source-observation,
+staging-pool, collection-restore, mixed-media, external-artifact, attachment,
+transport-image, native-control refusal and retention-refusal workflows. Every
+engine and the Chromium dialog fallback must report all 49 named completed
+checks plus its correct dialog check, all required detailed workflow outcomes,
+clean exact source provenance and 23 original hash-bound PNG screenshots.
+Native-control tests establish default-off/refusal behavior, not tape hardware
+qualification. Same-filesystem retention refusal does not simulate independent
+physical replicas.
+
 **REL-02.** The million-entry report represents one million synthetic EFU file
 records and its recorded directory topology. Require matching member counts,
 exact-once invariants, bounded query traces, RSS/cache evidence, frozen source
@@ -128,6 +138,11 @@ release commit/version. Probe hashes bind the exact portable bytes; release
 preparation compares them with the build receipt and current artifacts. Changelog
 presence and all evidence are checked before asset assembly. Retain receipt,
 detailed reports/screenshots and SHA-256 checksums with the published downloads.
+Build the eighth asset, `archivist-VERSION-tutorial.zip`, from that exact run's
+Chromium screenshots and report before receipt/checksum generation. Retain its
+hash, image count, source commit and input-report hash in the release receipt.
+Refuse missing, altered, stale or unlisted tutorial screenshots; do not substitute
+mockups or images from a previous candidate.
 Checksums are not cryptographic author signatures. Published tags/assets are not
 replaced; a correction uses a new product version and current evidence.
 

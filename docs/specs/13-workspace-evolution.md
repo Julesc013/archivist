@@ -1,7 +1,8 @@
 # 13 — Workspace evolution and durable local evidence
 
-Status: schema and migration implemented for 2.3; workflow consumers are developed
-on `dev`. Archive payload identifiers remain independent of workspace schemas.
+Status: schema, migration and workflow consumers implemented for 2.3; exact-source
+qualification is recorded separately. Archive payload identifiers remain
+independent of workspace schemas.
 
 ## Schema 3
 

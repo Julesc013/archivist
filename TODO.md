@@ -1,10 +1,10 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. The first 2026-12-02 delivery consolidated
-the previously planned 2.1 through 2.6 capabilities into **2.1.0**. The next
-delivery targets the concrete multi-disk → retained staging → LTO workflow in **2.2.0**.
+This is the canonical current backlog. **2.3.0** extends the published 2.2
+multi-source workflow with multiple staging disks, durable jobs, shared settings,
+explicit media transport, collection recovery and checked manual retention.
 [ROADMAP.md](ROADMAP.md) describes that scope. Historical `docs/BACKLOG.md` points here.
-For published v2.1.0, its [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.1.0/release-receipt.json)
+For published v2.3.0, its [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.3.0/release-receipt.json)
 identifies the authoritative commit, workflow and completed gates. The
 [validation record](docs/validation/README.md) retains candidate history and
 environment details; this file does not duplicate changing test counts.
@@ -14,6 +14,28 @@ not imply every native or hardware combination passed. **Gate** requires retaine
 execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
+
+## 2.3 implementation and acceptance
+
+These entries reconcile the accepted [development plan](docs/plans/2.3/archivist-2.3-development-plan.md)
+with the current implementation. Native gates qualify their exact source commit;
+physical and environmental boundaries below remain open.
+
+| Area | State in 2.3 | Acceptance and boundary |
+|---|---|---|
+| Settings/acquisition | Implemented | Typed atomic defaults/revisions; filesystem default; explicit Everything readiness/coverage policy; rescan and immutable comparison |
+| Workspace/identity | Implemented | Verified schema-1/2 backup and atomic schema-3 migration; stable medium and attachment history; import revokes execution authority |
+| Durable execution | Implemented | Persist-before-accept jobs/attempts/progress; stop journal independent of long database transaction; restart reconciliation and explicit retry |
+| Staging pools | Implemented | Frozen reservations; all partial sets; shared filesystem capacity; sealed recipe checks; scoped state updates; offline locations explicit |
+| Generation/history | Implemented | Immutable accepted catalogue/receipt anchors survive later failed attempts; replica history uses indexed relationships |
+| Collection recovery | Implemented | Owned initialization, separately attached inputs, exact selected coverage and no-replace final publication; real process-death regressions |
+| Retention | Implemented, explicit only | Whole-set quarantine/undo/reclaim; operator-selected minimum-copy policy; fresh exact replicas on distinct observed domains; crash-journalled owned deletion |
+| Media/transport | Implemented within bounds | Explicit media/recording/drive capability profiles; complete-group images and independent reader; experimental Linux native adapter; no physical qualification claim |
+| CLI/GUI parity | Implemented; native browser gate | Shared services; Settings/Jobs/pools/restore/transport/retention controls; native controls default off; narrow layout and focus checks |
+| Efficiency | Implemented; reproducible benchmark | Equivalent indexed join ordering removes temporary sorts without extra indexes; bounded evidence and exact output checks; no tape throughput claim |
+| Release/tutorial | Mandatory gate | Exact-source native matrix, all browser workflows and 23 hash-bound screenshots per browser path; offline tutorial sealed into receipt/checksums |
+| Parallel devices/automatic eviction | Open extension | Local coordinator serializes work; retention requires explicit review; no implicit scheduling or cleanup |
+| Hardware, robotics, segmentation, encryption | Open extension | Named stack qualification, independent readers and additional contracts required; see scope below |
 
 ## Implemented foundation
 
@@ -34,7 +56,7 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 | AP-015 | P1 | Implemented | Overall/package/step progress are distinct; completion freezes timing and unknown totals are not percentages |
 | AP-016 | P0 | Implemented | Flat physical source layout installs only the unique `archivist` namespace |
 | AP-023 | P1 | Implemented | Finite path caches; AP-049 adds exact million-entry synthetic qualification without a whole-process memory guarantee |
-| AP-024 | P1 | Implemented boundary | Retained staging is budgeted; rolling eviction is absent and never promised |
+| AP-024 | P1 | Implemented boundary | Retained staging is budgeted; explicit whole-set retirement/reclaim exists; automatic rolling eviction remains absent |
 | AP-026 | P1 | Implemented | Escaped offline `ARCHIVE.html` is sealed and regenerated for selected replicas |
 | AP-029 | P2 | Implemented | Replica listing/reconciliation and AP-042 verification-event history; present availability is checked separately |
 | AP-031 | P0 | Implemented | Journalled kit updates recover known generations after process termination; unknown changes remain errors |
@@ -63,13 +85,13 @@ physical hardware boundary.
 | AP-057 | P0 | Explicit staging reconnect | Read-only identity review, full available-package/parity readback, guarded recoverable marker/catalogue update, unchanged committed archive bytes, old approval invalidation |
 | AP-058 | P1 | Native restore destinations | Restore onto each of the six filesystems with exact bytes/directories, observed timestamp/mode differences, and read-only refusal without creating output |
 
-## Remaining scope that 2.2 does not pretend to close
+## Remaining scope after 2.3
 
 - **Interrupted reconnect across another remount:** a pending staging reconnect
   journal remains bound to the reviewed target identity. Another changed-identity
   remount refuses with evidence retained; an explicit journal-rebase/rollback
-  protocol needs its own acceptance work. Missing generation anchors are disclosed
-  and cannot prove that a selected partial set is the newest historical copy.
+  protocol needs its own acceptance work. New accepted generations are retained
+  independently; a legacy workspace with no historical anchor cannot invent one.
 - **Physical Dell/LTO-7 qualification:** exact model/HBA/driver/firmware/media,
   first pilot copy, finalization, unload/reload and independent readback. Requires
   the actual connected hardware; software fixtures cover a different boundary.
@@ -78,8 +100,10 @@ physical hardware boundary.
   a filesystem image, and these need explicit reader/restore contracts.
 - **Other snapshot adapters:** VSS/APFS/LVM/ZFS and multi-volume application
   consistency. Btrfs's existing single-subvolume adapter does not imply these.
-- **Raw tape/spanning, robotics and encryption:** accepted design contracts
-  still need implementations and independent reader/hardware/key-custody gates.
+- **Additional tape scope:** whole-group transport and an experimental native
+  writer/capture reader are implemented. Native kernel-emulator and physical
+  qualification, intra-artifact spanning, append, robotics and encryption remain
+  separate gates. No automatic erase or format is implemented.
 - **Additional environments:** native desktop Windows 10/11, other OS/filesystem
   driver versions, NAS/network reconnection/locking and specific RAID/USB bridges.
 - **Durability and accessibility:** controlled power-loss/fault-injection on
@@ -125,7 +149,7 @@ must satisfy the release gate even when an earlier candidate passed.
 | AP-045 | P2 | Opt-in bounded POSIX `user.*` xattrs, source-change checks and independent restore | Implemented; native GNU TAR oracle is part of applicable platform tests; ACLs/ADS/other namespaces unsupported |
 | AP-046 | P2 | PAR2 sidecars, measured capacity and corrupt-copy repair exercises | Implemented; requires external `par2`; repair is explicit on a disposable copy |
 | AP-030 | P2 | Extension feature negotiation, safety and failure contracts | Implemented in specs 02–08; required features fail closed |
-| AP-047 | P2 | Raw-tape/spanning/library state and recovery design | Design completed in spec 09; device writer, spanning reader and robotics are not implemented |
+| AP-047 | P2 | Raw-tape/spanning/library state and recovery design | Spec 09 now has whole-group transport/readers and an experimental Linux device adapter; intra-artifact spanning and robotics remain unimplemented |
 | AP-048 | P2 | Encryption format/custody/recovery design | Design completed in spec 10; no encryption or key-management operation is implemented |
 | AP-049 | P1 | Exact million-entry EFU benchmark with frozen source, RSS/cache/phase/query evidence | Implemented; exact published-commit scaling gate required for every publication; physical million-file and tape throughput unmeasured |
 
@@ -141,6 +165,9 @@ must satisfy the release gate even when an earlier candidate passed.
   It rejects absent,
   stale or incomplete extension evidence, mismatched distribution bytes and a
   missing current changelog entry before assembling assets.
+- Require all 2.3 browser workflow outcomes and actual clean-source screenshot
+  hashes on Chromium, its dialog fallback, Firefox and WebKit. Build the offline
+  tutorial from that run and bind its bytes and input report in the receipt.
 - Review final release notes and support statements against those reports.
   Main-branch publication remains gated; development evidence cannot qualify
   subsequently changed source.
@@ -158,7 +185,7 @@ These are additional scope or maintenance, not deferred versions of completed
 plan before an implementation claim.
 
 - Reproduce and repair reported correctness, cancellation, platform or UI faults
-  in 2.1.x; rerun the affected native and independent-recovery gates.
+  in 2.3.x; rerun the affected native and independent-recovery gates.
 - Extend checked boundary types only where they clarify an actual interface.
 - Qualify additional snapshot adapters (VSS/APFS/LVM/ZFS) separately, including
   privilege, ownership, nested storage and consistency semantics.
@@ -166,8 +193,9 @@ plan before an implementation claim.
   explicit required features; do not silently widen the baseline profile.
 - Execute the physical LTFS worksheet on named drives, drivers and cartridges,
   then retain reload/independent-drive readback evidence before changing status.
-- Implement the accepted raw-tape/library and encryption designs only after their
-  independent-reader and hardware/key-custody gates can actually be exercised.
+- Extend the experimental native tape adapter only with named native/physical
+  evidence. Add spanning, libraries and encryption under their own independent
+  reader, hardware and key-custody gates.
 
 ## Definition of done
 
