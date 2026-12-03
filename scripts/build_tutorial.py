@@ -37,6 +37,7 @@ WORKFLOWS = (
     "live_jobs_workflow",
     "request_recovery_workflow",
     "diagnostics_workflow",
+    "native_metadata_workflow",
 )
 REQUIRED_IMAGES = {
     "tutorial-01-settings.png",
@@ -65,6 +66,7 @@ REQUIRED_IMAGES = {
     "tutorial-24-scoped-reset.png",
     "tutorial-25-diagnostics-preview.png",
     "tutorial-26-diagnostics-export.png",
+    "tutorial-27-native-metadata-policy.png",
 }
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024

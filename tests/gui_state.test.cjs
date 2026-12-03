@@ -46,7 +46,7 @@ function workspaceSettings(overrides = {}) {
         'defaults.plan.maximum': 200000000000, 'defaults.plan.codec': 'auto', 'defaults.plan.level': 3,
         'defaults.plan.outer_depth': 4, 'defaults.plan.keep_whole': 0, 'defaults.plan.merge_below': 0,
         'defaults.plan.text_fraction': 0.6, 'defaults.plan.text_minimum': 1000000000,
-        'defaults.build.preservation': 'logical-files-v1', 'defaults.build.parity_percent': 0, 'interface.appearance': 'system'
+        'defaults.build.preservation': 'logical-files-v1', 'defaults.build.parity_percent': 0, 'defaults.restore.native_metadata': 'native', 'interface.appearance': 'system'
     }, overrides);
     return { format: 'ArchivistSettings/1', revision: 0, workspace: '/workspace', values, origins: Object.fromEntries(Object.keys(values).map(key => [key, 'default'])) };
 }
@@ -101,8 +101,9 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
+    api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
 function descendants(element, tag) {
@@ -1084,6 +1085,34 @@ async function check(name, fn) {
         const args = posted(h, 'preflight_staging_build')[0].args; assert.deepEqual(args.selection.criteria, { snapshot_ids: ['scan-one'] }); assert(!Object.hasOwn(args, 'packages'));
         assert(h.node('dialog-body').textContent.includes('15001 packages')); assert(h.node('dialog-body').textContent.includes('15,001 packages')); assert.equal(posted(h, 'staging_build').length, 0);
     });
+    await check('Preservation controls follow the backend catalogue and do not invent unavailable profiles', async () => {
+        const h = harness(); h.api.S.doctor.capabilities.preservation_profiles = ['logical-files-v1', 'apple-forks-v1'];
+        const choice = h.api.preservationChoice('Profile', 'apple-forks-v1');
+        assert.deepEqual(descendants(choice.label, 'OPTION').map(node => node.value), ['logical-files-v1', 'apple-forks-v1']);
+        assert(choice.label.textContent.includes('Apple resource forks')); assert.throws(() => h.api.preservationChoice('Profile', 'windows-ads-v1'), /unavailable/);
+        h.api.S.status.operational_settings = workspaceSettings({ 'defaults.build.preservation': 'apple-forks-v1' }); h.api.syncOperationChoices();
+        assert.equal(h.node('report-preservation').value, 'apple-forks-v1'); assert(!h.node('report-preservation').textContent.includes('Windows alternate'));
+    });
+    await check('Native recovery uses saved defaults, retains explicit edits and never applies a new policy to continuation', async () => {
+        const h = harness(); h.api.S.status.operational_settings = workspaceSettings({ 'defaults.restore.native_metadata': 'portable' }); h.api.syncOperationChoices();
+        assert.equal(h.node('restore-native-metadata').value, 'portable'); assert.equal(h.node('collection-native-metadata').value, 'portable');
+        h.node('restore-native-metadata').value = 'discard'; h.node('restore-native-metadata').listeners.change[0](); h.api.syncOperationChoices(); assert.equal(h.node('restore-native-metadata').value, 'discard');
+        h.node('collection-mode').value = 'continue'; h.node('collection-session').value = '/session'; h.node('collection-native-metadata').value = 'discard';
+        assert(!Object.hasOwn(h.api.collectionRestoreArgs(), 'native_metadata')); assert.equal(h.api.S.status.operational_settings.values['defaults.restore.native_metadata'], 'portable');
+    });
+    await check('Native recovery choices and expanded metadata requirements remain bound through review', async () => {
+        const h = harness(); h.respond(baseRead); h.node('recover-source').value = '/archive'; h.node('recover-output').value = '/restored'; h.node('restore-native-metadata').value = 'portable';
+        h.respondWork((action, args) => action === 'preflight_restore' ? { ...args, approval: 'native-current', native_metadata_requirements: { stream_bytes: 4096, allocation_bytes: 16384, portable_metadata_bytes: 1024, largest_file_bytes: 4096 } } : { state: 'RESTORED_VERIFIED', native_metadata_policy: args.native_metadata, native_metadata_representation: 'PORTABLE_EXPORT', native_metadata_applied: false });
+        await h.node('restore-set').onclick(); assert(h.node('dialog-body').textContent.includes('Portable export metadata')); assert(h.node('dialog-body').textContent.includes('do not receive their native forks')); assert.equal(posted(h, 'restore').length, 0);
+        h.node('restore-native-metadata').value = 'discard'; await submit(h); assert.equal(posted(h, 'restore')[0].args.native_metadata, 'portable');
+        assert(h.node('recovery-result').textContent.includes('Portable metadata export preserved')); assert(!h.node('recovery-result').textContent.includes('were applied and verified'));
+    });
+    await check('Discarded native streams are reported as native loss without inventing discarded user xattrs', async () => {
+        const h = harness(); h.api.showRecovery({ state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 1, metadata_loss: true, native_metadata_representation: 'DISCARDED', native_metadata_applied: false });
+        assert(h.node('recovery-result').textContent.includes('native forks, alternate streams')); assert(!h.node('recovery-result').textContent.includes('user xattrs were deliberately discarded'));
+        h.api.showCollectionRecovery({ published: true, output: '/restored', session: '/session', packages: 1, expected_packages: 1, native_metadata_representation: 'PORTABLE_EXPORT', native_metadata_applied: false });
+        assert(h.node('collection-result').textContent.includes('Portable metadata export preserved'));
+    });
     await check('Collection continuation preserves session options instead of sending new unchecked defaults', async () => {
         const h = harness(); h.node('collection-mode').value = 'continue'; h.node('collection-session').value = '/restore.session'; h.node('collection-roots').value = '/disk-b/set\n/disk-b/set\n'; h.node('collection-output').value = '/wrong'; h.node('collection-packages').value = 'P999999'; h.node('collection-discard-xattrs').checked = true;
         assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: ['/disk-b/set'], session: '/restore.session' });
@@ -1091,7 +1120,7 @@ async function check(name, fn) {
     });
     await check('New collection restore binds whole-package selection and explicit preservation choices', async () => {
         const h = harness(); h.node('collection-mode').value = 'new'; h.node('collection-roots').value = '/a\n/b'; h.node('collection-output').value = '/restored'; h.node('collection-packages').value = 'P000001, P000003'; h.node('collection-permissions').checked = true; h.node('collection-discard-xattrs').checked = false;
-        assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: ['/a', '/b'], output: '/restored', packages: ['P000001', 'P000003'], permissions: true, discard_xattrs: false });
+        assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: ['/a', '/b'], output: '/restored', packages: ['P000001', 'P000003'], permissions: true, discard_xattrs: false, native_metadata: 'native' });
         h.node('collection-roots').value = ''; assert.throws(() => h.api.collectionRestoreArgs(), /at least one/);
     });
     await check('Collection review shows missing coverage without stringifying package identity objects', async () => {

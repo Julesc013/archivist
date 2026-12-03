@@ -203,6 +203,7 @@ def main():
     live_jobs_workflow = {"status": "NOT_RUN"}
     request_recovery_workflow = {"status": "NOT_RUN"}
     diagnostics_workflow = {"status": "NOT_RUN"}
+    native_metadata_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -1136,6 +1137,14 @@ def main():
                     page.get_by_label("Report preservation profile", exact=True).select_option(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
                     )
+                    advertised_profiles = app.call("doctor")["capabilities"][
+                        "preservation_profiles"
+                    ]
+                    displayed_profiles = page.locator("#report-preservation option").evaluate_all(
+                        "items => items.map(item => item.value)"
+                    )
+                    assert displayed_profiles == advertised_profiles
+                    assert {"apple-forks-v1", "windows-ads-v1"} <= set(displayed_profiles)
                     page.get_by_label("Built archive-set directory (optional)", exact=True).fill(
                         str(staging)
                     )
@@ -1291,11 +1300,35 @@ def main():
                     page.get_by_label("Restore into a new directory", exact=True).fill(
                         str(base / "restored")
                     )
+                    page.get_by_label("Native metadata recovery", exact=True).select_option(
+                        "portable"
+                    )
                     page.get_by_role("button", name="Review restoration…", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Keep a portable metadata export"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("Native metadata recovery")
+                    screenshot(
+                        "tutorial-27-native-metadata-policy.png",
+                        "Choose native metadata recovery policy",
+                        "Review native application, portable export or explicit metadata loss before restoring. This browser fixture has ordinary files and optional POSIX user xattrs; native stream fidelity is qualified separately.",
+                    )
                     page.get_by_role("button", name="Confirm restore", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "RESTORED_VERIFIED", timeout=30000
                     )
+                    restore_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "restore" and entry["state"] == "COMPLETE"
+                    )
+                    assert restore_operation["arguments"]["native_metadata"] == "portable"
+                    assert restore_operation["result"]["native_metadata_policy"] == "portable"
+                    assert (
+                        restore_operation["result"]["native_metadata_representation"]
+                        == "NOT_REQUESTED"
+                    )
+                    assert restore_operation["result"]["native_metadata_applied"] is False
                     screenshot(
                         "tutorial-06-recover.png",
                         "Restore from a verified copy",
@@ -1536,6 +1569,9 @@ def main():
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
                     page.locator("#collection-output").fill(str(collection_output))
+                    page.get_by_label(
+                        "Collection native metadata recovery", exact=True
+                    ).select_option("portable")
                     page.locator("#collection-review").click()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
@@ -1558,6 +1594,7 @@ def main():
                     session_path = page.locator("#collection-session").input_value()
                     assert session_path and Path(session_path).is_dir()
                     expect(page.locator("#collection-mode")).to_have_value("continue")
+                    expect(page.locator("#collection-native-metadata")).not_to_be_visible()
                     screenshot(
                         "tutorial-17-collection-waiting.png",
                         "Keep the owned recovery session",
@@ -1570,6 +1607,9 @@ def main():
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
                     )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Keep a portable metadata export"
+                    )
                     page.get_by_role(
                         "button", name="Confirm collection restoration", exact=True
                     ).click()
@@ -1577,6 +1617,25 @@ def main():
                         "Collection restored and verified", timeout=30000
                     )
                     assert page.locator("#collection-session").input_value() == session_path
+                    continued_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "collection_restore" and entry["state"] == "COMPLETE"
+                    )
+                    assert continued_operation["arguments"].get("session") == session_path
+                    assert "native_metadata" not in continued_operation["arguments"]
+                    assert continued_operation["result"]["native_metadata_policy"] == "portable"
+                    native_metadata_workflow = {
+                        "status": "PASS",
+                        "backend_profiles": True,
+                        "restore_policy_bound": True,
+                        "continuation_preserves_policy": True,
+                        "ordinary_fixture_no_native_stream_claim": True,
+                        "native_stream_fidelity_qualified": False,
+                    }
+                    passed(
+                        "Backend preservation choices and explicit restore policy remain bound through collection continuation"
+                    )
                     assert {
                         x.relative_to(collection_output / ns).as_posix(): x.read_bytes()
                         for x in (collection_output / ns).rglob("*")
@@ -2092,6 +2151,7 @@ def main():
                         "live_jobs_workflow": live_jobs_workflow,
                         "request_recovery_workflow": request_recovery_workflow,
                         "diagnostics_workflow": diagnostics_workflow,
+                        "native_metadata_workflow": native_metadata_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

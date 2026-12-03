@@ -87,6 +87,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
         "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
         "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+        "Backend preservation choices and explicit restore policy remain bound through collection continuation",
     )
 )
 
@@ -416,6 +417,13 @@ def browser_evidence(row, engine, *, fallback=False):
             "default_paths_omitted": True,
             "private_intent_excluded": True,
             "shared_backend_export": True,
+        },
+        "native_metadata_workflow": {
+            "backend_profiles": True,
+            "restore_policy_bound": True,
+            "continuation_preserves_policy": True,
+            "ordinary_fixture_no_native_stream_claim": True,
+            "native_stream_fidelity_qualified": False,
         },
         "durable_jobs_workflow": {
             "pause_acknowledged": True,

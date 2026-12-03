@@ -97,7 +97,61 @@ function optionalBytes(value, label) {
     if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error(label + ' must be a nonnegative whole number of bytes within JavaScript’s exact integer range.');
     return bytes;
 }
-function preservationChoice(title, value = 'logical-files-v1') { return select(title, [['logical-files-v1', 'Ordinary files and paths'], ['posix-user-xattrs-v1', 'Ordinary files + POSIX user xattrs']], value); }
+const preservationLabels = { 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', 'apple-forks-v1': 'Ordinary files + Apple resource forks / Finder metadata', 'windows-ads-v1': 'Ordinary files + Windows alternate data streams' };
+function preservationOptions() {
+    const definition = settingsSchema && settingsSchema.fields.find(item => item.key === 'defaults.build.preservation');
+    const profiles = definition ? definition.choices : S.doctor && S.doctor.capabilities && S.doctor.capabilities.preservation_profiles;
+    if (!Array.isArray(profiles) || !profiles.length || profiles.some(value => typeof value !== 'string')) throw new Error('Reload the backend preservation capabilities before selecting a profile.');
+    return profiles.map(value => [value, preservationLabels[value] || value]);
+}
+function preservationChoice(title, value = 'logical-files-v1') {
+    const options = preservationOptions();
+    if (!options.some(option => option[0] === value)) throw new Error('The recorded preservation profile is unavailable in this backend. Check the profile and environment before continuing.');
+    return select(title, options, value);
+}
+const nativeMetadataLabels = { native: 'Apply native forks and alternate streams', portable: 'Keep a portable metadata export', discard: 'Discard native metadata · accepts loss' };
+function nativeMetadataPolicy(id) {
+    const value = $(id).value || defaultOption('defaults.restore.native_metadata');
+    if (!Object.prototype.hasOwnProperty.call(nativeMetadataLabels, value)) throw new Error('Choose a supported native metadata recovery policy.');
+    return value;
+}
+function nativeMetadataText(policy) {
+    return policy === 'portable' ? 'Preserves a portable export representation for later native recovery. Restored files do not receive their native forks or alternate streams in this run.' : policy === 'discard' ? 'Recorded native forks, alternate streams and associated native attributes will be discarded. This explicitly accepts metadata loss.' : 'Applies the recorded native metadata through compatible host APIs and checks it. An incompatible host or destination refuses; choose portable export explicitly if needed.';
+}
+function syncOperationChoices() {
+    if (!S.status || !S.status.operational_settings) return;
+    for (const id of ['restore-native-metadata', 'collection-native-metadata']) {
+        if (!$(id).dataset.userChoice) $(id).value = defaultOption('defaults.restore.native_metadata');
+        $(id + '-note').textContent = nativeMetadataText(nativeMetadataPolicy(id));
+    }
+    if (S.doctor && S.doctor.capabilities && S.doctor.capabilities.preservation_profiles) {
+        const control = $('report-preservation'), value = control.dataset.userChoice ? control.value : defaultOption('defaults.build.preservation'), options = preservationOptions();
+        clear(control); for (const [key, label] of options) { const option = el('option', label); option.value = key; control.append(option); }
+        if (!options.some(option => option[0] === value)) { const option = el('option', value + ' · unavailable'); option.value = value; control.append(option); }
+        control.value = value;
+    }
+}
+for (const id of ['restore-native-metadata', 'collection-native-metadata']) $(id).addEventListener('change', () => { $(id).dataset.userChoice = 'true'; $(id + '-note').textContent = nativeMetadataText(nativeMetadataPolicy(id)); });
+$('report-preservation').addEventListener('change', () => { $('report-preservation').dataset.userChoice = 'true'; });
+function nativeMetadataReview(review) {
+    const policy = review.native_metadata || review.intent && review.intent.native_metadata;
+    if (!policy) return null;
+    const panel = el('section', undefined, 'space-review'), requirements = review.native_metadata_requirements || {};
+    panel.append(el('h3', 'Native metadata recovery'), el('p', nativeMetadataLabels[policy] || policy), el('p', nativeMetadataText(policy), policy === 'discard' ? 'error' : 'muted'));
+    const rows = [['Recorded native stream contents', requirements.stream_bytes], ['Portable export metadata', requirements.portable_metadata_bytes], ['Additional native metadata allocation', requirements.allocation_bytes], ['Largest native metadata output', requirements.largest_file_bytes]].filter(row => row[1] !== undefined);
+    if (rows.length) panel.append(reportTable(['Capacity component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
+    return panel;
+}
+function nativeMetadataResult(result) {
+    const representation = result.native_metadata_representation;
+    if (!representation || representation === 'NOT_REQUESTED') return null;
+    const panel = el('section', undefined, 'native-metadata-result'); panel.append(el('h3', 'Native metadata outcome'));
+    if (representation === 'PORTABLE_EXPORT') panel.append(el('p', 'Portable metadata export preserved. Native forks and alternate streams were not applied to the restored files.', 'review-note'));
+    else if (representation === 'DISCARDED') panel.append(el('p', 'Metadata loss accepted: recorded native forks, alternate streams and associated native attributes were discarded.', 'error'));
+    else if (representation === 'NATIVE' && result.native_metadata_applied === true) panel.append(el('p', 'Native forks, alternate streams or native attributes were applied and verified through the compatible host APIs.', 'good'));
+    else panel.append(el('p', 'Representation: ' + representation + '. Review the exact native metadata result before accepting preservation.', 'review-note'));
+    return panel;
+}
 function storageReport(record) {
     const panel = el('section', undefined, 'storage-observation'), fs = record.filesystem || {}, facts = el('dl', undefined, 'review-facts');
     panel.append(el('h3', 'Storage observations'));
@@ -314,7 +368,7 @@ function settingsChanged() {
 function renderSettings() {
     const body = clear($('settings-fields')), groups = new Map(); settingsInputs.clear();
     $('settings-workspace').textContent = settingsRecord.workspace + ' · revision ' + settingsRecord.revision;
-    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark' };
+    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark', native: nativeMetadataLabels.native, portable: nativeMetadataLabels.portable, discard: nativeMetadataLabels.discard, 'apple-forks-v1': preservationLabels['apple-forks-v1'], 'windows-ads-v1': preservationLabels['windows-ads-v1'] };
     for (const definition of settingsSchema.fields) {
         let group = groups.get(definition.group);
         if (!group) { group = el('fieldset', undefined, 'panel settings-group'); group.append(el('legend', definition.group)); groups.set(definition.group, group); body.append(group); }
@@ -350,7 +404,7 @@ async function openSettings(reload = false) {
     settingsRecord = results[0]; settingsSchema = results[1];
     if (!settingsRecord || !settingsRecord.values || !settingsSchema || !Array.isArray(settingsSchema.fields)) throw new Error('The service did not return a supported settings document.');
     if (S.status) S.status.operational_settings = settingsRecord;
-    renderSettings();
+    syncOperationChoices(); renderSettings();
 }
 async function saveSettings() {
     if (settingsBusy || !settingsDirty || !settingsRecord) return;
@@ -590,7 +644,7 @@ async function refresh() {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
     if (!currentRead('refresh', ticket)) return;
-    S.status = status; S.destinations = dest; renderSubmissionReceipts();
+    S.status = status; S.destinations = dest; renderSubmissionReceipts(); syncOperationChoices();
     if (!appearancePending && !preferenceWrite && status.operational_settings) appearance(status.operational_settings.values['interface.appearance'], false);
     if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
@@ -814,6 +868,7 @@ function reviewSpaces(action, review) {
     if (review.selection) panels.append(selectionSummary(review.selection));
     if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
+    if (action === 'restore' || action === 'collection_restore') { const native = nativeMetadataReview(review); if (native) panels.append(native); }
     return panels;
 }
 async function reviewAndRun(action, args, completed) {
@@ -1889,7 +1944,7 @@ function showRecovery(r) {
     if (r.output) out.append(el('p', r.output, 'path'));
     if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
     const applied = r.metadata_application;
-    if (r.xattrs_discarded || r.metadata_loss && !applied) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
+    if (r.xattrs_discarded || r.metadata_loss && !applied && !r.native_metadata_representation) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
     if (applied && applied.state !== 'NOT_REQUESTED') {
         out.append(el('h3', 'Destination metadata observations'), el('p', `State: ${applied.state} · ${applied.timestamps_checked || 0} timestamps checked, ${applied.timestamp_mismatches || 0} different · ${applied.modes_checked || 0} ordinary permission modes checked, ${applied.mode_mismatches || 0} different.`, 'muted'));
         if (applied.state === 'DEGRADED') out.append(el('p', 'File contents passed verification, but the destination could not reproduce every recorded timestamp or ordinary permission mode exactly. These differences are reported separately from any deliberately discarded user attributes.', 'error'));
@@ -1901,6 +1956,7 @@ function showRecovery(r) {
     else if (r.parity_state === 'VERIFIED') out.append(el('p', 'PAR2 sidecar lengths and SHA-256 hashes verified. This does not test a hypothetical future repair.', 'muted'));
     else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
     if (r.publication_state && r.publication_state !== 'NOT_REQUIRED') out.append(el('p', 'Replica publication: ' + r.publication_state, r.publication_state === 'COMMITTED' ? 'muted' : 'error'));
+    const native = nativeMetadataResult(r); if (native) out.append(native);
     out.append(exactRecord(r, 'Exact verification and preservation evidence'));
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(out);
     notice(r.state + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
@@ -1988,7 +2044,7 @@ $('verify-set').onclick = safe(() => work('verify', recoveryArgs(), showRecovery
 function collectionMode() {
     const resume = $('collection-mode').value === 'continue';
     $('collection-output-label').hidden = resume; $('collection-session-label').hidden = !resume; $('collection-options').hidden = resume;
-    $('collection-mode-note').textContent = resume ? 'Continue uses the session’s original destination, package selection, permissions and metadata-loss choice. Enter any newly attached archive sets; the session rechecks its retained files before reuse.' : 'The review identifies missing packages. Available packages can be verified into the private session; the final directory is published only when the selected coverage is complete.';
+    $('collection-mode-note').textContent = resume ? 'Continue uses the session’s original destination, package selection, permissions and native metadata policy, including any accepted metadata loss. Enter any newly attached archive sets; the session rechecks its retained files before reuse.' : 'The review identifies missing packages. Available packages can be verified into the private session; the final directory is published only when the selected coverage is complete.';
 }
 function collectionRestoreArgs() {
     const roots = Array.from(new Set($('collection-roots').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)));
@@ -2000,7 +2056,7 @@ function collectionRestoreArgs() {
     } else {
         if (!roots.length) throw new Error('Enter at least one currently available archive set.');
         const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
-        Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked });
+        Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('collection-native-metadata') });
         const ids = packageIds($('collection-packages').value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
     }
     return args;
@@ -2013,12 +2069,13 @@ function showCollectionRecovery(result) {
     if (!result.published) out.append(el('p', result.next_action || 'Attach the missing archive sets and review this same session to continue.'), el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
     if ((result.missing_package_ids || []).length) out.append(el('p', 'Missing package IDs: ' + result.missing_package_ids.join(', '), 'path'));
     if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
+    const native = nativeMetadataResult(result); if (native) out.append(native);
     out.append(exactRecord(result, 'Collection recovery evidence'));
     $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();
 }
 $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
-$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked })));
+$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') })));
 $('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
     throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); dialog('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); });
 async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'help') {
@@ -2063,7 +2120,7 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
-    const r = S.doctor;
+    const r = S.doctor; syncOperationChoices();
     $('environment-summary').textContent = r ? `PAX TAR and gzip ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
@@ -2112,6 +2169,7 @@ async function activateWorkspace(path) {
         for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
         scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
+        for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result']) clear($(id));
         S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
