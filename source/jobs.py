@@ -707,10 +707,14 @@ class Journal:
             except Exception as exc:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
-        # Future device writers must supply their own read-only reconciliation.
+        # Device movement and writes are never replayed through a generic job retry.
         if row["action"].startswith(("tape_", "raw_", "robot_")):
             report["may_retry"] = False
-            report["guidance"] = "Device position/custody needs explicit adapter reconciliation."
+            report["guidance"] = (
+                "Device position/custody needs explicit adapter reconciliation. "
+                "Inspect retained evidence and the selected device, then submit a newly reviewed "
+                "operation. This job cannot authorize append, rewind, capture or rewrite."
+            )
         with self.connection() as store:
             self.event(store, ident, "RECONCILED", report)
             store.db.commit()

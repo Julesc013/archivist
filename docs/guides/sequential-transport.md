@@ -110,12 +110,17 @@ python3 archivist.py --workspace /work/catalogue tape-inspect /dev/nst0
 
 Read the drive serial, cartridge serial, block limits, partition inventory,
 position and blockers returned by inspection. Device access comes from the
-host's normal tape permissions. The adapter does not alter permissions or run
-privileged setup tools. Inspection queries do not write tape data, but the
+host's normal tape permissions, and Linux st SG_IO observations additionally
+require `CAP_SYS_RAWIO` under the host's existing security policy. A tape-device
+group grant alone can be insufficient. The adapter does not alter permissions
+or run privileged setup tools. Inspection queries do not write tape data, but the
 driver status query consumes its recovered-error counter.
 
 The drive must report known BOT, variable-block mode, records of at least 1 MiB,
-one partition, ordinary writable media and disabled hardware encryption. A
+one active partition zero, ordinary writable media and disabled hardware
+encryption. The selected st mode must be defined and synchronous with BSD close
+semantics; immediate rewind/filemarks and automatic write-time block, density
+or compression changes are refused. A
 missing capability is a reason to investigate the named host/drive stack, not
 permission for Archivist to format, erase or change settings. Once the selected
 cartridge is newly designated empty and the returned serials have been checked:
@@ -128,8 +133,10 @@ python3 archivist.py --workspace /work/catalogue tape-write /staging/transport-A
 
 The placeholders are the actual reported serials, not a barcode guessed from
 the label. `--blank-medium` declares intent; the adapter separately proves empty
-BOT under its owned device session before writing. Existing or unreadable data
-is refused. `--experimental` acknowledges this adapter's qualification boundary;
+media under its owned device session before writing: position at logical EOD,
+require exact zero logical objects and filemarks, then verify rewind to BOT.
+These movements occur only after approval. Existing objects and unknown position
+are refused with no automatic rewind. A blank-read error does not authorize writing. `--experimental` acknowledges this adapter's qualification boundary;
 it does not bypass any identity, capacity, blankness or content check.
 
 The operation synchronizes each filemark, closes the volume, then rewinds for a
@@ -142,6 +149,8 @@ kernel calls; a cancellation request takes effect at the next safe call boundary
 
 On EOM, a short write, reset, failed mark or cancellation, retain the staged
 image and journal. The adapter does not automatically rewind an uncertain write.
+The Jobs retry action refuses native tape operations; inspect the evidence and
+device first, then submit a new explicit reviewed operation.
 Linux st itself may flush or write a filemark on close; that does not turn the
 failed operation into a verified volume. A later explicitly reviewed capture
 can recover earlier complete groups without appending to that tail.

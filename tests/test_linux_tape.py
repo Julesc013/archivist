@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 from test_core import Fixture
 from archivist import linux_tape, native_transport
+from archivist.jobs import Journal
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -500,6 +501,30 @@ class NativeTransportWorkflowTests(Fixture):
         self.assertNotIn("filemark", drive.events)
         self.assertNotIn("rewind", drive.events)
         self.assertIn("close-uncertain", drive.events)
+
+    def test_interrupted_native_jobs_never_replay_or_touch_a_device_on_reconcile(self):
+        journal = Journal(self.workspace)
+        for action in ("tape_write", "tape_capture"):
+            with self.subTest(action=action):
+                row = journal.enqueue(
+                    self.app, action, {"device": "/dev/nst0", "experimental": True}
+                )
+                attempt = journal.claim(row["id"], "stopped-coordinator-fixture")
+                self.assertIsNotNone(attempt)
+                journal.recover()
+                with mock.patch("archivist.native_transport.linux_tape.LinuxTape") as device:
+                    report = journal.reconcile(self.app, row["id"])
+                    self.assertFalse(report["automatic_replay"])
+                    self.assertFalse(report["may_retry"])
+                    self.assertIn("newly reviewed", report["guidance"])
+                    with self.assertRaises(Problem) as refused:
+                        journal.resume(self.app, row["id"])
+                    self.assertEqual(refused.exception.code, "JOB_REVIEW")
+                device.assert_not_called()
+                saved = journal.show(row["id"])
+                self.assertEqual(saved["state"], "INTERRUPTED")
+                self.assertEqual(saved["attempt_count"], 1)
+                self.assertEqual(saved["attempts"][0]["state"], "INTERRUPTED")
 
     def test_native_enablement_and_content_evidence_are_required_before_device_open(self):
         image = self.prepare_image()
