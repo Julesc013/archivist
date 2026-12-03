@@ -64,6 +64,20 @@ repeat identity/emptiness checks before committing the atomic catalogue and
 attachment transition. Marker and archive bytes MUST remain unchanged. Populated,
 referenced, changed or foreign media refuse; concurrent arrivals are retained.
 
+**STOR-09 (2.4).** Capacity accounting MUST distinguish a mounted volume from
+its shared allocation pool. On native macOS, bounded `diskutil` observations of
+the explicitly selected APFS volume and its containing container identify the
+pool and constrain available space by observed quota. Native ZFS mount source,
+optional pool GUID and effective dataset `available` observations identify and
+constrain shared capacity. Reservations MUST NOT be added as extra free space.
+Unknown APFS/ZFS pool identity conservatively groups that filesystem family on
+the host; it MUST NOT treat sibling volume free-space reports as independent.
+Pool observations are allocation evidence, not proof of independent hardware.
+Approval binds an observed pool identity, never volatile free-byte readings.
+Ordinary workspace role checks MUST NOT launch these optional pool queries.
+Parser models do not qualify a native filesystem; native fixture evidence is a
+separate release gate.
+
 **FLOW-01.** A Continue build handoff validates recorded build ID, immutable
 plan/fingerprint, marker and available sealed catalogue before returning the
 stored path/profile/parity options. It does not claim payload verification or

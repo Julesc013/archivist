@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import recovery
+from . import native_storage, recovery
 from .util import Problem, digest, no_links, now, require, root_identity
 
 
@@ -23,7 +23,7 @@ def require_role(path, role, *, ltfs=False):
     Unknown native facts remain unknown. This does not replace write probes,
     ownership/identity checks or the mounted-LTFS publication protocol.
     """
-    report = inspect_path(path, role)
+    report = inspect_path(path, role, inspect_pool=False)
     if role in READ_ROLES:
         return report
     prefix = "DEST" if role in ("destination", "replica") else role.upper()
@@ -56,7 +56,16 @@ def capacity_domain(report):
     """
     filesystem = report.get("filesystem", {})
     identity = report.get("identity", {})
-    if str(filesystem.get("driver", "")).lower() == "btrfs" and filesystem.get("source"):
+    pool = report.get("allocation_pool") or {}
+    driver = str(filesystem.get("driver", "")).lower()
+    if pool.get("state") == "OBSERVED" and isinstance(pool.get("id"), str) and pool["id"]:
+        return digest({"platform": identity.get("platform"), "allocation_pool": pool["id"]})
+    if driver in ("apfs", "zfs"):
+        # Missing pool data must not turn sibling volumes into extra capacity.
+        return digest(
+            {"platform": identity.get("platform"), "shared_family": driver, "pool": "unknown"}
+        )
+    if driver == "btrfs" and filesystem.get("source"):
         volume = filesystem["source"]
     else:
         volume = filesystem.get("volume_id") or filesystem.get("source") or identity.get("device")
@@ -80,7 +89,7 @@ def effective_file_limit(configured, report):
     return min(limits) if limits else None
 
 
-def inspect_path(path, role="source"):
+def inspect_path(path, role="source", *, inspect_pool=True):
     """Inspect one named directory without creating files or discovering devices.
 
     For a planned output the nearest existing ancestor is the observation target.
@@ -102,6 +111,7 @@ def inspect_path(path, role="source"):
         identity = root_identity(ancestor)
         facts = recovery.filesystem_facts(ancestor)
         usage = shutil.disk_usage(ancestor)
+        pool = native_storage.allocation_pool(ancestor, facts) if inspect_pool else None
         require(
             root_identity(ancestor) == identity,
             "STORAGE_CHANGED",
@@ -137,6 +147,14 @@ def inspect_path(path, role="source"):
         )
     for issue in facts["issues"]:
         warning("INSPECTION_INCOMPLETE", issue)
+    if pool:
+        for issue in pool["issues"]:
+            warning("POOL_INSPECTION_INCOMPLETE", issue)
+        if pool["shared"] and pool["state"] != "OBSERVED":
+            warning(
+                "SHARED_POOL_UNKNOWN",
+                "Shared-pool identity is unavailable; capacity accounting conservatively groups this filesystem family instead of adding sibling free-space reports.",
+            )
     if facts["name"] == "unknown":
         warning(
             "FILESYSTEM_UNKNOWN", "Filesystem format is unknown; no format support is inferred."
@@ -178,11 +196,14 @@ def inspect_path(path, role="source"):
         "identity": identity,
         "filesystem": filesystem,
         "read_only": facts["read_only"],
-        "free_bytes": usage.free,
+        "free_bytes": min(usage.free, pool["available_bytes"])
+        if pool and pool["available_bytes"] is not None
+        else usage.free,
         "total_bytes": usage.total,
         "max_file_bytes": facts["max_file_bytes"],
         "name_max": facts["name_max"],
         "case_sensitive": facts["case_sensitive"],
+        "allocation_pool": pool,
         "xattrs": "runtime_api_only"
         if all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr"))
         else "unavailable",
@@ -195,4 +216,6 @@ def inspect_path(path, role="source"):
         "identity": identity,
         "filesystem": filesystem,
     }
+    if pool and pool["id"]:
+        report["binding"]["allocation_pool"] = pool["id"]
     return report
