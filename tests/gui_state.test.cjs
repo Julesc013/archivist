@@ -94,7 +94,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -1120,6 +1120,18 @@ async function check(name, fn) {
     await check('SQL and finalization idle progress report counter age without inventing an I/O stall or ETA', async () => {
         const h = harness(), text = h.api.progressText({ state: 'RUNNING', progress: { phase: 'Finalizing SQL', unit: 'items', done: 0, idle_seconds: 20, elapsed_seconds: 21, eta_seconds: null } });
         assert(text.includes('no counter update')); assert(!text.includes('I/O')); assert(!text.includes('ETA'));
+    });
+    await check('Worker checkpoint and stale durable evidence remain distinct from a service response', async () => {
+        const h = harness(), text = h.api.jobEvidence({ state: 'RUNNING', durable_status_stale: true, coordinator_responded_at: 'now', progress_source: 'WORKER_MEMORY', progress: { liveness: { worker_checkpoint_age_seconds: 15, counter_age_seconds: 31 } } });
+        assert(text.includes('service is still responding')); assert(text.includes('current worker')); assert(text.includes('checkpoint age in this snapshot: 15s')); assert(text.includes('Counter age: 31s')); assert(!text.includes('I/O'));
+        const terminal = h.api.jobEvidence({ state: 'COMPLETE', details_incomplete: true, progress_source: 'CACHED_DURABLE' }); assert(terminal.includes('completion is awaiting a fresh read')); assert(!terminal.includes('current worker'));
+    });
+    await check('A terminal cached status cannot resolve a waiter before complete durable details arrive', async () => {
+        const h = harness(), progress = { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 }, task = { id: 'awaited', action: 'scan', state: 'COMPLETE', progress };
+        let resolved = null, fresh = false; h.api.waitingTasks.set(task.id, { resolve: value => { resolved = value; }, reject: error => { throw error; } });
+        h.respond(url => url === '/api/tasks' ? [task] : fresh ? { ...task, result: { snapshot_id: 'saved' } } : { ...task, durable_status_stale: true, details_incomplete: true });
+        await h.api.polling(); assert.equal(resolved, null); assert(h.api.waitingTasks.has(task.id)); assert(h.node('connection-state').textContent.includes('awaiting durable details'));
+        fresh = true; await h.api.polling(); assert.equal(resolved.result.snapshot_id, 'saved'); assert.equal(h.api.waitingTasks.size, 0);
     });
     await check('Partial collection WAITING results reach the session renderer without claiming completion', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ execution_state: 'WAITING', state: 'WAITING_MEDIA', published: false, session: '/session', output: '/restored', packages: 1, expected_packages: 2 }));

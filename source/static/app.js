@@ -463,6 +463,18 @@ function jobState(record) {
     if (record.state === 'RUNNING' && (record.control === 'PAUSE' || record.pause_requested || record.progress && record.progress.pause_requested)) return 'Running · pause requested';
     return String(record.state || 'unknown').toLowerCase();
 }
+function jobEvidence(record) {
+    const parts = [], liveness = record.progress && record.progress.liveness;
+    if (record.durable_status_stale) parts.push('Durable status is stale; the service is still responding.');
+    if (record.progress_source === 'WORKER_MEMORY') parts.push('Progress comes from the current worker.');
+    else if (record.progress_source) parts.push('Progress comes from a recorded checkpoint.');
+    if (record.state === 'RUNNING' && liveness) {
+        parts.push(Number.isFinite(liveness.worker_checkpoint_age_seconds) ? 'Worker checkpoint age in this snapshot: ' + duration(liveness.worker_checkpoint_age_seconds) + '.' : 'No worker checkpoint is recorded in this snapshot.');
+        if (Number.isFinite(liveness.counter_age_seconds)) parts.push('Counter age: ' + duration(liveness.counter_age_seconds) + '.');
+    }
+    if (record.details_incomplete) parts.push('Full durable details are unavailable; completion is awaiting a fresh read.');
+    return parts.join(' ');
+}
 async function openJobs(offset = jobOffset) {
     const ticket = beginRead('jobs'), rows = await read('jobs', { limit: PAGE_SIZE, offset });
     if (!currentRead('jobs', ticket)) return;
@@ -475,11 +487,11 @@ function setText(node, value) {
 }
 function jobCard(id) {
     const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
-    const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path'), facts: el('p', undefined, 'muted'), wait: el('p', undefined, 'review-note'), error: el('p', undefined, 'error'), progress: el('p', undefined, 'muted'), bar: el('progress'), actions, controls: new Map() };
+    const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path'), facts: el('p', undefined, 'muted'), evidence: el('p', undefined, 'review-note'), wait: el('p', undefined, 'review-note'), error: el('p', undefined, 'error'), progress: el('p', undefined, 'muted'), bar: el('progress'), actions, controls: new Map() };
     card.setAttribute('data-job-id', id);
     header.append(nodes.title, nodes.state);
     actions.append(button('Details and events', () => showJob(id)));
-    card.append(header, nodes.identity, nodes.facts, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
+    card.append(header, nodes.identity, nodes.facts, nodes.evidence, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
     return nodes;
 }
 function jobControl(nodes, label, visible, disabled, action) {
@@ -498,6 +510,7 @@ function renderJobs() {
         nodes.state.className = 'badge ' + (record.state === 'FAILED' ? 'blocked' : ['WAITING', 'INTERRUPTED', 'PAUSED'].includes(record.state) ? 'review' : 'ready');
         setText(nodes.identity, record.id + ' · ' + jobState(record));
         setText(nodes.facts, 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision));
+        const evidence = jobEvidence(record); nodes.evidence.hidden = !evidence; if (evidence) setText(nodes.evidence, evidence);
         nodes.wait.hidden = !record.wait_reason;
         if (record.wait_reason) setText(nodes.wait, typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.');
         nodes.error.hidden = !record.error;
@@ -2129,8 +2142,9 @@ async function polling() {
         if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
         S.tasks = rows;
         if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
-        if ($('connection-state').textContent !== 'Connected') $('connection-state').textContent = 'Connected';
-        $('connection-state').title = '';
+        const stale = rows.some(record => record.durable_status_stale);
+        $('connection-state').textContent = stale ? 'Connected · durable status stale' : 'Connected';
+        $('connection-state').title = stale ? 'The service answered, but could not refresh every durable record. Worker progress and full recorded completion remain separate observations.' : '';
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
         if (active) renderProgress(active); else if (rows.length) renderProgress(rows[0]);
         else S.active = null;
@@ -2139,6 +2153,8 @@ async function polling() {
             if (!task) continue;
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
+            if (detail.details_incomplete || detail.durable_status_stale) { $('connection-state').textContent = 'Connected · completion awaiting durable details'; continue; }
+            if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state)) continue;
             waitingTasks.delete(id);
             if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
             else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : '')));
@@ -2151,7 +2167,7 @@ async function polling() {
             for (const [id, waiter] of waitingTasks) waiter.reject(new Error('The local session changed. Reload this page and review operation history before retrying task ' + id + '.'));
             waitingTasks.clear();
             notice('This page no longer matches the local service session. Reload to reconnect. Operations were not resubmitted.', true);
-        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY'].includes(error.code)) $('connection-state').textContent = 'Status stale · reconnecting';
+        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY', 'JOB_STATUS_BUSY'].includes(error.code)) $('connection-state').textContent = 'Status stale · reconnecting';
         else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
         $('connection-state').title = error.message;
     } finally {

@@ -26,6 +26,13 @@ and events retrieves bounded recorded evidence when requested.
 These are browser/service response bounds, not deadlines for a blocked kernel,
 storage controller or tape drive to stop.
 
+Jobs distinguishes the service response, worker checkpoint and counter age. A
+responding service can still have stale durable records. The card identifies
+current worker memory versus a recorded progress checkpoint; checkpoint and
+counter ages describe that snapshot and do not prove storage I/O. A terminal
+cached status with incomplete details leaves an awaiting workflow pending until
+a fresh durable detail read supplies the actual outcome.
+
 ## Lost submission acknowledgement
 
 Before submitting, the browser records an opaque idempotency key, action,
