@@ -1,6 +1,7 @@
 """Native ABI and deterministic st-boundary tests; no physical device is opened."""
 
 import ctypes
+import collections
 import shutil
 import struct
 import subprocess
@@ -391,6 +392,30 @@ int main(void) {
                         session.prove_blank()
                 movement.assert_called_once_with(linux_tape.MTEOM)
                 self.assertTrue(session.uncertain)
+
+    def test_native_capture_charges_bounded_sidecars_before_creating_output(self):
+        target = self.base.resolve() / "capture-space"
+        limit = 10240 * 1000
+        usage = collections.namedtuple("usage", "total used free")
+        with mock.patch(
+            "archivist.linux_tape.shutil.disk_usage",
+            return_value=usage(2 * limit, 0, limit + 65536),
+        ):
+            with self.assertRaisesRegex(linux_tape.NativeTapeError, "bounded sidecars"):
+                linux_tape.capture(mock.Mock(), target, limit)
+        self.assertFalse(target.exists())
+
+    def test_native_capture_rejects_incomplete_tar_file_before_marking_it(self):
+        drive = MemoryDrive()
+        drive.files = [bytearray(b"x" * 512)]
+        session = drive.factory("/dev/nst0")
+        session.bind("DRIVE-A", "MEDIA-A")
+        session.acquire()
+        output = self.base.resolve() / "capture-short"
+        with self.assertRaisesRegex(linux_tape.NativeTapeError, "complete TAR record"):
+            linux_tape.capture(session, output, 100000)
+        self.assertTrue((output / "tape/000000.tar").exists())
+        self.assertFalse((output / "tape/000000.mark.json").exists())
 
     def test_logical_position_decodes_large_values_and_unknown_flags(self):
         session = object.__new__(linux_tape.LinuxTape)

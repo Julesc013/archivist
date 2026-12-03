@@ -288,3 +288,10 @@ section 5.2.22.3. EOP is the physical early-warning/end-of-partition region;
 it is not the logical EOD proof. Linux st SG_IO commands require the host's
 `CAP_SYS_RAWIO` permission. Archivist does not elevate privileges or change that
 permission; a normal tape-device group grant alone may be insufficient.
+
+Native capture budgets include bounded filemark/control sidecars in addition to
+the operator's maximum tape bytes. The bootstrap's maximum group count and
+10240-byte TAR record floor bound file-count amplification. A short or
+misaligned completed tape file is retained without a filemark claim. Standalone
+capture applies the same budget before creating its output, and the application
+binds the reviewed output filesystem identity in addition to its parent identity.

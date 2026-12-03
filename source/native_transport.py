@@ -3,7 +3,6 @@
 from __future__ import annotations
 import hashlib
 import json
-import shutil
 from pathlib import Path
 
 from . import destinations, linux_tape, storage_capabilities, transport_reader
@@ -299,10 +298,12 @@ def preflight_capture(
         "NATIVE_CAPTURE_READ_ONLY",
         "Capture destination is read-only",
     )
+    required_bytes = linux_tape.capture_space_required(max_bytes)
     require(
-        shutil.disk_usage(target.parent).free >= max_bytes + 65536,
+        storage["free_bytes"] >= required_bytes,
         "NATIVE_CAPTURE_SPACE",
-        "Capture byte limit exceeds observed destination free space",
+        "Capture bytes and bounded sidecars exceed observed destination free space",
+        required_bytes=required_bytes,
     )
     # The current capture format stores complete tape files; no logical-object
     # splitting is silently substituted for a filesystem's maximum file length.
@@ -320,6 +321,8 @@ def preflight_capture(
         "device": _selection(observed),
         "output": str(target),
         "output_parent_identity": root_identity(target.parent),
+        "output_storage_binding": storage["binding"],
+        "image_required_bytes": required_bytes,
         "max_bytes": max_bytes,
         "rewind": rewind,
         "expected_volume": expected_volume,
@@ -379,6 +382,11 @@ def capture(
         session.acquire()
         if rewind:
             session.rewind()
+        require(
+            root_identity(Path(output).parent) == review["output_parent_identity"],
+            "NATIVE_CAPTURE_CHANGED",
+            "Capture parent changed after device review",
+        )
         result = linux_tape.capture(
             session, output, max_bytes, expected_volume, progress.recovery_callback()
         )

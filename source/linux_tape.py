@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import stat
 import struct
 import sys
@@ -677,7 +678,19 @@ def _canonical(value):
     ).encode("ascii")
 
 
-def _new_output(path):
+def capture_space_required(max_bytes):
+    check(
+        type(max_bytes) is int and 10240 <= max_bytes <= 256 * 1024**4,
+        "Choose a bounded positive capture byte budget",
+    )
+    # Valid tape files are 10240-byte TAR records. The bootstrap permits at
+    # most 99999 groups plus bootstrap/terminal. Each mark is bounded below
+    # 1 KiB; include control records and an explicit filesystem allowance.
+    maximum_files = min(100001, max_bytes // 10240)
+    return max_bytes + maximum_files * 1024 + 65536
+
+
+def _new_output(path, required_bytes=None):
     target = Path(os.path.abspath(str(path)))
     for parent in [*reversed(target.parents), target]:
         try:
@@ -686,6 +699,11 @@ def _new_output(path):
             continue
         check(not stat.S_ISLNK(value.st_mode), "Symlink in native recovery output path")
     check(target.parent.is_dir(), "Recovery image parent must exist")
+    if required_bytes is not None:
+        check(
+            shutil.disk_usage(target.parent).free >= required_bytes,
+            "Capture data and bounded sidecars exceed observed destination free space",
+        )
     target.mkdir(mode=0o700)
     (target / "tape").mkdir(mode=0o700)
     return target
@@ -747,11 +765,8 @@ def capture(session, output, max_bytes, expected_volume=None, progress=None):
     No original application or workspace is needed. The independent transport
     reader checks the captured image after this bounded, non-mutating tape read.
     """
-    check(
-        type(max_bytes) is int and 10240 <= max_bytes <= 256 * 1024**4,
-        "Choose a bounded positive capture byte budget",
-    )
-    target = _new_output(output)
+    required_bytes = capture_space_required(max_bytes)
+    target = _new_output(output, required_bytes)
     volume, expected_files, total, position = None, None, 0, 0
     while expected_files is None or position < expected_files:
         session.recheck()
@@ -783,9 +798,17 @@ def capture(session, output, max_bytes, expected_volume=None, progress=None):
                 "volume_id": volume,
                 "reason": "End of data before the planned terminal file",
             }
+        check(
+            length >= 10240 and length % 10240 == 0,
+            "Captured tape file is not a complete TAR record; retain the incomplete image",
+        )
         if position == 0:
             bootstrap = _bootstrap(filename)
             volume, expected_files = bootstrap["volume_id"], len(bootstrap["groups"]) + 2
+            check(
+                expected_files * 10240 <= max_bytes,
+                "Recorded tape-file inventory exceeds the reviewed capture byte budget",
+            )
             check(
                 expected_volume is None or volume == expected_volume,
                 "Wrong recorded volume identity",
