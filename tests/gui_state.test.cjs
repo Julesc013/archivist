@@ -81,6 +81,7 @@ function harness() {
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
                 try { task.result = await (respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
                 catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message }; }
+                if (task.result && task.result.execution_state === 'WAITING') task.state = 'WAITING';
                 queuedTasks.set(id, task); value = { task_id: id };
                 setImmediate(() => api.polling());
             } else if (url === '/api/tasks' && queuedTasks.size) value = [...queuedTasks.values()];
@@ -90,7 +91,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
@@ -940,6 +941,25 @@ async function check(name, fn) {
     await check('SQL and finalization idle progress report counter age without inventing an I/O stall or ETA', async () => {
         const h = harness(), text = h.api.progressText({ state: 'RUNNING', progress: { phase: 'Finalizing SQL', unit: 'items', done: 0, idle_seconds: 20, elapsed_seconds: 21, eta_seconds: null } });
         assert(text.includes('no counter update')); assert(!text.includes('I/O')); assert(!text.includes('ETA'));
+    });
+    await check('Partial collection WAITING results reach the session renderer without claiming completion', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => ({ execution_state: 'WAITING', state: 'WAITING_MEDIA', published: false, session: '/session', output: '/restored', packages: 1, expected_packages: 2 }));
+        const result = await h.api.work('collection_restore', { bundles: ['/a'], output: '/restored' }, h.api.showCollectionRecovery);
+        assert.equal(result.state, 'WAITING_MEDIA'); assert(h.node('collection-result').textContent.includes('Collection waiting for media')); assert(h.node('notice').textContent.includes('waiting for required media')); assert(!h.node('notice').textContent.includes(': complete'));
+    });
+    await check('Retention requires an explicit copy policy and a separate permanent-removal choice', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => ({ ...args, approval: 'retention-current', original_path: '/staging', quarantine_path: '/quarantine', reclaim_bytes: 123 }));
+        h.api.stagingRetentionDialog({ id: 'build', path: '/staging' }); await submit(h); assert(h.node('dialog-error').textContent.includes('explicit minimum')); assert.equal(posted(h, 'preflight_staging_retire').length, 0);
+        const action = input(h, 'Staging retention action'); action.value = 'reclaim'; action.listeners.change[0](); input(h, 'Minimum qualifying independent copies').value = '2'; input(h, 'Qualifying replica IDs').value = 'replica-one replica-two';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('permanent staging removal')); assert.equal(posted(h, 'preflight_staging_retire').length, 0);
+        descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox').checked = true; await submit(h);
+        assert.deepEqual(posted(h, 'preflight_staging_retire')[0].args, { build_id: 'build', action: 'reclaim', minimum_copies: 2, replica_ids: ['replica-one', 'replica-two'] }); assert(h.node('dialog-body').textContent.includes('cannot be undone'));
+    });
+    await check('Undo retirement omits a new replica policy and never accepts stale review over a newer dialog', async () => {
+        const h = harness(); let release; h.respond(baseRead); h.respondWork((action, args) => new Promise(resolve => { release = () => resolve({ ...args, approval: 'old-review', original_path: '/staging' }); }));
+        h.api.stagingRetentionDialog({ id: 'build', path: '/staging' }); const action = input(h, 'Staging retention action'); action.value = 'undo'; action.listeners.change[0]();
+        const pending = submit(h); await new Promise(resolve => setImmediate(resolve)); h.api.dialog('Newer operator choice', new Element('p'), '', null); release(); await pending;
+        assert.deepEqual(posted(h, 'preflight_staging_retire')[0].args, { build_id: 'build', action: 'undo' }); assert.equal(h.node('dialog-title').textContent, 'Newer operator choice'); assert.equal(posted(h, 'staging_retire').length, 0);
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

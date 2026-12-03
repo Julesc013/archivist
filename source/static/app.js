@@ -439,6 +439,7 @@ async function showJob(id) {
     if (!currentRead('job-details', ticket) || selectedJob !== id) return;
     $('job-details').hidden = false; $('job-title').textContent = String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record);
     const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'));
+    if (record.action === 'collection_restore' && record.result && typeof record.result.session === 'string') facts.append(button('Continue collection recovery…', () => { view('restore'); $('collection-roots').value = ''; showCollectionRecovery(record.result); $('collection-session').focus(); }));
     const attempts = clear($('job-attempts')); attempts.append(el('h3', 'Attempts'));
     attempts.append(reportTable(['Attempt', 'State', 'Started', 'Completed'], (record.attempts || []).map(attempt => [attempt.ordinal, attempt.state, attempt.started, attempt.completed])));
     await jobEventPage(id); if (currentRead('job-details', ticket)) $('job-details').focus();
@@ -499,7 +500,7 @@ async function runWork(action, args, completed) {
         let refreshError = null;
         try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
-        notice(`${action.replace(/_/g, ' ')}: complete`);
+        notice(`${action.replace(/_/g, ' ')}: ${t.state === 'WAITING' ? 'waiting for required media or resources' : 'complete'}`);
         if (completed) {
             try { await completed(t.result); }
             catch (error) { refreshError = error; }
@@ -537,6 +538,11 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
         if (review.configured_remaining_bytes !== null && review.configured_remaining_bytes !== undefined) panels.append(el('p', `Configured destination budget remaining: ${size(review.configured_remaining_bytes)}. This is a separate limit from observed free space.`, 'muted'));
         if (review.metadata_completeness && review.metadata_completeness !== 'complete') panels.append(el('p', recoveryMetadataText(review), 'error'));
+    } else if (action === 'staging_retire') {
+        panels.append(spaceReview(review.action === 'reclaim' ? 'Permanent staging reclamation' : review.action === 'undo' ? 'Restore retired staging' : 'Reversible staging retirement', review.original_path, null, null, review.action === 'reclaim' ? 'Permanently deletes only inventoried retired staging objects after fresh verification of qualifying replicas. This operation cannot be undone.' : review.action === 'undo' ? 'Restores the owned quarantined set to its original path without replacing an existing directory.' : 'Moves the owned set to quarantine. No disk capacity is reclaimed by retirement.'));
+        if (review.quarantine_path) panels.append(el('p', 'Quarantine: ' + review.quarantine_path, 'path'));
+        if (review.minimum_copies) panels.append(el('p', 'Required qualifying copies: ' + review.minimum_copies + ' · chosen replicas: ' + (review.replica_ids || []).join(', ')));
+        if (review.action === 'reclaim') panels.append(el('p', 'Permanent removal: ' + size(review.reclaim_bytes) + '. Original source files are outside this operation.', 'error'));
     } else if (action === 'staging_build') {
         panels.append(stagingPlacementReport(review));
     } else if (action === 'collection_restore') {
@@ -568,11 +574,12 @@ function reviewSpaces(action, review) {
     return panels;
 }
 async function reviewAndRun(action, args, completed) {
-    const workspace = workspaceVersion; closeDialog();
+    const workspace = workspaceVersion; closeDialog(); const opened = dialogVersion, ticket = beginRead('operation-review');
     const r = await work('preflight_' + action, args);
     if (workspace !== workspaceVersion) return;
+    if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration' })[action] || action;
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', staging_retire: 'staging retention' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1103,7 +1110,7 @@ function renderBuilds() { const rows = clear($('build-rows')); for (const b of S
     const tr = el('tr'), state = el('td');
     state.append(badge(b.state));
     const actions = el('td');
-    actions.append(button('Continue build…', () => resumeBuild(b)), button('Reconnect staging…', () => rebindBuildDialog(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+    actions.append(button('Continue build…', () => resumeBuild(b)), button('Reconnect staging…', () => rebindBuildDialog(b)), button('Copy…', () => copyDialog(b.path)), button('Verify', () => work('verify', { bundle: b.path }, showRecovery)), button('Calibrate…', () => calibrateDialog(b.path)), button('Retention…', () => stagingRetentionDialog(b)), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
     tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions);
     rows.append(tr);
 } if (!S.builds.length) {
@@ -1123,6 +1130,24 @@ function renderReplicas() {
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
 $('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); });
+function stagingRetentionDialog(build) {
+    const workspace = workspaceVersion, action = select('Staging retention action', [['retire', 'Retire to reversible quarantine'], ['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']], 'retire'), minimum = field('Minimum qualifying independent copies', '', 'number'), ids = field('Qualifying replica IDs', '', 'text', 'Comma or space separated recorded replica IDs. Each is fully verified; distinct directory names do not establish independent storage.'), permanent = checkbox('I accept permanent removal of this staged set after fresh replica verification'), note = el('p', undefined, 'review-note');
+    minimum.input.step = '1'; minimum.input.min = '1'; minimum.input.max = '64';
+    const show = () => { const undo = action.input.value === 'undo', reclaim = action.input.value === 'reclaim'; minimum.label.hidden = ids.label.hidden = undo; permanent.label.hidden = !reclaim; permanent.input.checked = false; note.textContent = reclaim ? 'Reclaim permanently removes inventoried staging bytes after current replica and ownership checks. It cannot be undone. Source files are outside this operation.' : undo ? 'Undo restores this owned quarantined set to its original staging path after current identity checks. It does not overwrite another directory.' : 'Retire moves the owned set to reversible quarantine. It frees no disk capacity; retained replicas are checked against the explicit policy first.'; };
+    action.input.addEventListener('change', show); show();
+    dialog('Staging retention', [el('p', build.id + ' · ' + build.path, 'path'), action.label, note, minimum.label, ids.label, permanent.label, el('p', 'Use replica IDs from Stored copies. Copies on the same observed filesystem as staging do not satisfy an independent-copy policy. Automatic eviction remains disabled.', 'muted')], 'Review retention', () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen retention review.');
+        const args = { build_id: build.id, action: action.input.value };
+        if (args.action !== 'undo') {
+            const count = Number(minimum.input.value), replicas = ids.input.value.trim().split(/[\s,]+/).filter(Boolean);
+            if (!Number.isSafeInteger(count) || count < 1 || count > 64) throw new Error('Choose an explicit minimum from 1 to 64 qualifying copies.');
+            if (!replicas.length || new Set(replicas).size !== replicas.length) throw new Error('Choose distinct recorded replica IDs.');
+            Object.assign(args, { minimum_copies: count, replica_ids: replicas });
+        }
+        if (args.action === 'reclaim' && !permanent.input.checked) throw new Error('Explicitly accept permanent staging removal before reviewing reclamation.');
+        return reviewAndRun('staging_retire', args, result => { const out = clear($('staging-result')); out.append(el('h3', 'Staging retention: ' + result.state), exactRecord(result, 'Retention and replica verification evidence')); });
+    });
+}
 function boundedPage(container, offset, count, load) {
     clear(container).append(el('span', count ? `${offset + 1}–${offset + count}` : 'No records on this page'));
     const previous = button('Previous', () => load(Math.max(0, offset - PAGE_SIZE))), next = button('Next', () => load(offset + PAGE_SIZE));
@@ -1665,7 +1690,7 @@ async function polling() {
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = await request('/api/task/' + id);
             waitingTasks.delete(id);
-            if (detail.state === 'COMPLETE') waiter.resolve(detail);
+            if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
             else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : '')));
         }
     } catch (error) {
