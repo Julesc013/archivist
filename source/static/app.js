@@ -1182,7 +1182,7 @@ function stagingPlacementReport(report) {
     const out = el('div', undefined, 'staging-placement-report');
     out.append(el('h3', 'Staging placement'), el('p', report.plan_id + ' · pool revision ' + report.pool_revision, 'path'));
     for (const row of report.placements || []) {
-        const panel = spaceReview(row.label || row.volume_id, row.output, row.used, row.available_bytes, 'Complete packages include required directory metadata and sidecars. Reused packages are read back before acceptance.');
+        const panel = spaceReview(row.destination_label || row.label || row.volume_id, row.output, row.used, row.available_bytes, 'Complete packages include required directory metadata and sidecars. Reused packages are read back before acceptance.');
         panel.append(el('p', row.packages.length + ' packages · ' + (row.reusable || []).filter(id => row.packages.includes(id)).length + ' recorded reusable objects', 'muted'));
         panel.append(exactRecord({ package_ids: row.packages, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
     }
@@ -1192,6 +1192,7 @@ function stagingPlacementReport(report) {
     return out;
 }
 function stagingBuildDialog(pool) {
+    clear($('staging-result'));
     if (!S.plans.length) throw new Error('Create or load a saved plan before building into a pool.');
     const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div');
     parity.input.step = '1'; parity.input.min = '0'; parity.input.max = '100'; let requestVersion = 0, opened;
