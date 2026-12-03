@@ -56,6 +56,7 @@ PATH_ARGUMENTS = {
     "bind": ("root",),
     "destination": ("path",),
     "register_artifacts": ("bundle",),
+    "catalogue_adopt": ("bundle",),
     "build": ("output",),
     "rebind_build": ("path",),
     "copy": ("bundle",),

@@ -170,6 +170,26 @@ def parser():
         choices=preservation.PROFILES,
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
+    s = sub.add_parser(
+        "catalogue", help="Adopt and inspect independently verified external archives"
+    )
+    catalogue_commands = s.add_subparsers(dest="catalogue_command", required=True)
+    command = catalogue_commands.add_parser(
+        "adopt", help="Fully read back before recording external archive evidence"
+    )
+    command.add_argument("bundle")
+    command.add_argument("--label", default="")
+    command = catalogue_commands.add_parser("list")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    command = catalogue_commands.add_parser("show")
+    command.add_argument("catalogue_id")
+    command = catalogue_commands.add_parser(
+        "packages", help="Page cached package/object metadata without accessing media"
+    )
+    command.add_argument("catalogue_id")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("artifact-locations", help="List previously verified package locations")
     s.add_argument("--plan-id")
     s.add_argument("--limit", type=int, default=100)
@@ -840,6 +860,13 @@ def execute(argv):
             command = "diagnostics_report"
     if command in ("transport-plan", "transport-write"):
         args["media"] = json_read(Path(args["media"]))
+    if command == "catalogue":
+        command = {
+            "adopt": "catalogue_adopt",
+            "list": "catalogues",
+            "show": "catalogue",
+            "packages": "catalogue_packages",
+        }[args.pop("catalogue_command")]
     if command == "staging":
         operation = args.pop("staging_command")
         if operation == "save":

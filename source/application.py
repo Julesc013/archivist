@@ -14,6 +14,7 @@ from . import (
     acquisition,
     analytics,
     artifact_locations,
+    archive_catalogues,
     artifacts,
     build_service,
     build_rebind,
@@ -86,6 +87,9 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "volumes",
         "volume_history",
         "artifact_locations",
+        "catalogues",
+        "catalogue",
+        "catalogue_packages",
         "collection_allocate",
         "staging_pools",
         "staging_reservations",
@@ -142,6 +146,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "destination",
         "destination_repair",
         "register_artifacts",
+        "catalogue_adopt",
         "staging_pool_save",
         "staging_release",
         "staging_build",
@@ -479,6 +484,12 @@ class Application:
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
+        if action == "catalogues":
+            return archive_catalogues.listing(s, limit=limit, offset=offset)
+        if action == "catalogue":
+            return archive_catalogues.get(s, a["catalogue_id"])
+        if action == "catalogue_packages":
+            return archive_catalogues.package_page(s, a["catalogue_id"], limit=limit, offset=offset)
         if action == "artifact_locations":
             return artifact_locations.listing(s, a.get("plan_id"), limit=limit, offset=offset)
         if action == "staging_pools":
@@ -1002,6 +1013,8 @@ class Application:
             return destination_repair.execute(s, progress=p, **a)
         if action == "register_artifacts":
             return artifact_locations.register(s, progress=p, **a)
+        if action == "catalogue_adopt":
+            return archive_catalogues.adopt(s, progress=p, **a)
         if action == "staging_pool_save":
             return staging.save_pool(s, **a)
         if action == "staging_release":
