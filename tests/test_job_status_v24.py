@@ -136,7 +136,7 @@ class JobStatusTests(Fixture):
                 with coordinator.lock, self.assertRaises(Problem) as refused:
                     coordinator.switch_app(replacement)
                 self.assertEqual(refused.exception.code, "BUSY")
-                self.assertEqual(coordinator.app.workspace, self.workspace)
+                self.assertEqual(coordinator.app.workspace, self.app.workspace)
                 release.set()
                 thread.join(5)
             self.assertNotIn("error", result)

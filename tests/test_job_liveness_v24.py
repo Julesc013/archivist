@@ -179,3 +179,17 @@ class JobLivenessTests(Fixture):
         self.assertNotIn("result", observation["jobs"][0])
         self.assertTrue(observation["jobs"][0]["progress"]["events_omitted"])
         self.assertEqual(observation["jobs"][0]["progress"]["events"], [])
+
+    def test_idle_observation_does_not_write_or_pin_workspace_switching(self):
+        coordinator = Coordinator(self.app)
+        try:
+            with mock.patch.object(coordinator.journal, "publish_observation") as publication:
+                for _ in range(20):
+                    coordinator._publish_observation()
+                    self.assertEqual(coordinator._bound_requests, 0)
+                    self.assertFalse(coordinator.busy())
+                    with coordinator.lock:
+                        coordinator.switch_app(self.app)
+                publication.assert_not_called()
+        finally:
+            coordinator.close()

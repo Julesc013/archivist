@@ -1246,8 +1246,16 @@ class Coordinator:
             self._wake.clear()
 
     def _publish_observation(self):
-        with self._observation_lock, self._binding(mutation=True) as (_, journal):
+        with self._observation_lock:
             with self.lock:
+                if self.closed or not any(
+                    record["row"]["state"] in ACTIVE for record in self.items.values()
+                ):
+                    # An idle heartbeat has no work to observe. In particular,
+                    # do not make workspace switching intermittently BUSY.
+                    self._last_observation = time.monotonic()
+                    return
+                journal = self.journal
                 # Capture row fields while guarded. A worker may journal its
                 # terminal outcome as soon as this lock is released; a stale
                 # ACTIVE observation still has no completion authority.
@@ -1272,16 +1280,24 @@ class Coordinator:
                     for record in self.items.values()
                     if record["row"]["state"] in ACTIVE
                 ]
-            snapshots = []
-            for snapshot, observer in records:
-                progress = observer.state(include_events=False)
-                if len(progress.get("path", "")) > 2048:
-                    progress["path"] = progress["path"][:2048]
-                    progress["path_truncated"] = True
-                snapshot["progress"] = progress
-                snapshots.append(snapshot)
-            journal.publish_observation(self.owner, snapshots)
-            self._last_observation = time.monotonic()
+                # Capture and pin this active workspace atomically. A terminal
+                # transition may finish while the optional frame is flushed;
+                # releasing ownership waits until that captured write returns.
+                self._bound_requests += 1
+            try:
+                snapshots = []
+                for snapshot, observer in records:
+                    progress = observer.state(include_events=False)
+                    if len(progress.get("path", "")) > 2048:
+                        progress["path"] = progress["path"][:2048]
+                        progress["path_truncated"] = True
+                    snapshot["progress"] = progress
+                    snapshots.append(snapshot)
+                journal.publish_observation(self.owner, snapshots)
+                self._last_observation = time.monotonic()
+            finally:
+                with self.lock:
+                    self._bound_requests -= 1
 
     def run(self, record, args):
         journal = Journal(record["app"].workspace)
