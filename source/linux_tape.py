@@ -22,7 +22,9 @@ from pathlib import Path
 
 RECORD_BYTES = 1024 * 1024
 SG_IO = 0x2285
-MTWEOF, MTREW, MTLOCK, MTUNLOCK = 5, 6, 28, 29
+MTWEOF, MTREW, MTEOM, MTLOCK, MTUNLOCK = 5, 6, 12, 28, 29
+# The sysfs options mask uses the public Linux MT_ST_* bits.
+UNSAFE_OPTIONS = 0x2 | 0x1000 | 0x2000 | 0x8000
 GMT_EOF, GMT_BOT, GMT_EOT = 0x80000000, 0x40000000, 0x20000000
 GMT_EOD, GMT_WR_PROT, GMT_ONLINE, GMT_DR_OPEN = 0x08000000, 0x04000000, 0x01000000, 0x00040000
 
@@ -151,10 +153,17 @@ def _identity_fields(observation):
         "medium": observation["medium"],
         "partitions": observation["partitions"],
         "block_limits": observation["block_limits"],
+        "configuration": {
+            "block_bytes": observation["status"]["block_bytes"],
+            "density": observation["status"]["density"],
+            "driver_options": observation.get("driver_options"),
+            "driver_defaults": observation.get("driver_defaults"),
+            "encryption_mode": observation.get("encryption", {}).get("encryption_mode"),
+        },
     }
 
 
-def readiness(observation, *, writing=False, require_bot=False):
+def readiness(observation, *, writing=False, require_bot=False, require_position=True):
     reasons = []
     status = observation["status"]
     if not status["online"] or status["door_open"]:
@@ -178,9 +187,29 @@ def readiness(observation, *, writing=False, require_bot=False):
         )
     if require_bot and not (status["bot"] and status["file"] == 0 and status["block"] == 0):
         reasons.append("A freshly observed beginning-of-tape position is required")
-    if status["file"] < 0 or status["block"] < 0:
+    if require_position and (status["file"] < 0 or status["block"] < 0):
         reasons.append("Native tape position is unknown")
+    if status.get("partition") != 0:
+        reasons.append("The active tape partition must be observed as zero")
+    try:
+        options = int(observation.get("driver_options", "unknown"), 0)
+    except (TypeError, ValueError):
+        options = -1
+    if options < 0 or options & UNSAFE_OPTIONS:
+        reasons.append(
+            "Known synchronous BSD driver modes are required; asynchronous writes, "
+            "SysV close movement and immediate rewind/filemarks are unsupported"
+        )
+    defaults = observation.get("driver_defaults", {})
+    if defaults.get("defined") != 1:
+        reasons.append("The selected Linux tape mode must be observed defined")
     if writing:
+        if defaults.get("block_bytes") not in (-1, 0):
+            reasons.append("A write-time default could change variable-block mode")
+        if defaults.get("density") not in (-1, status["density"]):
+            reasons.append("A write-time default could change the observed recording density")
+        if defaults.get("compression") != -1:
+            reasons.append("Automatic write-time compression changes must be disabled externally")
         if status["write_protected"]:
             reasons.append("Medium is write protected")
         if observation["medium"]["type"] != 0:
@@ -253,7 +282,7 @@ class LinuxTape:
             self.check_cancel()
         # Only fixed-purpose inquiry/read and session-reservation commands exist.
         check(
-            cdb[0] in (0x12, 0x05, 0x8C, 0xA2, 0x16, 0x17),
+            cdb[0] in (0x12, 0x05, 0x8C, 0xA2, 0x16, 0x17, 0x34),
             "SCSI opcode is outside the adapter allowlist",
         )
         check(6 <= len(cdb) <= 16 and 0 <= length <= 4096, "Unbounded SCSI command")
@@ -305,6 +334,7 @@ class LinuxTape:
         return {
             "file": value.mt_fileno,
             "block": value.mt_blkno,
+            "partition": value.mt_resid,
             "block_bytes": value.mt_dsreg & 0xFFFFFF,
             "density": (value.mt_dsreg >> 24) & 255,
             "online": bool(flags & GMT_ONLINE),
@@ -373,6 +403,17 @@ class LinuxTape:
             options = (self.sysfs / "options").read_text(encoding="ascii").strip()
         except OSError:
             options = "unknown"
+        defaults = {}
+        for key, filename in (
+            ("defined", "defined"),
+            ("block_bytes", "default_blksize"),
+            ("density", "default_density"),
+            ("compression", "default_compression"),
+        ):
+            try:
+                defaults[key] = int((self.sysfs / filename).read_text(encoding="ascii").strip(), 0)
+            except (OSError, ValueError):
+                defaults[key] = None
         observed = {
             "adapter": "linux-st",
             "node": dict(self.node),
@@ -397,6 +438,7 @@ class LinuxTape:
             "encryption": encryption,
             "position_lost_in_reset": reset,
             "driver_options": options,
+            "driver_defaults": defaults,
             "hardware_compression": "unchanged; capacity credit is always 1.0",
             "physical_tape_qualified": False,
             "query_effects": "INQUIRY/MAM/partition/block-limit/encryption-status queries; MTIOCGET consumes recovered-error counter; no TapeAlert query",
@@ -427,10 +469,10 @@ class LinuxTape:
 
     def _motion(self, operation):
         check(
-            operation in (MTWEOF, MTREW, MTLOCK, MTUNLOCK),
+            operation in (MTWEOF, MTREW, MTEOM, MTLOCK, MTUNLOCK),
             "Tape operation is outside the allowlist",
         )
-        if operation in (MTWEOF, MTREW):
+        if operation in (MTWEOF, MTREW, MTEOM):
             check(
                 not self.uncertain,
                 "Uncertain tape position; no automatic mark/rewind/rewrite is allowed",
@@ -463,9 +505,25 @@ class LinuxTape:
         )
         self.position = 0
 
+    def logical_position(self):
+        # READ POSITION long form reports logical objects, including filemarks.
+        # Unlike MTIOCGET's cached file/block counters, it stays authoritative
+        # after spacing to EOD. EOP is physical early warning, not logical EOD.
+        data = self._command(bytes([0x34, 0x06, 0, 0, 0, 0, 0, 0, 0, 0]), 32)
+        check(len(data) == 32, "Truncated READ POSITION long-form response")
+        return {
+            "bop": bool(data[0] & 0x80),
+            "eop": bool(data[0] & 0x40),
+            "file_unknown": bool(data[0] & 0x08),
+            "object_unknown": bool(data[0] & 0x04),
+            "partition": int.from_bytes(data[4:8], "big"),
+            "object": int.from_bytes(data[8:16], "big"),
+            "file": int.from_bytes(data[16:24], "big"),
+        }
+
     def prove_blank(self):
         check(
-            self.writing and self.reserved and not self.active,
+            self.writing and self.reserved and not self.active and not self.uncertain,
             "Blank-medium proof requires explicit owned write intent",
         )
         observed = self.recheck()
@@ -473,20 +531,44 @@ class LinuxTape:
             not readiness(observed, writing=True, require_bot=True),
             "Blank proof must start at known BOT",
         )
-        data = os.read(self.fd, RECORD_BYTES)
-        after = self.status()
-        check(
-            not data
-            and after["eod"]
-            and not after["eof"]
-            and after["file"] == 0
-            and after["block"] == 0,
-            "Medium is not proven empty at BOT; existing or unreadable data is never overwritten",
-        )
-        self.rewind()
+        try:
+            # st returns EIO/unknown block for a normal blank-check read at BOT.
+            # An error or zero-length read is therefore never proof of emptiness.
+            # MTEOM performs only positioning; require exact zero objects at the
+            # established logical EOD, then restore BOT through the st driver.
+            self._motion(MTEOM)
+            at_end = self.observe()
+            check(
+                self.bound == _identity_fields(at_end)
+                and not readiness(at_end, writing=True, require_position=False)
+                and at_end["status"]["eod"],
+                "Empty-medium proof lost identity, readiness or logical EOD",
+            )
+            position = self.logical_position()
+            check(
+                position["bop"]
+                and not position["object_unknown"]
+                and not position["file_unknown"]
+                and position["partition"] == 0
+                and position["object"] == 0
+                and position["file"] == 0,
+                "Medium is not proven empty at logical EOD; existing objects are never overwritten",
+                logical_position=position,
+            )
+            self._motion(MTREW)
+            after = self.recheck()
+            check(
+                not readiness(after, writing=True, require_bot=True),
+                "Empty-medium proof did not restore known BOT",
+            )
+            self.position = 0
+        except BaseException:
+            self.uncertain = True
+            raise
         return {
             "state": "EMPTY_AT_BOT",
-            "method": "Zero data at BOT, EOD not filemark, file/block zero, observed single partition; then explicit verified rewind",
+            "method": "Owned MTEOM, exact zero logical objects/filemarks in partition zero, verified MTREW to BOT",
+            "logical_eod_position": position,
         }
 
     def begin_file(self):

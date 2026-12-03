@@ -218,14 +218,25 @@ operator's explicit selection. It requires a known position, no recorded reset
 position loss, one observed partition, variable-block mode, and block limits
 compatible with 1 MiB records and the final 512-byte-aligned short record.
 These are observed capabilities; a nominal LTO generation does not bypass them.
+The active partition must be zero. The selected mode must be defined, and sysfs
+must expose known synchronous BSD options: asynchronous writes, SysV close
+movement, immediate rewind and immediate filemarks are refused. Write-time
+block-size and density defaults may not change the observed configuration;
+automatic compression defaults must be disabled externally. These observations
+are bound to the session and approval. The adapter never changes them itself.
 
 Writing additionally requires ordinary rewritable media, no write protection,
 hardware encryption observed disabled and explicit new-empty-medium intent.
 The application requires a completed content-verification event for the selected
 transport image. After a new review it opens the device, takes a non-preemptive
-SCSI reservation and door lock, rechecks identity, and proves empty BOT by a zero
-read with EOD, no filemark, and file/block zero. An existing record, unsupported
-blank-read response, unknown attribute or changed selection stops the operation.
+SCSI reservation and door lock, rechecks identity, and establishes logical EOD with `MTEOM`. A bounded SCSI
+READ POSITION long-form response must report exact zero logical objects and
+filemarks in partition zero at BOP. Only that empty proof permits a verified
+`MTREW` back to BOT. The movement occurs after approval, never during read-only
+preflight. A filemark itself counts as an object. A nonzero/unknown position,
+failed movement, unknown attribute or changed selection stops the operation
+without automatic rewind. Linux st can return EIO for a blank read at BOT, so
+neither that error nor a zero-length read is accepted as proof of emptiness.
 The adapter never changes partitions, density, encryption or drive modes to make
 a check pass. It never erases, formats, appends, unloads or commands a robot.
 
@@ -257,7 +268,7 @@ application; decoded archive verification remains the subsequent
 `transport-read`/`RESTORE.py` step. Standalone capture exits 2 for an incomplete
 image, 1 for an error, 0 for a completed capture or successful inspection.
 
-Primary implementation references reviewed 2026-12-02:
+Primary implementation references reviewed 2026-12-03:
 
 - [Linux st driver semantics](https://docs.kernel.org/scsi/st.html): block modes,
   filemarks, close behavior, early EOM, unknown position and reset handling.
@@ -268,3 +279,12 @@ Primary implementation references reviewed 2026-12-02:
 - [SG_IO interface documentation](https://sg.danny.cz/sg/sg_io.html): bounded
   command/data/sense ABI. Position changes use st ioctls rather than direct SCSI
   movement commands, keeping the kernel's position accounting involved.
+
+Blank-medium and driver-mode corrections also use the pinned
+[Linux v6.18 st source](https://github.com/torvalds/linux/blob/v6.18/drivers/scsi/st.c)
+(`read_tape`, `st_read`, `st_write`, `st_int_ioctl`, `MTIOCGET` and sysfs options)
+and [IBM LTO SCSI Reference GA32-0928-07, 3 June 2025](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-07%20%28EXTERNAL%29.pdf)
+section 5.2.22.3. EOP is the physical early-warning/end-of-partition region;
+it is not the logical EOD proof. Linux st SG_IO commands require the host's
+`CAP_SYS_RAWIO` permission. Archivist does not elevate privileges or change that
+permission; a normal tape-device group grant alone may be insufficient.

@@ -27,6 +27,7 @@ def observation():
         "status": {
             "file": 0,
             "block": 0,
+            "partition": 0,
             "block_bytes": 0,
             "density": 0,
             "online": True,
@@ -43,6 +44,7 @@ def observation():
         "encryption": {"encryption_mode": 0, "decryption_mode": 0},
         "position_lost_in_reset": "0",
         "driver_options": "0x0",
+        "driver_defaults": {"defined": 1, "block_bytes": -1, "density": -1, "compression": -1},
     }
 
 
@@ -216,6 +218,13 @@ int main(void) {
         session.sysfs.mkdir()
         (session.sysfs / "position_lost_in_reset").write_text("0\n", encoding="ascii")
         (session.sysfs / "options").write_text("0x0\n", encoding="ascii")
+        for name, value in (
+            ("defined", "1"),
+            ("default_blksize", "-1"),
+            ("default_density", "-1"),
+            ("default_compression", "-1"),
+        ):
+            (session.sysfs / name).write_text(value + "\n", encoding="ascii")
         inquiry = bytearray(96)
         inquiry[0], inquiry[8:16], inquiry[16:32], inquiry[32:36] = (
             1,
@@ -312,17 +321,111 @@ int main(void) {
             self.assertFalse(session.__exit__(type(failure), failure, None))
         self.assertEqual(failure.native_cleanup_error, "cleanup failure")
 
-    def test_nonempty_blank_probe_never_rewinds_or_writes(self):
+    def test_empty_proof_uses_zero_objects_at_eod_not_a_blank_read(self):
         session = object.__new__(linux_tape.LinuxTape)
         session.fd, session.writing, session.reserved, session.active = 123, True, True, False
+        session.uncertain = False
+        session.bound = linux_tape._identity_fields(observation())
+        at_end = observation()
+        at_end["status"].update(eod=True, block=-1)
+        position = {
+            "bop": True,
+            "eop": False,
+            "file_unknown": False,
+            "object_unknown": False,
+            "partition": 0,
+            "object": 0,
+            "file": 0,
+        }
         with mock.patch.object(session, "recheck", return_value=observation()), mock.patch.object(
-            session, "status", return_value=observation()["status"]
-        ), mock.patch.object(session, "rewind") as rewind, mock.patch(
-            "archivist.linux_tape.os.read", return_value=b"existing archive"
+            session, "observe", return_value=at_end
+        ), mock.patch.object(session, "logical_position", return_value=position), mock.patch.object(
+            session, "_motion"
+        ) as movement, mock.patch("archivist.linux_tape.os.read") as read:
+            result = session.prove_blank()
+        self.assertEqual(result["state"], "EMPTY_AT_BOT")
+        self.assertEqual(
+            movement.call_args_list, [mock.call(linux_tape.MTEOM), mock.call(linux_tape.MTREW)]
+        )
+        read.assert_not_called()
+        self.assertFalse(session.uncertain)
+
+    def test_nonempty_or_unknown_eod_proof_never_rewinds_or_writes(self):
+        for changed in (
+            {"object": 1},
+            {"file": 1},
+            {"object_unknown": True},
+            {"file_unknown": True},
+            {"partition": 1},
+            {"bop": False},
         ):
-            with self.assertRaisesRegex(linux_tape.NativeTapeError, "not proven empty"):
-                session.prove_blank()
-        rewind.assert_not_called()
+            with self.subTest(changed=changed):
+                session = object.__new__(linux_tape.LinuxTape)
+                session.fd, session.writing, session.reserved, session.active = (
+                    123,
+                    True,
+                    True,
+                    False,
+                )
+                session.uncertain = False
+                session.bound = linux_tape._identity_fields(observation())
+                at_end = observation()
+                at_end["status"].update(eod=True, block=-1)
+                position = {
+                    "bop": True,
+                    "eop": False,
+                    "file_unknown": False,
+                    "object_unknown": False,
+                    "partition": 0,
+                    "object": 0,
+                    "file": 0,
+                    **changed,
+                }
+                with mock.patch.object(
+                    session, "recheck", return_value=observation()
+                ), mock.patch.object(session, "observe", return_value=at_end), mock.patch.object(
+                    session, "logical_position", return_value=position
+                ), mock.patch.object(session, "_motion") as movement:
+                    with self.assertRaisesRegex(linux_tape.NativeTapeError, "not proven empty"):
+                        session.prove_blank()
+                movement.assert_called_once_with(linux_tape.MTEOM)
+                self.assertTrue(session.uncertain)
+
+    def test_logical_position_decodes_large_values_and_unknown_flags(self):
+        session = object.__new__(linux_tape.LinuxTape)
+        data = bytearray(32)
+        data[0] = 0x8C
+        data[4:8] = (2).to_bytes(4, "big")
+        data[8:16] = (2**40 + 3).to_bytes(8, "big")
+        data[16:24] = (2**32 + 4).to_bytes(8, "big")
+        with mock.patch.object(session, "_command", return_value=bytes(data)) as command:
+            report = session.logical_position()
+        command.assert_called_once_with(bytes.fromhex("34060000000000000000"), 32)
+        self.assertEqual(report["object"], 2**40 + 3)
+        self.assertEqual(report["file"], 2**32 + 4)
+        self.assertTrue(report["file_unknown"] and report["object_unknown"])
+        with mock.patch.object(session, "_command", return_value=bytes(data[:-1])):
+            with self.assertRaisesRegex(linux_tape.NativeTapeError, "Truncated"):
+                session.logical_position()
+
+    def test_unknown_driver_modes_and_automatic_write_defaults_are_refused(self):
+        for options in ("unknown", "-1", "0x2", "0x1000", "0x2000", "0x8000"):
+            value = observation()
+            value["driver_options"] = options
+            self.assertTrue(linux_tape.readiness(value, writing=True), options)
+        for key, changed in (
+            ("defined", None),
+            ("block_bytes", 1024),
+            ("density", 0x58),
+            ("compression", 0),
+            ("compression", 1),
+        ):
+            value = observation()
+            value["driver_defaults"][key] = changed
+            self.assertTrue(linux_tape.readiness(value, writing=True), (key, changed))
+        value = observation()
+        value["status"]["partition"] = 1
+        self.assertTrue(linux_tape.readiness(value))
 
 
 class NativeTransportWorkflowTests(Fixture):

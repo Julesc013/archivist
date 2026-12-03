@@ -117,7 +117,7 @@ def preflight_write(
         "required_bytes": sum(item["bytes"] for item in files),
         "configured_native_capacity": marker.get("capacity"),
         "configured_reserve": marker.get("reserve"),
-        "blank_medium_proof": "Performed after approval inside the exclusive session; no recorded object may be present",
+        "blank_medium_proof": "After approval: position at logical EOD, require exact zero logical objects/filemarks, then verify rewind to BOT; no movement during preflight",
         "readback": "Separate sequential pass after synchronized volume closure; no automatic rewind after uncertain write",
         "staging_retained": True,
         "physical_tape_qualified": False,
