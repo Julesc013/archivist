@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
 from archivist import __version__
+from archivist.store import Store
+from archivist.util import canonical
 from archivist.web import make_server
 
 
@@ -49,7 +51,7 @@ class PreferenceDelayApplication(Application):
             self.hold_scan.clear()
             progress.phase("Pause qualification checkpoint", None, "items")
             self.scan_waiting.set()
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 60
             while not self.release_scan.wait(0.02):
                 progress.check()
                 if time.monotonic() >= deadline:
@@ -64,6 +66,99 @@ class PreferenceDelayApplication(Application):
             finally:
                 self.preference_delay_seconds = time.monotonic() - started
         return super()._write(store, action, arguments, progress)
+
+
+class ResponseFaultFixture:
+    """Inject a bounded localhost delivery fault after normal server dispatch.
+
+    Authorization, durable acceptance and the actual response value are unchanged.
+    Only delivery is held/dropped; this is a network model, not a storage failure.
+    """
+
+    def __init__(self, server):
+        self.pending = None
+        self.lock = threading.Lock()
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.accepted_id = None
+        fixture = self
+        original = server.RequestHandlerClass
+
+        class Handler(original):
+            def reply(self, value, status=200):
+                mode = None
+                with fixture.lock:
+                    if (
+                        fixture.pending == "lost_ack"
+                        and self.path == "/api/task"
+                        or fixture.pending in ("headers", "body")
+                        and self.path == "/api/tasks"
+                    ):
+                        mode, fixture.pending = fixture.pending, None
+                if mode is None:
+                    return super().reply(value, status)
+                if mode == "lost_ack":
+                    fixture.accepted_id = value["task_id"]
+                    fixture.started.set()
+                    self.close_connection = True
+                    return
+                raw = canonical(value)
+                if mode == "body":
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.headers_common(len(raw))
+                    self.end_headers()
+                    self.wfile.write(raw[:1])
+                    self.wfile.flush()
+                fixture.started.set()
+                fixture.release.wait(15)
+                try:
+                    if mode == "body":
+                        self.wfile.write(raw[1:])
+                    else:
+                        super().reply(value, status)
+                except OSError:
+                    # A correctly bounded browser request can already be aborted.
+                    pass
+
+        server.RequestHandlerClass = Handler
+
+    def arm(self, mode):
+        self.started.clear()
+        self.release.clear()
+        with self.lock:
+            self.pending = mode
+
+
+def history_fixture(workspace, count=150):
+    """Owned synthetic history only; these rows do not claim executed archives."""
+    ids = ["task-" + format(0xFFF0000000000000 + index, "016x") for index in range(count)]
+    progress = canonical(
+        {
+            "phase": "Synthetic history fixture",
+            "unit": "items",
+            "done": 1,
+            "total": 1,
+            "elapsed_seconds": 1,
+            "idle_seconds": 0,
+            "events": [],
+        }
+    ).decode()
+    with Store(workspace) as store:
+        store.db.executemany(
+            "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated,local_authority,progress,result) VALUES(?, 'verify', '{}', '{}', ?, 'COMPLETE', '2099-01-01T00:00:00Z', '2099-01-01T00:00:00Z', 0, ?, ?)",
+            [
+                (
+                    ident,
+                    "0" * 64,
+                    progress,
+                    canonical({"fixture": "history only; no execution"}).decode(),
+                )
+                for ident in ids
+            ],
+        )
+        store.commit()
+    return ids
 
 
 def main():
@@ -105,6 +200,9 @@ def main():
     transport_workflow = {"status": "NOT_RUN"}
     native_controls_workflow = {"status": "NOT_RUN"}
     retention_workflow = {"status": "NOT_RUN"}
+    live_jobs_workflow = {"status": "NOT_RUN"}
+    request_recovery_workflow = {"status": "NOT_RUN"}
+    diagnostics_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -146,6 +244,7 @@ def main():
         (second_source / "second-source.txt").write_bytes(b"Another source disk.\n" * 20)
         app = PreferenceDelayApplication(base / "workspace")
         server = make_server(app, 0)
+        delivery_faults = ResponseFaultFixture(server)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -312,9 +411,21 @@ def main():
                     page.locator("#settings-reload").click()
                     expect(timeout_setting).to_have_value("32")
                     expect(hash_setting).not_to_be_checked()
-                    timeout_setting.fill("1800")
-                    page.locator("#settings-save").click()
+                    page.locator("#settings-reset").click()
+                    page.get_by_label("Reset scope", exact=True).select_option("key")
+                    page.get_by_label("Setting to reset", exact=True).select_option(
+                        "defaults.scan.timeout"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("1 saved override")
+                    screenshot(
+                        "tutorial-24-scoped-reset.png",
+                        "Reset one saved default",
+                        "The current revision and selected scope are reviewed before resetting a saved default. Existing jobs, plans and archives keep their recorded settings.",
+                    )
+                    page.get_by_role("button", name="Reset selected defaults", exact=True).click()
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    expect(timeout_setting).to_have_value("1800")
+                    assert app.call("settings")["origins"]["defaults.scan.timeout"] == "default"
                     screenshot(
                         "tutorial-01-settings.png",
                         "Review saved settings",
@@ -326,6 +437,7 @@ def main():
                         "atomic_rejection": True,
                         "stale_revision_refused": True,
                         "filesystem_default": True,
+                        "scoped_reset": True,
                     }
                     passed(
                         "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection"
@@ -374,9 +486,71 @@ def main():
                     )
                     passed("Named source storage inspection reports observed filesystem evidence")
                     app.hold_scan.set()
+                    history_ids = history_fixture(app.workspace)
+                    delivery_faults.arm("lost_ack")
+                    scans_before = submitted_actions.count("scan")
                     page.get_by_role("button", name="Scan", exact=True).click()
                     assert app.scan_waiting.wait(10), (
                         "Actual scan worker did not reach fixture checkpoint"
+                    )
+                    assert delivery_faults.started.wait(5), (
+                        "Fixture did not drop the accepted acknowledgement"
+                    )
+                    active_id = delivery_faults.accepted_id
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    active_card = page.locator('[data-job-id="' + active_id + '"]')
+                    expect(active_card).to_contain_text("RUNNING", timeout=15000)
+                    active_card.get_by_role("button", name="Details and events", exact=True).click()
+                    expect(page.locator("#job-title")).to_contain_text("scan")
+                    active_card.get_by_role("button", name="Pause", exact=True).focus()
+                    stable = page.evaluate(
+                        """async id => {
+                        const card = document.querySelector('[data-job-id="' + id + '"]');
+                        const control = document.activeElement, identity = card.querySelector('p.path');
+                        const disclosure = document.querySelector('#job-facts details'); disclosure.open = true;
+                        const range = document.createRange(); range.selectNodeContents(identity);
+                        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+                        const selected = selection.toString(), scroll = window.scrollY;
+                        clearTimeout(pollingTimer);
+                        for (let i = 0; i < 100; i++) { await polling(); clearTimeout(pollingTimer); }
+                        const result = {same_card: document.querySelector('[data-job-id="' + id + '"]') === card,
+                            same_focused_control: document.activeElement === control,
+                            selection_retained: selection.toString() === selected,
+                            disclosure_open: disclosure.open, scroll_change: Math.abs(window.scrollY - scroll),
+                            active_job: S.active, active_count: S.tasks.filter(t => t.id === id).length};
+                        schedulePolling(750); return result;
+                    }""",
+                        active_id,
+                    )
+                    assert (
+                        stable["same_card"]
+                        and stable["same_focused_control"]
+                        and stable["selection_retained"]
+                        and stable["disclosure_open"]
+                    ), stable
+                    assert (
+                        stable["scroll_change"] <= 1
+                        and stable["active_job"] == active_id
+                        and stable["active_count"] == 1
+                    ), stable
+                    assert submitted_actions.count("scan") == scans_before + 1
+                    assert not page.evaluate(
+                        "Array.from(submissionReceipts.values()).some(row => row.uncertain)"
+                    )
+                    with Store(app.workspace) as store:
+                        store.db.executemany(
+                            "DELETE FROM jobs WHERE id=?", [(ident,) for ident in history_ids]
+                        )
+                        store.commit()
+                    live_jobs_workflow = {
+                        "status": "PASS",
+                        "synthetic_history_rows": len(history_ids),
+                        "actual_active_job": active_id,
+                        "poll_cycles": 100,
+                        **stable,
+                    }
+                    passed(
+                        "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows"
                     )
                     page.locator("#pause-task").click()
                     paused = next(
@@ -410,8 +584,88 @@ def main():
                         "attempts": 2,
                         "same_frozen_arguments": True,
                     }
+                    request_recovery_workflow = {
+                        "status": "RUNNING",
+                        "lost_acknowledgement_after_durable_acceptance": True,
+                        "submission_count": 1,
+                        "same_job_id": active_id == paused["id"],
+                    }
+                    assert request_recovery_workflow["same_job_id"]
+                    for mode in ("headers", "body"):
+                        delivery_faults.arm(mode)
+                        page.evaluate("schedulePolling(0)")
+                        assert delivery_faults.started.wait(5), (
+                            "Status delivery fault did not start: " + mode
+                        )
+                        expect(page.locator("#connection-state")).to_have_text(
+                            "Status stale · reconnecting", timeout=8000
+                        )
+                        delivery_faults.release.set()
+                        page.evaluate("schedulePolling(0)")
+                        expect(page.locator("#connection-state")).to_have_text(
+                            "Connected", timeout=10000
+                        )
+                        request_recovery_workflow[mode + "_deadline_and_reconnect"] = True
+                    request_recovery_workflow["status"] = "PASS"
+                    passed(
+                        "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay"
+                    )
                     passed(
                         "Actual worker pause through durable control, explicit recovery review and verified second attempt"
+                    )
+                    page.get_by_role(
+                        "button", name="Prepare redacted support report…", exact=True
+                    ).click()
+                    expect(
+                        page.get_by_label(
+                            "Include recorded filesystem paths and filenames in this report",
+                            exact=True,
+                        )
+                    ).not_to_be_checked()
+                    page.get_by_role("button", name="Preview diagnostic report", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "1 recorded job · filesystem paths omitted"
+                    )
+                    screenshot(
+                        "tutorial-25-diagnostics-preview.png",
+                        "Preview a redacted support report",
+                        "One selected job is summarized through the shared diagnostic service. Paths remain unchecked, and the report describes its bounds and omitted private evidence.",
+                    )
+                    diagnostic_file = base / "support-report.json"
+                    page.get_by_label("New diagnostic JSON file", exact=True).fill(
+                        str(diagnostic_file)
+                    )
+                    page.get_by_role("button", name="Export diagnostic report", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Diagnostic report exported", timeout=15000
+                    )
+                    diagnostic_bytes = diagnostic_file.read_bytes()
+                    diagnostic_record = json.loads(diagnostic_bytes)
+                    assert diagnostic_record["privacy"]["paths_included"] is False
+                    assert [row["id"] for row in diagnostic_record["jobs"]] == [active_id]
+                    assert (
+                        str(base).encode() not in diagnostic_bytes
+                        and server.session_token.encode() not in diagnostic_bytes
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        hashlib.sha256(diagnostic_bytes).hexdigest()
+                    )
+                    screenshot(
+                        "tutorial-26-diagnostics-export.png",
+                        "Keep the diagnostic export receipt",
+                        "The new JSON file is read back before no-replace publication. The receipt records its exact byte count and SHA-256 without including private job intent in the report.",
+                    )
+                    diagnostics_workflow = {
+                        "status": "PASS",
+                        "selected_job_id": active_id,
+                        "default_paths_omitted": True,
+                        "private_intent_excluded": True,
+                        "shared_backend_export": True,
+                        "sha256": hashlib.sha256(diagnostic_bytes).hexdigest(),
+                    }
+                    page.keyboard.press("Escape")
+                    passed(
+                        "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest"
                     )
                     page.get_by_role("button", name="1 Sources", exact=True).click()
                     page.locator("#refresh").click()
@@ -497,6 +751,9 @@ def main():
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
                     page.get_by_label("Encoding", exact=True).select_option("none")
+                    page.get_by_text("Advanced grouping and compression", exact=True).click()
+                    page.get_by_label("Automatic text share · %", exact=True).fill("0")
+                    page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
                     page.get_by_role("button", name="Create plan", exact=True).click()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     # Give the browser/server request observers time to receive
@@ -517,6 +774,10 @@ def main():
                     plan_tasks = [t for t in server.tasks.list() if t["action"] == "plan"]
                     assert len(plan_tasks) == 1 and plan_tasks[0]["state"] == "COMPLETE"
                     assert submitted_actions.count("plan") == 1
+                    assert plan_tasks[0]["arguments"]["policy"]["text_fraction"] == 0
+                    assert plan_tasks[0]["arguments"]["policy"]["text_minimum"] == 0
+                    assert app.call("settings")["values"]["defaults.plan.text_fraction"] != 0
+                    settings_workflow["per_plan_overrides_preserve_defaults"] = True
                     preference_ordering.update(
                         status="PASS",
                         submitted_after_release=1,
@@ -1578,6 +1839,38 @@ def main():
                     passed(
                         "Narrow pool and collection controls preserve page width and modal focus return"
                     )
+                    page.emulate_media(reduced_motion="reduce")
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    expect(page.locator(".job-card").first).to_be_visible()
+                    page.locator(".job-card").first.get_by_role(
+                        "button", name="Details and events", exact=True
+                    ).focus()
+                    page.keyboard.press("Enter")
+                    expect(page.locator("#job-details")).to_be_focused()
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth+1"
+                    )
+                    page.get_by_role("button", name="Settings", exact=True).click()
+                    expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    page.locator("#diagnostics-open").focus()
+                    page.keyboard.press("Enter")
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Prepare support diagnostics"
+                    )
+                    assert page.locator("#dialog").evaluate(
+                        "node => node.getBoundingClientRect().width <= window.innerWidth"
+                    )
+                    assert page.evaluate(
+                        "matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(document.documentElement).scrollBehavior === 'auto'"
+                    )
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#diagnostics-open")).to_be_focused()
+                    live_jobs_workflow["narrow_keyboard_navigation"] = True
+                    live_jobs_workflow["reduced_motion_preference"] = True
+                    page.emulate_media(reduced_motion="no-preference")
+                    passed(
+                        "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference"
+                    )
 
                     page.set_viewport_size({"width": 1440, "height": 1000})
                     page.get_by_text("File", exact=True).first.click()
@@ -1730,6 +2023,7 @@ def main():
         finally:
             app.release_preferences.set()
             app.release_scan.set()
+            delivery_faults.release.set()
             try:
                 server.shutdown()
                 server.server_close()
@@ -1773,6 +2067,9 @@ def main():
                         "transport_workflow": transport_workflow,
                         "native_controls_workflow": native_controls_workflow,
                         "retention_workflow": retention_workflow,
+                        "live_jobs_workflow": live_jobs_workflow,
+                        "request_recovery_workflow": request_recovery_workflow,
+                        "diagnostics_workflow": diagnostics_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

@@ -432,7 +432,7 @@ function diagnosticsDialog(jobIds = []) {
         try {
             const record = await read('diagnostics_report', args);
             if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('diagnostics', ticket)) return;
-            clear(preview).append(el('h3', 'Diagnostic preview'), el('p', record.jobs.length + ' recorded jobs · ' + (record.privacy.paths_included ? 'filesystem paths included by request' : 'filesystem paths omitted')), el('p', record.evidence_basis, 'muted'), exactRecord(record, 'Inspect all report fields and omission policy'));
+            clear(preview).append(el('h3', 'Diagnostic preview'), el('p', record.jobs.length + (record.jobs.length === 1 ? ' recorded job · ' : ' recorded jobs · ') + (record.privacy.paths_included ? 'filesystem paths included by request' : 'filesystem paths omitted')), el('p', record.evidence_basis, 'muted'), exactRecord(record, 'Inspect all report fields and omission policy'));
         } finally { inspect.disabled = false; }
     });
     for (const control of [selected.input, limit.input, paths.input]) for (const event of ['input', 'change']) control.addEventListener(event, () => { beginRead('diagnostics'); clear(preview).append(el('p', 'Report choices changed. Preview again to inspect this scope.', 'muted')); });
@@ -441,7 +441,7 @@ function diagnosticsDialog(jobIds = []) {
         if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
         const args = Object.assign(options(), { output: output.input.value.trim() });
         closeDialog(); await work('export_diagnostics', args, result => {
-            dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + ' recorded jobs'), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
+            dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
         });
     });
 }
