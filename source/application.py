@@ -19,6 +19,7 @@ from . import (
     build_rebind,
     catalogue,
     collection_restore,
+    destination_repair,
     destinations,
     evidence,
     health,
@@ -102,6 +103,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "doctor",
         "preflight_build",
         "preflight_copy",
+        "preflight_destination_repair",
         "preflight_restore",
         "preflight_collection_restore",
         "allocate",
@@ -132,6 +134,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "revert",
         "bind",
         "destination",
+        "destination_repair",
         "register_artifacts",
         "staging_pool_save",
         "staging_release",
@@ -730,6 +733,8 @@ class Application:
             return artifacts.preflight_build(s, progress=p, **a)
         if action == "preflight_copy":
             return destinations.preflight_copy(s, progress=p, **a)
+        if action == "preflight_destination_repair":
+            return destination_repair.preflight(s, progress=p, **a)
         if action == "preflight_restore":
             review = self.restore_review(progress=p, **a)
             self.restore_boundaries(s, Path(review["output"]))
@@ -967,6 +972,8 @@ class Application:
             }
         if action == "destination":
             return destinations.register(s, **a)
+        if action == "destination_repair":
+            return destination_repair.execute(s, progress=p, **a)
         if action == "register_artifacts":
             return artifact_locations.register(s, progress=p, **a)
         if action == "staging_pool_save":

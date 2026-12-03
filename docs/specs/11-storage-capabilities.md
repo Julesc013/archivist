@@ -55,6 +55,15 @@ source and archive-source roles remain permitted. Unknown native facts remain
 unknown rather than becoming a blanket filesystem-brand refusal. These guards
 do not replace identity checks, write exercises or physical qualification.
 
+**STOR-08 (2.4).** A previously registered empty disk-kind destination on an
+observed LTFS mount MAY receive an explicit reviewed recording-kind correction.
+The original single-link marker MUST be the directory's only entry, and the
+catalogue MUST contain no replica, artifact or staging references to that medium.
+Bind current registration, marker, mount and proposed identity into the approval;
+repeat identity/emptiness checks before committing the atomic catalogue and
+attachment transition. Marker and archive bytes MUST remain unchanged. Populated,
+referenced, changed or foreign media refuse; concurrent arrivals are retained.
+
 **FLOW-01.** A Continue build handoff validates recorded build ID, immutable
 plan/fingerprint, marker and available sealed catalogue before returning the
 stored path/profile/parity options. It does not claim payload verification or

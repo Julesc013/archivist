@@ -228,6 +228,13 @@ def parser():
     s.add_argument(
         "--media-id", help="Cartridge barcode or disk label, recorded in the medium marker"
     )
+    s = sub.add_parser(
+        "dest-repair", help="Review correction of an empty disk-kind registration on mounted LTFS"
+    )
+    s.add_argument("--destination", required=True)
+    s.add_argument("--kind", choices=["ltfs"], default="ltfs")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("copy", help="Copy to a registered destination and read back")
     s.add_argument("bundle")
     s.add_argument("--destination", required=True)
@@ -799,6 +806,7 @@ def execute(argv):
         "allocate-collection": "collection_allocate",
         "build-rebind": "rebind_build",
         "dest": "destination",
+        "dest-repair": "destination_repair",
         "import-efu": "import_efu",
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",

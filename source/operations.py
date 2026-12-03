@@ -16,6 +16,7 @@ APPROVALS = {
         "staging_build",
         "staging_retire",
         "copy",
+        "destination_repair",
         "restore",
         "collection_restore",
         "rebind_build",
