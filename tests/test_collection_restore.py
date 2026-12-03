@@ -362,7 +362,14 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         self.assertGreaterEqual(report["timestamp_mismatches"], 1)
         self.assertEqual(target.stat().st_ino, original_inode)
         self.assertEqual(target.stat().st_mtime_ns, changed_mtime)
-        self.assertIn(mock.call(self.output.parent.resolve()), flushed.call_args_list)
+        flushed.assert_called()
+        # Windows may retain RUNNER~1 while resolve() expands runneradmin;
+        # macOS can similarly expand its protected /var alias. Check the actual
+        # directory identity reached by the real flush, not a path spelling.
+        self.assertTrue(
+            any(Path(call.args[0]).samefile(self.output.parent) for call in flushed.call_args_list),
+            "Published retry did not repeat the output-parent flush",
+        )
 
     def test_published_retry_refuses_changed_user_attributes_without_repairing_them(self):
         if os.name != "posix" or not hasattr(os, "setxattr"):

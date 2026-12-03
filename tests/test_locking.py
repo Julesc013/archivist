@@ -12,15 +12,20 @@ from archivist.util import Problem, locked
 class LockBoundaryTests(Fixture):
     def test_live_lock_refuses_second_owner_and_reopens_after_release(self):
         path = self.base / "ownership.lock"
+        path.write_bytes(b"0-preserve-existing-lock-contents")
+        before, identity = path.read_bytes(), util.root_identity(path)
         with locked(path):
-            before = path.read_bytes()
             with self.assertRaises(Problem) as error:
                 with locked(path):
                     self.fail("A second owner acquired the live lock")
             self.assertEqual(error.exception.code, "BUSY")
-            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(util.root_identity(path), identity)
+        # Windows enforces its byte-range lock against reads by a second handle.
+        # Inspect contents after release while still proving live exclusion.
+        self.assertEqual(path.read_bytes(), before)
         with locked(path):
-            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(util.root_identity(path), identity)
+        self.assertEqual(path.read_bytes(), before)
 
     def test_hardlinked_lock_is_rejected_before_modification(self):
         original = self.base / "unrelated"
