@@ -364,7 +364,7 @@ class NativeTransportWorkflowTests(Fixture):
                 "device": "/dev/nst0",
                 "expected_drive_serial": "DRIVE-A",
                 "expected_medium_serial": "MEDIA-A",
-                "output": str(self.base / "captured"),
+                "output": str(self.base.resolve() / "captured"),
                 "max_bytes": 10000000,
                 "rewind": True,
                 "experimental": True,
