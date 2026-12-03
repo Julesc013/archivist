@@ -69,6 +69,7 @@ PATH_ARGUMENTS = {
     "plan_review": ("bundle",),
     "export_review": ("bundle", "output"),
     "export_diagnostics": ("output",),
+    "freeze_allocation": ("bundle",),
     "allocate": ("bundle",),
     "duplicates": ("bundle",),
     "calibrate": ("bundle",),

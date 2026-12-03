@@ -159,6 +159,11 @@ def parser():
         "--changes", required=True, help="JSON file with codec_changes, merge and/or move"
     )
     s = sub.add_parser("allocate", help="Read-only first-fit allocation")
+    s.add_argument(
+        "--freeze-selections",
+        action="store_true",
+        help="Retain exact group membership in the workspace and return compact copy handoffs",
+    )
     s.add_argument("plan_id")
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument(
@@ -201,6 +206,11 @@ def parser():
     s.add_argument("--packages", nargs="*")
     s = sub.add_parser(
         "allocate-collection", help="Fit measured packages from all available staging sets"
+    )
+    s.add_argument(
+        "--freeze-selections",
+        action="store_true",
+        help="Retain exact staged-group membership for compact copy handoffs",
     )
     s.add_argument("plan_id")
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
@@ -843,6 +853,9 @@ def execute(argv):
         command = "revise"
     elif command in ("allocate", "allocate-collection"):
         args["media"] = json_read(Path(args["media"]))
+        if args.pop("freeze_selections", False):
+            args["collection"] = command == "allocate-collection"
+            command = "freeze_allocation"
     elif command == "review":
         if args.get("media"):
             args["media"] = json_read(Path(args["media"]))

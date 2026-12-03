@@ -12,6 +12,7 @@ from pathlib import Path
 from . import __version__
 from . import (
     acquisition,
+    allocation_freeze,
     analytics,
     artifact_locations,
     archive_catalogues,
@@ -164,6 +165,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "replica_detached",
         "export_review",
         "export_diagnostics",
+        "freeze_allocation",
         "calibrate",
         "drive_health",
         "snapshot_create",
@@ -812,6 +814,8 @@ class Application:
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "freeze_allocation":
+            return allocation_freeze.run(s, progress=p, **a)
         if action == "settings_update":
             return configuration.update(s, a.get("changes"), a.get("expected_revision"))
         if action == "settings_reset":

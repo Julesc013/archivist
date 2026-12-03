@@ -15,6 +15,7 @@ criteria object explicitly selects the entire plan. Optional criteria intersect:
 | `package_ids` | Explicit packages from this plan | 1–512 unique IDs |
 | `query` | Case-insensitive literal substring in package ID or anchor | 4,096 characters |
 | `kind` | `data` or `directories` | One value |
+| `selection_id` | Exact immutable membership retained by an allocation | One opaque reference, exclusive of other criteria |
 
 The literal search uses the same SQLite `LOWER`/`INSTR` semantics as the paginated
 package view. `%` and `_` never expand as wildcards. Criteria and the complete
@@ -47,7 +48,7 @@ the digest is not a signature or an authorization token.
 
 `resolve` rechecks the receipt against current saved rows before adapting its
 exact package IDs to existing archival services. `build`, `staging_build`,
-`staging_allocate`, `allocate`, `collection_allocate` and `copy`, including their
+`staging_allocate`, `allocate`, `collection_allocate`, `freeze_allocation` and `copy`, including their
 preflight operations, accept the complete receipt in `selection`. Supplying both
 `selection` and a package-ID list is refused. The operation plan must equal the
 receipt plan; copy additionally checks the source catalogue's plan ID and
@@ -63,9 +64,10 @@ packages, paths, identities, recipes and preservation choices.
 Preflight and execution projections with a receipt omit package-ID arrays longer
 than 100 entries and mark `<field>_omitted=true` plus `<field>_count`. The complete
 receipt, exact coverage counts/digests and approval remain visible. Internal
-services receive the full checked closure. Allocation reports retain concrete
-per-medium copy groups for their existing handoff; these reports are not replaced
-with a truncated or silently broadened list.
+services receive the full checked closure. Ordinary allocation reports retain
+concrete per-medium copy groups. The explicit `freeze_allocation` operation
+described below replaces large client handoffs with checked stored membership;
+a displayed preview never becomes execution input.
 
 The receipt creation and verification scan is cursor-based. Existing build/allocation services still
 materialize some selected package arrays; this service alone does not claim a
@@ -85,3 +87,51 @@ A cancelled computation does not save a partial receipt or execution authority.
 Selection is a heavy read that can run through the durable job interface. The
 plan's existing membership validation, write approvals, source-change checks,
 capacity rules and archive catalogue bindings remain operation responsibilities.
+
+## Stored allocation groups
+
+`freeze_allocation` accepts the existing allocation inputs (`plan_id`, `media`,
+optional `bundle` and `preservation`, and optional complete `selection`) plus
+`collection: true` to discover the plan's available registered staging sets.
+It performs the existing allocator, then retains each exact complete group in
+`frozen_selections` and `frozen_selection_members`. This is an explicit workspace
+write and queueable operation. It writes no archive or destination and grants no
+execution approval. Ordinary `allocate` and `collection_allocate` remain read-only.
+
+Membership rows are keyed by selection and package; a compact receipt references
+them through the exclusive `criteria.selection_id`. There is no package-count
+ceiling imposed by a client JSON body. Cursor checks bind every member's immutable
+plan, namespace, recipe and coverage, and the saved header and receipt are checked
+again on resolution. Identical checked memberships reuse the same reference.
+Missing, changed, foreign or oversized saved evidence is refused. Incomplete
+metadata closure is refused rather than adding packages after capacity planning.
+
+`ArchivistFrozenAllocation/1` reports show at most 100 IDs per package-list field,
+with exact `<field>_count` and numeric `<field>_omitted` counts. Each usable group
+has its complete selection receipt and an `ArchivistAllocatedGroup/1` binding:
+plan ID/fingerprint, selection digest, source bundle, planning medium label,
+measured/estimated size basis, allocated bytes and binding digest. The explicit
+`payload_verified: false` and `execution_approved: false` distinguish allocation
+evidence from current source readback or permission to copy. Only a complete
+measured group with a source bundle has `copy_ready: true`; estimates remain
+planning evidence. A medium label does not identify a mounted cartridge.
+
+All new group references and their operation result commit together. The short
+membership publication transaction obtains write intent before its first read,
+so concurrent progress journaling cannot invalidate a deferred read snapshot.
+Cancellation or any later group failure rolls back every new reference. Existing
+checked references remain immutable evidence. Imported references remain subject
+to current local catalogue and destination checks, as other imported evidence is.
+
+The GUI uses frozen group receipts for measured copy handoffs; it sends the exact
+receipt, source path and expected plan into ordinary fresh copy review. CLI users
+request the same workspace evidence explicitly:
+
+```sh
+python archivist.py allocate PLAN_ID --media media.json --bundle /path/to/staging --freeze-selections --json
+python archivist.py allocate-collection PLAN_ID --media media.json --freeze-selections --json
+```
+
+The receipt inside a chosen group can be saved as `selection.json` for the
+existing `copy --selection` command. Copy still validates current source contents,
+the full closure, output identity and capacity and requires its current approval.

@@ -8,9 +8,11 @@ again against the saved immutable plan before an operation receives package IDs.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import sqlite3
 
-from .util import canonical, digest, require
+from .util import Problem, canonical, digest, now, require, uid
 
 FORMAT = "ArchivistPackageSelection/1"
 MAX_BYTES = 64 * 1024
@@ -39,13 +41,20 @@ def _identifier(value):
 def criteria(value):
     require(isinstance(value, dict), "SELECTION_CRITERIA", "Selection criteria must be an object")
     require(
-        set(value) <= {"snapshot_ids", "package_ids", "query", "kind"},
+        set(value) <= {"snapshot_ids", "package_ids", "query", "kind", "selection_id"},
         "SELECTION_CRITERIA",
         "Unknown selection criterion",
     )
     require(
         len(canonical(value)) <= MAX_BYTES, "SELECTION_CRITERIA", "Selection criteria are too large"
     )
+    if "selection_id" in value:
+        require(
+            set(value) == {"selection_id"} and _identifier(value["selection_id"]),
+            "SELECTION_CRITERIA",
+            "A stored selection reference cannot be combined with other criteria",
+        )
+        return {"selection_id": value["selection_id"]}
     result = {}
     for key, maximum in (("snapshot_ids", 256), ("package_ids", 512)):
         if key not in value:
@@ -80,6 +89,13 @@ def criteria(value):
 
 
 def _query(store, plan_id, selected):
+    if "selection_id" in selected:
+        return (
+            "WITH chosen AS (SELECT p.*,1 AS direct_match FROM packages p "
+            "JOIN frozen_selection_members m ON m.plan_id=p.plan_id AND m.package_id=p.id "
+            "WHERE m.selection_id=? AND p.plan_id=?) ",
+            (selected["selection_id"], plan_id),
+        )
     clauses, values = ["p.plan_id=?"], [plan_id]
     for key, column, table in (
         ("snapshot_ids", "snapshot_id", "plan_sources"),
@@ -136,7 +152,32 @@ def create(store, plan_id, selected, progress, *, collect_ids=False):
         "Selection requires a finalized immutable plan",
     )
     selected = criteria(selected)
+    stored = _stored(store, selected["selection_id"]) if "selection_id" in selected else None
+    if stored:
+        require(
+            stored[0]["plan_id"] == plan_id
+            and stored[0]["plan_fingerprint"] == plan["fingerprint"],
+            "SELECTION_PLAN",
+            "Stored selection belongs to a different immutable plan",
+        )
     sql, values = _query(store, plan_id, selected)
+    result = _from_query(store, plan, selected, progress, sql, values, collect_ids=collect_ids)
+    if "selection_id" in selected:
+        header, expected = stored
+        current = result[0] if collect_ids else result
+        require(
+            header["plan_id"] == plan_id
+            and header["plan_fingerprint"] == plan["fingerprint"]
+            and header["package_digest"] == current["package_digest"]
+            and header["package_count"] == current["package_count"]
+            and canonical(expected) == canonical(current),
+            "SELECTION_CHANGED",
+            "Stored selection membership, plan or receipt changed",
+        )
+    return result
+
+
+def _from_query(store, plan, selected, progress, sql, values, *, collect_ids=False):
     summary = store.db.execute(
         sql + "SELECT COUNT(DISTINCT sn.source_id),COUNT(DISTINCT c.snapshot_id),"
         "COUNT(DISTINCT ps.namespace) FROM chosen c "
@@ -167,7 +208,7 @@ def create(store, plan_id, selected, progress, *, collect_ids=False):
     progress.update(count)
     receipt = {
         "format": FORMAT,
-        "plan_id": plan_id,
+        "plan_id": plan["id"],
         "plan_fingerprint": plan["fingerprint"],
         "criteria": selected,
         "matched_count": matched,
@@ -185,6 +226,111 @@ def create(store, plan_id, selected, progress, *, collect_ids=False):
         "Frozen receipt exceeds its byte bound; narrow the explicit criteria",
     )
     return (receipt, ids) if collect_ids else receipt
+
+
+def _stored(store, selection_id):
+    row = store.one(
+        "SELECT id,plan_id,plan_fingerprint,package_digest,package_count,"
+        "CASE WHEN length(CAST(receipt AS BLOB))<=? THEN receipt ELSE NULL END AS receipt "
+        "FROM frozen_selections WHERE id=?",
+        (MAX_BYTES, selection_id),
+    )
+    require(
+        row is not None and row["receipt"] is not None,
+        "SELECTION_REFERENCE",
+        "Stored selection is missing or its receipt exceeds the byte bound",
+    )
+    try:
+        receipt = json.loads(row["receipt"])
+    except (ValueError, RecursionError) as exc:
+        raise Problem("SELECTION_REFERENCE", "Stored selection receipt is invalid") from exc
+    require(
+        isinstance(receipt, dict),
+        "SELECTION_REFERENCE",
+        "Stored selection receipt must be an object",
+    )
+    return row, receipt
+
+
+def freeze_members(store, plan_id, package_ids, progress):
+    """Persist an arbitrary exact closed membership, without putting IDs in JSON.
+
+    The caller owns the workspace writer lock. Acquire write intent before the
+    first membership read: concurrent progress journaling must not invalidate a
+    deferred read snapshot before its write upgrade. No commit occurs here:
+    all groups and the containing operation publish together, or roll back.
+    Identical immutable memberships reuse their existing checked reference.
+    """
+    if not store.db.in_transaction:
+        store.db.execute("BEGIN IMMEDIATE")
+    plan = store.need("plans", plan_id)
+    require(
+        isinstance(plan.get("fingerprint"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", plan["fingerprint"]),
+        "SELECTION_PLAN",
+        "Selection requires a finalized immutable plan",
+    )
+    store.db.execute("CREATE TEMP TABLE IF NOT EXISTS selection_input(id TEXT PRIMARY KEY)")
+    store.db.execute("DELETE FROM selection_input")
+    count = 0
+
+    def values():
+        nonlocal count
+        for ident in package_ids:
+            progress.check()
+            require(_identifier(ident), "SELECTION_MEMBERS", "Invalid package in allocation group")
+            count += 1
+            yield (ident,)
+
+    try:
+        store.db.executemany("INSERT INTO selection_input VALUES(?)", values())
+    except sqlite3.IntegrityError as exc:
+        raise Problem("SELECTION_MEMBERS", "Allocation group repeats a package") from exc
+    require(count > 0, "SELECTION_EMPTY", "Empty allocation groups have no copy selection")
+    known = store.db.execute(
+        "SELECT COUNT(*) FROM packages p JOIN selection_input i ON i.id=p.id WHERE p.plan_id=?",
+        (plan_id,),
+    ).fetchone()[0]
+    require(known == count, "SELECTION_MEMBERS", "Allocation group names packages outside its plan")
+    missing = store.db.execute(
+        "SELECT p.id FROM packages p WHERE p.plan_id=? AND p.kind='directories' "
+        "AND p.snapshot_id IN (SELECT m.snapshot_id FROM packages m JOIN selection_input i ON i.id=m.id WHERE m.plan_id=?) "
+        "AND p.id NOT IN (SELECT id FROM selection_input) LIMIT 1",
+        (plan_id, plan_id),
+    ).fetchone()
+    require(
+        missing is None,
+        "SELECTION_CLOSURE",
+        "Allocation group lacks required directory metadata; it cannot be broadened after capacity planning",
+    )
+    ident = uid("selection")
+    sql = "WITH chosen AS (SELECT p.*,1 AS direct_match FROM packages p JOIN selection_input i ON i.id=p.id WHERE p.plan_id=?) "
+    receipt = _from_query(store, plan, {"selection_id": ident}, progress, sql, (plan_id,))
+    existing = store.one(
+        "SELECT id FROM frozen_selections WHERE plan_id=? AND plan_fingerprint=? AND package_digest=?",
+        (plan_id, plan["fingerprint"], receipt["package_digest"]),
+    )
+    if existing:
+        return create(store, plan_id, {"selection_id": existing["id"]}, progress)
+    progress.check()
+    store.db.execute(
+        "INSERT INTO frozen_selections(id,plan_id,plan_fingerprint,package_digest,package_count,created,receipt) VALUES(?,?,?,?,?,?,?)",
+        (
+            ident,
+            plan_id,
+            plan["fingerprint"],
+            receipt["package_digest"],
+            count,
+            now(),
+            canonical(receipt).decode(),
+        ),
+    )
+    store.db.execute(
+        "INSERT INTO frozen_selection_members(selection_id,plan_id,package_id) SELECT ?,?,id FROM selection_input ORDER BY id",
+        (ident, plan_id),
+    )
+    progress.check()
+    return receipt
 
 
 def resolve(store, receipt, progress):
@@ -219,6 +365,7 @@ ACTIONS = frozenset(
         "preflight_copy",
         "allocate",
         "collection_allocate",
+        "freeze_allocation",
     )
 )
 
