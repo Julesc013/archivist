@@ -13,6 +13,7 @@ const settingsInputs = new Map();
 const scanSummaryCache = new Map();
 let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
+let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
@@ -170,7 +171,7 @@ let onSubmit = null, submitBusy = false, dialogVersion = 0, dialogReturnFocus = 
 function dialogOpen() { return $('dialog').hasAttribute('open'); }
 function focusDialog() {
     // A read-only review starts at its heading, not scrolled to its final confirmation.
-    const target = $('dialog-body').querySelector('input:not(:disabled), select:not(:disabled), button:not(:disabled)') || $('dialog-close');
+    const target = $('dialog-body').querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)') || $('dialog-close');
     (target.hidden ? $('dialog-close') : target).focus();
 }
 function dialog(title, body, submit = 'Continue', handler = null) {
@@ -536,6 +537,14 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
         if (review.configured_remaining_bytes !== null && review.configured_remaining_bytes !== undefined) panels.append(el('p', `Configured destination budget remaining: ${size(review.configured_remaining_bytes)}. This is a separate limit from observed free space.`, 'muted'));
         if (review.metadata_completeness && review.metadata_completeness !== 'complete') panels.append(el('p', recoveryMetadataText(review), 'error'));
+    } else if (action === 'staging_build') {
+        panels.append(stagingPlacementReport(review));
+    } else if (action === 'collection_restore') {
+        panels.append(spaceReview('Collection restore destination', review.output, review.logical_bytes_available, review.storage_inspection && review.storage_inspection.free_bytes, 'Available packages are verified into an owned session. The final directory is published only when the selected package coverage is complete.'));
+        panels.append(el('p', 'Owned session: ' + review.session, 'path'));
+        panels.append(el('p', review.can_complete ? 'All selected package manifests are available. Confirmation reads and verifies their contents.' : review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', review.can_complete ? 'muted' : 'review-note'));
+        if ((review.missing_package_ids || []).length) panels.append(el('p', 'Missing package IDs: ' + review.missing_package_ids.join(', '), 'path'));
+        if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
     } else if (action === 'restore') {
         panels.append(spaceReview('Restore destination', review.output, review.logical_bytes, review.free_bytes, 'Restoration writes a new directory. The source archive remains in place.'));
         if (review.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this restoration.', 'error'));
@@ -563,9 +572,10 @@ async function reviewAndRun(action, args, completed) {
     const r = await work('preflight_' + action, args);
     if (workspace !== workspaceVersion) return;
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection' })[action] || action;
-    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', r.packages && r.packages.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
-        if (value !== undefined) facts.append(el('dt', title), el('dd', value));
+    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration' })[action] || action;
+    const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
+    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
+        if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
@@ -822,8 +832,36 @@ $('sample-codec').onclick = safe(async () => { if (!S.package)
         out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
     }
     }); }); });
+function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); }
+function addMixedMedium() {
+    if (mixedMediaRows.length >= 50) throw new Error('Choose at most 50 media per allocation.');
+    const row = { label: field('Medium label', 'Medium ' + (mixedMediaRows.length + 1)), kind: select('Medium adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · experimental']], $('media-adapter').value || 'disk'), capacity: field('Medium capacity · GB', $('media-capacity').value || '6000', 'number'), reserve: field('Medium reserve · percent', $('media-reserve').value || '0', 'number'), occupied: field('Medium occupied space · GB', '0', 'number'), maximum: field('Medium maximum file · GB (optional)', '', 'number') };
+    row.panel = el('fieldset', undefined, 'mixed-medium'); row.panel.append(el('legend', row.label.input.value));
+    const fields = el('div', undefined, 'row');
+    for (const key of ['label', 'kind', 'capacity', 'reserve', 'occupied', 'maximum']) { fields.append(row[key].label); row[key].input.addEventListener('input', mediaChanged); row[key].input.addEventListener('change', mediaChanged); }
+    row.panel.append(fields, button('Remove medium', () => { mixedMediaRows = mixedMediaRows.filter(item => item !== row); renderMixedMedia(); mediaChanged(); }));
+    mixedMediaRows.push(row); renderMixedMedia(); mediaChanged();
+}
+function renderMixedMedia() { const body = clear($('mixed-media-rows')); mixedMediaRows.forEach(row => body.append(row.panel)); $('add-mixed-medium').disabled = mixedMediaRows.length >= 50; }
+function mixedMediaSettings() {
+    if (!mixedMediaRows.length) throw new Error('Add at least one medium.');
+    const labels = new Set();
+    return mixedMediaRows.map(row => {
+        const id = row.label.input.value.trim(), capacity = Math.round(Number(row.capacity.input.value) * 1e9), percentage = Number(row.reserve.input.value), occupied = Math.round(Number(row.occupied.input.value) * 1e9), maxFile = row.maximum.input.value.trim() ? Math.round(Number(row.maximum.input.value) * 1e9) : capacity, reserve = Math.round(capacity * percentage / 100);
+        if (!id || labels.has(id)) throw new Error('Give each medium a distinct planning label.'); labels.add(id);
+        if (![capacity, reserve, occupied, maxFile].every(Number.isSafeInteger) || capacity <= 0 || reserve < 0 || reserve >= capacity || occupied < 0 || occupied > capacity || maxFile <= 0 || !Number.isFinite(percentage) || percentage < 0 || percentage >= 100) throw new Error('Each medium needs positive exact capacity and file limits, nonnegative occupied space, and a reserve below 100 percent.');
+        return { id, kind: row.kind.input.value, capacity, reserve, occupied, max_file: maxFile };
+    });
+}
+$('media-entry').onchange = safe(() => {
+    const mixed = $('media-entry').value === 'mixed'; $('mixed-media').hidden = !mixed;
+    for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = mixed;
+    if (mixed && !mixedMediaRows.length) addMixedMedium(); mediaChanged();
+});
+$('add-mixed-medium').onclick = safe(addMixedMedium);
 $('media-preset').onchange = () => { $('media-capacity').value = $('media-preset').value; };
 function mediaSettings() {
+    if ($('media-entry').value === 'mixed') return mixedMediaSettings();
     const count = Number($('media-count').value), capacity = Math.round(Number($('media-capacity').value) * 1e9), reserve = Math.round(capacity * Number($('media-reserve').value) / 100);
     if (!Number.isInteger(count) || count < 1 || count > 50 || !Number.isSafeInteger(capacity) || capacity <= 0 || !Number.isSafeInteger(reserve) || reserve < 0 || reserve >= capacity)
         throw new Error('Choose 1 to 50 media, a positive capacity, and a reserve below that capacity.');
@@ -1085,14 +1123,137 @@ function renderReplicas() {
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
 $('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); });
+function boundedPage(container, offset, count, load) {
+    clear(container).append(el('span', count ? `${offset + 1}–${offset + count}` : 'No records on this page'));
+    const previous = button('Previous', () => load(Math.max(0, offset - PAGE_SIZE))), next = button('Next', () => load(offset + PAGE_SIZE));
+    previous.disabled = offset === 0; next.disabled = count < PAGE_SIZE; container.append(previous, next);
+}
+async function loadStagingPools(offset = 0) {
+    const ticket = beginRead('staging-pools'), rows = await read('staging_pools', { limit: PAGE_SIZE, offset });
+    if (!currentRead('staging-pools', ticket)) return;
+    if (!Array.isArray(rows)) throw new Error('The service did not return a staging pool page.');
+    stagingPools = rows; stagingPoolOffset = offset;
+    const list = clear($('staging-pool-list'));
+    for (const pool of rows) {
+        const card = el('article', undefined, 'pool-card'), actions = el('div', undefined, 'toolbar');
+        actions.append(el('h3', pool.label), button('Review pool build…', () => stagingBuildDialog(pool), 'primary'), button('Edit pool…', () => stagingPoolDialog(pool)), button('Reservations', () => stagingReservations(pool)));
+        card.append(actions, el('p', pool.id + ' · revision ' + pool.revision + ' · retained staging', 'path'));
+        card.append(reportTable(['Disk', 'Staging directory', 'Additional reserve', 'Binding'], pool.members.map(member => [member.destination_label, member.root, size(member.reserve), member.needs_rebind ? 'Reconnect required' : 'Checked again at review'])));
+        list.append(card);
+    }
+    if (!rows.length) list.append(el('p', 'Register the staging disks under Destinations, then create a pool. Direct single-directory builds remain available above.', 'empty'));
+    boundedPage($('staging-pool-pages'), offset, rows.length, loadStagingPools);
+}
+async function stagingPoolDialog(pool = null) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    const destinations = await read('destinations', { limit: 1000 });
+    if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+    const disks = destinations.filter(row => row.kind === 'disk' && row.enabled);
+    if (!disks.length) { destDialog(() => stagingPoolDialog(pool)); return; }
+    const label = field('Staging pool label', pool ? pool.label : 'Archive staging'), members = [], body = el('div', undefined, 'pool-member-editor');
+    for (const disk of disks) {
+        const old = pool && pool.members.find(member => member.volume_id === disk.id), chosen = checkbox('Use ' + disk.label, !!old), subdir = field('Subdirectory for ' + disk.label, old && old.subdir || 'Archivist-staging'), reserve = field('Extra reserve for ' + disk.label + ' · bytes', old ? old.reserve : 0, 'number'), row = el('fieldset');
+        reserve.input.step = '1'; reserve.input.min = '0'; row.append(el('legend', disk.label), chosen.label, el('p', disk.path, 'path'), subdir.label, reserve.label);
+        if (old && old.needs_rebind) row.append(el('p', 'The old root needs reconnection. Review this disk and supply its intended relative subdirectory.', 'review-note'));
+        const enable = () => { subdir.input.disabled = reserve.input.disabled = !chosen.input.checked; }; chosen.input.addEventListener('change', enable); enable();
+        body.append(row); members.push({ disk, chosen, subdir, reserve });
+    }
+    if (pool) {
+        const unavailable = pool.members.filter(member => !disks.some(disk => disk.id === member.volume_id));
+        if (unavailable.length) body.append(el('p', 'Unavailable registrations: ' + unavailable.map(member => member.destination_label).join(', ') + '. Saving cannot silently discard these members; re-register them first.', 'error'));
+    }
+    dialog(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the staging pool.');
+        if (!label.input.value.trim()) throw new Error('Enter a pool label.');
+        if (pool && pool.members.some(member => !disks.some(disk => disk.id === member.volume_id))) throw new Error('Re-register unavailable members before editing this pool.');
+        const selected = members.filter(row => row.chosen.input.checked);
+        if (!selected.length || selected.length > 64) throw new Error('Choose 1 to 64 staging disks.');
+        const args = { label: label.input.value.trim(), members: selected.map(row => {
+            const reserve = optionalBytes(String(row.reserve.input.value), 'Staging reserve');
+            if (reserve === null) throw new Error('Enter an explicit staging reserve, including zero.');
+            if (!row.subdir.input.value.trim()) throw new Error('Enter each relative staging subdirectory.');
+            return { destination_id: row.disk.id, subdir: row.subdir.input.value.trim(), reserve };
+        }) };
+        if (pool) Object.assign(args, { pool_id: pool.id, expected_revision: pool.revision });
+        closeDialog(); await work('staging_pool_save', args, () => loadStagingPools(0));
+    });
+}
+function stagingPlacementReport(report) {
+    const out = el('div', undefined, 'staging-placement-report');
+    out.append(el('h3', 'Staging placement'), el('p', report.plan_id + ' · pool revision ' + report.pool_revision, 'path'));
+    for (const row of report.placements || []) {
+        const panel = spaceReview(row.label || row.volume_id, row.output, row.used, row.available_bytes, 'Complete packages include required directory metadata and sidecars. Reused packages are read back before acceptance.');
+        panel.append(el('p', row.packages.length + ' packages · ' + (row.reusable || []).filter(id => row.packages.includes(id)).length + ' recorded reusable objects', 'muted'));
+        panel.append(exactRecord({ package_ids: row.packages, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
+    }
+    if ((report.offline_members || []).length) out.append(el('p', report.offline_members.length + ' pool members are offline or changed. They do not contribute available capacity.', 'review-note'));
+    if ((report.unallocated || []).length) out.append(el('p', 'Not allocated: ' + report.unallocated.join(', ') + '. Attach the pinned disks, free capacity, or revise the selection before building.', 'error'));
+    out.append(el('p', report.basis || 'Current identities and capacity are checked again at execution.', 'muted'));
+    return out;
+}
+function stagingBuildDialog(pool) {
+    if (!S.plans.length) throw new Error('Create or load a saved plan before building into a pool.');
+    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div');
+    parity.input.step = '1'; parity.input.min = '0'; parity.input.max = '100'; let requestVersion = 0, opened;
+    const args = () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the pool build.');
+        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT);
+        if (!Number.isInteger(amount) || amount < 0 || amount > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
+        const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: amount, accept_exclusions: accept.input.checked };
+        if (ids.length) value.packages = ids; return value;
+    };
+    const preview = button('Preview placement', async () => {
+        const version = ++requestVersion, values = args(); delete values.accept_exclusions; preview.disabled = true;
+        try { const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) clear(report).append(stagingPlacementReport(result)); }
+        finally { if (version === requestVersion) preview.disabled = false; }
+    });
+    for (const control of [plan, selected, preservation, parity, accept]) { const invalidate = () => { requestVersion++; clear(report); preview.disabled = false; }; control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
+    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, el('p', 'Empty selects the full plan. Package selections include their required directory metadata. For a source connected alone, choose that source’s package IDs from Plan.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', () => reviewAndRun('staging_build', args(), result => {
+        view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
+    })); opened = dialogVersion;
+}
+async function stagingReservations(pool, offset = 0) {
+    const ticket = beginRead('staging-reservations'), rows = await read('staging_reservations', { pool_id: pool.id, limit: PAGE_SIZE, offset });
+    if (!currentRead('staging-reservations', ticket)) return;
+    const body = el('div'), pages = el('div', undefined, 'pager');
+    body.append(el('p', pool.label + ' · recorded space claims and placement pins', 'muted'));
+    body.append(reportTable(['Package', 'State', 'Reserved', 'Disk', 'Action'], rows.map(row => {
+        const action = button('Release claim…', () => {
+            dialog('Release staging reservation', [el('p', row.package_id + ' · ' + row.id), el('p', 'Releases the reserved space and placement pin. Archive files remain owned and are not deleted. Later placement must still respect the existing archive directory.', 'review-note')], 'Release claim', async () => { closeDialog(); await work('staging_release', { reservation_ids: [row.id] }, () => stagingReservations(pool, offset)); });
+        }); action.disabled = row.state === 'BUILDING' || row.state === 'RELEASED';
+        return [row.package_id, row.state, size(row.bytes), row.volume_id, action];
+    })));
+    boundedPage(pages, offset, rows.length, next => stagingReservations(pool, next)); body.append(pages);
+    dialog('Staging reservations', body, '', null);
+}
+async function volumeHistory(destination, offset = 0) {
+    const ticket = beginRead('volume-history'), rows = await read('volume_history', { volume_id: destination.id, limit: PAGE_SIZE, offset });
+    if (!currentRead('volume-history', ticket)) return;
+    const body = el('div'), pages = el('div', undefined, 'pager');
+    body.append(el('p', destination.label + ' · ' + destination.id, 'path'), el('p', 'Attachment records identify observed mount bindings. They are historical evidence; no physical cartridge reload or current readability is inferred.', 'muted'));
+    body.append(reportTable(['Attached', 'Detached', 'Endpoint', 'Identity'], rows.map(row => [row.attached, row.detached || 'No detachment recorded', row.path, exactRecord(row.identity, 'Observed identity')])));
+    boundedPage(pages, offset, rows.length, next => volumeHistory(destination, next)); body.append(pages); dialog('Medium attachment history', body, '', null);
+}
+function registerArtifactsDialog(bundle = '') {
+    const workspace = workspaceVersion, root = field('Existing archive-set directory', bundle), selected = field('Existing set package IDs (optional)');
+    dialog('Register existing archive set', [root.label, selected.label, el('p', 'Fully reads and decodes the selected contents before recording their staging locations. The matching immutable plan must already exist in this workspace. Registration does not copy, modify, or adopt payloads by filename alone.', 'muted')], 'Verify and register', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive registration.');
+        if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
+        const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
+        closeDialog(); await work('register_artifacts', args, result => { const out = clear($('artifact-registration-result')); out.append(el('h3', 'Archive locations recorded after verification'), exactRecord(result)); });
+    });
+}
+$('new-staging-pool').onclick = safe(() => stagingPoolDialog());
+$('refresh-staging-pools').onclick = safe(() => loadStagingPools(0));
+$('register-artifacts').onclick = () => registerArtifactsDialog();
 async function archiveView() {
     const ticket = beginRead('archive');
-    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 })]);
+    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
     const dests = clear($('destination-list')); if (!S.destinations.length)
     dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty')); for (const d of S.destinations)
-    dests.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`)); const hist = clear($('history-list')); for (const h of history)
+    { const row = el('div', undefined, 'destination-row'); row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d))); dests.append(row); } const hist = clear($('history-list')); for (const h of history)
     hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : '')); }
 function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
@@ -1277,6 +1438,39 @@ function recoveryArgs() {
     return Object.assign({ bundle }, S.recoveryPackages ? { packages: S.recoveryPackages.ids } : {});
 }
 $('verify-set').onclick = safe(() => work('verify', recoveryArgs(), showRecovery));
+function collectionMode() {
+    const resume = $('collection-mode').value === 'continue';
+    $('collection-output-label').hidden = resume; $('collection-session-label').hidden = !resume; $('collection-options').hidden = resume;
+    $('collection-mode-note').textContent = resume ? 'Continue uses the session’s original destination, package selection, permissions and metadata-loss choice. Enter any newly attached archive sets; the session rechecks its retained files before reuse.' : 'The review identifies missing packages. Available packages can be verified into the private session; the final directory is published only when the selected coverage is complete.';
+}
+function collectionRestoreArgs() {
+    const roots = Array.from(new Set($('collection-roots').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)));
+    if (roots.length > 1000) throw new Error('Choose at most 1000 archive-set directories.');
+    const args = { bundles: roots };
+    if ($('collection-mode').value === 'continue') {
+        const session = $('collection-session').value.trim(); if (!session) throw new Error('Enter the owned restore session directory from the earlier attempt.');
+        args.session = session;
+    } else {
+        if (!roots.length) throw new Error('Enter at least one currently available archive set.');
+        const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
+        Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked });
+        const ids = packageIds($('collection-packages').value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
+    }
+    return args;
+}
+function showCollectionRecovery(result) {
+    const out = clear($('collection-result'));
+    out.append(el('h3', result.published ? 'Collection restored and verified' : 'Collection waiting for media'));
+    out.append(el('p', result.packages + ' of ' + result.expected_packages + ' packages restored and verified.', result.published ? 'good' : 'review-note'));
+    out.append(el('p', 'Final destination: ' + result.output, 'path'), el('p', 'Owned session: ' + result.session, 'path'));
+    if (!result.published) out.append(el('p', result.next_action || 'Attach the missing archive sets and review this same session to continue.'), el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
+    if ((result.missing_package_ids || []).length) out.append(el('p', 'Missing package IDs: ' + result.missing_package_ids.join(', '), 'path'));
+    if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
+    out.append(exactRecord(result, 'Collection recovery evidence'));
+    $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();
+}
+$('collection-mode').onchange = collectionMode;
+$('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
 $('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked })));
 $('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
     throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); dialog('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); });
@@ -1363,6 +1557,12 @@ async function activateWorkspace(path) {
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
+        stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
+        for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows']) clear($(id));
+        for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
+        $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
+        $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
+        for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
         scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
@@ -1397,10 +1597,10 @@ function progressText(t) {
     const p = t.progress, running = t.state === 'RUNNING';
     const amount = p.unit === 'bytes' ? size(p.done) : p.done.toLocaleString() + ' ' + p.unit;
     const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? size(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
-    const idle = running && p.idle_seconds > 10 ? ' · no new I/O progress ' + duration(p.idle_seconds) : '';
+    const idle = running && p.idle_seconds > 10 ? ' · no counter update ' + duration(p.idle_seconds) : '';
     const cancelled = running && p.cancel_requested ? ' · cancellation requested' : '';
     const paused = running && p.pause_requested && !p.cancel_requested ? ' · pause requested' : '';
-    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
+    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running && Number.isFinite(p.eta_seconds) ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
 }
 function renderProgress(t) { if (!t)
     return; S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = `${t.state} · ${p.phase}`; $('task-metrics').textContent = progressText(t); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {

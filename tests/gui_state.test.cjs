@@ -90,7 +90,7 @@ function harness() {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog})', context);
+    api = vm.runInContext('({S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; } };
 }
@@ -874,6 +874,72 @@ async function check(name, fn) {
     await check('A lone observation explains rescan or older-page choices without queuing a comparison', async () => {
         const h = harness(), selected = { id: 'only', source_id: 'stable-source', state: 'COMPLETE' }; Object.assign(h.api.S, { scan: selected.id, scanRecord: selected, scans: [selected] });
         await h.node('compare-source').onclick(); assert(h.node('notice').textContent.includes('Rescan it or load older scans')); assert.equal(h.requests.length, 0);
+    });
+    await check('Pool creation passes explicit zero reserves and relative subdirectories through the shared service', async () => {
+        const h = harness(); h.respond(url => readAction(url) === 'destinations' ? [{ id: 'disk-a', label: 'Stage A', kind: 'disk', enabled: true, path: '/a' }, { id: 'tape', label: 'Tape', kind: 'ltfs', enabled: true, path: '/tape' }] : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'staging_pool_save'); return { id: 'pool-new', ...args }; });
+        await h.api.stagingPoolDialog(); const chosen = descendants(h.node('dialog-body'), 'INPUT').find(control => control.type === 'checkbox'); chosen.checked = true; chosen.listeners.change[0]();
+        input(h, 'Staging pool label').value = 'Workshop'; input(h, 'Subdirectory for Stage A').value = 'retained/set'; input(h, 'Extra reserve for Stage A · bytes').value = '0';
+        await submit(h); assert.deepEqual(posted(h, 'staging_pool_save')[0].args, { label: 'Workshop', members: [{ destination_id: 'disk-a', subdir: 'retained/set', reserve: 0 }] });
+    });
+    await check('Pool editing binds its revision and does not silently drop unavailable members', async () => {
+        const h = harness(), pool = { id: 'pool', label: 'Existing', revision: 7, members: [{ volume_id: 'disk-a', destination_label: 'Stage A', subdir: 'set', reserve: 0 }] };
+        h.respond(url => readAction(url) === 'destinations' ? [{ id: 'disk-a', label: 'Stage A', kind: 'disk', enabled: true, path: '/a' }] : baseRead(url)); h.respondWork((action, args) => args);
+        await h.api.stagingPoolDialog(pool); await submit(h); assert.equal(posted(h, 'staging_pool_save')[0].args.expected_revision, 7);
+        pool.members.push({ volume_id: 'missing', destination_label: 'Offline B' }); await h.api.stagingPoolDialog(pool); await submit(h);
+        assert(h.node('dialog-error').textContent.includes('Re-register unavailable members')); assert.equal(posted(h, 'staging_pool_save').length, 1);
+    });
+    await check('A pool placement preview is read-only and carries its exact package selection', async () => {
+        const h = harness(); h.api.S.plans = [plan]; h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork((action, args) => { assert.equal(action, 'staging_allocate'); assert.deepEqual(args.packages, ['P000001']); assert(!Object.hasOwn(args, 'approval')); return { ...args, pool_revision: 2, placements: [], unallocated: ['P000001'], offline_members: [{}] }; });
+        h.api.stagingBuildDialog({ id: 'pool', label: 'Two disks', revision: 2 }); input(h, 'Staging package IDs (optional)').value = 'P000001';
+        await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Preview placement').listeners.click[0]();
+        assert(h.node('dialog-body').textContent.includes('Not allocated: P000001')); assert(h.node('dialog-body').textContent.includes('offline or changed')); assert.equal(posted(h, 'staging_build').length, 0);
+    });
+    await check('Pool build uses current approval and reports each destination before confirmation', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_staging_build' ? { ...args, approval: 'current-pool-approval', pool_revision: 3, placements: [{ volume_id: 'disk-a', output: '/a/set', used: 200, available_bytes: 500, packages: ['P000001'], reusable: [] }] } : { state: 'VERIFIED', sets: [] });
+        await h.api.reviewAndRun('staging_build', { pool_id: 'pool', plan_id: plan.id });
+        assert(h.node('dialog-body').textContent.includes('/a/set')); assert(h.node('dialog-body').textContent.includes('pool revision 3')); assert.equal(posted(h, 'staging_build').length, 0);
+        await submit(h); assert.equal(posted(h, 'staging_build')[0].args.approval, 'current-pool-approval');
+    });
+    await check('Collection continuation preserves session options instead of sending new unchecked defaults', async () => {
+        const h = harness(); h.node('collection-mode').value = 'continue'; h.node('collection-session').value = '/restore.session'; h.node('collection-roots').value = '/disk-b/set\n/disk-b/set\n'; h.node('collection-output').value = '/wrong'; h.node('collection-packages').value = 'P999999'; h.node('collection-discard-xattrs').checked = true;
+        assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: ['/disk-b/set'], session: '/restore.session' });
+        h.node('collection-roots').value = ''; assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: [], session: '/restore.session' });
+    });
+    await check('New collection restore binds whole-package selection and explicit preservation choices', async () => {
+        const h = harness(); h.node('collection-mode').value = 'new'; h.node('collection-roots').value = '/a\n/b'; h.node('collection-output').value = '/restored'; h.node('collection-packages').value = 'P000001, P000003'; h.node('collection-permissions').checked = true; h.node('collection-discard-xattrs').checked = false;
+        assert.deepEqual(JSON.parse(JSON.stringify(h.api.collectionRestoreArgs())), { bundles: ['/a', '/b'], output: '/restored', packages: ['P000001', 'P000003'], permissions: true, discard_xattrs: false });
+        h.node('collection-roots').value = ''; assert.throws(() => h.api.collectionRestoreArgs(), /at least one/);
+    });
+    await check('Collection review shows missing coverage without stringifying package identity objects', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => ({ approval: 'collection-current', output: '/restored', session: '/session', packages: [{ id: 'P000001', sha256: 'a' }], selected_package_ids: ['P000001'], missing_packages: 1, missing_package_ids: ['P000002'], can_complete: false, intent: { discard_xattrs: false } }));
+        await h.api.reviewAndRun('collection_restore', { bundles: ['/a'], output: '/restored' });
+        assert(h.node('dialog-body').textContent.includes('P000001')); assert(h.node('dialog-body').textContent.includes('Missing package IDs: P000002')); assert(!h.node('dialog-body').textContent.includes('[object Object]'));
+    });
+    await check('Waiting collection recovery displays unpublished state and retains the session for continuation', async () => {
+        const h = harness(); h.api.showCollectionRecovery({ state: 'WAITING_MEDIA', published: false, output: '/restored', session: '/session', packages: 1, expected_packages: 2, missing_package_ids: ['P000002'] });
+        assert(h.node('collection-result').textContent.includes('has not been published')); assert.equal(h.node('collection-session').value, '/session'); assert.equal(h.node('collection-mode').value, 'continue'); assert.equal(h.node('collection-options').hidden, true);
+    });
+    await check('Mixed media retain distinct native capacity, reserve, occupancy, adapter and file limits', async () => {
+        const h = harness(); h.node('media-entry').value = 'mixed'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5'; h.node('media-adapter').value = 'disk'; h.api.addMixedMedium(); h.api.addMixedMedium();
+        const rows = h.node('mixed-media-rows').children;
+        const controls = row => descendants(row, 'INPUT'); controls(rows[1])[1].value = '12000'; controls(rows[1])[3].value = '1'; controls(rows[1])[4].value = '4'; descendants(rows[1], 'SELECT')[0].value = 'ltfs';
+        const result = JSON.parse(JSON.stringify(h.api.mediaSettings())); assert.equal(result[0].capacity, 6000000000000); assert.equal(result[1].capacity, 12000000000000); assert.equal(result[1].reserve, 600000000000); assert.equal(result[1].occupied, 1000000000); assert.equal(result[1].max_file, 4000000000); assert.equal(result[1].kind, 'ltfs');
+        controls(rows[1])[0].value = 'Medium 1'; assert.throws(() => h.api.mediaSettings(), /distinct planning label/);
+    });
+    await check('Archive registration verifies the chosen explicit scope before recording locations', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork((action, args) => { assert.equal(action, 'register_artifacts'); return { root: args.bundle, registered_packages: args.packages }; });
+        h.api.registerArtifactsDialog('/staged'); input(h, 'Existing set package IDs (optional)').value = 'P000003'; await submit(h);
+        assert.deepEqual(posted(h, 'register_artifacts')[0].args, { bundle: '/staged', packages: ['P000003'] }); assert(h.node('artifact-registration-result').textContent.includes('after verification'));
+    });
+    await check('Medium attachment history is bounded and does not claim physical reload qualification', async () => {
+        const h = harness(); h.respond(url => { assert.equal(readAction(url), 'volume_history'); assert.deepEqual(readArgs(url), { volume_id: 'disk', limit: 100, offset: 100 }); return [{ attached: 'now', path: '/mounted', identity: { device: 3 } }]; });
+        await h.api.volumeHistory({ id: 'disk', label: 'Disk' }, 100); assert(h.node('dialog-body').textContent.includes('no physical cartridge reload')); assert(h.node('dialog-body').textContent.includes('/mounted'));
+    });
+    await check('SQL and finalization idle progress report counter age without inventing an I/O stall or ETA', async () => {
+        const h = harness(), text = h.api.progressText({ state: 'RUNNING', progress: { phase: 'Finalizing SQL', unit: 'items', done: 0, idle_seconds: 20, elapsed_seconds: 21, eta_seconds: null } });
+        assert(text.includes('no counter update')); assert(!text.includes('I/O')); assert(!text.includes('ETA'));
     });
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

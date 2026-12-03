@@ -994,3 +994,19 @@ main { padding-bottom:190px; }
   .row > label { flex-basis:100%; }
   #plan-analysis, #filesystem-snapshots { padding:10px; }
 }
+
+/* Multi-volume controls use the shared dialogs and remain usable without Grid. */
+textarea { font:inherit; color:inherit; background:#fff; background:var(--surface); border:1px solid #d3d9e0; border-color:var(--rule); border-radius:5px; padding:8px 10px; width:100%; max-width:100%; resize:vertical; }
+textarea:focus { outline:2px solid #175caa; outline-color:var(--accent); outline-offset:2px; }
+.pool-card { padding-top:14px; margin-top:14px; border-top:1px solid #d3d9e0; border-color:var(--rule); }
+.pool-card h3 { margin:0; font-size:15px; }
+.pool-card > p, .staging-placement-report > p, #collection-result > p { margin:8px 0; }
+.pool-card .table-scroll { margin-top:12px; }
+.pool-member-editor fieldset, .mixed-medium { border:1px solid #d3d9e0; border-color:var(--rule); padding:12px; margin:12px 0; min-width:0; }
+.pool-member-editor label, .pool-member-editor p { margin:8px 0; }
+.destination-row { display:flex; align-items:center; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid #d3d9e0; border-color:var(--rule); }
+.destination-row > p { flex:1 1 340px; margin:0 12px 8px 0; }
+#media-entry { max-width:400px; margin:8px 0; }
+#collection-recovery > label, #collection-options > label { margin:14px 0; }
+#collection-recovery > button { margin-top:12px; }
+#collection-recovery h2 { font-size:18px; }
