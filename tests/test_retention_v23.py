@@ -427,13 +427,20 @@ with locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store
 
     def test_relative_path_dependency_remains_pinned_without_frozen_job_cwd(self):
         self.prepare()
+        # A later worker can start in the staging parent. Native Windows CI
+        # keeps the checkout on D: and temporary archives on C:, so do not ask
+        # for a relative path between those unrelated drive roots.
+        runner_cwd = self.root.parent
+        relative_bundle = os.path.relpath(self.root, runner_cwd)
+        self.assertFalse(os.path.isabs(relative_bundle))
+        self.assertTrue((runner_cwd / relative_bundle).samefile(self.root))
         with Store(self.workspace) as store:
             store.db.execute(
                 "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated) VALUES(?,?,?,?,?,?,?,?)",
                 (
                     "relative-reader",
                     "verify",
-                    json.dumps({"bundle": os.path.relpath(self.root)}),
+                    json.dumps({"bundle": relative_bundle}),
                     "{}",
                     "digest",
                     "QUEUED",
