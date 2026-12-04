@@ -1178,6 +1178,15 @@ class Coordinator:
                     self._bound_requests -= 1
 
     def _remember(self, row):
+        previous = self._rows.get(row["id"])
+        if (
+            previous
+            and previous["intent_digest"] == row["intent_digest"]
+            and previous["control_generation"] > row["control_generation"]
+        ):
+            # A delayed worker/control observation cannot replace a retry
+            # generation already read from the authoritative journal.
+            return
         self._rows[row["id"]] = self.journal.compact(row)
         if len(self._rows) > 116:
             for ident in sorted(self._rows, key=lambda key: self._rows[key]["created"]):
@@ -1246,6 +1255,11 @@ class Coordinator:
                         # this old queued snapshot cannot cancel running work.
                         continue
                     (progress.cancelled if request == "CANCEL" else progress.paused).set()
+                    record["row"].update(
+                        control=request,
+                        cancel_requested=request == "CANCEL",
+                        pause_requested=request == "PAUSE",
+                    )
                     if stopped:
                         progress.finish()
                         # A successfully cancelled pending Future never claimed
@@ -1253,13 +1267,10 @@ class Coordinator:
                         # stopped cache entry even while SQLite is unavailable.
                         record["row"].update(
                             state="CANCELLED" if request == "CANCEL" else "PAUSED",
-                            control=request,
-                            cancel_requested=request == "CANCEL",
-                            pause_requested=request == "PAUSE",
                             progress=progress.state(),
                         )
-                        self._remember(record["row"])
                         self._prune_items()
+                    self._remember(record["row"])
             except Exception as exc:
                 self.monitor_error = _error(exc)
 
@@ -1478,18 +1489,33 @@ class Coordinator:
                     "JOB_STATUS_BUSY",
                     "The journal is busy and current queue controls could not be reconciled",
                 )
+            binding = ("intent_digest", "control_generation")
             for index, row in enumerate(rows):
                 record = active.get(row["id"])
-                if stale and record:
-                    row.update(journal.compact(record["row"]))
+                with self.lock:
+                    worker_row = dict(record["row"]) if record else None
+                    if record and (
+                        self.items.get(row["id"]) is not record
+                        or any(worker_row[key] != row[key] for key in binding)
+                    ):
+                        record = None
+                    if stale and record:
+                        row.update(journal.compact(worker_row))
+                row["progress_source"] = "CACHED_DURABLE" if stale else "DURABLE_JOURNAL"
                 if record and row["state"] == "RUNNING":
-                    row["progress"] = record["progress"].state(include_events=bool(details))
-                    row["progress_source"] = "WORKER_MEMORY"
-                    if record.get("terminal_journal_error"):
-                        row["terminal_outcome_recorded"] = False
-                        row["status_error"] = record["terminal_journal_error"]
-                else:
-                    row["progress_source"] = "CACHED_DURABLE" if stale else "DURABLE_JOURNAL"
+                    # Progress capture does not hold the coordinator lock over
+                    # a worker's observer callback. Recheck its binding after
+                    # capture so a newly claimed retry cannot mix generations.
+                    progress = record["progress"].state(include_events=bool(details))
+                    with self.lock:
+                        if self.items.get(row["id"]) is record and all(
+                            record["row"][key] == worker_row[key] for key in binding
+                        ):
+                            row["progress"] = progress
+                            row["progress_source"] = "WORKER_MEMORY"
+                            if record.get("terminal_journal_error"):
+                                row["terminal_outcome_recorded"] = False
+                                row["status_error"] = record["terminal_journal_error"]
                 row["durable_status_stale"] = stale
                 row["coordinator_responded_at"] = now()
                 if stale and details:
@@ -1501,7 +1527,7 @@ class Coordinator:
         return self.control(ident, "cancel", workspace_generation)
 
     def control(self, ident, action, workspace_generation=None):
-        with self._binding(workspace_generation, mutation=True) as (app, _):
+        with self._binding(workspace_generation, mutation=True) as (app, journal):
             require(
                 action in ("cancel", "pause", "resume", "reconcile"),
                 "JOB_CONTROL",
@@ -1510,21 +1536,11 @@ class Coordinator:
             result = dispatch(app, "job_" + action, {"job_id": ident})
             with self.lock:
                 record = self.items.get(ident)
-                if record and action in ("cancel", "pause"):
-                    record["row"].update(
-                        state=result["state"],
-                        cancel_requested=result.get("cancel_requested", False),
-                        pause_requested=result.get("pause_requested", False),
-                    )
-                    self._remember(record["row"])
             if record and action in ("cancel", "pause"):
-                if result["state"] in ACTIVE or result.get(action + "_requested"):
-                    if action == "cancel":
-                        record["progress"].cancelled.set()
-                    else:
-                        record["progress"].paused.set()
-                    if record["future"].cancel():
-                        record["progress"].finish()
+                # A delayed acknowledgement can describe a generation already
+                # explicitly resumed by another client. Only the current bound
+                # inbox may change this worker's flags or cached state.
+                self._poll_controls(journal, [record])
             self._wake.set()
             return result
 

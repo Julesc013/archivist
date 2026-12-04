@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import Fixture
 from archivist.application import Application
-from archivist.jobs import Coordinator, Journal
+from archivist.jobs import Coordinator, Journal, dispatch
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -95,6 +95,10 @@ class JobStatusTests(Fixture):
                 self.assertEqual(control["acceptance"], "DURABLE_INBOX")
                 self.assertTrue(control["cancel_requested"])
                 self.assertEqual(control["state"], "RUNNING")
+                stopped = coordinator.list(ident)[0]
+                self.assertEqual(stopped["state"], "RUNNING")
+                self.assertTrue(stopped["cancel_requested"])
+                self.assertTrue(stopped["progress"]["cancel_requested"])
                 self.assertFalse(release.is_set())
             finally:
                 release.set()
@@ -449,6 +453,145 @@ class JobStatusTests(Fixture):
         finally:
             future.cancel()
             coordinator.close()
+
+    def test_delayed_direct_control_acknowledgement_cannot_stop_explicit_retry(self):
+        for action in ("cancel", "pause"):
+            for interleaving in ("unbound", "pending-replacement", "bound-replacement"):
+                with self.subTest(action=action, interleaving=interleaving):
+                    entered, release = threading.Event(), threading.Event()
+                    calls, futures, threads = [], [], []
+
+                    class Completed:
+                        workspace = self.workspace
+
+                        def call(self, operation, args, progress):
+                            entered.set()
+                            if not release.wait(10):
+                                raise RuntimeError("Test release deadline")
+                            progress.check()
+                            calls.append(operation)
+                            return {"done": True}
+
+                    with mock.patch.object(Coordinator, "_watch"):
+                        coordinator = Coordinator(Completed())
+                    first = concurrent.futures.Future()
+                    futures.append(first)
+
+                    def execute(record, future):
+                        try:
+                            coordinator.run(record, record["row"]["arguments"])
+                        except BaseException as exc:
+                            future.set_exception(exc)
+                        else:
+                            future.set_result(None)
+
+                    def delayed_dispatch(app, operation, args):
+                        result = dispatch(app, operation, args)
+                        resumed = coordinator.journal.resume(self.app, args["job_id"])
+                        if interleaving == "unbound":
+                            self.assertTrue(first.set_running_or_notify_cancel())
+                        else:
+                            # Another observer stopped the old pending Future
+                            # and adopted the explicitly resumed generation.
+                            self.assertTrue(first.cancel())
+                            replacement = concurrent.futures.Future()
+                            futures.append(replacement)
+                            with coordinator.lock, mock.patch.object(
+                                coordinator.executor, "submit", return_value=replacement
+                            ):
+                                coordinator._schedule(resumed)
+                            if interleaving == "bound-replacement":
+                                self.assertTrue(replacement.set_running_or_notify_cancel())
+                                worker = threading.Thread(
+                                    target=execute,
+                                    args=(coordinator.items[args["job_id"]], replacement),
+                                )
+                                threads.append(worker)
+                                worker.start()
+                                self.assertTrue(entered.wait(5))
+                        # The receipt still describes the old generation, even
+                        # though a newer pending or running record now exists.
+                        return result
+
+                    try:
+                        with mock.patch.object(coordinator.executor, "submit", return_value=first):
+                            ident = coordinator.submit("scan", {})
+                        with mock.patch("archivist.jobs.dispatch", side_effect=delayed_dispatch):
+                            result = coordinator.control(ident, action)
+                        record = coordinator.items[ident]
+                        future = record["future"]
+                        self.assertEqual(result["control_generation"], 1)
+                        self.assertFalse(future.cancelled())
+                        self.assertFalse(record["progress"].cancelled.is_set())
+                        self.assertFalse(record["progress"].paused.is_set())
+                        release.set()
+                        if not threads:
+                            if interleaving == "pending-replacement":
+                                self.assertTrue(future.set_running_or_notify_cancel())
+                            execute(record, future)
+                        future.result(timeout=10)
+                        saved = coordinator.journal.show(ident)
+                        self.assertEqual(
+                            (saved["state"], saved["control_generation"], saved["attempt_count"]),
+                            ("COMPLETE", 2, 1),
+                        )
+                        self.assertEqual(calls, ["scan"])
+                    finally:
+                        release.set()
+                        for worker in threads:
+                            worker.join(10)
+                            self.assertFalse(worker.is_alive())
+                        for future in futures:
+                            if not future.done() and not future.cancel():
+                                future.set_result(None)
+                        coordinator.close()
+
+    def test_old_worker_cannot_downgrade_an_observed_retry_generation(self):
+        for claimed in (False, True):
+            with self.subTest(new_generation_claimed=claimed):
+                with mock.patch.object(Coordinator, "_watch"):
+                    coordinator = Coordinator(self.app)
+                future = concurrent.futures.Future()
+                attempt = None
+                try:
+                    with mock.patch.object(coordinator.executor, "submit", return_value=future):
+                        ident = coordinator.submit("scan", {"root": str(self.source)})
+                    record = coordinator.items[ident]
+                    record["progress"].phase("Old generation")
+                    coordinator.journal.control(ident, "CANCEL")
+                    coordinator.journal.resume(self.app, ident)
+                    if claimed:
+                        self.assertTrue(future.set_running_or_notify_cancel())
+                        attempt = coordinator.journal.claim(ident, coordinator.owner)
+                        self.assertIsNotNone(attempt)
+                    current = next(row for row in coordinator.list() if row["id"] == ident)
+                    expected_state = "RUNNING" if claimed else "QUEUED"
+                    self.assertEqual(
+                        (current["control_generation"], current["state"]), (2, expected_state)
+                    )
+                    self.assertEqual(current["progress_source"], "DURABLE_JOURNAL")
+                    self.assertNotEqual(current["progress"]["phase"], "Old generation")
+                    with mock.patch.object(
+                        coordinator.journal,
+                        "list",
+                        side_effect=sqlite3.OperationalError("database is locked"),
+                    ):
+                        cached = next(row for row in coordinator.list() if row["id"] == ident)
+                    self.assertEqual(
+                        (cached["control_generation"], cached["state"]), (2, expected_state)
+                    )
+                    self.assertFalse(cached["cancel_requested"])
+                    self.assertEqual(cached["progress_source"], "CACHED_DURABLE")
+                    self.assertTrue(cached["durable_status_stale"])
+                    self.assertEqual(coordinator._rows[ident]["control_generation"], 2)
+                finally:
+                    if attempt:
+                        coordinator.journal.finish(
+                            ident, attempt, "COMPLETE", Progress().state(), {"fixture": True}
+                        )
+                    if not future.done() and not future.cancel():
+                        future.set_result(None)
+                    coordinator.close()
 
     def test_pending_admission_pins_workspace_without_holding_status_lock(self):
         entered, release = threading.Event(), threading.Event()
