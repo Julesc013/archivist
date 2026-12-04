@@ -619,11 +619,17 @@ def _paths(state, progress):
                     row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
                     for row in state["rows"].values()
                 ),
-                alternate_outputs=(state["session"] / "data",),
-                control_paths=(
-                    state["session"].with_name(state["session"].name + ".initializing-00000000")
-                    / "SESSION.json.partial-00000000",
-                    state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),
+                alternate_outputs=() if state["output"].exists() else (state["session"] / "data",),
+                control_paths=()
+                if state["output"].exists()
+                else (state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),)
+                + (
+                    (
+                        state["session"].with_name(state["session"].name + ".initializing-00000000")
+                        / "SESSION.json.partial-00000000",
+                    )
+                    if state["marker"] is None
+                    else ()
                 ),
             )
             yield db
