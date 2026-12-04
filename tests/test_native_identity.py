@@ -19,7 +19,7 @@ class NativeIdentityTests(Fixture):
     @contextlib.contextmanager
     def windows_stat_model(self, path):
         original = path.stat()
-        real_stat, real_fstat = Path.stat, os.fstat
+        real_stat, real_lstat, real_fstat = Path.stat, Path.lstat, os.fstat
         identity = (original.st_dev, original.st_ino)
         birthtime = original.st_ctime_ns - 1_000_000_000
         state = {"ctime": original.st_ctime_ns}
@@ -37,6 +37,9 @@ class NativeIdentityTests(Fixture):
         def path_stat(path, *args, **kwargs):
             return model(real_stat(path, *args, **kwargs), False)
 
+        def path_lstat(path, *args, **kwargs):
+            return model(real_lstat(path, *args, **kwargs), False)
+
         with contextlib.ExitStack() as stack:
             stack.enter_context(
                 mock.patch.object(
@@ -44,10 +47,26 @@ class NativeIdentityTests(Fixture):
                 )
             )
             stack.enter_context(mock.patch.object(Path, "stat", path_stat))
+            # Python 3.14 lstat calls os.lstat directly instead of Path.stat.
+            stack.enter_context(mock.patch.object(Path, "lstat", path_lstat))
             stack.enter_context(
                 mock.patch.object(recovery.os, "fstat", lambda fd: model(real_fstat(fd), True))
             )
             yield state
+
+    def test_windows_stat_model_covers_lstat_without_stat_delegation(self):
+        path = self.file("modeled.bin", b"ordinary")
+
+        def direct_lstat(path):
+            return os.lstat(path)
+
+        with mock.patch.object(Path, "lstat", direct_lstat), self.windows_stat_model(path):
+            with path.open("rb") as stream:
+                opened = os.fstat(stream.fileno())
+                for observation in (path.stat(), path.lstat()):
+                    self.assertEqual(observation.st_ctime_ns, opened.st_ctime_ns - 1_000_000_000)
+                    self.assertEqual(observation.st_birthtime_ns, opened.st_birthtime_ns)
+                    self.assertTrue(recovery._native_path_matches(observation, opened))
 
     def test_native_owner_observation_accepts_distinct_windows_time_semantics(self):
         path = self.file("already-modified.bin", b"ordinary")
