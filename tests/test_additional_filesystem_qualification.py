@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -11,6 +12,20 @@ from scripts import qualify_additional_filesystems as additional
 
 
 class AdditionalFilesystemQualificationTests(unittest.TestCase):
+    def setUp(self):
+        self.observed_source = {
+            "source_head_sha": "a" * 40,
+            "source_tree_sha": "b" * 40,
+            "source_dirty": False,
+        }
+        self.measure_source = additional.source_identity
+        source = mock.patch.object(additional, "source_identity", return_value=self.observed_source)
+        environment = mock.patch.dict(additional.os.environ, {"GITHUB_SHA": "a" * 40})
+        source.start()
+        environment.start()
+        self.addCleanup(source.stop)
+        self.addCleanup(environment.stop)
+
     def test_missing_formatter_does_not_attempt_native_work(self):
         with mock.patch.object(additional.sys, "platform", "linux"), mock.patch.object(
             additional.os, "geteuid", return_value=1000, create=True
@@ -35,6 +50,48 @@ class AdditionalFilesystemQualificationTests(unittest.TestCase):
         self.assertEqual(result["qualified_formats"], [])
         self.assertEqual(result["unavailable_formats"], list(additional.fixture.ADDITIONAL_FORMATS))
         self.assertEqual(result["failed_formats"], [])
+        self.assertTrue(result["source_unchanged_during_run"])
+        self.assertEqual(result["source_head_sha"], "a" * 40)
+        self.assertEqual(result["source_tree_sha"], "b" * 40)
+
+    def test_measured_source_identity_uses_bounded_git_commands(self):
+        with mock.patch.object(
+            additional.fixture,
+            "command",
+            side_effect=[
+                SimpleNamespace(stdout="a" * 40 + "\n"),
+                SimpleNamespace(stdout="b" * 40 + "\n"),
+                SimpleNamespace(stdout=" M source/example.py\n"),
+            ],
+        ) as command:
+            observed = self.measure_source()
+        self.assertEqual(observed, {**self.observed_source, "source_dirty": True})
+        self.assertEqual(command.call_count, 3)
+        self.assertTrue(all(call.kwargs["timeout"] == 10 for call in command.call_args_list))
+
+    def test_dirty_or_mismatched_source_refuses_before_native_probes(self):
+        for changed in ({"source_dirty": True}, {"source_head_sha": "c" * 40}):
+            with self.subTest(changed=changed), mock.patch.object(
+                additional, "source_identity", return_value={**self.observed_source, **changed}
+            ), mock.patch.object(additional, "availability") as probe:
+                result = additional.qualify("unused-parent")
+            probe.assert_not_called()
+            self.assertEqual(result["state"], "FAIL")
+            self.assertFalse(result["success"])
+            self.assertEqual(result["source_error"]["code"], "FIXTURE_SOURCE")
+
+    def test_source_change_during_probe_cannot_be_reported_as_a_capability_gap(self):
+        with mock.patch.object(
+            additional,
+            "source_identity",
+            side_effect=[self.observed_source, {**self.observed_source, "source_dirty": True}],
+        ), mock.patch.object(
+            additional, "availability", return_value={"state": "UNAVAILABLE", "reason": "no driver"}
+        ):
+            result = additional.qualify("unused-parent")
+        self.assertEqual(result["state"], "FAIL")
+        self.assertFalse(result["source_unchanged_during_run"])
+        self.assertEqual(result["source_error"]["code"], "FIXTURE_SOURCE")
 
     def test_actual_native_failure_is_not_relabelled_unavailable(self):
         failure = {

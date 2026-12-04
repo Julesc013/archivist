@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import tempfile
@@ -33,6 +34,23 @@ DRIVERS = {
     "jfs": ("jfs",),
     "hfs": ("hfs",),
 }
+
+
+def source_identity():
+    """Measure the tracked checkout; a supplied CI identity is not an observation."""
+    head = fixture.command(["git", "-C", str(ROOT), "rev-parse", "HEAD"], timeout=10).stdout.strip()
+    tree = fixture.command(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"], timeout=10
+    ).stdout.strip()
+    status = fixture.command(
+        ["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"], timeout=10
+    ).stdout
+    require(
+        re.fullmatch(r"[0-9a-f]{40}", head) and re.fullmatch(r"[0-9a-f]{40}", tree),
+        "FIXTURE_SOURCE",
+        "Source commit and tree must be exact measured Git identities",
+    )
+    return {"source_head_sha": head, "source_tree_sha": tree, "source_dirty": bool(status.strip())}
 
 
 def kernel_filesystems():
@@ -90,7 +108,26 @@ def qualify(parent):
         "failed_formats": [],
         "state": "NOT_QUALIFIED",
         "success": False,
+        "source_unchanged_during_run": False,
     }
+    try:
+        before = source_identity()
+        report.update(before)
+        report["source_commit"] = report["source_commit"] or before["source_head_sha"]
+        require(
+            before["source_dirty"] is False
+            and before["source_head_sha"] == report["source_commit"],
+            "FIXTURE_SOURCE",
+            "Qualification requires the exact clean source commit declared by CI",
+        )
+    except Exception as exc:
+        report["state"] = "FAIL"
+        report["source_error"] = (
+            exc.record()
+            if isinstance(exc, Problem)
+            else {"type": type(exc).__name__, "message": str(exc)}
+        )
+        return report
     for name in fixture.ADDITIONAL_FORMATS:
         row = {"format": name, "state": "FAIL"}
         report["cells"].append(row)
@@ -127,6 +164,21 @@ def qualify(parent):
         report["state"] = "PARTIAL" if report["qualified_formats"] else "NOT_QUALIFIED"
     else:
         report["state"], report["success"] = "PASS", True
+    try:
+        after = source_identity()
+        report["source_unchanged_during_run"] = after == before
+        require(
+            report["source_unchanged_during_run"],
+            "FIXTURE_SOURCE",
+            "Source checkout changed during filesystem qualification",
+        )
+    except Exception as exc:
+        report["state"], report["success"] = "FAIL", False
+        report["source_error"] = (
+            exc.record()
+            if isinstance(exc, Problem)
+            else {"type": type(exc).__name__, "message": str(exc)}
+        )
     return report
 
 
@@ -163,7 +215,7 @@ def main():
     )
     # Missing host support is an explicit coverage gap. An attempted native
     # failure must fail CI; availability must never convert that failure to skip.
-    return 1 if report["failed_formats"] else 0
+    return 1 if report["state"] == "FAIL" else 0
 
 
 if __name__ == "__main__":
