@@ -1,6 +1,7 @@
 """Live status and stop acceptance do not wait for the work database transaction."""
 
 import concurrent.futures
+import contextlib
 import json
 import sqlite3
 import threading
@@ -219,6 +220,16 @@ class JobStatusTests(Fixture):
             self.assertEqual(record["row"]["control_generation"], 2)
             self.assertEqual(record["row"]["attempt_count"], 0)
             self.assertFalse(record["row"]["cancel_requested"])
+            with coordinator.lock:
+                coordinator._schedule(record["row"])
+                retried = coordinator.items[ident]["future"]
+            self.assertIsNot(retried, future)
+            retried.result(timeout=10)
+            saved = coordinator.journal.show(ident)
+            self.assertEqual(
+                (saved["state"], saved["control_generation"], saved["attempt_count"]),
+                ("COMPLETE", 2, 1),
+            )
         finally:
             future.cancel()
             coordinator.close()
@@ -592,6 +603,118 @@ class JobStatusTests(Fixture):
                     if not future.done() and not future.cancel():
                         future.set_result(None)
                     coordinator.close()
+
+    def test_acceptance_returns_when_worker_claims_before_submission_finishes(self):
+        for operation in ("submit", "resume"):
+            with self.subTest(operation=operation):
+                entered, release = threading.Event(), threading.Event()
+                adopted = []
+                with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
+                    app = Application(self.base / (operation + "-acceptance"))
+
+                    def payload(store, action, args, progress):
+                        store.db.execute("BEGIN EXCLUSIVE")
+                        entered.set()
+                        if not release.wait(10):
+                            raise RuntimeError("Test release deadline")
+                        store.db.rollback()
+                        progress.check()
+                        return {"controlled": True}
+
+                    app._write = payload
+                    with mock.patch.object(Coordinator, "_watch"):
+                        coordinator = Coordinator(app)
+                    journal = coordinator.journal
+                    connection, control_lock = journal.connection, journal.control_lock
+
+                    def adopt():
+                        # Model an ordinary monitor claim after commit, before
+                        # the submitting thread publishes its response.
+                        with connection(impatient=True) as store:
+                            row = store.one("SELECT * FROM jobs WHERE state='QUEUED'")
+                        with coordinator.lock:
+                            coordinator._schedule(journal.decode(row))
+                            adopted.append(row["id"])
+                        self.assertTrue(entered.wait(5))
+
+                    @contextlib.contextmanager
+                    def observed_connection(*args, **kwargs):
+                        # A short test-only SQLite wait makes the broken
+                        # post-commit reread fail without a ten-second delay.
+                        with connection(impatient=True) as store:
+                            yield store
+                        if operation == "submit" and not adopted:
+                            adopt()
+
+                    @contextlib.contextmanager
+                    def observed_control_lock():
+                        with control_lock():
+                            yield
+                        if operation == "resume" and not adopted:
+                            adopt()
+
+                    try:
+                        if operation == "resume":
+                            row = journal.enqueue(app, "scan", {"root": str(self.source)})
+                            ident = row["id"]
+                            journal.control(ident, "PAUSE")
+                        with mock.patch.object(journal, "connection", observed_connection):
+                            if operation == "submit":
+                                ident = coordinator.submit("scan", {"root": str(self.source)})
+                            else:
+                                with mock.patch.object(
+                                    journal, "control_lock", observed_control_lock
+                                ):
+                                    accepted = journal.resume(app, ident)
+                                self.assertEqual(accepted["control_generation"], 2)
+                        self.assertEqual(adopted, [ident])
+                        self.assertFalse(release.is_set())
+                        self.assertFalse(coordinator.items[ident]["future"].done())
+                        # Initial admission must not overwrite the later RUNNING
+                        # binding, which keeps cancellation available under SQL.
+                        binding = json.loads(journal.binding_path(ident).read_text())
+                        self.assertEqual(binding["state"], "RUNNING")
+                        self.assertEqual(
+                            binding["control_generation"], 1 if operation == "submit" else 2
+                        )
+                        self.assertEqual(coordinator.items[ident]["row"]["state"], "RUNNING")
+                    finally:
+                        release.set()
+                        coordinator.close()
+
+    def test_delayed_enqueue_snapshot_keeps_the_completed_worker(self):
+        class Completed:
+            workspace = self.workspace
+
+            def call(self, action, args, progress):
+                return {"done": True}
+
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(Completed())
+        enqueue = coordinator.journal.enqueue
+
+        def adopted_before_response(*args, **kwargs):
+            accepted = enqueue(*args, **kwargs)
+            with coordinator.lock:
+                coordinator._schedule(accepted)
+                future = coordinator.items[accepted["id"]]["future"]
+            future.result(timeout=10)
+            self.assertEqual(accepted["state"], "QUEUED")
+            return accepted
+
+        try:
+            with mock.patch.object(
+                coordinator.journal, "enqueue", side_effect=adopted_before_response
+            ), mock.patch.object(
+                coordinator.executor, "submit", wraps=coordinator.executor.submit
+            ) as submitted:
+                ident = coordinator.submit("scan", {})
+            self.assertEqual(submitted.call_count, 1)
+            self.assertEqual(coordinator.items[ident]["row"]["state"], "COMPLETE")
+            self.assertEqual(coordinator._rows[ident]["state"], "COMPLETE")
+            self.assertEqual(coordinator.journal.show(ident)["attempt_count"], 1)
+        finally:
+            coordinator.close()
 
     def test_pending_admission_pins_workspace_without_holding_status_lock(self):
         entered, release = threading.Event(), threading.Event()

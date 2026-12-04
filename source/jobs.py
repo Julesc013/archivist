@@ -409,7 +409,7 @@ class Journal:
         path = no_links(self.binding_path(row["id"]), missing_ok=True)
         atomic_json(path, value)
 
-    def control_binding(self, ident):
+    def read_binding(self, ident):
         path = no_links(self.binding_path(ident), missing_ok=True)
         cached = None
         if path.exists():
@@ -429,6 +429,10 @@ class Journal:
                 "Invalid control binding",
             )
             cached = row
+        return cached
+
+    def control_binding(self, ident):
+        cached = self.read_binding(ident)
         try:
             with self.connection(impatient=True) as store:
                 row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
@@ -751,13 +755,23 @@ class Journal:
                 ),
             )
             self.event(store, ident, "QUEUED", {"intent_digest": fingerprint})
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-        row = self.show(ident)
         with self.control_lock():
-            # A coordinator may already have claimed it; publish current binding.
-            with self.connection() as store:
-                self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
-        return row
+            # A worker may already hold SQLite. Its claim/retry/finish publishes
+            # a newer binding under this same short lock; never overwrite it or
+            # reread SQL merely to acknowledge the committed acceptance.
+            binding = self.read_binding(ident)
+            if binding is None:
+                self.publish_binding(row)
+            else:
+                require(
+                    binding["intent_digest"] == row["intent_digest"]
+                    and binding["control_generation"] >= row["control_generation"],
+                    "JOB_CONTROL_CORRUPT",
+                    "Existing control binding does not match the accepted intent",
+                )
+        return self.decode(row)
 
     def claim(self, ident, owner):
         with self.control_lock(), self.connection(impatient=True) as store:
@@ -794,8 +808,9 @@ class Journal:
                 (attempt, ident, ordinal, owner, timestamp),
             )
             self.event(store, ident, "RUNNING", {"ordinal": ordinal, "owner": owner}, attempt)
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+            self.publish_binding(row)
             return attempt
 
     def recover(self):
@@ -1009,8 +1024,9 @@ class Journal:
                 ("ENDED" if state == "COMPLETE" else state, now(), attempt),
             )
             self.event(store, ident, state, {"error": error}, attempt)
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+            self.publish_binding(row)
 
     def reconcile(self, app, ident):
         row = self.show(ident)
@@ -1089,9 +1105,10 @@ class Journal:
                 (now(), _json(Progress().state()), ident),
             )
             self.event(store, ident, "REQUEUED", {"previous_attempts": report["attempt_count"]})
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
-        return self.show(ident)
+            self.publish_binding(row)
+        return self.decode(row)
 
 
 def dispatch(app, action, args):
@@ -1199,15 +1216,26 @@ class Coordinator:
         with self._binding(workspace_generation, mutation=True) as (app, journal):
             row = journal.enqueue(app, action, args, idempotency_key)
             with self.lock:
-                self._remember(row)
                 if row["state"] == "QUEUED" and not self.closed:
                     self._schedule(row)
+                else:
+                    self._remember(row)
             return row["id"]
 
     def _schedule(self, row):
         old = self.items.get(row["id"])
         if old and not old["future"].done():
             return
+        if old and old["row"]["intent_digest"] == row["intent_digest"]:
+            previous = old["row"]
+            if previous["control_generation"] > row["control_generation"] or (
+                previous["control_generation"] == row["control_generation"]
+                and previous["state"] != "QUEUED"
+            ):
+                # A committed enqueue snapshot can arrive after its adopted
+                # worker finishes. A refused claim that now observes QUEUED
+                # retry work is still schedulable once that Future has ended.
+                return
         record = {"id": row["id"], "progress": Progress(), "app": self.app, "row": row}
         self.items[row["id"]] = record
         self._remember(row)
