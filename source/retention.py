@@ -104,6 +104,47 @@ def _file_identity(path, kind):
     return root_identity(path), value.st_size
 
 
+def _hash_observation(path):
+    value = no_links(path).stat()
+    require(stat.S_ISREG(value.st_mode), "RETENTION_OBJECT", "Expected an ordinary retention file")
+    # Descriptor observations retain Windows ChangeTime; pathname st_ctime can
+    # be birth time. Close the descriptor before any observer/control callback.
+    with recovery.native_owner(path) as descriptor:
+        value = os.fstat(descriptor)
+        require(
+            stat.S_ISREG(value.st_mode) and value.st_nlink == 1,
+            "RETENTION_OBJECT",
+            "Retention hashing requires an ordinary single-link file",
+        )
+        return {"bytes": value.st_size, "identity": recovery._native_owner_signature(value)}
+
+
+def _hash_file(path, progress, observations=None):
+    # These hashes follow recovery phases with different objects and totals.
+    # Reset the live counter even for empty files, without forcing a durable
+    # checkpoint for each small metadata object. Progress/control callbacks can
+    # replace a path, including with a link or FIFO: recheck before opening it.
+    before = _hash_observation(path)
+    progress.phase("Hash retention file", before["bytes"], "bytes", force=False)
+    progress.update(0, str(path))
+    require(
+        _hash_observation(path) == before,
+        "RETENTION_CHANGED",
+        "Retention file changed before hashing",
+        path=str(path),
+    )
+    result = hash_file(path, progress)
+    require(
+        _hash_observation(path) == before,
+        "RETENTION_CHANGED",
+        "Retention file changed during hashing",
+        path=str(path),
+    )
+    if observations is not None:
+        observations.append((path, before))
+    return result
+
+
 def _boundaries(store, *paths):
     for path in paths:
         destinations.destination_boundaries(store, path)
@@ -338,7 +379,7 @@ def _initial(store, row, progress):
     expected = {name: {"sha256": sha, "bytes": None} for name, sha in kit["files"].items()}
     expected.update(
         {
-            name: {"sha256": hash_file(root / name, progress), "bytes": None}
+            name: {"sha256": _hash_file(root / name, progress), "bytes": None}
             for name in ("BUILD.json", "SHA256SUMS")
         }
     )
@@ -702,18 +743,35 @@ def _guard_replicas(store, report, progress):
     # Complete payload/sidecar readback runs once per explicit operation. These
     # small repeated checks bind that evidence to the still-attached immutable
     # copies; they do not promise continuous detection of new hardware faults.
+    observations = []
     for item in report["replicas"]:
         medium, durability = _replica_medium(store, item)
         root = no_links(Path(item["path"]))
         require(
             root_identity(root) == item["copy_identity"]
-            and hash_file(no_links(root / "REPLICA.json"), progress)
+            and _hash_file(no_links(root / "REPLICA.json"), progress, observations)
             == item["replica_receipt_sha256"]
-            and hash_file(no_links(root / "ARCHIVE.json"), progress) == item["catalogue_sha256"]
+            and _hash_file(no_links(root / "ARCHIVE.json"), progress, observations)
+            == item["catalogue_sha256"]
             and _replica_domain(medium, durability) == item["capacity_domain"]
             and durability == item.get("ltfs_durability"),
             "RETENTION_REPLICA",
             "Replica identity changed during retirement",
+        )
+    # A callback for a later copy can replace an earlier checked root or file.
+    # Validate all bindings after every callback, without another payload read.
+    for item in report["replicas"]:
+        require(
+            root_identity(no_links(Path(item["path"]))) == item["copy_identity"],
+            "RETENTION_REPLICA",
+            "Replica root changed during retirement verification",
+        )
+    for path, observed in observations:
+        require(
+            _hash_observation(path) == observed,
+            "RETENTION_REPLICA",
+            "Replica control file changed during retirement verification",
+            path=str(path),
         )
 
 
@@ -843,7 +901,7 @@ def _check_file(path, item, progress):
         "Owned file identity changed",
     )
     require(
-        hash_file(path, progress) == item["sha256"],
+        _hash_file(path, progress) == item["sha256"],
         "RETENTION_CHANGED",
         "Owned file contents changed; it was retained",
         path=item["name"],
