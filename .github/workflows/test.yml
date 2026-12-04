@@ -263,9 +263,11 @@ jobs:
       - name: Install native filesystem formatters and codec
         run: |
           sudo apt-get update
-          sudo apt-get install --yes dosfstools exfatprogs ntfs-3g e2fsprogs xfsprogs btrfs-progs util-linux zstd
+          sudo apt-get install --yes dosfstools exfatprogs ntfs-3g e2fsprogs xfsprogs btrfs-progs util-linux zstd f2fs-tools jfsutils hfsutils
       - name: Qualify six owned loop filesystems as an ordinary user
         run: python scripts/qualify_filesystems.py --output extension-validation/filesystems.json --parent "$RUNNER_TEMP"
+      - name: Qualify available additional Linux filesystems and legacy HFS source
+        run: python scripts/qualify_additional_filesystems.py --output extension-validation/additional-filesystems.json --parent "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
