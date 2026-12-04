@@ -670,6 +670,13 @@ def run(store, progress, approval, manifest=None, batch_id=None):
                     verified = replicas.verify(
                         store, result["replica_id"], progress, viewed["review"]["approval"]
                     )
+                    require(
+                        verified["verification"].get("parity_state") in ("VERIFIED", "NOT_PRESENT"),
+                        "BATCH_REPLICA_DEGRADED",
+                        "A completed target no longer contains every declared recovery sidecar; retained copies need review",
+                        replica_id=result["replica_id"],
+                        parity_state=verified["verification"].get("parity_state"),
+                    )
                     result.update(reused=True, verification=verified["verification"])
                 else:
                     result = destinations.copy(

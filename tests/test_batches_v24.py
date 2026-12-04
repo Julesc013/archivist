@@ -9,7 +9,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from test_native_capture import NativeCaptureModel
-from archivist import batches, recovery
+from archivist import batches, parity, recovery
 from archivist.application import Application
 from archivist.progress import Progress
 from archivist.store import Store
@@ -330,6 +330,69 @@ Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
         item = self.app.call("batch", {"batch_id": done["id"]})["items"][0]
         self.assertEqual(item["result"]["replica_id"], done["items"][0]["result"]["replica_id"])
         self.assertEqual(item["state"], "FAILED")
+
+    def degraded_parity_retry(self, corrupt):
+        self.file("payload", b"ordinary archive bytes")
+        original_check = parity.check_options
+
+        def modeled_parity(folder, artifact, manifest, relative_folder, percent, progress, **kw):
+            # This regression exercises sealed-object closure, not PAR2 coding.
+            # The native PAR2 tests separately exercise actual tool output.
+            result = []
+            for name, role in (
+                ("recovery.par2", "par2-index"),
+                ("recovery.vol0+1.par2", "par2-volume"),
+            ):
+                target = folder / name
+                target.write_bytes(("modeled sealed " + role).encode())
+                result.append(
+                    {
+                        "path": relative_folder + "/" + name,
+                        "role": role,
+                        "bytes": target.stat().st_size,
+                        "sha256": hash_file(target),
+                    }
+                )
+            return result
+
+        with mock.patch.object(
+            parity,
+            "check_options",
+            side_effect=lambda percent, **kw: original_check(percent, require_tool=False),
+        ), mock.patch.object(parity, "create", modeled_parity):
+            built = self.build(parity_percent=5)
+        target = self.targets(1)[0]
+        plan = self.ready([{"bundle": built["path"], "destination": target["id"]}])
+        result = self.run_batch(plan)
+        item = result["items"][0]
+        copied = Path(item["result"]["path"])
+        index = recovery.read_json(copied / "ARCHIVE.json")
+        receipt = recovery.read_json(copied / index["packages"][0]["receipt"])
+        sidecar = copied / receipt["sidecars"][0]["path"]
+        before = sidecar.read_bytes()
+        if corrupt:
+            sidecar.write_bytes(b"X" * len(before))
+        else:
+            sidecar.unlink()
+        Path(built["path"]).rename(self.base / "source-offline")
+        self.assertEqual(recovery.run(copied)["parity_state"], "DEGRADED")
+        with self.assertRaises(Problem) as error:
+            self.run_batch(batch_id=result["id"])
+        self.assertEqual(error.exception.code, "BATCH_FAILED")
+        failed = self.app.call("batch", {"batch_id": result["id"]})
+        self.assertEqual(failed["items"][0]["state"], "FAILED")
+        self.assertEqual(failed["items"][0]["error"]["code"], "BATCH_REPLICA_DEGRADED")
+        self.assertEqual(failed["items"][0]["result"]["replica_id"], item["result"]["replica_id"])
+        self.assertEqual(
+            sidecar.read_bytes() if sidecar.exists() else None,
+            b"X" * len(before) if corrupt else None,
+        )
+
+    def test_completed_target_missing_parity_cannot_complete_batch_retry(self):
+        self.degraded_parity_retry(False)
+
+    def test_completed_target_changed_parity_cannot_complete_batch_retry(self):
+        self.degraded_parity_retry(True)
 
     def test_controlled_cancel_keeps_completed_target_and_allows_reviewed_retry(self):
         _, _, plan = self.fixture_plan()

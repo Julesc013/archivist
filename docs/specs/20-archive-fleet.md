@@ -114,6 +114,11 @@ published copy whose process died before its batch ledger update is reconciled
 through the same immutable copy receipt; retry does not mint a duplicate
 physical replica. Changed or corrupt committed target contents are refused and
 retained for diagnosis. There is no automatic replacement of a corrupt copy.
+Continuation requires every declared recovery sidecar too. Ordinary replica
+verification may report an intact payload with degraded PAR2; that result cannot
+satisfy a batch's complete object-closure promise. A missing or altered sidecar
+leaves the item failed and preserves its original replica identity and bytes,
+including when its original archive is offline.
 
 Cooperative pause/cancel and unexpected interruption retain published copies and
 owned partials. A secondary ledger failure is attached to the original failure;
