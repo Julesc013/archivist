@@ -63,7 +63,7 @@ class BatchTests(Fixture):
         built, targets, plan = self.fixture_plan()
         source = Path(built["path"])
         before = {
-            str(p.relative_to(source)): hash_file(p) for p in source.rglob("*") if p.is_file()
+            p.relative_to(source).as_posix(): hash_file(p) for p in source.rglob("*") if p.is_file()
         }
         snapshots = []
         progress = Progress(snapshots.append)
