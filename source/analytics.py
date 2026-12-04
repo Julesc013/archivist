@@ -95,6 +95,11 @@ def _record(
     recorded = reused = ignored = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
+        # Reserve the writer before reading a snapshot. Payload verification
+        # reports durable progress through another connection; a deferred read
+        # transaction cannot upgrade after that connection commits. This empty
+        # update changes no rows and retains the existing savepoint semantics.
+        store.db.execute("UPDATE measurements SET id=id WHERE 0")
         for ref in refs:
             progress.check()
             receipt, _, _ = recovery.validate_receipt(
