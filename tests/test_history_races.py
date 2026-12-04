@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import test_history_maintenance as fixtures
+import test_native_identity as native_identity
 from test_core import Fixture, ROOT
 from archivist import history_maintenance as history
 from archivist.progress import Progress
@@ -22,6 +23,39 @@ class HistoryStreamTests(Fixture):
     counts = fixtures.HistoryMaintenanceTests.counts
     args = fixtures.HistoryMaintenanceTests.args
     compact = fixtures.HistoryMaintenanceTests.compact
+    windows_stat_model = native_identity.NativeIdentityTests.windows_stat_model
+
+    def test_inspection_accepts_windows_path_birthtime_and_handle_change_time(self):
+        ident = self.seed()
+        args = self.args(ident)
+        self.compact(args)
+        target = Path(args["output"])
+        expected = hashlib.sha256(target.read_bytes()).hexdigest()
+        with self.windows_stat_model(target):
+            result = self.app.call("history_inspect", {"path": str(target)})
+        self.assertEqual(result["sha256"], expected)
+
+    def test_windows_history_read_keeps_descriptor_change_time_guard(self):
+        ident = self.seed()
+        args = self.args(ident)
+        self.compact(args)
+        target = Path(args["output"])
+        progress = Progress()
+        check = progress.check
+        calls = []
+        with self.windows_stat_model(target) as state:
+
+            def change_during_read():
+                check()
+                calls.append(True)
+                if len(calls) == 3:
+                    state["ctime"] += 1_000_000_000
+
+            progress.check = change_during_read
+            with self.assertRaises(Problem) as changed:
+                history.inspect(target, progress)
+        self.assertGreater(len(calls), 3)
+        self.assertEqual(changed.exception.code, "HISTORY_CHANGED")
 
     @staticmethod
     def sealed(header, records):

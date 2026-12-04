@@ -214,7 +214,10 @@ def _regular_stream(path):
             stat.S_ISREG(opened.st_mode), "HISTORY_TYPE", "History export must be an ordinary file"
         )
         require(
-            _stat_identity(opened) == _stat_identity(before),
+            # Windows path stat can expose birth time where fstat exposes
+            # change time. Keep their common native identity fields here;
+            # the parser compares full descriptor change times before/after.
+            recovery._native_path_matches(before, opened),
             "HISTORY_CHANGED",
             "History export changed before its contents could be read",
         )
