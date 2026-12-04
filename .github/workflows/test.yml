@@ -52,7 +52,7 @@ jobs:
         run: |
           python scripts/fetch_qualification_tools.py --tool par2 --output .qualification-tools
           python -c 'import os; from pathlib import Path; p=Path(".qualification-tools").resolve(); open(os.environ["GITHUB_PATH"],"a",encoding="utf-8").write(str(p)+"\n")'
-      - run: python scripts/run_tests.py --quiet --json-out native-validation.json
+      - run: python scripts/run_tests.py --quiet --stall-seconds 120 --json-out native-validation.json
       - name: Check Windows 3.12 file identity stability
         if: runner.os == 'Windows' && matrix.python == '3.12'
         shell: bash
@@ -77,7 +77,7 @@ jobs:
       - name: Qualify the additional native ARM interpreter
         if: matrix.extra_python
         run: |
-          python scripts/run_tests.py --quiet --json-out additional-native-validation/native-validation.json
+          python scripts/run_tests.py --quiet --stall-seconds 120 --json-out additional-native-validation/native-validation.json
           node tests/gui_state.test.cjs
           node tests/browser_capabilities.test.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
