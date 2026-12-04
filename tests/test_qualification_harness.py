@@ -1,6 +1,8 @@
 """Regression coverage for qualification failures, not hardware simulation claims."""
 
 import importlib.util
+import hashlib
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +24,58 @@ fixture = load_script("prepare_ltfs_fixture")
 
 
 class QualificationHarnessTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "LTFS publication requires Linux")
+    def test_resume_uses_fresh_application_approval_and_stable_copy_ownership(self):
+        # Real disposable-directory publication checks the harness accounting;
+        # the application dispatch here is modeled, not native FUSE evidence.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive, target = root / "bundle", root / "copy"
+            archive.mkdir()
+            artifact = archive / "artifact.tar"
+            data = b"01234567" * (ltfs.CHUNK // 4) + b"tail"
+            artifact.write_bytes(data)
+            raw_approval, initial_approval, resumed_approval = (value * 64 for value in "abc")
+            destination = "destination-fixture"
+            expected = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            review = {"target": str(target), "approval": initial_approval}
+            resumed = {**review, "approval": resumed_approval}
+            accepted = []
+
+            class ReviewedApplication:
+                def call(self, action, arguments, progress=None):
+                    if action == "preflight_copy":
+                        return resumed
+                    if action != "copy":
+                        raise AssertionError("Unexpected harness operation")
+                    accepted.append(arguments["approval"])
+                    context = ltfs.ltfs_publication.reserve(target, raw_approval, destination)
+                    ltfs.ltfs_publication.copy_object(
+                        artifact, target / artifact.name, expected, progress, context
+                    )
+                    return {"state": "COPY_READBACK"}
+
+            receipt = {"artifact_bytes": len(data), "artifact_sha256": expected["sha256"]}
+            evidence = {}
+            with mock.patch.object(
+                ltfs.recovery, "inspect", return_value=(archive, {"packages": ["one"]}, None)
+            ), mock.patch.object(
+                ltfs.recovery, "validate_receipt", return_value=(receipt, artifact, None)
+            ):
+                result = ltfs.cancelled_copy(
+                    ReviewedApplication(),
+                    {"bundle": str(archive), "destination": destination},
+                    review,
+                    evidence,
+                )
+            self.assertEqual(result["state"], "COPY_READBACK")
+            self.assertEqual(accepted, [initial_approval, resumed_approval])
+            recorded = evidence["cancellation_resume"]
+            self.assertEqual(recorded["copy_approval"], raw_approval)
+            self.assertEqual(recorded["application_approval"], initial_approval)
+            self.assertEqual(recorded["resume_application_approval"], resumed_approval)
+            self.assertEqual((target / artifact.name).read_bytes(), data)
+
     def test_primary_failure_survives_cleanup_failure(self):
         evidence = {}
 

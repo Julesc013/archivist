@@ -70,19 +70,29 @@ def cancelled_copy(app, arguments, review, evidence):
         raise RuntimeError("Cancellation did not leave an uncommitted partial payload")
     with partial.open("rb") as stream:
         prefix_sha256 = hashlib.sha256(stream.read(CHUNK + 1)).hexdigest()
-    context = ltfs_publication.load(target, review["approval"], arguments["destination"])
+    # The public application approval additionally binds temporary write
+    # authority. COPY.json retains the underlying immutable copy transaction
+    # approval; validate that reservation independently instead of conflating
+    # the two identities.
+    marker = recovery.read_json(
+        target / ltfs_publication.MARKER, limit=ltfs_publication.MAX_METADATA
+    )
+    copy_approval = marker.get("approval")
+    context = ltfs_publication.load(target, copy_approval, arguments["destination"])
     if context is None:
         raise RuntimeError("Interrupted native copy lost its ownership record")
     prefix_bytes = ltfs_publication.checked_prefix(artifact, partial, expected, Progress(), context)
     if prefix_bytes != before.st_size:
         raise RuntimeError("Owned partial bytes were not verified against the staged source")
     resumed_review = app.call("preflight_copy", arguments)
-    if resumed_review["approval"] != review["approval"]:
-        raise RuntimeError("Unchanged interrupted copy changed its approval identity")
+    if resumed_review["target"] != review["target"]:
+        raise RuntimeError("Interrupted copy review selected a different target")
     resumed_progress = PayloadProgress(relative)
     copied = app.call(
         "copy", {**arguments, "approval": resumed_review["approval"]}, progress=resumed_progress
     )
+    if ltfs_publication.load(target, copy_approval, arguments["destination"]) != context:
+        raise RuntimeError("Resumed native copy changed its immutable ownership record")
     after = partial.stat()
     with partial.open("rb") as stream:
         after_prefix_sha256 = hashlib.sha256(stream.read(prefix_bytes)).hexdigest()
@@ -105,7 +115,9 @@ def cancelled_copy(app, arguments, review, evidence):
         "resumed_bytes": resumed_progress.appended_bytes,
         "inode_before": str(before.st_ino),
         "inode_after": str(after.st_ino),
-        "copy_approval": review["approval"],
+        "copy_approval": copy_approval,
+        "application_approval": review["approval"],
+        "resume_application_approval": resumed_review["approval"],
         "public_commit_present_before": False,
         "verification_state": copied["state"],
     }
@@ -395,7 +407,8 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             checks.append(
                 "disk-built archives copied and content-readback verified on mounted LTFS"
             )
-            retry = app.call("copy", {**args, "approval": review["approval"]})
+            retry_review = app.call("preflight_copy", args)
+            retry = app.call("copy", {**args, "approval": retry_review["approval"]})
             if retry["replica_id"] != copied["replica_id"] or not retry["reused"]:
                 raise RuntimeError("Idempotent copy changed the committed replica identity")
             checks.append("idempotent copy preserves replica identity and existing bytes")
