@@ -1979,6 +1979,13 @@ def main():
                     expect(page.locator("#catalogue-result")).to_contain_text(
                         "Catalogue verified", timeout=30000
                     )
+                    page.locator("#catalogue-list").get_by_role(
+                        "button", name="Reverify catalogue…", exact=True
+                    ).first.click()
+                    expect(page.get_by_label("Catalogue label", exact=True)).to_have_value(
+                        "Fleet source archive"
+                    )
+                    page.keyboard.press("Escape")
                     adopted = app.call("catalogues")["rows"][0]
                     adopted_packages = app.call(
                         "catalogue_packages", {"catalogue_id": adopted["id"]}

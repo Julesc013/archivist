@@ -1408,6 +1408,29 @@ async function check(name, fn) {
         await submit(h); assert.deepEqual(posted(h, 'catalogue_adopt')[0].args, { bundle: '/external/archive', label: 'External copy' }); assert.equal(posted(h, 'catalogue_adopt').length, 1);
         assert(h.node('catalogue-result').textContent.includes('7 packages · 28 sealed objects')); assert.equal(h.node('catalogue-details').hidden, false);
     });
+    await check('Catalogue reverification preserves the current label and intentional label edits', async () => {
+        const h = harness(), current = { id: 'catalogue-one', root: '/current/archive', detail: { label: 'Named external archive' } };
+        h.respond(url => readAction(url) === 'catalogue' ? current : ['catalogues', 'catalogue_packages'].includes(readAction(url)) ? { rows: [], total: 0 } : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'catalogue_adopt'); return { catalogue_id: current.id, packages: 2, object_count: 6, root: args.bundle }; });
+        await h.api.catalogueAdoptDialog({ id: current.id, root: '/previous/archive' });
+        assert.equal(input(h, 'Archive directory to catalogue').value, current.root);
+        assert.equal(input(h, 'Catalogue label').value, current.detail.label);
+        await submit(h);
+        assert.deepEqual(posted(h, 'catalogue_adopt')[0].args, { bundle: current.root, label: current.detail.label });
+        await h.api.catalogueAdoptDialog({ id: current.id, root: current.root });
+        input(h, 'Catalogue label').value = 'Intentionally renamed'; await submit(h);
+        assert.equal(posted(h, 'catalogue_adopt')[1].args.label, 'Intentionally renamed');
+    });
+    await check('A late catalogue-label lookup cannot replace a newer dialog', async () => {
+        const h = harness(); let release; const pending = new Promise(resolve => { release = resolve; });
+        h.respond(url => readAction(url) === 'catalogue' ? pending : baseRead(url));
+        const opening = h.api.catalogueAdoptDialog({ id: 'catalogue-one', root: '/archive' });
+        await new Promise(resolve => setImmediate(resolve));
+        h.api.dialog('Another operation', 'Keep this current dialog', '', null);
+        release({ id: 'catalogue-one', root: '/archive', detail: { label: 'Checked label' } }); await opening;
+        assert.equal(h.node('dialog-title').textContent, 'Another operation');
+        assert.equal(posted(h, 'catalogue_adopt').length, 0);
+    });
     await check('History maintenance reviews private export and exact bounded job scope before compaction', async () => {
         const h = harness(), job = 'task-' + 'a'.repeat(16); h.respond(baseRead);
         h.respondWork((action, args) => {

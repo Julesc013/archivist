@@ -2070,8 +2070,15 @@ async function cataloguePackages(id, offset = 0) {
     out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length])));
     pager($('catalogue-package-pages'), result.total || 0, offset, PAGE_SIZE, value => cataloguePackages(id, value)); $('catalogue-details').focus();
 }
-function catalogueAdoptDialog(record = {}) {
-    const workspace = workspaceVersion, root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
+async function catalogueAdoptDialog(record = {}) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    if (record.id) {
+        const current = await read('catalogue', { catalogue_id: record.id });
+        if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+        if (!current || current.id !== record.id || !current.detail || typeof current.detail.label !== 'string') throw new Error('The current catalogue label could not be checked. Refresh the catalogue before verifying it again.');
+        record = Object.assign({}, current, { label: current.detail.label });
+    }
+    const root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
     dialog(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
