@@ -97,18 +97,44 @@ class TutorialBuilderTests(unittest.TestCase):
                 self.assertFalse((root / "tutorial.zip").exists())
 
     def test_failed_or_incomplete_workflow_does_not_publish(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            report = self.fixture(root)
-            report["collection_restore_workflow"]["status"] = "NOT_RUN"
-            self.save(root, report)
-            with self.assertRaisesRegex(ValueError, "Missing passing browser workflow"):
-                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
-            report["status"] = "FAILED"
-            self.save(root, report)
-            with self.assertRaisesRegex(ValueError, "successful browser"):
-                build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
-            self.assertFalse((root / "tutorial.zip").exists())
+        for workflow in (
+            "collection_restore_workflow",
+            "archive_fleet_workflow",
+            "history_maintenance_workflow",
+        ):
+            with self.subTest(workflow=workflow), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                report = self.fixture(root)
+                report[workflow]["status"] = "NOT_RUN"
+                self.save(root, report)
+                with self.assertRaisesRegex(ValueError, "Missing passing browser workflow"):
+                    build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+                report["status"] = "FAILED"
+                self.save(root, report)
+                with self.assertRaisesRegex(ValueError, "successful browser"):
+                    build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+                self.assertFalse((root / "tutorial.zip").exists())
+
+    def test_fleet_and_history_frames_cannot_be_replaced_by_unrelated_images(self):
+        for filename in (
+            "tutorial-29-offline-catalogue.png",
+            "tutorial-30-batch-review.png",
+            "tutorial-31-batch-complete.png",
+            "tutorial-32-history-compaction.png",
+        ):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                report = self.fixture(root)
+                # Preserve the inventory count and valid image digest. Exact
+                # workflow frames must still be required independently.
+                frame = next(row for row in report["screenshots"] if row["file"] == filename)
+                replacement = "unrelated-tutorial-frame.png"
+                (root / replacement).write_bytes((root / filename).read_bytes())
+                frame["file"] = replacement
+                self.save(root, report)
+                with self.assertRaisesRegex(ValueError, "Missing required tutorial screenshots"):
+                    build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+                self.assertFalse((root / "tutorial.zip").exists())
 
     def test_changed_image_and_unsafe_name_are_refused(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -89,6 +89,8 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
         "Backend preservation choices and explicit restore policy remain bound through collection continuation",
         "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+        "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+        "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
     )
 )
 
@@ -515,6 +517,19 @@ def browser_evidence(row, engine, *, fallback=False):
             "native_ltfs_success_qualified": False,
             "physical_tape_qualified": False,
         },
+        "archive_fleet_workflow": {
+            "offline_package_lookup": True,
+            "immutable_selection": True,
+            "successful_replica_reused": True,
+            "source_retained": True,
+            "physical_disconnect_tested": False,
+        },
+        "history_maintenance_workflow": {
+            "review_before_export": True,
+            "independent_export_readback": True,
+            "authoritative_job_evidence_retained": True,
+            "database_file_shrink_claimed": False,
+        },
         "durable_jobs_workflow": {
             "pause_acknowledged": True,
             "reviewed_retry": True,
@@ -580,6 +595,7 @@ def browser_evidence(row, engine, *, fallback=False):
         ("staging_pool_workflow", "actual_capacity_domains", 1),
         ("staging_pool_workflow", "separate_sets_built", 2),
         ("collection_restore_workflow", "sets", 2),
+        ("archive_fleet_workflow", "target_count", 2),
     ):
         require(
             type(row[key].get(field)) is int and row[key][field] == expected,
@@ -619,6 +635,22 @@ def browser_evidence(row, engine, *, fallback=False):
         and len(diagnostic["sha256"]) == 64
         and all(char in "0123456789abcdef" for char in diagnostic["sha256"]),
         "Native browser diagnostics_workflow must bind its selected job and output digest",
+    )
+    fleet = row["archive_fleet_workflow"]
+    require(
+        type(fleet.get("catalogued_packages")) is int
+        and fleet["catalogued_packages"] == len(final)
+        and fleet.get("partial_state") == "PARTIAL"
+        and fleet.get("resumed_state") == "COMPLETE",
+        "Native browser archive_fleet_workflow must bind full package coverage and partial-to-complete continuation",
+    )
+    maintenance = row["history_maintenance_workflow"]
+    require(
+        type(maintenance.get("removed_progress_records")) is int
+        and 1 <= maintenance["removed_progress_records"] <= 100000
+        and isinstance(maintenance.get("export_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", maintenance["export_sha256"]) is not None,
+        "Native browser history_maintenance_workflow must bind a bounded nonempty compaction and verified export digest",
     )
     observations = row["source_observation_workflow"]
     require(
