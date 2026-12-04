@@ -116,7 +116,10 @@ def qualify(everything, es):
                 },
             )
             assert scan["counts"]["eligible_files"] == len(contents), scan
-            with Store(app.workspace) as store:
+            with Store(
+                app.workspace,
+                workspace_approval=Application.review_workspace(app.workspace)["approval"],
+            ) as store:
                 observation = store.need("snapshots", scan["snapshot_id"])
                 provenance = json.loads(observation["provenance"])
                 assert provenance.get("live_ipc") is True, provenance

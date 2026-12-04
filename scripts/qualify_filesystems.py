@@ -675,7 +675,11 @@ def qualify(parent, formats=FORMATS):
                 no_replace_check(mounted, row)
         # The required core run still contains exactly the six original cells.
         mixed_plan, _ = build(app, snapshots, work / "staging", "none")
-        with Store(work / "workspace", create=False) as store:
+        with Store(
+            work / "workspace",
+            create=False,
+            workspace_approval=Application.review_workspace(work / "workspace")["approval"],
+        ) as store:
             source_rows = store.rows(
                 "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?",
                 (mixed_plan["id"],),

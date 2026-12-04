@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from archivist import __version__, storage_capabilities
+from archivist.application import Application
 from archivist.compat import platform_description
 from archivist.store import SCHEMA, Store
 
@@ -278,7 +279,10 @@ def benchmark(rows, repeats, parent=None):
         "queries": {},
     }
     with tempfile.TemporaryDirectory(prefix="archivist-query-bench-", dir=parent) as temporary:
-        with Store(Path(temporary) / "workspace") as store:
+        workspace = Path(temporary) / "workspace"
+        with Store(
+            workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+        ) as store:
             start = time.perf_counter()
             populate(store, rows)
             report["fixture"]["synthetic_setup_seconds"] = time.perf_counter() - start

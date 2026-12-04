@@ -523,7 +523,11 @@ def exercise(image, base, row):
         snapshots.append(scanned["snapshot_id"])
     passed(row, "mixed-source-scan", sources=2, files=6)
     plan, _ = build(app, snapshots, work / "staging", "none")
-    with Store(workspace, create=False) as store:
+    with Store(
+        workspace,
+        create=False,
+        workspace_approval=Application.review_workspace(workspace)["approval"],
+    ) as store:
         mapping = {
             item["snapshot_id"]: item["namespace"]
             for item in store.rows(

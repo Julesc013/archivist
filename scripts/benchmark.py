@@ -45,7 +45,9 @@ def worker(version, installation, root, export):
         first = time.perf_counter()
         app.call("members", {"plan_id": plan["id"], "package_id": "P000001", "limit": 100})
         member_seconds = time.perf_counter() - first
-        with Store(root) as store:
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             files = result["counts"]["files"]
             logical = result["counts"]["eligible_bytes"]
             packages = plan["counts"]["packages"]

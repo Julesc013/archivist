@@ -215,7 +215,10 @@ def qualify(mount):
             build_args = {"plan_id": plan["id"], "output": str(work / "archive")}
             build_review = app.call("preflight_build", build_args)
             built = app.call("build", {**build_args, "approval": build_review["approval"]})
-            with Store(work / "workspace") as store:
+            with Store(
+                work / "workspace",
+                workspace_approval=Application.review_workspace(work / "workspace")["approval"],
+            ) as store:
                 provenance = json.loads(store.need("snapshots", scan["snapshot_id"])["provenance"])
             require(
                 provenance.get("filesystem_snapshot", {}).get("snapshot_identity")
@@ -230,7 +233,10 @@ def qualify(mount):
             )
             command(["property", "set", "-ts", str(snapshot_root), "ro", "false"])
             try:
-                with Store(work / "workspace") as store:
+                with Store(
+                    work / "workspace",
+                    workspace_approval=Application.review_workspace(work / "workspace")["approval"],
+                ) as store:
                     try:
                         snapshots.inspect(store, record["id"])
                     except Problem as exc:
@@ -268,7 +274,10 @@ def qualify(mount):
                     "QUALIFICATION_GENERATION",
                     "Native changed snapshot did not expose a changed generation",
                 )
-                with Store(work / "workspace") as store:
+                with Store(
+                    work / "workspace",
+                    workspace_approval=Application.review_workspace(work / "workspace")["approval"],
+                ) as store:
                     try:
                         snapshots.inspect(store, changed["id"])
                     except Problem as exc:

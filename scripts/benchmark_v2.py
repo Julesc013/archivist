@@ -367,7 +367,11 @@ def application_worker(spec):
         ):
             raise AssertionError("Duplicate coverage invented hashes or missed fixture files")
     memory["after_queries"] = rss()
-    with Store(workspace, create=False) as store:
+    with Store(
+        workspace,
+        create=False,
+        workspace_approval=Application.review_workspace(workspace)["approval"],
+    ) as store:
         actual = store.one(
             "SELECT SUM(kind='file') files, SUM(kind='directory') directories, SUM(CASE WHEN kind='file' THEN size ELSE 0 END) logical_bytes FROM nodes WHERE snapshot_id=?",
             (observation["snapshot_id"],),
@@ -434,11 +438,16 @@ def application_worker(spec):
 def cache_worker(spec):
     """Separate fresh-process diagnostic; does not contaminate acquisition RSS."""
     sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
+    from archivist.application import Application
     from archivist.store import Store
 
     before = rss()
     started = time.perf_counter()
-    with Store(spec["workspace"], create=False) as store:
+    with Store(
+        spec["workspace"],
+        create=False,
+        workspace_approval=Application.review_workspace(spec["workspace"])["approval"],
+    ) as store:
         for row in store.db.execute("SELECT id FROM nodes WHERE kind='directory' ORDER BY id"):
             store.path(row["id"])
         elapsed = time.perf_counter() - started
