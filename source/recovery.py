@@ -47,6 +47,9 @@ APPLE_PROFILE = "apple-forks-v1"
 WINDOWS_PROFILE = "windows-ads-v1"
 NATIVE_PROFILES = (APPLE_PROFILE, WINDOWS_PROFILE)
 NATIVE_FEATURE = "native-streams-v1"
+# Descriptive helper interface, not an on-media required feature. Older sealed
+# readers retain their own command contract when a build is continued.
+WRITE_APPROVAL_CAPABILITY = "explicit-write-approval-v1"
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
 MAX_XATTR_BYTES = 64 * 1024

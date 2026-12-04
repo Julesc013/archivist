@@ -45,6 +45,9 @@ separates interim observations from required native and physical evidence.
   output. Output restoration requires its own current identity-bound approval.
   `--yes` accepts the selected locations for unattended use; interactive review
   requires `YES`. Existing sealed helpers retain their original interface.
+  Generated README/HTML commands follow the included helper's descriptive
+  `explicit-write-approval-v1` capability without introducing a required archive
+  feature or changing preserved older helper bytes.
 - New `READ_TAPE.py` extraction and `READ_NATIVE_TAPE.py` capture helpers require
   explicit approval of the new output. Native capture also reviews selected
   drive/media identity and requested motion. Application callers supply the

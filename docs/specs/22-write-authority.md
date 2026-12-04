@@ -219,6 +219,13 @@ They never silently execute a supplied archive helper. Existing sealed readers
 are not edited, resealed or retrofitted with these new CLI arguments; use their
 original recorded interface when recovering older sets.
 
+New archive catalogues describe this reader interface with
+`explicit-write-approval-v1` in `helper_capabilities`. It is descriptive metadata,
+not a `required_features` entry and not a new archive format. Generated README
+and HTML commands include scratch/approval arguments only when that capability
+is declared. Continuing a set with an older sealed helper preserves its prior
+capability declarations and original command interface.
+
 ## 8. Linux tape and cross-host workflows
 
 Linux inspection and capture open the explicitly chosen `st` device with

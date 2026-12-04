@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -12,7 +13,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import reviewed_restore
-from archivist import artifacts, recovery
+from archivist import archive_html, artifacts, recovery
 from archivist.util import canonical, hash_file, json_read
 
 
@@ -192,6 +193,62 @@ class CopyCommitReaderTests(Fixture):
 
 
 class HelperCapabilityTests(Fixture):
+    def test_current_kit_instructions_execute_with_explicit_scratch_and_approval(self):
+        self.file("payload.txt", b"payload")
+        bundle = Path(self.build()["path"])
+        index = json_read(bundle / "ARCHIVE.json")
+        capability = recovery.WRITE_APPROVAL_CAPABILITY
+        self.assertIn(capability, index["helper_capabilities"])
+        self.assertNotIn(capability, index.get("required_features", []))
+        self.assertEqual(index["format"], "AP20Archive/1")
+        self.assertEqual(recovery.format_features(index, "Archive"), recovery.BASE_PROFILE)
+        readme = (bundle / "README.txt").read_text(encoding="utf-8")
+        catalogue = (bundle / "ARCHIVE.html").read_text(encoding="utf-8")
+        self.assertIn("--scratch EXISTING_SCRATCH_DIRECTORY --yes", catalogue)
+        scratch = self.standalone_scratch()
+        output = self.base / "documented-output"
+        replacements = {
+            "RESTORE.py": str(bundle / "RESTORE.py"),
+            ".": str(bundle),
+            "EXISTING_SCRATCH_DIRECTORY": str(scratch),
+            "NEW_DIRECTORY": str(output),
+        }
+        commands = [
+            line.split(": ", 1)[1]
+            for line in readme.splitlines()
+            if line.startswith(("2. Verify:", "3. Restore to a NEW directory:"))
+        ]
+        self.assertEqual(len(commands), 2)
+        for command, state in zip(commands, ("CONTENTS_VERIFIED", "RESTORED_VERIFIED")):
+            tokens = shlex.split(command)
+            self.assertEqual(tokens[0], "python")
+            process = subprocess.run(
+                [sys.executable, "-I", "-S"]
+                + [replacements.get(token, token) for token in tokens[1:]],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+            self.assertEqual(json.loads(process.stdout)["state"], state)
+        namespace = index["sources"][0]["namespace"]
+        self.assertEqual((output / namespace / "payload.txt").read_bytes(), b"payload")
+
+    def test_catalogue_keeps_preserved_reader_command_interface(self):
+        self.file("payload.txt", b"payload")
+        bundle = Path(self.build()["path"])
+        index = json_read(bundle / "ARCHIVE.json")
+        index["helper_capabilities"].remove(recovery.WRITE_APPROVAL_CAPABILITY)
+        rendered = self.base / "preserved-reader-catalogue"
+        rendered.mkdir()
+        helper = (bundle / "RESTORE.py").read_bytes()
+        archive_html.write_catalogue(bundle, index, output_root=rendered)
+        catalogue = (rendered / "ARCHIVE.html").read_text(encoding="utf-8")
+        self.assertIn("python RESTORE.py .\npython RESTORE.py . --to NEW_DIRECTORY", catalogue)
+        self.assertNotIn("--scratch", catalogue)
+        self.assertNotIn("--yes", catalogue)
+        self.assertEqual((bundle / "RESTORE.py").read_bytes(), helper)
+
     def test_resumed_older_sealed_helper_is_not_promoted_to_new_capabilities(self):
         self.file("payload.txt", b"payload")
         plan = self.plan()
@@ -222,6 +279,11 @@ class HelperCapabilityTests(Fixture):
         self.build(plan)
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), older_helper)
         self.assertNotIn("helper_capabilities", json_read(bundle / "ARCHIVE.json"))
+        for name in ("README.txt", "ARCHIVE.html"):
+            instructions = (bundle / name).read_text(encoding="utf-8")
+            self.assertIn("python RESTORE.py .", instructions)
+            self.assertNotIn("--scratch", instructions)
+            self.assertNotIn("--yes", instructions)
 
 
 if __name__ == "__main__":

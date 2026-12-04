@@ -1215,7 +1215,11 @@ def publish_bundle(
         index.update(required_features=features, parity_percent=parity_percent)
     helper_path = output / "RESTORE.py"
     if not helper_path.exists() or hash_file(helper_path) == hash_file(Path(recovery.__file__)):
-        index["helper_capabilities"] = ["exclusive-copy-v1", recovery.NATIVE_FEATURE]
+        index["helper_capabilities"] = [
+            "exclusive-copy-v1",
+            recovery.NATIVE_FEATURE,
+            recovery.WRITE_APPROVAL_CAPABILITY,
+        ]
     elif (output / "ARCHIVE.json").is_file():
         previous = recovery.validate_kit(
             output, progress=recovery_progress(progress) if progress else None
@@ -1224,14 +1228,28 @@ def publish_bundle(
         # Updating the application does not silently upgrade that helper's bytes.
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
+    explicit_writes = recovery.WRITE_APPROVAL_CAPABILITY in index.get("helper_capabilities", [])
+    recovery_steps = (
+        "2. Verify: python RESTORE.py . --scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
+        "3. Restore to a NEW directory: python RESTORE.py . --to NEW_DIRECTORY "
+        "--scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
+        "   Replace the placeholders with your selected paths. Scratch must already\n"
+        "   exist on ordinary local storage, separate from archive and output; it\n"
+        "   cannot contain either location or be inside either one. Verification\n"
+        "   also writes temporary indexes in scratch. --yes approves these exact\n"
+        "   locations for this invocation; omit it for an interactive YES prompt.\n"
+        if explicit_writes
+        else "2. Verify: python RESTORE.py .\n"
+        "3. Restore to a NEW directory: python RESTORE.py . --to /path/to/new-folder\n"
+    )
     readme = (
         "ARCHIVIST — PORTABLE ARCHIVE SET\n\n"
         "1. Keep ARCHIVE.json, package receipts, manifests and payloads together.\n"
-        "2. Verify: python RESTORE.py .\n"
-        "3. Restore to a NEW directory: python RESTORE.py . --to /path/to/new-folder\n"
-        "   Use --permissions to restore ordinary permission bits where supported.\n"
+        + recovery_steps
+        + "   Use --permissions to restore ordinary permission bits where supported.\n"
         "4. Current Archivist readers support Python 3.8+. A resumed legacy set\n"
         "   may retain an older RESTORE.py with its original Python requirement.\n"
+        "   Follow this included helper's --help; do not replace sealed reader bytes.\n"
         "   .tar.zst requires the zstd command.\n"
         "5. Without this script: decode zstd/gzip if necessary, then extract PAX TAR\n"
         "   into one destination; members are source-namespaced relative paths.\n"
