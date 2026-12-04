@@ -26,7 +26,9 @@ from archivist.util import Problem, bytes_value, hash_file, json_read, locked
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="ap20-test-")
-        self.base = Path(self.tmp.name)
+        # Use the owned fixture's canonical spelling before platform models
+        # run; macOS's normal /var temporary path is a /private/var alias.
+        self.base = Path(self.tmp.name).resolve()
         self.source = self.base / "source"
         self.source.mkdir()
         self.workspace = self.base / "workspace"
