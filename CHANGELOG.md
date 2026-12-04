@@ -28,7 +28,8 @@ software and image-backed tests do not qualify physical storage hardware.
   requests and CLI liveness remain available during journal contention. Idle
   heartbeat work no longer blocks a workspace switch.
 - Jobs polling preserves controls/focus and separates live observation from
-  durable completion. Response deadlines and opaque submission receipts expose
+  durable completion. Cancelled queued jobs reconcile their actual durable state
+  and bounded history reads retain older active and uncertain work. Response deadlines and opaque submission receipts expose
   uncertain acknowledgement without automatic mutation replay.
 - LTFS retention requires explicit index finalization and full readback after
   an observed remount. Read-only remounted copies remain usable as retention
@@ -42,6 +43,8 @@ software and image-backed tests do not qualify physical storage hardware.
 - History inspection and compaction bind decisions to the exact parsed stream,
   validate scope digests/lengths and refuse special files. Replaced export bytes
   cause transactional rollback even when the original path is restored later.
+  Windows pathname/handle timestamp differences use normalized native identity
+  without relaxing descriptor mutation checks.
 
 ### Added
 
