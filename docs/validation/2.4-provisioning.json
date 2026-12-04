@@ -1,0 +1,67 @@
+{
+  "version": "2.4.0",
+  "workflow_run": "https://github.com/Julesc013/archivist/actions/runs/47273569425",
+  "workflow_run_id": 47273569425,
+  "source_commit": "ebb2d49c2849d8efb81faacffece9f2206f04e80",
+  "source_tree_sha": "a2363d6bd8a843228dacc4bbcbb9e132116f06f9",
+  "run_attempt": 1,
+  "workflow_conclusion": "cancelled",
+  "native_reports_received": 17,
+  "native_reports_required": 19,
+  "native_totals": {
+    "run": 17595,
+    "passed": 16565,
+    "failed": 0,
+    "errors": 4,
+    "skipped": 1026
+  },
+  "native_error_scope": "Four reports contained the same tool-selection temporary-fixture error retained in 2.4-platform-fixture.json. All other executed cases in those reports passed or were explicitly skipped.",
+  "jobs": [
+    {
+      "job_id": 144841792125,
+      "job": "core (ubuntu-22.04, 3.8)",
+      "job_url": "https://github.com/Julesc013/archivist/actions/runs/47273569425/job/144841792125",
+      "conclusion": "cancelled",
+      "started_utc": "2026-12-04T05:24:04Z",
+      "completed_utc": "2026-12-04T05:54:21Z",
+      "job_timeout_minutes": 30,
+      "tests_executed": false,
+      "qualification_steps": [
+        {
+          "name": "Run python scripts/run_tests.py --quiet --stall-seconds 120 --json-out native-validation.json",
+          "conclusion": "skipped"
+        }
+      ],
+      "decoded_log_bytes": 23235,
+      "decoded_log_sha256": "71357e8a43624ba275186bb52479e8d0feb568a8a731a88b6a7db7fdfacb53c0",
+      "mirror_file_observed": "/etc/apt/apt-mirrors.txt",
+      "azure_selected_after_helper": true,
+      "cancellation_line": "2026-12-04T05:54:17.2527580Z ##[error]The operation was canceled."
+    },
+    {
+      "job_id": 144841791985,
+      "job": "browser (webkit)",
+      "job_url": "https://github.com/Julesc013/archivist/actions/runs/47273569425/job/144841791985",
+      "conclusion": "cancelled",
+      "started_utc": "2026-12-04T05:24:04Z",
+      "completed_utc": "2026-12-04T05:54:20Z",
+      "job_timeout_minutes": 30,
+      "tests_executed": false,
+      "qualification_steps": [
+        {
+          "name": "Run python scripts/check_gui.py --browser webkit --parity-percent 5 --user-xattrs --output browser-validation/native",
+          "conclusion": "skipped"
+        }
+      ],
+      "decoded_log_bytes": 54126,
+      "decoded_log_sha256": "54bff06592bc1a9aa9822d0647ed4dfb352df70977d100beff6f27da70f76e90",
+      "mirror_file_observed": "/etc/apt/apt-mirrors.txt",
+      "azure_selected_after_helper": true,
+      "cancellation_line": "2026-12-04T05:54:16.9439344Z ##[error]The operation was canceled."
+    }
+  ],
+  "confirmed_configuration_gap": "The helper enumerated source list files but not the actual known /etc/apt/apt-mirrors.txt target, leaving Azure URIs active behind mirror+file indirection.",
+  "correction": "Add the observed /etc/apt/apt-mirrors.txt file to the existing exact Azure-host rewrite. Keep the official HTTPS archive, repository suites and signing fields, unrelated repositories, two acquisition retries, 30-second acquisition timeouts and existing job deadlines.",
+  "regression": "Execute the actual embedded Python rewrite against owned fixture paths. The observed mirror-list form fails with the prior helper and passes with the correction; direct list/deb822, signing fields, security suites, unrelated sources, missing mirror-list and repeated invocation remain checked. No local system APT configuration is modified.",
+  "limits": "The precise network or transport cause, including the Linux silence after fallback metadata, is not established. These cancelled jobs executed no application/browser tests and provide no qualification. Fresh complete native provisioning and qualification remain required."
+}
