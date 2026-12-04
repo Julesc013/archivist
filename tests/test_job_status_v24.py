@@ -219,6 +219,90 @@ class JobStatusTests(Fixture):
             future.cancel()
             coordinator.close()
 
+    def test_cancel_churn_is_bounded_with_a_blocked_worker_and_busy_journal(self):
+        ready, release = threading.Event(), threading.Event()
+
+        class Waiting:
+            workspace = self.workspace
+
+            def call(self, action, args, progress):
+                ready.set()
+                if not release.wait(20):
+                    raise RuntimeError("Test release deadline")
+                return {"done": True}
+
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(Waiting())
+        pending = []
+        try:
+            active = coordinator.submit("scan", {})
+            self.assertTrue(ready.wait(5))
+            # Model the monitor adopting 130 independent queue generations
+            # before their external cancellation is observed. Only bookkeeping
+            # and the already-validated inbox reader are modeled; the blocked
+            # running worker, status path and pending Future objects are real.
+            template = coordinator.journal.enqueue(self.app, "scan", {"root": str(self.source)})
+            coordinator.journal.control(template["id"], "CANCEL")
+            with coordinator.lock, mock.patch.object(
+                coordinator.executor,
+                "submit",
+                side_effect=lambda *args: concurrent.futures.Future(),
+            ):
+                for number in range(130):
+                    row = dict(template, id="task-{:016x}".format(number), state="QUEUED")
+                    coordinator._schedule(row)
+                    pending.append(coordinator.items[row["id"]]["future"])
+            self.assertGreater(len(coordinator._rows), 116)
+            with mock.patch.object(
+                coordinator.journal,
+                "list",
+                side_effect=sqlite3.OperationalError("database is locked"),
+            ), mock.patch.object(
+                coordinator.journal,
+                "inbox",
+                side_effect=Problem("JOB_CONTROL_CORRUPT", "fixture invalid binding"),
+            ), self.assertRaises(Problem) as unavailable:
+                coordinator.list()
+            self.assertEqual(unavailable.exception.code, "JOB_STATUS_BUSY")
+            self.assertTrue(all(not future.cancelled() for future in pending))
+            with mock.patch.object(
+                coordinator.journal,
+                "list",
+                side_effect=sqlite3.OperationalError("database is locked"),
+            ), mock.patch.object(
+                coordinator.journal,
+                "inbox",
+                side_effect=lambda row: (
+                    {
+                        "generation": row["control_generation"],
+                        "requests": [{"request": "CANCEL"}],
+                    }
+                    if row["id"] != active
+                    else None
+                ),
+            ):
+                rows = coordinator.list()
+            self.assertLessEqual(len(rows), 116)
+            self.assertLessEqual(len(coordinator._rows), 116)
+            self.assertLessEqual(len(coordinator.items), 100)
+            self.assertTrue(all(future.cancelled() for future in pending))
+            live = next(row for row in rows if row["id"] == active)
+            self.assertEqual(live["state"], "RUNNING")
+            self.assertEqual(live["progress_source"], "WORKER_MEMORY")
+            self.assertFalse(live["progress"]["liveness"]["worker_finished"])
+            self.assertTrue(live["durable_status_stale"])
+        finally:
+            release.set()
+            # Model jobs have no SQL rows: remove their completed bookkeeping
+            # before close attempts real durable stop delivery.
+            with coordinator.lock:
+                for ident in list(coordinator.items):
+                    if ident != active:
+                        coordinator.items[ident]["future"].cancel()
+                        del coordinator.items[ident]
+                        coordinator._rows.pop(ident, None)
+            coordinator.close()
+
     def test_unrecorded_terminal_outcome_remains_visible_after_future_finishes(self):
         class Completed:
             workspace = self.workspace
@@ -233,6 +317,18 @@ class JobStatusTests(Fixture):
                 ident = coordinator.submit("scan", {})
                 with self.assertRaisesRegex(OSError, "fixture disk full"):
                     coordinator.items[ident]["future"].result(timeout=10)
+            # Later completed work must not evict this unresolved durable
+            # RUNNING attempt merely because its worker Future has finished.
+            with coordinator.lock:
+                for number in range(101):
+                    done = concurrent.futures.Future()
+                    done.set_result(None)
+                    coordinator.items["fixture-stopped-{}".format(number)] = {
+                        "future": done,
+                        "row": {"state": "CANCELLED"},
+                    }
+                coordinator._prune_items()
+            self.assertIn(ident, coordinator.items)
             self.terminal_history(coordinator.journal)
             for stale in (False, True):
                 with self.subTest(durable_status_stale=stale):
@@ -254,6 +350,67 @@ class JobStatusTests(Fixture):
                     self.assertIn("fixture disk full", row["status_error"]["message"])
                     self.assertLessEqual(len(rows), 116)
         finally:
+            coordinator.close()
+
+    def test_queued_inbox_stops_pending_future_and_imports_after_sql_unlock(self):
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(self.app)
+        future = concurrent.futures.Future()
+        try:
+            with mock.patch.object(coordinator.executor, "submit", return_value=future):
+                ident = coordinator.submit("scan", {"root": str(self.source)})
+            record = coordinator.items[ident]
+            with coordinator.journal.connection() as locked:
+                locked.db.execute("BEGIN IMMEDIATE")
+                control = coordinator.journal.control(ident, "CANCEL")
+                self.assertEqual(control["acceptance"], "DURABLE_INBOX")
+                coordinator._poll_controls(coordinator.journal, [record])
+                self.assertTrue(future.cancelled())
+                self.assertEqual(record["row"]["state"], "CANCELLED")
+                self.assertEqual(
+                    locked.one("SELECT state FROM jobs WHERE id=?", (ident,))["state"], "QUEUED"
+                )
+                locked.db.rollback()
+            # Execute one monitor iteration, which must import this saved
+            # generation without scheduling or executing the cancelled work.
+            with mock.patch.object(
+                coordinator._wake,
+                "wait",
+                side_effect=lambda _: setattr(coordinator, "closed", True),
+            ), mock.patch.object(coordinator.executor, "submit") as submit:
+                coordinator._watch()
+            submit.assert_not_called()
+            saved = coordinator.journal.show(ident)
+            self.assertEqual(saved["state"], "CANCELLED")
+            self.assertEqual(saved["attempt_count"], 0)
+        finally:
+            future.cancel()
+            coordinator.close()
+
+    def test_queued_inbox_from_an_old_generation_cannot_stop_explicit_retry(self):
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(self.app)
+        first, retried = concurrent.futures.Future(), concurrent.futures.Future()
+        try:
+            with mock.patch.object(coordinator.executor, "submit", return_value=first):
+                ident = coordinator.submit("scan", {"root": str(self.source)})
+            coordinator.journal.control(ident, "CANCEL")
+            coordinator._poll_controls(coordinator.journal, [coordinator.items[ident]])
+            self.assertTrue(first.cancelled())
+            row = coordinator.journal.resume(self.app, ident)
+            with coordinator.lock, mock.patch.object(
+                coordinator.executor, "submit", return_value=retried
+            ):
+                coordinator._schedule(row)
+            record = coordinator.items[ident]
+            coordinator._poll_controls(coordinator.journal, [record])
+            self.assertFalse(retried.cancelled())
+            self.assertFalse(record["progress"].cancelled.is_set())
+            self.assertEqual(record["row"]["state"], "QUEUED")
+            self.assertEqual(record["row"]["control_generation"], 2)
+        finally:
+            first.cancel()
+            retried.cancel()
             coordinator.close()
 
     def test_pending_admission_pins_workspace_without_holding_status_lock(self):

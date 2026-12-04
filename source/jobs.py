@@ -1207,11 +1207,53 @@ class Coordinator:
         except BaseException:
             del self.items[row["id"]]
             raise
+        self._prune_items()
+
+    def _prune_items(self):
         for key in list(self.items):
             if len(self.items) <= 100:
                 break
-            if self.items[key]["future"].done():
+            record = self.items[key]
+            if record["future"].done() and record["row"]["state"] not in ACTIVE:
                 del self.items[key]
+
+    def _poll_controls(self, journal, records):
+        for record in records:
+            if record["future"].done():
+                continue
+            try:
+                with self.lock:
+                    row = dict(record.get("control_row") or record["row"])
+                # Queued work has no control_row until claim. Its original
+                # immutable intent/generation still binds an accepted inbox.
+                request = journal.inbox_request(journal.inbox(row))
+                if not request:
+                    continue
+                progress = record["progress"]
+                with self.lock:
+                    if (
+                        journal is not self.journal
+                        or self.items.get(record["id"]) is not record
+                        or record["row"]["control_generation"] != row["control_generation"]
+                    ):
+                        continue
+                    (progress.cancelled if request == "CANCEL" else progress.paused).set()
+                    if record["future"].cancel():
+                        progress.finish()
+                        # A successfully cancelled pending Future never claimed
+                        # this generation. Its exact durable inbox authorizes a
+                        # stopped cache entry even while SQLite is unavailable.
+                        record["row"].update(
+                            state="CANCELLED" if request == "CANCEL" else "PAUSED",
+                            control=request,
+                            cancel_requested=request == "CANCEL",
+                            pause_requested=request == "PAUSE",
+                            progress=progress.state(),
+                        )
+                        self._remember(record["row"])
+                        self._prune_items()
+            except Exception as exc:
+                self.monitor_error = _error(exc)
 
     def _watch(self):
         while True:
@@ -1220,11 +1262,27 @@ class Coordinator:
                     return
                 journal = self.journal
                 records = list(self.items.values())
+            self._poll_controls(journal, records)
             try:
                 with journal.connection(impatient=True) as store:
                     rows = store.rows(
                         "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
                     )
+                    controlled = [
+                        row["id"] for row in rows if journal.inbox_request(journal.inbox(row))
+                    ]
+                    if controlled:
+                        # Pending futures may already have stopped from their
+                        # durable inbox while SQL was locked. Import the exact
+                        # current generation before adopting queue rows again.
+                        store.db.execute("BEGIN IMMEDIATE")
+                        for ident in controlled:
+                            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                            journal.apply_inbox(store, row)
+                        store.db.commit()
+                        rows = store.rows(
+                            "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
+                        )
                 with self.lock:
                     if self.closed:
                         return
@@ -1236,23 +1294,6 @@ class Coordinator:
                 # SQL may be busy while an owned payload runs. This does not
                 # suppress its independent stop inbox or live status response.
                 self.monitor_error = _error(exc)
-            for record in records:
-                if record["future"].done():
-                    continue
-                try:
-                    control_row = record.get("control_row")
-                    request = (
-                        journal.inbox_request(journal.inbox(control_row)) if control_row else None
-                    )
-                    if request:
-                        if request == "CANCEL":
-                            record["progress"].cancelled.set()
-                        else:
-                            record["progress"].paused.set()
-                        if record["future"].cancel():
-                            record["progress"].finish()
-                except Exception as exc:
-                    self.monitor_error = _error(exc)
             if time.monotonic() - self._last_observation >= 0.5:
                 try:
                     self._publish_observation()
@@ -1387,6 +1428,9 @@ class Coordinator:
                     raise
                 stale = True
                 with self.lock:
+                    records = list(self.items.values())
+                self._poll_controls(journal, records)
+                with self.lock:
                     rows = (
                         [dict(self._rows[details])]
                         if details in self._rows
@@ -1421,6 +1465,11 @@ class Coordinator:
                         for ident, record in active.items()
                         if ident not in present and record["row"]["state"] in ACTIVE
                     )
+                require(
+                    details or len(rows) <= 116,
+                    "JOB_STATUS_BUSY",
+                    "The journal is busy and current queue controls could not be reconciled",
+                )
             for index, row in enumerate(rows):
                 record = active.get(row["id"])
                 if stale and record:
