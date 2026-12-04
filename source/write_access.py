@@ -497,9 +497,21 @@ def require_write(path, role=None, *, directory=None, action="write"):
                 and within(protected, candidate)
             ):
                 _error("Source and archive-source paths remain read-only", candidate)
+        for key, identity in scope["observed"].items():
+            observed_root = Path(key)
+            if within(candidate, observed_root):
+                observed_root = no_links(observed_root, missing_ok=True)
+                current = _node(observed_root) if observed_root.exists() else None
+                require(
+                    current == identity,
+                    "WRITE_ACCESS_REQUIRED",
+                    "An observed write root changed; a broader grant cannot replace its identity",
+                    path=key,
+                )
         matching = []
         for target in scope["targets"]:
             root = Path(target["path"])
+            namespace = None
             selected = (
                 candidate == root
                 and target["kind"] != "probe"
@@ -511,6 +523,8 @@ def require_write(path, role=None, *, directory=None, action="write"):
                 selected = bool(
                     parts and parts[0].startswith(prefix) and len(parts[0]) > len(prefix)
                 )
+                if selected:
+                    namespace = root / parts[0]
             if target.get("sibling_prefixes") and within(candidate, root.parent):
                 parts = candidate.relative_to(root.parent).parts
                 if parts and any(
@@ -518,6 +532,7 @@ def require_write(path, role=None, *, directory=None, action="write"):
                     for prefix in target["sibling_prefixes"]
                 ):
                     selected = True
+                    namespace = root.parent / parts[0]
             if candidate == root and (
                 target["kind"] == "file"
                 and action == "mkdir"
@@ -537,7 +552,7 @@ def require_write(path, role=None, *, directory=None, action="write"):
             ):
                 selected = True
             if selected and (role is None or target["role"] == role):
-                matching.append(target)
+                matching.append((target, namespace))
         if not matching:
             _error(
                 "This operation has no approved write role for the selected path",
@@ -546,9 +561,26 @@ def require_write(path, role=None, *, directory=None, action="write"):
             )
         # A stale matching grant must not prevent a separately valid narrower grant.
         failures = []
-        for target in matching:
+        # Prefer an owned namespace even when the operation also approves its
+        # parent directory (for example, probing an existing staging root).
+        matching.sort(key=lambda item: item[1] is None)
+        for target, namespace in matching:
             try:
                 _recheck(target, observed=scope["observed"])
+                if namespace is not None:
+                    # A prefix grants names for owned partials/probes, not new
+                    # identities after one of those roots has been observed.
+                    key = str(namespace)
+                    current_namespace = _node(namespace) if namespace.exists() else None
+                    if key in scope["observed"]:
+                        require(
+                            current_namespace == scope["observed"][key],
+                            "WRITE_ACCESS_REQUIRED",
+                            "An owned partial or probe root was replaced or removed",
+                            path=key,
+                        )
+                    elif current_namespace is not None:
+                        scope["observed"][key] = current_namespace
                 existing = candidate
                 while not existing.exists():
                     existing = existing.parent
