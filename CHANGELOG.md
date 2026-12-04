@@ -58,6 +58,10 @@ software and image-backed tests do not qualify physical storage hardware.
   with FULL synchronization. Failed or interrupted initialization cannot publish
   a recognized database lacking its required identity metadata; cleanup errors
   retain the primary failure. This also avoids separate schema-statement commits.
+- Doctor and qualification reports use direct kernel/runtime observations without
+  optional external platform probes. Unknown metadata remains explicit, and
+  capability checks retain their ABI refusals. Diagnostic child timeouts preserve
+  bounded output and stage evidence without extending their deadline.
 
 ### Added
 
