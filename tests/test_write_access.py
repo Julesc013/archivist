@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -80,6 +81,45 @@ class WriteAccessTests(unittest.TestCase):
             review["targets"][0]["path"] = str(self.other)
             self.refused(lambda: (self.other / "no").write_text("no"))
             (self.output / "yes").write_text("yes")
+
+    def test_scope_receipt_cannot_mutate_live_grant(self):
+        with self.scope() as receipt:
+            receipt["targets"][0]["path"] = str(self.other)
+            self.refused(lambda: (self.other / "no").write_text("no"))
+            (self.output / "yes").write_text("yes")
+
+    def test_new_directory_identity_is_pinned_after_first_observation(self):
+        target = self.output / "new-root"
+        review = write_access.review_targets([{"path": str(target), "role": "restore"}])
+        def replace_from_outside_operation():
+            target.rename(self.output / "original-root")
+            target.mkdir()
+        with self.scope(review):
+            target.mkdir()
+            (target / "first").write_bytes(b"owned")
+            actor = threading.Thread(target=replace_from_outside_operation)
+            actor.start()
+            actor.join()
+            self.refused(lambda: (target / "second").write_bytes(b"must not reach replacement"))
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual((self.output / "original-root" / "first").read_bytes(), b"owned")
+
+    def test_nested_scope_cannot_forget_a_created_target_identity(self):
+        target = self.output / "new-root"
+        review = write_access.review_targets([{"path": str(target), "role": "restore"}])
+        def replace_from_outside_operation():
+            target.rename(self.output / "original-root")
+            target.mkdir()
+        with self.scope(review):
+            target.mkdir()
+            with self.scope(review):
+                (target / "first").write_bytes(b"owned")
+            actor = threading.Thread(target=replace_from_outside_operation)
+            actor.start()
+            actor.join()
+            refreshed = write_access.review_targets([{"path": str(target), "role": "restore"}])
+            self.refused(lambda: self.scope(refreshed).__enter__())
+        self.assertEqual(list(target.iterdir()), [])
 
     def test_protected_sources_override_encompassing_grant_and_nested_scope(self):
         review = write_access.review_targets([{"path": str(self.root), "role": "destination"}])

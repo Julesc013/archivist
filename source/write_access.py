@@ -299,7 +299,7 @@ def _light_filesystem(path, target):
         )
 
 
-def _recheck(target, full=False):
+def _recheck(target, full=False, observed=None):
     anchor = no_links(Path(target["anchor"]))
     require(
         root_identity(anchor) == target["anchor_identity"],
@@ -322,14 +322,30 @@ def _recheck(target, full=False):
             "WRITE_ACCESS_REQUIRED",
             "Approved sibling parent changed; review again",
         )
+    path = no_links(Path(target["path"]), missing_ok=not target["existing"])
+    current = _node(path) if path.exists() else None
     if target["existing"]:
-        path = no_links(Path(target["path"]))
         require(
-            _node(path) == target["node"],
+            current == target["node"],
             "WRITE_ACCESS_REQUIRED",
             "Approved write target was replaced; review again",
             path=str(path),
         )
+    if observed is not None:
+        key = target["path"]
+        previous = observed.get(key)
+        if previous is not None:
+            require(
+                current == previous,
+                "WRITE_ACCESS_REQUIRED", "A newly created approved target was replaced or removed",
+                path=key,
+            )
+        elif current is not None:
+            expected = {"directory": stat.S_IFDIR, "file": stat.S_IFREG,
+                        "device": stat.S_IFCHR, "probe": stat.S_IFDIR}[target["kind"]]
+            require(current["type"] == expected, "WRITE_ACCESS_REQUIRED",
+                    "A newly created target has the wrong object type", path=key)
+            observed[key] = current
 
 
 @contextlib.contextmanager
@@ -353,16 +369,21 @@ def authorized_scope(review, approval, *, control=None, protected=()):
         "WRITE_ACCESS_REQUIRED",
         "Protected roots must be explicit",
     )
+    previous = getattr(_local, "scope", None)
+    # Keep discoveries across nested service scopes, without mutating any
+    # reviewed document or retaining authority beyond this outer operation.
+    observed = previous["observed"] if previous is not None else {}
     with _inspection():
         protected_paths = tuple(no_links(Path(path), missing_ok=True) for path in protected)
         for target in external + controls:
-            _recheck(target, full=True)
-    previous = getattr(_local, "scope", None)
+            _recheck(target, full=True, observed=observed)
     # Nested operations may narrow targets but cannot discard parent source protection.
     inherited = previous["protected"] if previous is not None else ()
-    _local.scope = {"targets": external + controls, "protected": inherited + protected_paths}
+    _local.scope = {"targets": external + controls, "protected": inherited + protected_paths,
+                    "observed": observed}
     try:
-        yield {"format": FORMAT, "approval": approval, "targets": external}
+        yield {"format": FORMAT, "approval": approval,
+               "targets": json.loads(canonical(external))}
     finally:
         _local.scope = previous
 
@@ -480,7 +501,7 @@ def require_write(path, role=None, *, directory=None, action="write"):
         failures = []
         for target in matching:
             try:
-                _recheck(target)
+                _recheck(target, observed=scope["observed"])
                 existing = candidate
                 while not existing.exists():
                     existing = existing.parent
