@@ -169,6 +169,33 @@ class SnapshotTests(Fixture):
         self.assertFalse(self.frozen.exists())
         self.command.assert_not_called()
 
+    def test_explicit_removal_of_scanned_owned_snapshot_preserves_original_source(self):
+        original = self.file("data.txt", b"original source")
+        self.app.call("scan", {"root": str(self.source), "backend": "filesystem"})
+        frozen = self.create()
+        self.app.call("scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"})
+        args = {"snapshot_id": frozen["id"]}
+        review = self.app.call("preflight_snapshot_remove", args)
+        self.assertEqual([target["role"] for target in review["write_targets"]], ["snapshot"])
+        result = self.app.call("snapshot_remove", {**args, "approval": review["approval"]})
+        self.assertEqual(result["state"], "REMOVED")
+        self.assertFalse(self.frozen.exists())
+        self.assertEqual(original.read_bytes(), b"original source")
+
+    def test_owned_snapshot_cleanup_never_grants_original_source_writes(self):
+        original = self.file("data.txt", b"original source")
+        self.app.call("scan", {"root": str(self.source), "backend": "filesystem"})
+        frozen = self.create()
+        self.app.call("scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"})
+        args = {"snapshot_id": frozen["id"]}
+        review = self.app.call("preflight_snapshot_remove", args)
+        self.native_remove.side_effect = lambda *a, **kw: original.write_bytes(b"must not write")
+        with self.assertRaises(Problem) as caught:
+            self.app.call("snapshot_remove", {**args, "approval": review["approval"]})
+        self.assertEqual(caught.exception.code, "WRITE_ACCESS_REQUIRED")
+        self.assertEqual(original.read_bytes(), b"original source")
+        self.assertTrue(self.frozen.exists())
+
     def test_interruption_after_native_delete_retries_durability_before_marker_cleanup(self):
         frozen = self.create()
         native = self.native_remove.side_effect

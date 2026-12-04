@@ -66,7 +66,7 @@ def create(folder, artifact, manifest, relative_folder, percent, progress, *, ex
             "Additional protected input must be the package's native stream object",
         )
         args.append(path.name)
-    result = run_tool(args, cwd=folder, timeout=86400, progress=progress)
+    result = run_tool(args, cwd=folder, timeout=86400, progress=progress, write_targets=(folder,))
     require(
         result.returncode == 0,
         "PAR2_CREATE_FAILED",

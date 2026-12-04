@@ -807,6 +807,10 @@ def scan_everything(
         progress.phase("Everything IPC", None, "bytes")
         started = time.monotonic()
         with tempfile.TemporaryFile(dir=recovery.scratch_directory()) as errors:
+            from . import write_access
+
+            if write_access.active():
+                write_access.require_write(target)
             process = subprocess.Popen(args, stdout=errors, stderr=errors, shell=False)
             try:
                 while process.poll() is None:

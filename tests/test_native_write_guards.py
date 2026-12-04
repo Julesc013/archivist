@@ -1,17 +1,48 @@
 """Native setters and descriptor loops obey the active write boundary."""
 
 import os
+import sys
 import unittest
 from unittest import mock
 
 from test_core import Fixture
 import test_build_rebind as rebind_fixtures
 from approval_helpers import external_change
-from archivist import build_rebind, recovery, write_access
+from archivist import build_rebind, recovery, tooling, write_access
 from archivist.util import Problem
 
 
 class NativeSetterWriteScopeTests(Fixture):
+    def test_native_child_cannot_start_with_an_unapproved_output(self):
+        access = write_access.review_targets([])
+        with mock.patch.object(tooling.subprocess, "Popen") as launch:
+            with write_access.authorized_scope(access, access["approval"]):
+                with self.assertRaises(Problem) as caught:
+                    tooling.run_tool([sys.executable, "--version"], write_targets=(self.source,))
+        self.assertEqual(caught.exception.code, "WRITE_ACCESS_REQUIRED")
+        launch.assert_not_called()
+
+    def test_native_child_rechecks_output_after_progress_callback(self):
+        target = self.base / "native-child-output"
+        target.mkdir()
+        access = write_access.review_targets([{"path": str(target), "role": "staging"}])
+
+        def replace():
+            target.rename(self.base / "original-child-output")
+            target.mkdir()
+
+        progress = mock.Mock()
+        progress.check.side_effect = lambda: external_change(replace)
+        with mock.patch.object(tooling.subprocess, "Popen") as launch:
+            with write_access.authorized_scope(access, access["approval"]):
+                with self.assertRaises(Problem) as caught:
+                    tooling.run_tool(
+                        [sys.executable, "--version"], progress=progress, write_targets=(target,)
+                    )
+        self.assertEqual(caught.exception.code, "WRITE_ACCESS_REQUIRED")
+        launch.assert_not_called()
+        self.assertEqual(list(target.iterdir()), [])
+
     def test_native_attribute_setter_refuses_unapproved_readonly_descriptor(self):
         source = self.file("native-owner", b"source bytes")
         access = write_access.review_targets([])
@@ -44,9 +75,7 @@ class NativeSetterWriteScopeTests(Fixture):
         source = self.workspace / "owned-partial"
         source.write_bytes(b"owned bytes")
         destination = self.source / "unapproved-output"
-        access = write_access.review_targets(
-            [{"path": str(self.workspace), "role": "workspace"}]
-        )
+        access = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
         with mock.patch("ctypes.CDLL") as native:
             with write_access.authorized_scope(access, access["approval"]):
                 with recovery.native_write_scope(write_access.require_write):

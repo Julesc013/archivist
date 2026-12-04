@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import write_access
-from .util import digest, disjoint, no_links, require
+from .util import digest, disjoint, no_links, require, within
 
 NEW_APPROVALS = frozenset(
     ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "import")
@@ -14,6 +14,18 @@ NEW_APPROVALS = frozenset(
 
 def protected_paths(store, action, arguments, raw=None):
     roots = {str(row["root"]) for row in store.rows("SELECT root FROM sources")}
+    if (
+        action == "snapshot_remove"
+        and raw
+        and raw.get("operation") == "filesystem_snapshot_remove"
+        and raw.get("id") == arguments.get("snapshot_id")
+        and not raw.get("already_removed")
+    ):
+        # The verified lifecycle review names an owned derived snapshot whose
+        # explicit removal is the requested effect. Its original source remains
+        # protected. No other operation can obtain this cleanup exception.
+        owned = Path(raw["path"])
+        roots = {root for root in roots if not within(Path(root), owned)}
     # These inputs must stay readable without acquiring destination authority.
     for key in ("bundle", "image", "source"):
         value = arguments.get(key)
