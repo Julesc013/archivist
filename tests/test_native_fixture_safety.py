@@ -18,6 +18,24 @@ class NativeFixtureSafetyTests(Fixture):
         command.assert_not_called()
         self.assertEqual(image.image.read_bytes(), b"existing")
 
+    def test_apple_shared_pool_image_can_hold_two_native_volumes(self):
+        for name, requested_mib in (("apfs", 1024), ("apfs-case", 512), ("hfsplus", 512)):
+            with self.subTest(name=name):
+                base = self.base / name
+                base.mkdir()
+                row = {}
+                image = native.AppleImage(base, name, row)
+                with mock.patch.object(
+                    native, "command", side_effect=RuntimeError("stop before native provisioning")
+                ) as command:
+                    with self.assertRaisesRegex(RuntimeError, "before native provisioning"):
+                        image.create()
+                arguments = command.call_args.args[0]
+                self.assertEqual(arguments[arguments.index("-size") + 1], str(requested_mib) + "m")
+                self.assertEqual(row["image_bytes"], requested_mib * 1024 * 1024)
+                self.assertEqual(arguments[-1], str(image.image))
+                self.assertFalse(image.image.exists())
+
     def test_apple_foreign_device_is_not_detached(self):
         image = native.AppleImage(self.base, "apfs", {})
         with mock.patch.object(image, "associated", return_value=[{"dev-entry": "/dev/disk9"}]):

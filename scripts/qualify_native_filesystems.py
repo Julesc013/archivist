@@ -126,12 +126,18 @@ class AppleImage:
 
     def create(self):
         require(not self.image.exists(), "FIXTURE_IMAGE", "Refusing an existing image")
+        # APFS nx_max_file_systems is ceil(container bytes / 512 MiB).
+        # A 512 MiB image cannot host the extra quota volume. Keep the single-
+        # volume cells small, but give this two-volume fixture a bounded 1 GiB.
+        # https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf
+        image_mib = 1024 if self.name == "apfs" else 512
+        self.row["image_bytes"] = image_mib * 1024 * 1024
         created = command(
             [
                 "hdiutil",
                 "create",
                 "-size",
-                "512m",
+                str(image_mib) + "m",
                 "-fs",
                 "APFS" if self.format == "APFSX" else self.format,
                 "-volname",
