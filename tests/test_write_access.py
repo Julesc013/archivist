@@ -159,6 +159,23 @@ class WriteAccessTests(unittest.TestCase):
             (target / "yes").write_text("yes")
             self.refused(lambda: (target.parent / "no").write_text("no"))
 
+    def test_probe_grant_permits_only_its_owned_child_namespace(self):
+        review = write_access.review_targets([
+            {"path": str(self.output), "role": "staging", "kind": "probe"}
+        ])
+        with self.scope(review):
+            self.refused(lambda: self.output.chmod(0o700))
+            self.refused(lambda: (self.output / "unrelated").mkdir())
+            self.refused(lambda: (self.output / ".another-probe-123").mkdir())
+            result = write_access.recovery.probe_storage(self.output, "staging")
+        self.assertTrue(result["cleanup_complete"])
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_probe_cannot_silently_acquire_parent_or_arbitrary_sibling_authority(self):
+        for options in ({"create_parents": True}, {"sibling_prefixes": [".approved.partial-"]}):
+            with self.subTest(options=options):
+                self.refused(lambda: self.review(kind="probe", **options))
+
     def test_rename_checks_both_source_and_destination_before_changes(self):
         protected = self.other / "original"
         protected.write_bytes(b"keep")

@@ -60,14 +60,15 @@ def _node(path):
     }
 
 
-def _filesystem(path):
+def _filesystem(path, with_state=False):
     facts = recovery.filesystem_facts(path)
     require(
         facts.get("read_only") is not True, "WRITE_ACCESS_REQUIRED",
         "The approved resource is currently mounted read-only; Archivist does not unlock it",
         path=str(path),
     )
-    return {key: facts.get(key) for key in FILESYSTEM_KEYS}
+    identity = {key: facts.get(key) for key in FILESYSTEM_KEYS}
+    return (identity, facts.get("read_only")) if with_state else identity
 
 
 def _target(value):
@@ -79,7 +80,7 @@ def _target(value):
         role=role,
     )
     kind = value.get("kind", "directory")
-    require(isinstance(kind, str) and kind in ("directory", "file", "device"),
+    require(isinstance(kind, str) and kind in ("directory", "file", "device", "probe"),
             "WRITE_ACCESS_REQUIRED", "Unknown write target kind")
     path_value = value.get("path")
     require(
@@ -87,11 +88,12 @@ def _target(value):
         and "\0" not in str(path_value),
         "WRITE_ACCESS_REQUIRED", "Choose an explicit write target path",
     )
-    path = no_links(Path(path_value), missing_ok=kind != "device")
+    path = no_links(Path(path_value), missing_ok=kind not in ("device", "probe"))
     existing = path.exists()
     node = _node(path) if existing else None
     if existing:
-        expected = {"directory": stat.S_IFDIR, "file": stat.S_IFREG, "device": stat.S_IFCHR}[kind]
+        expected = {"directory": stat.S_IFDIR, "file": stat.S_IFREG,
+                    "device": stat.S_IFCHR, "probe": stat.S_IFDIR}[kind]
         require(node["type"] == expected, "WRITE_ACCESS_REQUIRED", "Write target has the wrong type", path=str(path))
     require(kind != "device" or role == "tape-write", "WRITE_ACCESS_REQUIRED", "Only the explicit tape-write role accepts a character device")
     prefixes = value.get("sibling_prefixes", [])
@@ -110,13 +112,15 @@ def _target(value):
     require(type(create_parents) is bool, "WRITE_ACCESS_REQUIRED", "create_parents must be a boolean")
     require(kind != "device" or not prefixes and not create_parents,
             "WRITE_ACCESS_REQUIRED", "A device grant cannot include filesystem paths")
-    anchor = path if kind == "directory" else path.parent
+    require(kind != "probe" or not prefixes and not create_parents,
+            "WRITE_ACCESS_REQUIRED", "A probe grant cannot include other names or parent creation")
+    anchor = path if kind in ("directory", "probe") else path.parent
     while not anchor.exists():
         require(anchor != anchor.parent, "WRITE_ACCESS_REQUIRED", "No existing write-target ancestor")
         anchor = anchor.parent
     require(anchor.is_dir(), "WRITE_ACCESS_REQUIRED", "Write-target ancestor is not a directory")
     identity = root_identity(anchor)
-    filesystem = _filesystem(anchor)
+    filesystem, read_only = _filesystem(anchor, with_state=True)
     require(root_identity(no_links(anchor)) == identity, "WRITE_ACCESS_REQUIRED", "Write target changed during review")
     result = {
         "path": str(path), "role": role, "kind": kind,
@@ -124,6 +128,16 @@ def _target(value):
         "anchor": str(anchor), "anchor_identity": identity,
         "filesystem": filesystem,
         "sibling_prefixes": sorted(prefixes), "create_parents": create_parents,
+        "identity": node if existing else identity,
+        "storage_identity": filesystem,
+        "read_only": read_only,
+        "scope": {
+            "directory": "Selected directory and its descendants",
+            "file": "Selected file only",
+            "device": "Selected character device only",
+            "probe": "Owned .archivist-storage-check-* children only; no other child or root mutation",
+        }[kind],
+        "application_access": "READ_ONLY_UNTIL_APPROVED",
     }
     if prefixes:
         parent = path.parent
@@ -143,8 +157,9 @@ def _target(value):
 def review_targets(targets):
     """Observe exact requested writable roots without creating or unlocking anything.
 
-    ``directory`` grants its subtree, ``file`` one pathname, and ``device`` one
-    character node. Owned probe/partial locations must appear in the reviewed
+    ``directory`` grants its subtree, ``file`` one pathname, ``device`` one
+    character node, and ``probe`` only the owned storage-probe child namespace.
+    Owned probe/partial locations must appear in the reviewed
     roots; this function never silently widens a file grant to its parent.
     """
     require(
@@ -175,7 +190,8 @@ def _review(value, approval=None):
     )
     for target in document["targets"]:
         require(
-            target.get("role") in WRITE_ROLES and target.get("kind") in ("directory", "file", "device"),
+            target.get("role") in WRITE_ROLES
+            and target.get("kind") in ("directory", "file", "device", "probe"),
             "WRITE_ACCESS_REQUIRED", "Invalid approved write target",
         )
     return document["targets"]
@@ -329,9 +345,13 @@ def require_write(path, role=None, *, directory=None, action="write"):
         matching = []
         for target in scope["targets"]:
             root = Path(target["path"])
-            selected = candidate == root or (
+            selected = candidate == root and target["kind"] != "probe" or (
                 target["kind"] == "directory" and within(candidate, root)
             )
+            if target["kind"] == "probe" and within(candidate, root):
+                parts = candidate.relative_to(root).parts
+                prefix = ".archivist-storage-check-"
+                selected = bool(parts and parts[0].startswith(prefix) and len(parts[0]) > len(prefix))
             if target.get("sibling_prefixes") and within(candidate, root.parent):
                 parts = candidate.relative_to(root.parent).parts
                 if parts and any(parts[0].startswith(prefix) and len(parts[0]) > len(prefix)
