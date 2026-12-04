@@ -279,8 +279,16 @@ class ConsoleProgress:
         eta = f"{state['eta_seconds']:.0f}s" if state["eta_seconds"] is not None else "?"
         # JSON escaping prevents control sequences in paths from forging console output.
         path = json.dumps(state["path"], ensure_ascii=True)[1:-1]
+        batch = state.get("batch")
+        target = ""
+        if batch is not None:
+            destination = json.dumps(batch["destination_id"], ensure_ascii=True)
+            target = (
+                f" [target {batch['target_index']}/{batch['total']}; "
+                f"verified {batch['completed']}/{batch['total']}; destination {destination}]"
+            )
         print(
-            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:7.1f}s {state['phase'][:14]:14} {bar} {amount:28} ETA {eta:>7} {path}",
+            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:7.1f}s {state['phase'][:14]:14} {bar} {amount:28} ETA {eta:>7} {path}{target}",
             file=sys.stderr,
             flush=True,
         )
