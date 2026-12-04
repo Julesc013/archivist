@@ -104,10 +104,46 @@ class JobLivenessTests(Fixture):
                 )
                 self.assertFalse(second["liveness"]["observation_stale"])
                 self.assertGreater(second["liveness"]["worker_checkpoint_age_seconds"], 0.7)
-                self.assertLess(second["liveness"]["coordinator_heartbeat_age_seconds"], 1.0)
+                # The observation freshness contract includes ages from zero to three seconds.
+                self.assertGreaterEqual(second["liveness"]["coordinator_heartbeat_age_seconds"], 0)
+                self.assertLessEqual(second["liveness"]["coordinator_heartbeat_age_seconds"], 3)
             finally:
                 release.set()
                 coordinator.close()
+
+    def test_observation_freshness_boundaries_extrapolate_only_time(self):
+        journal, row, _, _ = self.recorded_observation()
+        observation = json_read(journal.observation_path())
+        progress = observation["jobs"][0]["progress"]
+        progress.update(
+            elapsed_seconds=2, phase_seconds=1, idle_seconds=0.5, done=25, eta_seconds=10
+        )
+        progress["liveness"].update(worker_checkpoint_age_seconds=0.25, counter_age_seconds=0.5)
+        for age, fresh in ((0, True), (3, True), (3.001, False), (-0.001, False)):
+            with self.subTest(age=age):
+                observation["observed_unix_seconds"] = 1000 - age
+                atomic_json(journal.observation_path(), observation)
+                with mock.patch("archivist.jobs.time.time", return_value=1000):
+                    shown = journal.show(row["id"])["progress"]
+                advanced = age if fresh else 0
+                self.assertEqual(shown["elapsed_seconds"], 2 + advanced)
+                self.assertEqual(shown["phase_seconds"], 1 + advanced)
+                self.assertEqual(shown["idle_seconds"], 0.5 + advanced)
+                self.assertEqual(shown["done"], 25)
+                self.assertEqual(shown["total"], 100)
+                self.assertEqual(shown["eta_seconds"], 10 if fresh else None)
+                liveness = shown["liveness"]
+                self.assertEqual(liveness["worker_checkpoint_age_seconds"], 0.25 + advanced)
+                self.assertEqual(liveness["counter_age_seconds"], 0.5 + advanced)
+                self.assertEqual(
+                    liveness["coordinator_heartbeat_age_seconds"],
+                    round(age, 2) if age >= 0 else None,
+                )
+                self.assertEqual(liveness["observation_stale"], not fresh)
+                self.assertEqual(
+                    liveness["clock_relation"],
+                    "bounded_wall_interval" if fresh else "unknown_or_stale",
+                )
 
     def test_stale_or_future_observation_does_not_extrapolate_time_or_eta(self):
         journal, row, _, _ = self.recorded_observation()
