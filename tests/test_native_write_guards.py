@@ -1,5 +1,6 @@
 """Native setters and descriptor loops obey the active write boundary."""
 
+import ctypes
 import os
 import sys
 import unittest
@@ -10,6 +11,27 @@ import test_build_rebind as rebind_fixtures
 from approval_helpers import external_change
 from archivist import build_rebind, recovery, tooling, write_access
 from archivist.util import Problem
+
+
+def native_api_stubs(**functions):
+    """Stub only mutations; keep real libc queries such as macOS statfs intact."""
+    load = ctypes.CDLL
+
+    class Library:
+        def __init__(self, args, kwargs):
+            self.args, self.kwargs = args, kwargs
+            self.library = None
+
+        def __getattr__(self, name):
+            if name in functions:
+                return functions[name]
+            if self.library is None:
+                self.library = load(*self.args, **self.kwargs)
+            return getattr(self.library, name)
+
+    return mock.patch.object(
+        ctypes, "CDLL", side_effect=lambda *args, **kwargs: Library(args, kwargs)
+    )
 
 
 class NativeSetterWriteScopeTests(Fixture):
@@ -46,15 +68,14 @@ class NativeSetterWriteScopeTests(Fixture):
     def test_native_attribute_setter_refuses_unapproved_readonly_descriptor(self):
         source = self.file("native-owner", b"source bytes")
         access = write_access.review_targets([])
-        native = mock.Mock()
-        native.fsetxattr.return_value = 0
-        with source.open("rb") as descriptor, mock.patch("ctypes.CDLL", return_value=native):
+        setter = mock.Mock(return_value=0)
+        with source.open("rb") as descriptor, native_api_stubs(fsetxattr=setter):
             with write_access.authorized_scope(access, access["approval"]):
                 with recovery.native_write_scope(write_access.require_write):
                     with self.assertRaises(Problem) as caught:
                         recovery._set_apple_attribute(descriptor.fileno(), "user.fixture", b"no")
         self.assertEqual(caught.exception.code, "WRITE_ACCESS_REQUIRED")
-        native.fsetxattr.assert_not_called()
+        setter.assert_not_called()
         self.assertEqual(source.read_bytes(), b"source bytes")
 
     def test_native_attribute_setter_accepts_only_reviewed_owner(self):
@@ -63,26 +84,26 @@ class NativeSetterWriteScopeTests(Fixture):
         access = write_access.review_targets(
             [{"path": str(target), "kind": "file", "role": "restore"}]
         )
-        native = mock.Mock()
-        native.fsetxattr.return_value = 0
-        with target.open("rb") as descriptor, mock.patch("ctypes.CDLL", return_value=native):
+        setter = mock.Mock(return_value=0)
+        with target.open("rb") as descriptor, native_api_stubs(fsetxattr=setter):
             with write_access.authorized_scope(access, access["approval"]):
                 with recovery.native_write_scope(write_access.require_write):
                     recovery._set_apple_attribute(descriptor.fileno(), "user.fixture", b"yes")
-        native.fsetxattr.assert_called_once()
+        setter.assert_called_once()
 
     def test_native_publication_checks_both_endpoints_before_calling_libc(self):
         source = self.workspace / "owned-partial"
         source.write_bytes(b"owned bytes")
         destination = self.source / "unapproved-output"
         access = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
-        with mock.patch("ctypes.CDLL") as native:
+        rename = mock.Mock(return_value=0)
+        with native_api_stubs(renameat2=rename, renamex_np=rename):
             with write_access.authorized_scope(access, access["approval"]):
                 with recovery.native_write_scope(write_access.require_write):
                     with self.assertRaises(Problem) as caught:
                         recovery.publish_new(source, destination)
         self.assertEqual(caught.exception.code, "WRITE_ACCESS_REQUIRED")
-        native.assert_not_called()
+        rename.assert_not_called()
         self.assertEqual(source.read_bytes(), b"owned bytes")
         self.assertFalse(destination.exists())
 

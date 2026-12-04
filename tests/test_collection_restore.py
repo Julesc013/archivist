@@ -1,10 +1,12 @@
 """Owned multi-set restore, missing media and actual interruption boundaries."""
 
+import faulthandler
 import json
 import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from unittest import mock
 
@@ -531,7 +533,24 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         coordinator = Coordinator(self.app)
         try:
             ident = coordinator.submit("collection_restore", args)
-            coordinator.items[ident]["future"].result(timeout=5)
+            record = coordinator.items[ident]
+            future = record["future"]
+            try:
+                # This real workflow probes native storage, caches manifests,
+                # extracts and rereads bytes, then journals its waiting state.
+                # The outcome has no five-second storage-performance contract.
+                future.result(timeout=60)
+            except FutureTimeout as error:
+                if future.done() and future.exception() is error:
+                    raise
+                # Diagnose a real stall before close() requests cancellation;
+                # no database read or coordinator lock is needed for this dump.
+                faulthandler.dump_traceback(file=sys.stderr)
+                self.fail(
+                    "Collection restore did not stop within 60 seconds: state={!r}, phase={!r}".format(
+                        record["row"]["state"], record["progress"].name
+                    )
+                )
             row = coordinator.list(ident)[0]
             self.assertEqual(row["state"], "WAITING")
             self.assertEqual(row["result"]["state"], "WAITING_MEDIA")

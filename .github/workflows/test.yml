@@ -30,9 +30,11 @@ jobs:
           - {os: windows-2022, python: '3.13'}
           - {os: macos-15, python: '3.12', extra_python: '3.14'}
     runs-on: ${{ matrix.os }}
-    # Windows 3.13 was still advancing at 840/972 cases when 45 minutes elapsed.
-    # Retain every assertion and per-case watchdog; allow complete native I/O.
-    timeout-minutes: ${{ (matrix.os == 'windows-2022' && 60) || (matrix.extra_python && 45) || 30 }}
+    # Native write checks require more I/O: Intel Mac 3.12 reached 801/1163
+    # cases at its old 30-minute cutoff. ARM 3.12 took 22.7 minutes, and its
+    # second interpreter runs on the same host. Keep every assertion and the
+    # 120-second per-case watchdog; allow complete native Windows/Mac runs.
+    timeout-minutes: ${{ (matrix.os == 'windows-2022' && 60) || (matrix.os == 'macos-15' && 60) || (matrix.os == 'macos-15-intel' && 60) || 30 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7

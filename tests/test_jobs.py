@@ -639,7 +639,11 @@ with locked(workspace/'.jobs.lock'):
             replacement = journal.enqueue(self.app, "staging_retire", args)
             coordinator = Coordinator(self.app)
             try:
-                result = self.wait(self.app, replacement["id"], timeout=10)
+                # Native Windows qualification observed fresh checkpoints and
+                # 119 phase events at the old ten-second cutoff. This real
+                # replica readback needs a bounded I/O wait, not a speed claim;
+                # wait() retains the full last job/progress row on failure.
+                result = self.wait(self.app, replacement["id"], timeout=60)
                 self.assertEqual(result["result"]["state"], "RETIRED")
             finally:
                 coordinator.close()

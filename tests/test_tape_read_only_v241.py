@@ -56,6 +56,8 @@ class TapeReadOnlyTests(Fixture):
             ), mock.patch.object(
                 linux_tape.os, "minor", return_value=128, create=True
             ), mock.patch.object(
+                linux_tape.os, "O_NONBLOCK", 0x800, create=True
+            ), mock.patch.object(
                 linux_tape.os, "open", return_value=123
             ) as opening, mock.patch.object(
                 linux_tape.os, "fstat", return_value=node
@@ -187,7 +189,7 @@ class TapeReadOnlyTests(Fixture):
             linux_tape.os, "major", return_value=9, create=True
         ), mock.patch.object(
             linux_tape.os, "minor", return_value=128, create=True
-        ), mock.patch.object(
+        ), mock.patch.object(linux_tape.os, "O_NONBLOCK", 0x800, create=True), mock.patch.object(
             linux_tape.os, "open", side_effect=PermissionError("mode denied")
         ) as opening:
             with self.assertRaisesRegex(PermissionError, "mode denied"):

@@ -1,5 +1,6 @@
 """Default-deny operation write authority, using owned disposable directories."""
 
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -400,29 +401,29 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_sqlite_storage_is_explicit_and_uri_paths_are_checked(self):
         with self.scope():
-            with sqlite3.connect(str(self.output / "okay.sqlite")) as database:
+            with closing(sqlite3.connect(str(self.output / "okay.sqlite"))) as database, database:
                 database.execute("CREATE TABLE example(id)")
             self.refused(lambda: sqlite3.connect(str(self.other / "no.sqlite")))
             self.refused(
                 lambda: sqlite3.connect((self.other / "no.sqlite").as_uri() + "?mode=rwc", uri=True)
             )
             self.refused(lambda: sqlite3.connect(""))
-            with sqlite3.connect(":memory:") as database:
+            with closing(sqlite3.connect(":memory:")) as database, database:
                 database.execute("CREATE TABLE example(id)")
         self.assertEqual(list(self.other.iterdir()), [])
 
     def test_immutable_sqlite_reader_needs_no_write_target(self):
         path = self.other / "readonly.sqlite"
-        with sqlite3.connect(str(path)) as database:
+        with closing(sqlite3.connect(str(path))) as database, database:
             database.execute("CREATE TABLE example(id)")
         with self.scope():
-            with write_access.connect_immutable(path) as database:
+            with closing(write_access.connect_immutable(path)) as database:
                 self.assertEqual(database.execute("SELECT count(*) FROM example").fetchone()[0], 0)
         self.assertEqual([p.name for p in self.other.iterdir()], ["readonly.sqlite"])
 
     def test_immutable_reader_refuses_nonempty_journals_before_connect(self):
         path = self.other / "readonly.sqlite"
-        with sqlite3.connect(str(path)) as database:
+        with closing(sqlite3.connect(str(path))) as database, database:
             database.execute("CREATE TABLE example(id)")
         for ending in ("-wal", "-journal"):
             journal = Path(str(path) + ending)
@@ -438,7 +439,7 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_immutable_uri_wrapper_cannot_skip_the_live_journal_guard(self):
         path = self.other / "readonly.sqlite"
-        with sqlite3.connect(str(path)) as database:
+        with closing(sqlite3.connect(str(path))) as database, database:
             database.execute("CREATE TABLE example(id)")
         Path(str(path) + "-wal").write_bytes(b"uncheckpointed data")
         with self.scope(), self.assertRaises(Problem) as caught:
@@ -447,7 +448,7 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_immutable_reader_rechecks_for_new_journal_after_connect(self):
         path = self.other / "readonly.sqlite"
-        with sqlite3.connect(str(path)) as database:
+        with closing(sqlite3.connect(str(path))) as database, database:
             database.execute("CREATE TABLE example(id)")
         original = write_access._quiescent_database
         observations = []
