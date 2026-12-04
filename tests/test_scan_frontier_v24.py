@@ -16,22 +16,43 @@ from archivist.util import Problem
 
 
 class FrontierTests(Fixture):
-    def test_spill_keeps_lifo_unicode_and_constant_memory_for_large_frontier(self):
+    def test_spill_keeps_lifo_unicode_for_large_frontier(self):
+        with DirectoryFrontier(self.base, memory_bytes=65536) as frontier:
+            for index in range(20000):
+                frontier.append(self.source / ("Directory-α-" + str(index) + "x" * 80))
+            self.assertTrue(frontier.spilled)
+            self.assertEqual(frontier.peak_entries, 20000)
+            self.assertGreater(frontier.peak_bytes, 2_000_000)
+            for index in range(19999, -1, -1):
+                self.assertEqual(
+                    frontier.pop(), self.source / ("Directory-α-" + str(index) + "x" * 80)
+                )
+            self.assertFalse(frontier)
+            self.assertEqual(frontier.bytes, 0)
+        self.assertEqual(list(self.base.glob("archivist-scan-*")), [])
+
+    def test_pending_frontier_memory_stays_bounded_when_queue_grows_fivefold(self):
+        # Older pathlib versions resize the process-wide intern table when
+        # creating path objects. That allocation depends on unrelated imports
+        # and is not queue storage. Measure with incrementally generated path
+        # strings, keeping every pending record alive in the frontier so that
+        # retaining their contents in memory would still fail this bound.
+        prefix = os.fspath(self.source) + os.sep
         tracemalloc.start()
         try:
             with DirectoryFrontier(self.base, memory_bytes=65536) as frontier:
                 for index in range(20000):
-                    frontier.append(self.source / ("Directory-α-" + str(index) + "x" * 80))
+                    frontier.append(prefix + "Directory-α-" + str(index) + "x" * 80)
+                first_current = tracemalloc.get_traced_memory()[0]
+                for index in range(20000, 100000):
+                    frontier.append(prefix + "Directory-α-" + str(index) + "x" * 80)
+                current, peak = tracemalloc.get_traced_memory()
                 self.assertTrue(frontier.spilled)
-                self.assertEqual(frontier.peak_entries, 20000)
-                self.assertGreater(frontier.peak_bytes, 2_000_000)
-                for index in range(19999, -1, -1):
-                    self.assertEqual(
-                        frontier.pop(), self.source / ("Directory-α-" + str(index) + "x" * 80)
-                    )
-                self.assertFalse(frontier)
-                self.assertEqual(frontier.bytes, 0)
-                self.assertLess(tracemalloc.get_traced_memory()[1], 2 * 1024 * 1024)
+                self.assertEqual(frontier.count, 100000)
+                self.assertEqual(frontier.peak_entries, 100000)
+                self.assertGreater(frontier.peak_bytes, 10_000_000)
+                self.assertLess(peak, 2 * 1024 * 1024)
+                self.assertLess(current - first_current, frontier.memory_bytes)
         finally:
             tracemalloc.stop()
         self.assertEqual(list(self.base.glob("archivist-scan-*")), [])
