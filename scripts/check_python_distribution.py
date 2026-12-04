@@ -382,7 +382,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
                     "--yes",
                 ],
                 unrelated,
-                input_text="status\nquit\n",
+                input_text="--yes status\nquit\n",
                 env=env,
             )
             check(
