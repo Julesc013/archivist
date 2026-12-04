@@ -27,7 +27,7 @@ drive, HBA or cartridge. Robotics and optical burning remain outside this releas
 
 | Workflow | Implemented behavior | Operating boundary |
 |---|---|---|
-| Recovery assurance | Reread ordinary and native destination bytes before verified publication; check target names, component/path limits and private working paths | Existing archives keep their sealed readers; unsupported target representations refuse before payload work |
+| Recovery assurance | Reread ordinary and native destination bytes before verified publication; check target names, component/path limits and private working paths | Known incompatibilities refuse in review; native probes and full destination readback remain required. Existing archives keep their sealed readers |
 | Apple and Windows preservation | Explicit `apple-forks-v1` and `windows-ads-v1` profiles with bounded streamed objects and native, portable or deliberate-discard recovery policies | Selected metadata only; no complete filesystem image, ACL/ownership, EFS key or allocation-layout preservation |
 | Filesystem roles and capacity | Native Apple/Windows/Linux fixtures, source/DB/staging/replica/restore role checks, APFS/ZFS shared-pool accounting and explicit unknowns | Support is tied to the actual host, driver, role, profile and evidence; specialist and physical-hardware cells remain separate |
 | Archive duplication and migration | Immutable multi-target manifests, per-target readback, durable partial success and fresh verification before reuse | Sequential execution; byte-preserving package migration retains source archives |

@@ -30,7 +30,7 @@ not infer SSD/HDD, a tape generation or a controller from a filesystem name.
 | Role | Required behavior |
 |---|---|
 | Source | Read selected ordinary files and directories; report excluded objects, unreadable paths and source changes. A read-only mount is permitted. |
-| Recovery/archive source | Read and validate the existing sealed archive, its complete object closure and its own recovery helper. A read-only mount is permitted. |
+| Recovery/archive source | Read and validate sealed recovery data and the archive's own helper. A read-only mount is permitted. Ordinary recovery can report degraded optional parity while intact payload/native objects remain recoverable. |
 | Staging | Retain encoded packages and evidence with adequate space and file limits; pass the owned write/readback/flush/no-replace exercise. Ordinary staging requires random-access storage. |
 | Replica destination | Register an identity-bound destination; copy the complete selected package closure and perform fresh readback. LTFS uses its explicit separate adapter. |
 | Restore destination | Use a new owned output directory; validate target names and file sizes, expanded capacity and the selected metadata policy; verify the output actually written. |
@@ -41,6 +41,12 @@ layout or perform exclusive output publication. Generic disk outputs fail closed
 if their native no-replace operation is unavailable. The application never
 formats a disk, forces a mount, enables a driver, decrypts a volume or elevates
 itself to make a role work.
+
+Copying, external catalogue adoption and completed batch-target reuse require
+every declared sidecar, including optional PAR2 objects. This is stricter than
+ordinary recovery, which can recover intact data while reporting missing or
+damaged optional parity as degraded. Neither path ignores corrupt required
+payload, manifest, receipt or native-stream objects.
 
 ## Filesystem and host matrix
 
