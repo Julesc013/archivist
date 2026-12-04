@@ -17,7 +17,7 @@ for a complete workspace backup.
 2. Enter a private export filename under an existing directory outside the
    workspace and registered source, archive and destination roots.
 3. Optionally supply up to 50 distinct completed/cancelled job IDs. Empty IDs
-   select a bounded recent eligible group; the next review identifies its exact
+   select a bounded eligible group; the next review identifies its exact
    membership.
 4. Choose how many recent phases and steps to retain per job. The default is
    100; accepted values are 1 through 10,000.
@@ -68,7 +68,7 @@ python archivist.py --workspace /work history compact --job JOB_ID --keep-steps 
 python archivist.py --workspace /work history inspect /exports/private-history.jsonl --json
 ```
 
-Repeat `--job` for the explicit selection. Omitting it selects a bounded recent
+Repeat `--job` for the explicit selection. Omitting it selects a bounded
 eligible group. `--yes` authorizes the current reviewed export and compaction;
 it does not approve imported evidence or weaken source/output separation.
 
