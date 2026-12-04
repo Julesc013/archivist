@@ -10,7 +10,6 @@ import shutil
 import stat
 import subprocess
 import tarfile
-import tempfile
 import threading
 import uuid
 from decimal import Decimal
@@ -87,7 +86,7 @@ def encoded_writer(path, codec, level, progress=None):
     proc = None
     stop_monitor = threading.Event()
     monitor = None
-    with path.open("xb") as raw, tempfile.TemporaryFile(dir=recovery.scratch_directory()) as errors:
+    with path.open("xb") as raw, recovery.temporary_file("archivist-encoder-") as errors:
         stream = raw
         try:
             if codec == "gzip":

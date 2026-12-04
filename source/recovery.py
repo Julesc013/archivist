@@ -100,6 +100,52 @@ def scratch_directory():
 
 
 @contextlib.contextmanager
+def temporary_file(prefix="archivist-scratch-"):
+    """Keep scratch linked so every writable descriptor has a reviewed path.
+
+    Python 3.8/3.9 TemporaryFile wraps an anonymous or already unlinked
+    descriptor, preventing the write guard from checking its identity. A named
+    file stays bound to approved scratch until it is closed, including on Windows.
+    """
+    stream = tempfile.NamedTemporaryFile(
+        mode="w+b", prefix=prefix, dir=scratch_directory(), delete=False
+    )
+    identity = None
+    primary = None
+    try:
+        opened = os.fstat(stream.fileno())
+        identity = (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
+        yield stream
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        # Try both cleanup steps and preserve the original operation failure.
+        # A cleanup failure on its own must still fail the operation.
+        cleanup_errors = []
+        try:
+            stream.close()
+        except BaseException as exc:
+            cleanup_errors.append(exc)
+        try:
+            path = no_links(Path(stream.name))
+            current = path.stat()
+            check(
+                identity == (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode)),
+                "Temporary scratch file changed before cleanup",
+            )
+            path.unlink()
+        except BaseException as exc:
+            cleanup_errors.append(exc)
+        if cleanup_errors:
+            if primary is None:
+                raise cleanup_errors[0]
+            primary.scratch_cleanup_errors = getattr(primary, "scratch_cleanup_errors", []) + [
+                str(error) for error in cleanup_errors
+            ]
+
+
+@contextlib.contextmanager
 def temporary_database(prefix="archivist-index-"):
     with tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_directory()) as folder:
         db = sqlite3.connect(str(Path(folder) / "index.sqlite"))
@@ -2291,10 +2337,9 @@ class BoundedReader:
 
 @contextlib.contextmanager
 def decoded(path, codec, tar_bytes):
-    raw = path.open("rb")
-    stream = raw
-    proc = None
-    with tempfile.TemporaryFile(dir=scratch_directory()) as errors:
+    with path.open("rb") as raw, temporary_file("archivist-decoder-") as errors:
+        stream = raw
+        proc = None
         try:
             if codec == "gzip":
                 stream = gzip.GzipFile(fileobj=raw, mode="rb")
@@ -2327,7 +2372,6 @@ def decoded(path, codec, tar_bytes):
             if proc and proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            raw.close()
 
 
 def catalogue_references(index):

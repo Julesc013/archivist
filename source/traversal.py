@@ -8,10 +8,12 @@ observation and a new scan enumerates afresh.
 
 from __future__ import annotations
 
+import io
 import os
-import tempfile
+import sys
 from pathlib import Path
 
+from . import recovery
 from .util import require
 
 MEMORY_BYTES = 1024 * 1024
@@ -25,15 +27,36 @@ class DirectoryFrontier:
             "SCAN_FRONTIER",
             "Invalid frontier budget",
         )
-        self.stream = tempfile.SpooledTemporaryFile(
-            max_size=memory_bytes, mode="w+b", dir=str(workspace), prefix="archivist-scan-"
-        )
+        self.workspace = workspace
+        self.stream = io.BytesIO()
+        self._spill_context = None
         self.memory_bytes = memory_bytes
         self.count = self.bytes = self.peak_bytes = self.peak_entries = 0
         self.spilled = False
 
     def __bool__(self):
         return self.count > 0
+
+    def _spill(self):
+        # Keep the explicit workspace assignment even when a caller selected a
+        # different scratch root. The active write grant still checks this path.
+        with recovery.scratch_scope(self.workspace):
+            context = recovery.temporary_file("archivist-scan-")
+            stream = context.__enter__()
+        try:
+            data = self.stream.getvalue()
+            require(
+                stream.write(data) == len(data),
+                "SCAN_FRONTIER",
+                "Directory frontier spill was incomplete",
+            )
+            self.stream.close()
+        except BaseException:
+            context.__exit__(*sys.exc_info())
+            raise
+        self.stream = stream
+        self._spill_context = context
+        self.spilled = True
 
     def append(self, path):
         encoded = os.fsencode(path)
@@ -44,8 +67,7 @@ class DirectoryFrontier:
         )
         record = encoded + len(encoded).to_bytes(4, "big")
         if not self.spilled and self.bytes + len(record) > self.memory_bytes:
-            self.stream.rollover()
-            self.spilled = True
+            self._spill()
         self.stream.seek(self.bytes)
         require(
             self.stream.write(record) == len(record),
@@ -94,7 +116,10 @@ class DirectoryFrontier:
 
     def __exit__(self, exc_type, exc, traceback):
         try:
-            self.stream.close()
+            if self._spill_context is None:
+                self.stream.close()
+            else:
+                self._spill_context.__exit__(exc_type, exc, traceback)
         except BaseException as secondary:
             if exc is None:
                 raise

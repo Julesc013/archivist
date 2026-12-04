@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from test_core import Fixture
-from archivist import evidence, ltfs_publication, write_access
+from archivist import evidence, ltfs_publication, recovery, write_access
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -547,8 +547,8 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_scratch_control_grant_does_not_grant_other_roles(self):
         scratch = write_access.review_targets([{"path": str(self.other), "role": "scratch"}])
-        with self.scope(control=scratch):
-            with tempfile.TemporaryFile(dir=self.other) as stream:
+        with self.scope(control=scratch), recovery.scratch_scope(self.other):
+            with recovery.temporary_file() as stream:
                 stream.write(b"owned scratch")
         self.refused(lambda: self.scope(control=self.review()).__enter__())
 

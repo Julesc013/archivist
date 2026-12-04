@@ -613,6 +613,16 @@ def scan_filesystem(
                                     )
                                     b.counts["excluded_rows"] += 1
                             except (OSError, Problem, UnicodeError) as exc:
+                                if isinstance(exc, Problem) and exc.code in (
+                                    "WRITE_ACCESS_REQUIRED",
+                                    "WORKSPACE_APPROVAL_REQUIRED",
+                                    "SCAN_FRONTIER",
+                                    "CANCELLED",
+                                ):
+                                    # A broken control workspace/frontier is an
+                                    # operation failure, not an unreadable source
+                                    # entry that may be omitted from membership.
+                                    raise
                                 b.counts["invalid_rows"] += 1
                                 b.issue(
                                     rel.encode("utf-8", "backslashreplace").decode(),
@@ -806,7 +816,7 @@ def scan_everything(
         args = es_arguments(exe, root, target, instance)
         progress.phase("Everything IPC", None, "bytes")
         started = time.monotonic()
-        with tempfile.TemporaryFile(dir=recovery.scratch_directory()) as errors:
+        with recovery.temporary_file("archivist-everything-") as errors:
             from . import write_access
 
             if write_access.active():
