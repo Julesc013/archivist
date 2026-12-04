@@ -66,6 +66,9 @@ class AdditionalFilesystemQualificationTests(unittest.TestCase):
         self.assertEqual(result["failed_formats"], ["jfs"])
         self.assertNotIn("jfs", result["qualified_formats"])
         self.assertEqual(
+            next(row["state"] for row in result["cells"] if row["format"] == "jfs"), "FAIL"
+        )
+        self.assertEqual(
             result["required_core_formats_unchanged"],
             ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
         )

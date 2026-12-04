@@ -103,10 +103,16 @@ def qualify(parent):
                 continue
             result = fixture.qualify(parent, formats=(name,))
             row["qualification"] = result
-            row["state"] = result["state"]
-            if result["success"] is True and result["cleanup_complete"] is True:
+            if (
+                result["state"] == "PASS"
+                and result["success"] is True
+                and result["cleanup_complete"] is True
+                and result.get("cleanup_errors", []) == []
+            ):
+                row["state"] = "PASS"
                 report["qualified_formats"].append(name)
             else:
+                row["state"] = "FAIL"
                 report["failed_formats"].append(name)
         except Exception as exc:
             row["error"] = (
