@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -19,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__, recovery
+from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.store import Store
 from archivist.util import Problem
@@ -193,7 +193,7 @@ def qualify(everything, es):
                 "version": version,
                 "product_version": __version__,
                 "source_commit": os.environ.get("GITHUB_SHA"),
-                "platform": platform.platform(),
+                "platform": platform_description(),
                 "python": sys.version,
                 "checks": checks,
                 "index_scope": "explicit isolated folder; no NTFS service or administrator indexing",

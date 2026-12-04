@@ -14,7 +14,6 @@ import hashlib
 import itertools
 import json
 import os
-import platform
 import sqlite3
 import statistics
 import subprocess
@@ -27,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from archivist import __version__, storage_capabilities
+from archivist.compat import platform_description
 from archivist.store import SCHEMA, Store
 
 
@@ -252,7 +252,7 @@ def benchmark(rows, repeats, parent=None):
             "version": __version__,
             "python": sys.version,
             "sqlite": sqlite3.sqlite_version,
-            "platform": platform.platform(),
+            "platform": platform_description(),
             "cpu_count": os.cpu_count(),
         },
         "fixture": {

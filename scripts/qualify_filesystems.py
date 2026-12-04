@@ -15,7 +15,6 @@ import errno
 import hashlib
 import json
 import os
-import platform
 import shutil
 import stat
 import sys
@@ -25,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__, recovery, storage_capabilities
+from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.progress import Progress
 from archivist.store import Store
@@ -550,7 +550,7 @@ def qualify(parent, formats=FORMATS):
         "product_version": __version__,
         "source_commit": os.environ.get("GITHUB_SHA"),
         "python": sys.version,
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "uid": os.getuid() if hasattr(os, "getuid") else None,
         "effective_uid": os.geteuid() if hasattr(os, "geteuid") else None,
         "state": "FAIL",

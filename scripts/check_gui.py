@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
 from archivist import __version__
+from archivist.compat import platform_description
 from archivist.store import Store
 from archivist.util import canonical
 from archivist.web import make_server
@@ -2442,7 +2443,7 @@ def main():
                         "browser_version": browser_version,
                         "playwright_version": importlib.metadata.version("playwright"),
                         "python": platform.python_version(),
-                        "platform": platform.platform(),
+                        "platform": platform_description(),
                         "forced_dialog_fallback": a.force_fallback_dialog,
                         "parity_percent": a.parity_percent,
                         "user_xattrs_requested": a.user_xattrs,

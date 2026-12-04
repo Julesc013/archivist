@@ -15,7 +15,6 @@ import datetime as dt
 import hashlib
 import json
 import os
-import platform
 import shutil
 import sqlite3
 import statistics
@@ -76,6 +75,10 @@ def filesystem_facts(path):
 
 
 def environment(path):
+    # Import only in the parent; workers must load their frozen implementation.
+    sys.path.insert(0, str(ROOT))
+    from archivist.compat import platform_description
+
     cpu = None
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -84,12 +87,16 @@ def environment(path):
                 break
     except OSError:
         pass
+    try:
+        machine = os.uname().machine or None
+    except (AttributeError, OSError):
+        machine = None
     return {
-        "platform": platform.platform(),
-        "machine": platform.machine(),
+        "platform": platform_description(),
+        "machine": machine,
         "python": sys.version,
         "sqlite": sqlite3.sqlite_version,
-        "cpu_model_reported": cpu or platform.processor() or None,
+        "cpu_model_reported": cpu or None,
         "logical_cpus_visible": os.cpu_count(),
         "cpu_affinity_count": len(os.sched_getaffinity(0))
         if hasattr(os, "sched_getaffinity")

@@ -1,0 +1,66 @@
+{
+  "version": "2.4.0",
+  "source_commit": "ebb2d49c2849d8efb81faacffece9f2206f04e80",
+  "source_tree_sha": "a2363d6bd8a843228dacc4bbcbb9e132116f06f9",
+  "workflow_run": "https://github.com/Julesc013/archivist/actions/runs/47273569425",
+  "workflow_run_id": 47273569425,
+  "job_id": 144841792232,
+  "artifact_id": 15812712179,
+  "artifact_zip_bytes": 37765,
+  "artifact_zip_sha256": "b2339f0d796dceb3e01594be52e6f33f7d00dac4158df139f3aea761596df651",
+  "native_report_sha256": "e8163c2fee64b4d1f83514154bb0516d194697ff9014e08ed5f23de28c05e6eb",
+  "decoded_job_log_sha256": "bb02c8d28e93c081e3430da19608ad835fcb6a48f81ef0af710b4aec2e12809d",
+  "platform": "Darwin kernel 24.6.0; machine arm64; Python 64-bit process",
+  "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:46:59) [Clang 13.0.0 (clang-1300.0.29.30)]",
+  "counts": {
+    "run": 1035,
+    "passed": 968,
+    "failed": 0,
+    "errors": 1,
+    "skipped": 66,
+    "seconds": 864.022246125
+  },
+  "failures": [
+    {
+      "test": "test_platform_description.PlatformDescriptionTests.test_windows_tool_selection_uses_observed_environment_without_probes",
+      "status": "ERROR",
+      "outcomes": [
+        {
+          "status": "ERROR",
+          "traceback": "Traceback (most recent call last):\n  File \"/Users/runner/work/archivist/archivist/tests/test_platform_description.py\", line 192, in test_windows_tool_selection_uses_observed_environment_without_probes\n    fetch_qualification_tools.fetch(\"par2\", output)\n  File \"/Users/runner/work/archivist/archivist/scripts/fetch_qualification_tools.py\", line 58, in fetch\n    raise ValueError(\"Tool output must not traverse a link\")\nValueError: Tool output must not traverse a link\n"
+        }
+      ],
+      "seconds": 0.0043770409999979165
+    }
+  ],
+  "diagnostic_cases": [
+    {
+      "test": "test_test_runner_diagnostics.TestRunnerDiagnosticsTests.test_real_repeated_stalls_identify_cases_preserve_results_and_cancel",
+      "status": "PASS",
+      "seconds": 1.9448718329999792
+    },
+    {
+      "test": "test_test_runner_diagnostics.TestRunnerDiagnosticsTests.test_stall_interval_must_be_positive_and_finite",
+      "status": "PASS",
+      "seconds": 0.45983220800007985
+    },
+    {
+      "test": "test_test_runner_diagnostics.TimeoutEvidenceTests.test_real_timed_out_child_is_reaped_and_evidence_survives_cleanup",
+      "status": "PASS",
+      "seconds": 0.09853312500001721
+    },
+    {
+      "test": "test_test_runner_diagnostics.TimeoutEvidenceTests.test_timeout_retains_bounded_output_and_partial_files_after_cleanup",
+      "status": "PASS",
+      "seconds": 0.0014370840000310636
+    }
+  ],
+  "arm_python_3_14_executed": false,
+  "prior_timeout_recurred": false,
+  "interpretation": {
+    "observed": "The new tool-selection test supplied a path the unchanged downloader rejected as traversing a link, before the mocked network boundary. The exact native temporary path was not retained.",
+    "controlled_reproduction": "The exact previous test produces the same ValueError on Linux when tempfile.tempdir is an owned symlink. Canonicalizing only the trusted newly created fixture root allows the original mocked download assertion to execute.",
+    "correction": "Test fixtures canonicalize their own newly created temporary roots. An owned POSIX alias regression verifies refusal of the raw linked destination before download or directory creation, execution of both corrected fixtures through the alias, and cleanup. Production downloader code and the existing 15-second diagnostic deadline remain unchanged.",
+    "qualification": "This failed source was not released. Original artifacts and the passing diagnostic cases are retained; corrected source requires fresh complete qualification."
+  }
+}

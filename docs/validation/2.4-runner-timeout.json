@@ -1,0 +1,427 @@
+{
+  "workflow_run": "https://github.com/Julesc013/archivist/actions/runs/47267230327",
+  "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+  "source_tree_sha": "afd79035d05cbc83730a8ed78a0bb9d12f74bce6",
+  "version": "2.4.0",
+  "run_attempt": 1,
+  "workflow_conclusion": "failure",
+  "native_reports_received": 18,
+  "native_reports_required": 19,
+  "totals": {
+    "run": 18396,
+    "passed": 17361,
+    "failed": 0,
+    "errors": 1,
+    "skipped": 1034
+  },
+  "unexecuted_report": "tests-macos-15-3.14",
+  "failure": {
+    "job_id": 144820734157,
+    "artifact_id": 15810054425,
+    "artifact_zip_bytes": 37581,
+    "artifact_zip_sha256": "c482c9ba952587cdd8a585157229ce938bc49bd762620c9e39a33f8c38b0c3a3",
+    "native_report_sha256": "090df92836a3542e0a6ea074cfc2e640d1a2cf6cfa1e2c7b5d545958b64c0eb9",
+    "job_log_sha256": "f6ead0f96fd982ca4ddec3ee604f8892ba57777bb48134fe2b50bf723776c0c5",
+    "platform": "macOS-15.8.2-arm64-arm-64bit",
+    "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:46:59) [Clang 13.0.0 (clang-1300.0.29.30)]",
+    "case": "test_test_runner_diagnostics.TestRunnerDiagnosticsTests.test_real_repeated_stalls_identify_cases_preserve_results_and_cancel",
+    "status": "ERROR",
+    "error_type": "subprocess.TimeoutExpired",
+    "timeout_seconds": 15,
+    "observed_case_seconds": 15.027622542000017,
+    "fixture_intentional_sleep_seconds": 1.3,
+    "captured_child_output_available": false,
+    "partial_child_report_available": false,
+    "missing_evidence_reason": "The fixture uses capture_output=True but lets TimeoutExpired escape; the saved report and full workflow log contain the formatted exception without its output/stderr attributes. No owned GAP_START/GAP_END/RUNNER_RETURNED or inner timeout markers are present."
+  },
+  "interpretation": {
+    "native_cause": "UNKNOWN",
+    "established": "The owned diagnostic child exceeded its finite parent deadline. No child-stage or captured-output evidence was retained. The following six invalid-argument child launches completed in about 0.394 seconds.",
+    "not_established": [
+      "A watchdog cancellation defect",
+      "A platform-information probe caused this native timeout",
+      "General interpreter startup slowness",
+      "An archival or recovery operation failed"
+    ],
+    "controlled_probe": "A separate owned child probe deliberately held platform.platform() after the suite, reproduced an unobserved post-suite metadata wait, and timed out under a 3-second parent guard. This identifies a reporting risk, not the cause of the native failure.",
+    "qualification": "The failed main source was not released. The existing 15-second diagnostic-test deadline and all original assertions are retained in the correction."
+  },
+  "comparison": {
+    "passing_observations": 36,
+    "passing_seconds_min": 1.3460442139999884,
+    "passing_seconds_max": 2.049499620000006,
+    "failed_observations": 1,
+    "observations": [
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-macos-15-3.12",
+        "platform": "macOS-15.8.2-arm64-arm-64bit",
+        "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:46:59) [Clang 13.0.0 (clang-1300.0.29.30)]",
+        "status": "PASS",
+        "seconds": 1.6906035419999625,
+        "native_report_sha256": "32ad09da03e4c6580b345df0373cb9e0bafda0770ad4e79d0aad950511e5a96a"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-macos-15-3.14",
+        "platform": "macOS-15.8.2-arm64-arm-64bit-Mach-O",
+        "python": "3.14.10 (v3.14.10:b703b2c5e70, Oct 25 2026, 14:17:53) [Clang 21.0.0 (clang-2100.1.1.101)]",
+        "status": "PASS",
+        "seconds": 1.9937805409999783,
+        "native_report_sha256": "d3789aa25517fb418d094b752dbe3254bbbc8149e4742aa00721d550e2faf9c5"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-macos-15-intel-3.12",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit",
+        "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:47:00) [Clang 13.0.0 (clang-1300.0.29.30)]",
+        "status": "PASS",
+        "seconds": 1.8734942989999581,
+        "native_report_sha256": "2895d261e85e83fc85cd4611509e3b3a9ad25e0c073b848ea7f0faf27ee2c8ff"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-macos-15-intel-3.14",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit-Mach-O",
+        "python": "3.14.7 (v3.14.7:823f0323ee6, Aug  5 2026, 07:07:01) [Clang 21.0.0 (clang-2100.1.1.101)]",
+        "status": "PASS",
+        "seconds": 1.8107458270001189,
+        "native_report_sha256": "847aa84d98c208f045a1c3fed70577781d23fb5ecfdf396670f58a731b8442ff"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-macos-15-intel-3.8",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit",
+        "python": "3.8.18 (default, Dec 12 2024, 19:15:06) \n[Clang 15.0.0 (clang-1500.1.0.2.5)]",
+        "status": "PASS",
+        "seconds": 1.8795682530001159,
+        "native_report_sha256": "dda130c7b77700fc0fc0a623c443a536d75ccfc5c121479e41ebfe47496dfbab"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-22.04-3.8",
+        "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.34",
+        "python": "3.8.18 (default, Dec 12 2024, 19:15:02) \n[GCC 11.4.0]",
+        "status": "PASS",
+        "seconds": 1.3893847549999805,
+        "native_report_sha256": "c130f6ffcbff61c7ed3dded7c7a3da2e1eff7aa2921065f6ebba257420817974"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.10",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.10.22 (main, Oct  1 2026, 14:30:20) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3535345850000056,
+        "native_report_sha256": "524af3642517d5c395be1825ebac047f6b9a30686474ebe8b652b1c19b08943a"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.11",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.11.18 (main, Oct 26 2026, 02:48:34) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.364098867999985,
+        "native_report_sha256": "1b3a767462df542d13a7ce981237dc27324344dccfe2c0ba1d1895800dc48369"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.12",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.12.16 (main, Oct 26 2026, 02:50:49) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3586701289999894,
+        "native_report_sha256": "d40c4ff28ae7a5b5aac7efe985bf2e95f1b09e9232981d685787442cb9f0f4f6"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.13",
+        "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 14:20:56) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3567381199999886,
+        "native_report_sha256": "b4dfe46d68a835634a1fb16d82ceb139a678597c6dab2390e3f6871b3476db35"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.14",
+        "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+        "python": "3.14.10 (main, Oct 26 2026, 14:19:15) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3604980900000214,
+        "native_report_sha256": "4b10f00d913789e8b85bca2dc07b156e44ae977d38bf54ebae1791e080d37827"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-ubuntu-24.04-3.9",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.9.25 (main, Nov  3 2025, 15:16:36) \n[GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3561032460000035,
+        "native_report_sha256": "d0f4b8a574e4d32842b4ee9742a6df3d3003336f6e2d351facf5a5678fa06b0f"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.10",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.10.11 (tags/v3.10.11:7d4cc5a, Apr  5 2023, 00:38:17) [MSC v.1929 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4420061000000715,
+        "native_report_sha256": "85ee36cea24b69c05f20ae82e1c4585d7873b8e86008f4133d502834cb7efe31"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.11",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4165090000001328,
+        "native_report_sha256": "384e55127f14f6a5d91f06418ae5f960cc01fb0d274f445b1a1018f3ada8df94"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.12",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4543138999999883,
+        "native_report_sha256": "8b6c28b51072c541a5df43aabd79f6ba0cda2ebaf8021f422e4db80054dfd021"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.13",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.13.17 (tags/v3.13.17:64e080d, Oct 21 2026, 14:08:53) [MSC v.1944 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4618181000000732,
+        "native_report_sha256": "a983c74772c932bd7ec5525b0d887137835d11319e0a0f1c4b51dd7106b2ae5e"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.14",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.14.10 (tags/v3.14.10:b703b2c, Oct 25 2026, 17:36:52) [MSC v.1944 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.459977399999957,
+        "native_report_sha256": "cdd603aaeaee2527c249f80c88e5e1a69075a0d5c6508fb988c81f09be6f4750"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.8",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.8.10 (tags/v3.8.10:3d8993a, May  3 2021, 11:48:03) [MSC v.1928 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4567790999999488,
+        "native_report_sha256": "bd401b105d7767bae9374f94dbac70c8ed1e208fca61e501b788a58dd4b3970e"
+      },
+      {
+        "workflow_run_id": 47259433884,
+        "source_commit": "baf53ae010c0e7cfbc9bee71004a360ce2263940",
+        "artifact": "tests-windows-2022-3.9",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.9.13 (tags/v3.9.13:6de2ca5, May 17 2022, 16:36:42) [MSC v.1929 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4443004000000883,
+        "native_report_sha256": "40660736954f248558cd1192266e67fc9fb15ea0bcdb84fd4cfe774fbb5bdf03"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-macos-15-3.12",
+        "platform": "macOS-15.8.2-arm64-arm-64bit",
+        "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:46:59) [Clang 13.0.0 (clang-1300.0.29.30)]",
+        "status": "ERROR",
+        "seconds": 15.027622542000017,
+        "native_report_sha256": "090df92836a3542e0a6ea074cfc2e640d1a2cf6cfa1e2c7b5d545958b64c0eb9"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-macos-15-intel-3.12",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit",
+        "python": "3.12.10 (v3.12.10:0cc81280367, Apr  8 2025, 08:47:00) [Clang 13.0.0 (clang-1300.0.29.30)]",
+        "status": "PASS",
+        "seconds": 1.854070591999971,
+        "native_report_sha256": "64630cd2620deef57949c6460b02940e508cf595f4376eb369b7fa5c3b1baa4b"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-macos-15-intel-3.14",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit-Mach-O",
+        "python": "3.14.7 (v3.14.7:823f0323ee6, Aug  5 2026, 07:07:01) [Clang 21.0.0 (clang-2100.1.1.101)]",
+        "status": "PASS",
+        "seconds": 1.819179351999992,
+        "native_report_sha256": "522e7d8e2a6ecaf2ba9b3c59addd38a1ff8c05a136a35cedc6ab7e71cf0a5601"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-macos-15-intel-3.8",
+        "platform": "macOS-15.7.9-x86_64-i386-64bit",
+        "python": "3.8.18 (default, Dec 12 2024, 19:15:06) \n[Clang 15.0.0 (clang-1500.1.0.2.5)]",
+        "status": "PASS",
+        "seconds": 2.049499620000006,
+        "native_report_sha256": "e4806f35126870b2c96a103511c294462bab6f818b0b3b22a02f9bb13821469d"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-22.04-3.8",
+        "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.34",
+        "python": "3.8.18 (default, Dec 12 2024, 19:15:02) \n[GCC 11.4.0]",
+        "status": "PASS",
+        "seconds": 1.3892372110000224,
+        "native_report_sha256": "5a28501b108ce7bf18a3d41ea913bb0a1bd2038418fc65a95a85a25fce2d932b"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.10",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.10.22 (main, Oct  1 2026, 14:30:20) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3546986460000028,
+        "native_report_sha256": "23fff8cd0e34baa77a8d17c73d77e3261bab50cfc470dd51ca55a6b539c546f7"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.11",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.11.18 (main, Oct 26 2026, 02:48:34) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3554164439999852,
+        "native_report_sha256": "a2c0c243ef4335d01576c4c48b1c68686b2e15208d235a432623108bad53586a"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.12",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.12.16 (main, Oct 26 2026, 02:50:49) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3460442139999884,
+        "native_report_sha256": "bd21260a31b14aa4663e6cfe7d7b359b3560454f6b9763714089f7a91b78b0b2"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.13",
+        "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 14:20:56) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3553293010000118,
+        "native_report_sha256": "adeb0c31c956839666f0beaca71ae574da724d07f7b205fab1cd7a623d00d238"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.14",
+        "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+        "python": "3.14.10 (main, Oct 26 2026, 14:19:15) [GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.3592888970000274,
+        "native_report_sha256": "bc02cd2b00e338f62b39f2bfe937abc4137d3bd7ed5f9f8f5c5307e3c77b3a5d"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-ubuntu-24.04-3.9",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "python": "3.9.25 (main, Nov  3 2025, 15:16:36) \n[GCC 13.3.0]",
+        "status": "PASS",
+        "seconds": 1.359956669000013,
+        "native_report_sha256": "f71eb3ba4161a73082bec9e1620bb52327923cb46ae7cb3451c1a037fced5918"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.10",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.10.11 (tags/v3.10.11:7d4cc5a, Apr  5 2023, 00:38:17) [MSC v.1929 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4367862000001423,
+        "native_report_sha256": "494abac399dd9de9ccc874cb72c5fabc7d8ee15e85dee9936c392dddefe17843"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.11",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.416130599999974,
+        "native_report_sha256": "34339be4e92ad6ba3aa93050dd4aaf9f1df577240aa6d34d37ae1c8083b74a88"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.12",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4318607000000156,
+        "native_report_sha256": "931911739234eb4b0677b1de14830704e10cde4da54a41e4fa5bc53f828bbcde"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.13",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.13.17 (tags/v3.13.17:64e080d, Oct 21 2026, 14:08:53) [MSC v.1944 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4773115000000416,
+        "native_report_sha256": "f4f29ed35d2cee8d631c7782baeb078e6cc5dc7545f4df219abea2bd3c973d1a"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.14",
+        "platform": "Windows-2022Server-10.0.20348-SP0",
+        "python": "3.14.10 (tags/v3.14.10:b703b2c, Oct 25 2026, 17:36:52) [MSC v.1944 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4564658999997846,
+        "native_report_sha256": "aef5879518706a3aae7eb3231fc2efe83e1c32d0cefb346832a7fc4addc00bae"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.8",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.8.10 (tags/v3.8.10:3d8993a, May  3 2021, 11:48:03) [MSC v.1928 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4663540999999896,
+        "native_report_sha256": "f40acdb438259f09fe494adee4804a55ca6d19a1ec637f31192f4884d65a9e37"
+      },
+      {
+        "workflow_run_id": 47267230327,
+        "source_commit": "7b47c76387145ee8479160100f3ec84d0a027638",
+        "artifact": "tests-windows-2022-3.9",
+        "platform": "Windows-10-10.0.20348-SP0",
+        "python": "3.9.13 (tags/v3.9.13:6de2ca5, May 17 2022, 16:36:42) [MSC v.1929 64 bit (AMD64)]",
+        "status": "PASS",
+        "seconds": 1.4308035999999902,
+        "native_report_sha256": "5f0442ed2037857c048885e34e75d420d4891c128be9d0e7bf0f9ca5144a685f"
+      }
+    ]
+  }
+}

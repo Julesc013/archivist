@@ -13,7 +13,6 @@ import errno
 import hashlib
 import json
 import os
-import platform
 import shutil
 import sys
 import tempfile
@@ -22,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__, snapshot_ioctl, snapshots
+from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.store import Store
 from archivist.tooling import run_tool
@@ -121,7 +121,7 @@ def qualify(mount):
         "product_version": __version__,
         "source_commit": os.environ.get("GITHUB_SHA"),
         "python": sys.version,
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "filesystem": filesystem,
         "btrfs_version": run_tool([tools["btrfs"], "--version"]).record(),
         "physical_tape_qualified": False,

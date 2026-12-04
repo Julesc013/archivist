@@ -12,7 +12,6 @@ import contextlib
 import hashlib
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -24,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__, ltfs_publication, recovery
+from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.progress import Progress
 from archivist.tooling import run_tool
@@ -472,7 +472,7 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
                     "checks": checks,
                     "product_version": __version__,
                     "source_commit": os.environ.get("GITHUB_SHA"),
-                    "platform": platform.platform(),
+                    "platform": platform_description(),
                     "python": sys.version,
                     "ltfs_version": version,
                     "mount": json.loads(facts),

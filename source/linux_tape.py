@@ -12,7 +12,6 @@ import ctypes
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import stat
@@ -80,9 +79,14 @@ MTIOCGET = 0x80000000 | (ctypes.sizeof(MTGet) << 16) | (ord("m") << 8) | 2
 
 
 def abi_supported():
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        machine = os.uname().machine.lower()
+    except (AttributeError, OSError):
+        return False
     return (
-        sys.platform.startswith("linux")
-        and platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64")
+        machine in ("x86_64", "amd64", "aarch64", "arm64")
         and ctypes.sizeof(ctypes.c_long) == 8
         and sys.byteorder == "little"
     )

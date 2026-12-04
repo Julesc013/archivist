@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
 import re
 import shutil
 import sys
@@ -23,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from archivist import __version__
+from archivist.compat import platform_description
 from archivist.util import Problem, no_links, now, require
 from scripts import qualify_filesystems as fixture
 
@@ -97,7 +97,7 @@ def qualify(parent):
         "created_utc": now(),
         "product_version": __version__,
         "source_commit": os.environ.get("GITHUB_SHA"),
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "python": sys.version,
         "required_core_formats_unchanged": list(fixture.FORMATS),
         "physical_media_qualification": "NOT_PERFORMED",
