@@ -56,6 +56,14 @@ class TutorialBuilderTests(unittest.TestCase):
             "browser": "synthetic",
             "screenshots": synthetic_tutorial_images(root),
             **{key: {"status": "PASS"} for key in build_tutorial.WORKFLOWS},
+            "workspace_permission_workflow": {
+                "status": "PASS",
+                "startup_created_workspace": False,
+                "review_created_workspace": False,
+                "path_edit_revoked_review": True,
+                "explicit_confirmation_created_workspace": True,
+                "unapproved_other_path_created": False,
+            },
         }
         self.save(root, report)
         return report
@@ -98,6 +106,7 @@ class TutorialBuilderTests(unittest.TestCase):
 
     def test_failed_or_incomplete_workflow_does_not_publish(self):
         for workflow in (
+            "workspace_permission_workflow",
             "collection_restore_workflow",
             "archive_fleet_workflow",
             "history_maintenance_workflow",
@@ -117,6 +126,7 @@ class TutorialBuilderTests(unittest.TestCase):
 
     def test_fleet_and_history_frames_cannot_be_replaced_by_unrelated_images(self):
         for filename in (
+            "tutorial-00-workspace-permission.png",
             "tutorial-29-offline-catalogue.png",
             "tutorial-30-batch-review.png",
             "tutorial-31-batch-complete.png",
@@ -133,6 +143,24 @@ class TutorialBuilderTests(unittest.TestCase):
                 frame["file"] = replacement
                 self.save(root, report)
                 with self.assertRaisesRegex(ValueError, "Missing required tutorial screenshots"):
+                    build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
+                self.assertFalse((root / "tutorial.zip").exists())
+
+    def test_workspace_pass_label_requires_actual_permission_boundary_facts(self):
+        for key, changed in (
+            ("startup_created_workspace", True),
+            ("review_created_workspace", True),
+            ("path_edit_revoked_review", False),
+            ("explicit_confirmation_created_workspace", False),
+            ("unapproved_other_path_created", True),
+            ("startup_created_workspace", 0),
+        ):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                report = self.fixture(root)
+                report["workspace_permission_workflow"][key] = changed
+                self.save(root, report)
+                with self.assertRaisesRegex(ValueError, "workspace_permission_workflow"):
                     build_tutorial.build(root, root / "tutorial.zip", "a" * 40)
                 self.assertFalse((root / "tutorial.zip").exists())
 

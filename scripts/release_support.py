@@ -6,6 +6,31 @@ from pathlib import Path, PurePosixPath
 import shutil
 
 
+def workspace_permission_evidence(report):
+    """Require observed browser consent boundaries before tutorial/publication.
+
+    These flags describe the real pending-workspace browser exercise. They do
+    not claim physical write-blocking or storage-device identity replacement.
+    """
+    workflow = report.get("workspace_permission_workflow")
+    expected = {
+        "startup_created_workspace": False,
+        "review_created_workspace": False,
+        "path_edit_revoked_review": True,
+        "explicit_confirmation_created_workspace": True,
+        "unapproved_other_path_created": False,
+    }
+    if (
+        not isinstance(workflow, dict)
+        or workflow.get("status") != "PASS"
+        or any(workflow.get(key) is not value for key, value in expected.items())
+    ):
+        raise ValueError(
+            "Native browser workspace_permission_workflow evidence is incomplete or violates its boundary"
+        )
+    return workflow
+
+
 def relative_name(name):
     """Accept one portable relative member name; never a drive or traversal."""
     value = name[:-1] if name.endswith("/") else name

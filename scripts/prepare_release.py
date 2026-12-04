@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
+from scripts.release_support import workspace_permission_evidence
 
 REQUIRED_NATIVE_JOBS = frozenset(
     ["tests-ubuntu-22.04-3.8"]
@@ -35,6 +36,7 @@ REQUIRED_NATIVE_JOBS = frozenset(
 REQUIRED_BROWSER_CHECKS = frozenset(
     (
         "Native localhost navigation and capability bootstrap under the server CSP",
+        "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
         "Snapshot controls expose the native boundary and list actual workspace records",
         "Retried filesystem scan via GUI calls the actual acquisition code",
         "Preference saves finish before task submission without retrying user work",
@@ -363,6 +365,7 @@ def browser_evidence(row, engine, *, fallback=False):
         row.get("parity_percent") == 5 and row.get("user_xattrs_requested") is True,
         "Native browser extension flows were not exercised",
     )
+    workspace_permission_evidence(row)
     ordering = row.get("preference_ordering")
     require(isinstance(ordering, dict), "Native browser preference ordering evidence is missing")
     delay = ordering.get("delay_seconds")

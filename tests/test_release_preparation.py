@@ -180,6 +180,14 @@ class ReleasePreparationTests(unittest.TestCase):
                 "screenshots": synthetic_tutorial_images(
                     inputs / ("browser-" + engine) / ("fallback" if fallback else "native")
                 ),
+                "workspace_permission_workflow": {
+                    "status": "PASS",
+                    "startup_created_workspace": False,
+                    "review_created_workspace": False,
+                    "path_edit_revoked_review": True,
+                    "explicit_confirmation_created_workspace": True,
+                    "unapproved_other_path_created": False,
+                },
                 "settings_workflow": {
                     "status": "PASS",
                     "save_cancel": True,
@@ -948,6 +956,13 @@ class ReleasePreparationTests(unittest.TestCase):
             inputs, _ = self.fixture(Path(temporary))
             original = (inputs / "browser-chromium/native/gui-validation.json").read_text()
             for section, key, value in (
+                ("workspace_permission_workflow", "startup_created_workspace", True),
+                ("workspace_permission_workflow", "review_created_workspace", True),
+                ("workspace_permission_workflow", "path_edit_revoked_review", False),
+                ("workspace_permission_workflow", "explicit_confirmation_created_workspace", False),
+                ("workspace_permission_workflow", "unapproved_other_path_created", True),
+                ("workspace_permission_workflow", "startup_created_workspace", 0),
+                ("workspace_permission_workflow", "path_edit_revoked_review", 1),
                 ("settings_workflow", "atomic_rejection", False),
                 ("settings_workflow", "stale_revision_refused", 1),
                 ("settings_workflow", "filesystem_default", False),
