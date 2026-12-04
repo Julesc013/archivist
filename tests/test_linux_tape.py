@@ -404,7 +404,7 @@ int main(void) {
             return_value=usage(2 * limit, 0, limit + 65536),
         ):
             with self.assertRaisesRegex(linux_tape.NativeTapeError, "bounded sidecars"):
-                linux_tape.capture(mock.Mock(), target, limit)
+                linux_tape.write_review(mock.Mock(), target, limit)
         self.assertFalse(target.exists())
 
     def test_native_capture_rejects_incomplete_tar_file_before_marking_it(self):
@@ -414,8 +414,9 @@ int main(void) {
         session.bind("DRIVE-A", "MEDIA-A")
         session.acquire()
         output = self.base.resolve() / "capture-short"
+        review = linux_tape.write_review(session, output, 100000)
         with self.assertRaisesRegex(linux_tape.NativeTapeError, "complete TAR record"):
-            linux_tape.capture(session, output, 100000)
+            linux_tape.capture(session, output, 100000, write_approval=review["approval"])
         self.assertTrue((output / "tape/000000.tar").exists())
         self.assertFalse((output / "tape/000000.mark.json").exists())
 

@@ -81,6 +81,7 @@ class TapeTransportTests(Fixture):
                 "-I",
                 str(image / "READ_TAPE.py"),
                 str(image),
+                "--yes",
                 "--output",
                 str(extracted),
             ],
@@ -244,7 +245,10 @@ class TapeTransportTests(Fixture):
             self.assertEqual(used, expected["required_bytes"])
             self.assertLessEqual(used, expected["capacity"])
             output = self.base / ("restore-" + expected["id"])
-            readback = transport_reader.inspect_volume(volume["path"], output=output)
+            extraction = transport_reader.write_review(volume["path"], output)
+            readback = transport_reader.inspect_volume(
+                volume["path"], output=output, write_approval=extraction["approval"]
+            )
             for group in readback["groups"]:
                 checked = recovery.run(group["output"])
                 self.assertEqual(checked["state"], "CONTENTS_VERIFIED")
@@ -265,6 +269,7 @@ class TapeTransportTests(Fixture):
                 "-I",
                 str(image / "READ_TAPE.py"),
                 str(image),
+                "--yes",
                 "--output",
                 str(output),
             ],

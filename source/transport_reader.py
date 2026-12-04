@@ -204,6 +204,77 @@ def read_record(path):
         return document(stream.read(MAX_JSON + 1))
 
 
+def _path_identity(path):
+    value = no_links(path).stat()
+    return {"device": str(value.st_dev), "inode": str(value.st_ino), "platform": sys.platform}
+
+
+def write_review(image, output, expected_volume=None):
+    """Describe one explicitly selected extraction target without writing it."""
+    root = no_links(image)
+    check(root.is_dir(), "Select a file-backed transport image directory, not a device")
+    device_path = root / "DEVICE.json"
+    device = read_record(device_path)
+    check(device.get("format") == "ArchivistTapeImage/1", "Not an Archivist tape image")
+    volume_id = identifier(device.get("volume_id"), 32)
+    check(expected_volume is None or volume_id == expected_volume, "Wrong loaded volume identity")
+    target = no_links(output, missing=True)
+    check(not target.exists(), "Recovery output must be a new directory")
+    check(target.parent.is_dir(), "Recovery output parent must already exist")
+    check(
+        root != target and root not in target.parents and target not in root.parents,
+        "Recovery output and input image must be separate",
+    )
+    read_only = None
+    if hasattr(os, "statvfs"):
+        read_only = bool(os.statvfs(target.parent).f_flag & getattr(os, "ST_RDONLY", 1))
+    check(read_only is not True, "Recovery output volume is read-only")
+    parent_identity = _path_identity(target.parent)
+    value = {
+        "format": "ArchivistTransportWriteApproval/1",
+        "image": str(root),
+        "image_identity": _path_identity(root),
+        "device_identity": _path_identity(device_path),
+        "device_sha256": hashlib.sha256(canonical(device)).hexdigest(),
+        "volume_id": volume_id,
+        "output": str(target),
+        "default_access": "read-only",
+        "write_targets": [
+            {
+                "path": str(target),
+                "role": "transport-recovery",
+                "anchor": str(target.parent),
+                "identity": parent_identity,
+                "storage_identity": {"device": parent_identity["device"]},
+                "read_only": read_only,
+                "scope": "This extraction and its group partials only; no permanent media unlock",
+            }
+        ],
+    }
+    return {**value, "approval": hashlib.sha256(canonical(value)).hexdigest()}
+
+
+class _ExtractionScope:
+    """Limit internal extraction helpers to the newly approved output tree."""
+
+    def __init__(self, path):
+        self.root = no_links(path)
+        self.identity = _path_identity(self.root)
+        self.parent_identity = _path_identity(self.root.parent)
+
+    def check(self, path):
+        candidate = no_links(path, missing=True)
+        check(
+            candidate == self.root or self.root in candidate.parents,
+            "Extraction path is outside the approved output",
+        )
+        check(
+            _path_identity(self.root) == self.identity
+            and _path_identity(self.root.parent) == self.parent_identity,
+            "Approved extraction output identity changed",
+        )
+
+
 def feature_record(value, kind):
     check(
         value.get("format") == "ArchivistTransport" + kind + "/1", "Unknown transport record format"
@@ -357,7 +428,13 @@ def group_document(value):
     return value
 
 
-def read_tape_file(path, mark, kind, output=None, progress=None):
+def read_tape_file(path, mark, kind, output=None, progress=None, *, _write_scope=None):
+    if output is not None:
+        check(
+            isinstance(_write_scope, _ExtractionScope),
+            "Extraction helper requires an explicitly approved output scope",
+        )
+        _write_scope.check(output)
     path = no_links(path)
     check(
         path.is_file() and path.stat().st_size == number(mark.get("bytes")),
@@ -404,6 +481,7 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
                 objects.extend(control[0]["objects"])
                 if output is not None:
                     group_dir[0] = output / (control[0]["group_id"] + ".partial")
+                    _write_scope.check(group_dir[0])
                     group_dir[0].mkdir(mode=0o700)
             return
         check(
@@ -421,8 +499,9 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
         try:
             if group_dir[0] is not None:
                 target_path = group_dir[0].joinpath(*safe_parts(expected["path"]))
+                _write_scope.check(target_path)
                 target_path.parent.mkdir(parents=True, exist_ok=True)
-                no_links(target_path, missing=True)
+                _write_scope.check(target_path)
                 target = target_path.open("xb")
             remaining = size
             while remaining:
@@ -451,18 +530,26 @@ def read_tape_file(path, mark, kind, output=None, progress=None):
     )
     if group_dir[0] is not None:
         final = output / control[0]["group_id"]
+        _write_scope.check(group_dir[0])
+        _write_scope.check(final)
         check(not final.exists(), "Refusing to replace a recovered group")
         group_dir[0].rename(final)
         result["output"] = str(final)
     return {**result, "record": control[0]}
 
 
-def inspect_volume(path, expected_volume=None, output=None, progress=None):
+def inspect_volume(path, expected_volume=None, output=None, progress=None, *, write_approval=None):
     """Verify complete marked groups; a damaged or missing tail stays incomplete.
 
     Output, when supplied, must be a new directory. Earlier groups stay usable
     after an interrupted tail. A bad bootstrap or wrong volume is a hard error.
     """
+    if output is not None:
+        check(write_approval is not None, "Recovery output requires explicit write approval")
+        check(
+            write_approval == write_review(path, output, expected_volume)["approval"],
+            "Recovery source or output changed; review and approve again",
+        )
     root = no_links(path)
     check(root.is_dir(), "Select a file-backed transport image directory, not a device")
     device = read_record(root / "DEVICE.json")
@@ -478,15 +565,15 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None):
     )
     numbers = sorted({int(p.name[:6]) for p in names})
     check(numbers and numbers[0] == 0, "Missing bootstrap tape file")
-    extracted = None
+    extracted, write_scope = None, None
     if output is not None:
-        extracted = no_links(output, missing=True)
-        check(extracted.parent.is_dir(), "Recovery output parent must already exist")
         check(
-            root != extracted and root not in extracted.parents and extracted not in root.parents,
-            "Recovery output and input image must be separate",
+            write_approval == write_review(path, output, expected_volume)["approval"],
+            "Recovery source or output changed before creation; review and approve again",
         )
+        extracted = no_links(output, missing=True)
         extracted.mkdir(mode=0o700)
+        write_scope = _ExtractionScope(extracted)
     report = {
         "format": FORMAT,
         "volume_id": volume_id,
@@ -521,6 +608,7 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None):
                 kind,
                 extracted if kind == "group" else None,
                 progress,
+                _write_scope=write_scope,
             )
             record = item["record"]
             if kind == "volume":
@@ -619,9 +707,28 @@ def main(argv=None):
     parser.add_argument(
         "--output", help="NEW output directory for complete independent archive groups"
     )
+    parser.add_argument(
+        "--yes", action="store_true", help="Approve the exact selected output for this extraction"
+    )
     args = parser.parse_args(argv)
     try:
-        result = inspect_volume(args.image, args.expected_volume, args.output)
+        approval = None
+        if args.output is not None:
+            review = write_review(args.image, args.output, args.expected_volume)
+            print(json.dumps(review, indent=2, sort_keys=True), file=sys.stderr)
+            if not args.yes:
+                check(
+                    sys.stdin.isatty(),
+                    "Recovery output requires explicit approval; review and repeat with --yes",
+                )
+                check(
+                    input("Type YES to approve this output for this extraction: ").strip() == "YES",
+                    "Recovery output was not approved",
+                )
+            approval = review["approval"]
+        result = inspect_volume(
+            args.image, args.expected_volume, args.output, write_approval=approval
+        )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if result["state"] == "READBACK_VERIFIED" else 2
     except (TransportError, OSError) as exc:

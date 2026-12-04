@@ -739,20 +739,70 @@ def capture_space_required(max_bytes):
     return max_bytes + maximum_files * 1024 + 65536
 
 
-def _new_output(path, required_bytes=None):
+def _output_review(path, required_bytes=None):
     target = Path(os.path.abspath(str(path)))
     for parent in [*reversed(target.parents), target]:
         try:
             value = parent.lstat()
         except FileNotFoundError:
             continue
-        check(not stat.S_ISLNK(value.st_mode), "Symlink in native recovery output path")
+        check(
+            not stat.S_ISLNK(value.st_mode)
+            and not (getattr(value, "st_file_attributes", 0) & 0x400),
+            "Symlink or reparse point in native recovery output path",
+        )
+    check(not target.exists(), "Recovery image output must be a new directory")
     check(target.parent.is_dir(), "Recovery image parent must exist")
+    parent = target.parent.stat()
+    read_only = None
+    if hasattr(os, "statvfs"):
+        read_only = bool(os.statvfs(target.parent).f_flag & getattr(os, "ST_RDONLY", 1))
+    check(read_only is not True, "Recovery image volume is read-only")
     if required_bytes is not None:
         check(
             shutil.disk_usage(target.parent).free >= required_bytes,
             "Capture data and bounded sidecars exceed observed destination free space",
         )
+    return {
+        "path": str(target),
+        "role": "native-tape-capture",
+        "anchor": str(target.parent),
+        "identity": {
+            "device": str(parent.st_dev),
+            "inode": str(parent.st_ino),
+            "platform": sys.platform,
+        },
+        "storage_identity": {"device": str(parent.st_dev)},
+        "read_only": read_only,
+        "scope": "This capture and its image files only; no permanent media unlock",
+    }
+
+
+def write_review(session, output, max_bytes, expected_volume=None):
+    """Bind a new output and byte limit to the already observed tape identity."""
+    required = capture_space_required(max_bytes)
+    target = _output_review(output, required)
+    check(isinstance(session.bound, dict), "Bind observed tape identities before capture review")
+    value = {
+        "format": "ArchivistNativeCaptureWriteApproval/1",
+        "source_identity": session.bound,
+        "expected_volume": expected_volume,
+        "max_bytes": max_bytes,
+        "required_bytes": required,
+        "default_access": "read-only",
+        "tape_data_write_requested": False,
+        "write_targets": [target],
+    }
+    return {**value, "approval": hashlib.sha256(_canonical(value)).hexdigest()}
+
+
+def _new_output(review):
+    selected = review["write_targets"][0]
+    check(
+        _output_review(selected["path"], review["required_bytes"]) == selected,
+        "Recovery image destination changed before creation; review and approve again",
+    )
+    target = Path(selected["path"])
     target.mkdir(mode=0o700)
     (target / "tape").mkdir(mode=0o700)
     return target
@@ -808,14 +858,22 @@ def _bootstrap(path):
     return value
 
 
-def capture(session, output, max_bytes, expected_volume=None, progress=None):
+def capture(
+    session, output, max_bytes, expected_volume=None, progress=None, *, write_approval=None
+):
     """Preserve native file boundaries in a NEW image, including uncertain tails.
 
     No original application or workspace is needed. The independent transport
     reader checks the captured image after this bounded, non-mutating tape read.
     """
-    required_bytes = capture_space_required(max_bytes)
-    target = _new_output(output, required_bytes)
+    check(write_approval is not None, "Capture output requires explicit write approval")
+    review = write_review(session, output, max_bytes, expected_volume)
+    check(
+        write_approval == review["approval"],
+        "Tape identity or capture output changed; review and approve again",
+    )
+    session.recheck()
+    target = _new_output(review)
     volume, expected_files, total, position = None, None, 0, 0
     while expected_files is None or position < expected_files:
         session.recheck()
@@ -928,6 +986,9 @@ def main(argv=None):
     parser.add_argument("--expected-volume")
     parser.add_argument("--max-bytes", type=int)
     parser.add_argument(
+        "--yes", action="store_true", help="Approve this capture output and selected tape movement"
+    )
+    parser.add_argument(
         "--rewind",
         action="store_true",
         help="Explicitly rewind the selected read-only medium before capture",
@@ -939,16 +1000,54 @@ def main(argv=None):
                 args.expected_drive_serial and args.expected_medium_serial and args.max_bytes,
                 "Capture requires both observed serials and a byte limit",
             )
+            with LinuxTape(args.device) as session:
+                session.bind(
+                    args.expected_drive_serial,
+                    args.expected_medium_serial,
+                    require_bot=not args.rewind,
+                )
+                review = write_review(session, args.output, args.max_bytes, args.expected_volume)
+            print(
+                json.dumps(
+                    {**review, "rewind_requested": args.rewind, "position_changes": True},
+                    sort_keys=True,
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            if not args.yes:
+                check(
+                    sys.stdin.isatty(),
+                    "Capture output requires explicit approval; review and repeat with --yes",
+                )
+                check(
+                    input("Type YES to approve this capture output and tape movement: ").strip()
+                    == "YES",
+                    "Capture output and tape movement were not approved",
+                )
             with LinuxTape(args.device, controls=True) as session:
                 session.bind(
                     args.expected_drive_serial,
                     args.expected_medium_serial,
                     require_bot=not args.rewind,
                 )
+                check(
+                    write_review(session, args.output, args.max_bytes, args.expected_volume)[
+                        "approval"
+                    ]
+                    == review["approval"],
+                    "Tape attachment or capture output changed; review and approve again",
+                )
                 session.acquire()
                 if args.rewind:
                     session.rewind()
-                result = capture(session, args.output, args.max_bytes, args.expected_volume)
+                result = capture(
+                    session,
+                    args.output,
+                    args.max_bytes,
+                    args.expected_volume,
+                    write_approval=review["approval"],
+                )
         else:
             result = inspect(args.device)
         print(json.dumps(result, sort_keys=True, indent=2))
