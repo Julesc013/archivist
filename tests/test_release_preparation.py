@@ -1,5 +1,6 @@
 """Release preparation rejects failed/stale evidence and changed qualified bytes."""
 
+import copy
 import hashlib
 import json
 import tempfile
@@ -11,6 +12,124 @@ from unittest import mock
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
 from test_tutorial_builder import synthetic_tutorial_images
+
+
+def synthetic_additional_filesystems(commit, core):
+    """Schema fixtures only: these records never claim an actual native run."""
+    report = {
+        "format": "ArchivistAdditionalFilesystems/1",
+        "source_commit": commit,
+        "source_head_sha": commit,
+        "source_tree_sha": "c" * 40,
+        "source_dirty": False,
+        "source_unchanged_during_run": True,
+        "product_version": __version__,
+        "required_core_formats_unchanged": ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
+        "physical_media_qualification": "NOT_PERFORMED",
+        "native_aix_solaris_qualification": "NOT_PERFORMED",
+        "state": "PASS",
+        "success": True,
+        "qualified_formats": list(prepare_release.ADDITIONAL_FILESYSTEMS),
+        "unavailable_formats": [],
+        "failed_formats": [],
+        "cells": [],
+    }
+    template = next(row for row in core["filesystems"] if row["format"] == "ext4")
+    for name in prepare_release.ADDITIONAL_FILESYSTEMS:
+        item = copy.deepcopy(template)
+        driver = "ext4" if name == "ext3" else name
+        roles = (
+            ["source"]
+            if name == "hfs"
+            else ["source", "staging", "destination", "restore", "archive_source"]
+        )
+        item.update(
+            format=name,
+            driver=driver,
+            on_disk_format=name,
+            roles=roles,
+            format_observation={"returncode": 0},
+        )
+        item["initial_inspection"]["filesystem"]["driver"] = driver
+        if name == "hfs":
+            item.pop("readonly_inspection")
+            item.pop("codecs")
+            item["initial_inspection"]["read_only"] = True
+            item["formatter_state"] = {"created_exclusively": True, "cleanup_complete": True}
+            item["checks"] = [
+                {"name": check, "status": "PASS"}
+                for check in sorted(prepare_release.HFS_SOURCE_CHECKS)
+            ]
+            by_name = {check["name"]: check for check in item["checks"]}
+            by_name["read-only-source-observed"].update(
+                baseline="logical-files-v1",
+                native_resource_forks="NOT_QUALIFIED",
+                output_roles="NOT_QUALIFIED",
+            )
+            by_name["host-staging-and-copy-readback"]["state"] = "COPY_READBACK"
+        else:
+            by_name = {check["name"]: check for check in item["checks"]}
+            by_name["native-restore-output"]["destination_filesystem"]["driver"] = driver
+        by_name["independent-cleanroom-restore"].update(
+            isolated_python=True,
+            sources_at_recorded_paths=False,
+            workspace_exists=False,
+            restored_tree={"files": 3, "directories": 2},
+            command={"returncode": 0},
+        )
+        report["cells"].append(
+            {
+                "format": name,
+                "state": "PASS",
+                "availability": {"state": "AVAILABLE", "driver": driver},
+                "qualification": {
+                    "format": "ArchivistFilesystemQualification/1",
+                    "source_commit": commit,
+                    "product_version": __version__,
+                    "state": "PASS",
+                    "success": True,
+                    "cleanup_complete": True,
+                    "cleanup_errors": [],
+                    "physical_media_qualification": "NOT_PERFORMED",
+                    "requested_formats": [name],
+                    "uid": 1000,
+                    "effective_uid": 1000,
+                    "checks": [
+                        {
+                            "name": "mounted-sources-one-staging-set",
+                            "status": "PASS",
+                            "source_count": 1,
+                            "namespaces": {name: "synthetic-namespace"},
+                        }
+                    ],
+                    "filesystems": [item],
+                },
+            }
+        )
+    return report
+
+
+def unavailable_additional_cells(report, names):
+    for cell in report["cells"]:
+        if cell["format"] in names:
+            name = cell["format"]
+            cell.clear()
+            cell.update(
+                format=name,
+                state="UNAVAILABLE",
+                availability={
+                    "state": "UNAVAILABLE",
+                    "reason": "Synthetic unavailable driver fixture",
+                },
+            )
+    report["qualified_formats"] = [
+        cell["format"] for cell in report["cells"] if cell["state"] == "PASS"
+    ]
+    report["unavailable_formats"] = [
+        cell["format"] for cell in report["cells"] if cell["state"] == "UNAVAILABLE"
+    ]
+    report["state"] = "PARTIAL" if report["qualified_formats"] else "NOT_QUALIFIED"
+    report["success"] = False
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -500,6 +619,12 @@ class ReleasePreparationTests(unittest.TestCase):
                     for name in sorted(prepare_release.REQUIRED_FILESYSTEMS)
                 ],
             },
+        )
+        write(
+            "extension-filesystems/additional-filesystems.json",
+            synthetic_additional_filesystems(
+                commit, json.loads((inputs / "extension-filesystems/filesystems.json").read_text())
+            ),
         )
         for host, formats in prepare_release.REQUIRED_NATIVE_FILESYSTEMS.items():
             cells = []
@@ -1103,6 +1228,154 @@ class ReleasePreparationTests(unittest.TestCase):
                     )
                 self.assertFalse((root / "out").exists())
 
+    def test_additional_filesystem_report_is_required_and_unique(self):
+        for change in ("missing", "duplicate"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                report = inputs / "extension-filesystems/additional-filesystems.json"
+                if change == "missing":
+                    report.unlink()
+                else:
+                    repeated = report.parent / "old/additional-filesystems.json"
+                    repeated.parent.mkdir()
+                    repeated.write_bytes(report.read_bytes())
+                with self.assertRaisesRegex(ValueError, "exactly one additional-filesystems"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_additional_filesystem_gaps_are_preserved_without_passing_claims(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            path = inputs / "extension-filesystems/additional-filesystems.json"
+            report = json.loads(path.read_text())
+            unavailable_additional_cells(report, {"hfs"})
+            partial = prepare_release.additional_filesystem_evidence(report, commit)
+            self.assertEqual(partial["state"], "PARTIAL")
+            self.assertEqual(partial["unavailable_formats"], ["hfs"])
+            unavailable_additional_cells(report, set(prepare_release.ADDITIONAL_FILESYSTEMS))
+            path.write_text(json.dumps(report))
+            with mock.patch.object(prepare_release, "ROOT", root):
+                receipt = prepare_release.prepare(
+                    inputs, root / "out", commit, "https://example.invalid/run"
+                )
+            summary = receipt["extension_qualifications"]["additional-filesystems"]
+            self.assertEqual(summary["state"], "NOT_QUALIFIED")
+            self.assertEqual(summary["qualified_formats"], [])
+            self.assertEqual(
+                summary["unavailable_formats"], list(prepare_release.ADDITIONAL_FILESYSTEMS)
+            )
+            self.assertTrue(
+                all(cell["state"] == "UNAVAILABLE" and cell["reason"] for cell in summary["cells"])
+            )
+            self.assertEqual(summary["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            with zipfile.ZipFile(root / "out/qualification-evidence.zip") as archive:
+                self.assertEqual(archive.read(summary["evidence"]), path.read_bytes())
+
+    def test_additional_native_pass_cannot_hide_changed_source_failure_or_missing_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, commit = self.fixture(Path(temporary))
+            original = json.loads(
+                (inputs / "extension-filesystems/additional-filesystems.json").read_text()
+            )
+            for fields, value in (
+                (("source_dirty",), True),
+                (("source_head_sha",), "b" * 40),
+                (("source_tree_sha",), "unknown"),
+                (("source_unchanged_during_run",), False),
+                (("source_error",), {"message": "Git unavailable"}),
+                (("native_aix_solaris_qualification",), "PASS"),
+                (("physical_media_qualification",), "PASS"),
+                (("required_core_formats_unchanged",), ["ext4"]),
+                (("qualified_formats",), ["ext2"]),
+                (("failed_formats",), ["jfs"]),
+                (("state",), "PARTIAL"),
+                (("success",), 1),
+                (("cells", 0, "state"), "FAIL"),
+                (("cells", 0, "availability", "state"), "UNAVAILABLE"),
+                (("cells", 0, "qualification", "source_commit"), "b" * 40),
+                (("cells", 0, "qualification", "product_version"), "0.0.1"),
+                (("cells", 0, "qualification", "state"), "FAIL"),
+                (("cells", 0, "qualification", "cleanup_complete"), False),
+                (("cells", 0, "qualification", "cleanup_errors"), ["owned image remains mounted"]),
+                (("cells", 0, "qualification", "retained_fixture"), "/retained"),
+                (("cells", 0, "qualification", "uid"), True),
+                (("cells", 0, "qualification", "effective_uid"), 0),
+                (("cells", 0, "qualification", "requested_formats"), ["ext4"]),
+                (("cells", 0, "qualification", "filesystems", 0, "checks"), []),
+                (("cells", 0, "qualification", "filesystems", 0, "roles"), ["source"]),
+                (
+                    ("cells", 0, "qualification", "filesystems", 0, "tool_provenance", "sha256"),
+                    "bad",
+                ),
+                (("cells", 1, "qualification", "filesystems", 0, "on_disk_format"), "ext4"),
+                (("cells", 1, "qualification", "filesystems", 0, "driver"), "ext3"),
+                (
+                    ("cells", 4, "qualification", "filesystems", 0, "roles"),
+                    ["source", "destination"],
+                ),
+                (
+                    (
+                        "cells",
+                        4,
+                        "qualification",
+                        "filesystems",
+                        0,
+                        "initial_inspection",
+                        "read_only",
+                    ),
+                    False,
+                ),
+                (("cells", 4, "qualification", "filesystems", 0, "codecs"), {"gzip": "PASS"}),
+                (
+                    (
+                        "cells",
+                        4,
+                        "qualification",
+                        "filesystems",
+                        0,
+                        "formatter_state",
+                        "cleanup_complete",
+                    ),
+                    False,
+                ),
+            ):
+                with self.subTest(fields=fields):
+                    report = copy.deepcopy(original)
+                    target = report
+                    for field in fields[:-1]:
+                        target = target[field]
+                    target[fields[-1]] = value
+                    with self.assertRaises(ValueError):
+                        prepare_release.additional_filesystem_evidence(report, commit)
+
+    def test_additional_unavailable_cannot_conceal_a_native_attempt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, commit = self.fixture(Path(temporary))
+            original = json.loads(
+                (inputs / "extension-filesystems/additional-filesystems.json").read_text()
+            )
+            for change in ("attempt", "error", "reason", "summary"):
+                with self.subTest(change=change):
+                    report = copy.deepcopy(original)
+                    qualification = report["cells"][-1]["qualification"]
+                    unavailable_additional_cells(report, {"hfs"})
+                    cell = report["cells"][-1]
+                    if change == "attempt":
+                        qualification["cleanup_complete"] = False
+                        cell["qualification"] = qualification
+                    elif change == "error":
+                        cell["error"] = {"message": "native readback failed"}
+                    elif change == "reason":
+                        cell["availability"]["reason"] = ""
+                    else:
+                        report["state"], report["success"] = "PASS", True
+                    with self.assertRaises(ValueError):
+                        prepare_release.additional_filesystem_evidence(report, commit)
+
     def test_native_summary_must_reconcile_with_completed_test_records(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1129,6 +1402,7 @@ class ReleasePreparationTests(unittest.TestCase):
             "extension-btrfs/btrfs.json",
             "extension-ltfs/ltfs.json",
             "extension-filesystems/filesystems.json",
+            "extension-filesystems/additional-filesystems.json",
             "extension-scaling/scaling.json",
         )
         for report in reports:
@@ -1348,7 +1622,15 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertEqual(receipt["physical_tape_qualification"], "NOT_PERFORMED")
             self.assertEqual(
                 set(receipt["extension_qualifications"]),
-                {"everything", "btrfs", "ltfs", "filesystems", "scaling", "scan-topology"}
+                {
+                    "everything",
+                    "btrfs",
+                    "ltfs",
+                    "filesystems",
+                    "additional-filesystems",
+                    "scaling",
+                    "scan-topology",
+                }
                 | {
                     "native-filesystems-" + host
                     for host in prepare_release.REQUIRED_NATIVE_FILESYSTEMS

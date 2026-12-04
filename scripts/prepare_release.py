@@ -99,6 +99,16 @@ LTFS_RESUME_CHECK = (
 )
 
 REQUIRED_FILESYSTEMS = frozenset(("fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"))
+ADDITIONAL_FILESYSTEMS = ("ext2", "ext3", "f2fs", "jfs", "hfs")
+HFS_SOURCE_CHECKS = frozenset(
+    (
+        "native-filesystem-observed",
+        "read-only-source-observed",
+        "mixed-source-scan",
+        "host-staging-and-copy-readback",
+        "independent-cleanroom-restore",
+    )
+)
 REQUIRED_FILESYSTEM_CHECKS = frozenset(
     (
         "native-filesystem-observed",
@@ -782,6 +792,262 @@ def scan_topology_evidence(row):
             )
 
 
+def linux_filesystem_cell_evidence(item):
+    """Apply the same native codec, copy and recovery requirements to a mounted cell."""
+    expected_drivers = {
+        "fat32": {"vfat"},
+        "ntfs": {"ntfs3", "fuseblk", "fuse.ntfs-3g"},
+        "ext2": {"ext2", "ext4"},
+        "ext3": {"ext4"},
+    }.get(item["format"], {item["format"]})
+    native = item.get("initial_inspection", {}).get("filesystem", {})
+    tools = item.get("tool_provenance", {})
+    require(
+        item.get("driver") in expected_drivers
+        and native.get("driver") == item.get("driver")
+        and native.get("basis") == "/proc/self/mountinfo"
+        and isinstance(tools.get("sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", tools["sha256"])
+        and tools.get("format_command", {}).get("returncode") == 0
+        and tools.get("package_version", {}).get("returncode") == 0,
+        "Filesystem formatter or observed driver provenance is incomplete",
+    )
+    checks = item.get("checks", [])
+    require(
+        isinstance(checks, list)
+        and all(isinstance(check, dict) and isinstance(check.get("name"), str) for check in checks),
+        "Filesystem checks are malformed",
+    )
+    check_names = [check.get("name") for check in checks]
+    if item["format"] == "hfs":
+        by_name = {check["name"]: check for check in checks}
+        source = by_name.get("read-only-source-observed", {})
+        require(
+            item.get("state") == "PASS"
+            and len(check_names) == len(set(check_names))
+            and HFS_SOURCE_CHECKS == set(check_names)
+            and all(check.get("status") == "PASS" for check in checks)
+            and item.get("initial_inspection", {}).get("read_only") is True
+            and item.get("roles") == ["source"]
+            and source.get("baseline") == "logical-files-v1"
+            and source.get("native_resource_forks") == "NOT_QUALIFIED"
+            and source.get("output_roles") == "NOT_QUALIFIED"
+            and by_name.get("host-staging-and-copy-readback", {}).get("state") == "COPY_READBACK"
+            and item.get("formatter_state", {}).get("created_exclusively") is True
+            and item.get("formatter_state", {}).get("cleanup_complete") is True
+            and not item.get("codecs")
+            and "readonly_inspection" not in item,
+            "Original HFS qualification must preserve its read-only logical-source boundary",
+        )
+        return
+    required = REQUIRED_FILESYSTEM_CHECKS | (
+        {"fat-file-limit-preflight"} if item["format"] == "fat32" else set()
+    )
+    require(
+        item.get("state") == "PASS"
+        and isinstance(item.get("driver"), str)
+        and bool(item["driver"])
+        and len(check_names) == len(set(check_names))
+        and required <= set(check_names)
+        and all(check.get("status") == "PASS" for check in checks)
+        and item.get("readonly_inspection", {}).get("read_only") is True
+        and item.get("codecs") == {"none": "PASS", "gzip": "PASS", "zstd": "PASS"}
+        and bool(item.get("tool_provenance")),
+        "Filesystem "
+        + item["format"]
+        + " lacks completed codec, copy, remount or recovery evidence",
+    )
+    by_name = {check["name"]: check for check in checks}
+    restored = by_name["native-restore-output"]
+    metadata = restored.get("metadata_application", {})
+    counts = restored.get("restored_tree", {})
+    require(
+        restored.get("isolated_python") is True
+        and restored.get("permissions_requested") is True
+        and restored.get("restored_state") == "RESTORED_VERIFIED"
+        and restored.get("destination_filesystem", {}).get("driver") == item["driver"]
+        and type(counts.get("files")) is int
+        and counts["files"] > 0
+        and type(counts.get("directories")) is int
+        and counts["directories"] > 0
+        and metadata.get("permissions_requested") is True
+        and metadata.get("state") in ("VERIFIED", "DEGRADED")
+        and type(restored.get("metadata_loss")) is bool
+        and restored["metadata_loss"] == (metadata["state"] == "DEGRADED")
+        and restored.get("command", {}).get("returncode") == 0,
+        "Filesystem restore-output evidence is incomplete or hides metadata loss",
+    )
+    for checked, mismatches in (
+        ("timestamps_checked", "timestamp_mismatches"),
+        ("modes_checked", "mode_mismatches"),
+    ):
+        require(
+            type(metadata.get(checked)) is int
+            and metadata[checked] == counts["files"] + counts["directories"]
+            and type(metadata.get(mismatches)) is int
+            and 0 <= metadata[mismatches] <= metadata[checked],
+            "Filesystem restore metadata observations do not cover the restored tree",
+        )
+    require(
+        restored["metadata_loss"]
+        == bool(metadata["timestamp_mismatches"] or metadata["mode_mismatches"]),
+        "Filesystem restore metadata-loss counts contradict their summary",
+    )
+    refused = by_name["read-only-restore-refusal"]
+    require(
+        refused.get("isolated_python") is True
+        and refused.get("output_created") is False
+        and refused.get("directory_entries_unchanged") is True
+        and refused.get("command", {}).get("returncode") == 1
+        and refused.get("error_message") == "ERROR: Restore destination volume is read-only"
+        and refused["error_message"] in refused["command"].get("stderr", ""),
+        "Filesystem read-only restore refusal lacks the expected no-write evidence",
+    )
+
+
+def additional_filesystem_evidence(row, commit):
+    """Keep capability gaps explicit while refusing any attempted native failure."""
+    provenance(row, commit, "Additional filesystems")
+    require(
+        row.get("format") == "ArchivistAdditionalFilesystems/1"
+        and row.get("source_head_sha") == commit
+        and isinstance(row.get("source_tree_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", row["source_tree_sha"]) is not None
+        and row.get("source_dirty") is False
+        and row.get("source_unchanged_during_run") is True
+        and not row.get("source_error")
+        and row.get("physical_media_qualification") == "NOT_PERFORMED"
+        and row.get("native_aix_solaris_qualification") == "NOT_PERFORMED"
+        and row.get("required_core_formats_unchanged")
+        == ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
+        "Additional filesystems lack exact clean source or exceed their qualification boundary",
+    )
+    cells = row.get("cells")
+    require(
+        isinstance(cells, list)
+        and all(isinstance(cell, dict) for cell in cells)
+        and [cell.get("format") for cell in cells] == list(ADDITIONAL_FILESYSTEMS),
+        "Additional filesystems require each exact declared cell without duplicates",
+    )
+    qualified, unavailable, summary = [], [], []
+    for cell in cells:
+        name = cell["format"]
+        availability = cell.get("availability")
+        require(
+            isinstance(availability, dict) and not cell.get("error"),
+            "Additional filesystem " + name + " contains an attempted qualification failure",
+        )
+        if cell.get("state") == "UNAVAILABLE":
+            reason = availability.get("reason")
+            require(
+                availability.get("state") == "UNAVAILABLE"
+                and isinstance(reason, str)
+                and 1 <= len(reason.strip()) <= 2000
+                and "qualification" not in cell,
+                "Additional filesystem " + name + " has an invalid availability gap",
+            )
+            unavailable.append(name)
+            summary.append({"format": name, "state": "UNAVAILABLE", "reason": reason})
+            continue
+        require(
+            cell.get("state") == "PASS" and availability.get("state") == "AVAILABLE",
+            "Additional filesystem " + name + " did not complete available native qualification",
+        )
+        evidence = cell.get("qualification")
+        provenance(evidence, commit, "Additional filesystem " + name)
+        require(
+            evidence.get("format") == "ArchivistFilesystemQualification/1"
+            and evidence.get("state") == "PASS"
+            and evidence.get("success") is True
+            and evidence.get("cleanup_complete") is True
+            and evidence.get("cleanup_errors") == []
+            and not evidence.get("retained_fixture")
+            and not evidence.get("retain_fixture")
+            and not evidence.get("error")
+            and evidence.get("physical_media_qualification") == "NOT_PERFORMED"
+            and evidence.get("requested_formats") == [name]
+            and type(evidence.get("uid")) is int
+            and evidence["uid"] > 0
+            and type(evidence.get("effective_uid")) is int
+            and evidence["effective_uid"] == evidence["uid"],
+            "Additional filesystem "
+            + name
+            + " native work, cleanup or ordinary-user evidence is incomplete",
+        )
+        filesystems = evidence.get("filesystems")
+        require(
+            isinstance(filesystems, list)
+            and len(filesystems) == 1
+            and isinstance(filesystems[0], dict)
+            and filesystems[0].get("format") == name,
+            "Additional filesystem " + name + " report contains missing or foreign native cells",
+        )
+        item = filesystems[0]
+        expected_roles = (
+            ["source"]
+            if name == "hfs"
+            else ["source", "staging", "destination", "restore", "archive_source"]
+        )
+        checks = evidence.get("checks")
+        require(
+            isinstance(checks, list)
+            and len(checks) == 1
+            and isinstance(checks[0], dict)
+            and checks[0].get("name") == "mounted-sources-one-staging-set"
+            and checks[0].get("status") == "PASS"
+            and type(checks[0].get("source_count")) is int
+            and checks[0]["source_count"] == 1
+            and isinstance(checks[0].get("namespaces"), dict)
+            and set(checks[0]["namespaces"]) == {name}
+            and isinstance(checks[0]["namespaces"][name], str)
+            and bool(checks[0]["namespaces"][name])
+            and item.get("roles") == expected_roles
+            and item.get("on_disk_format") == name
+            and item.get("format_observation", {}).get("returncode") == 0,
+            "Additional filesystem "
+            + name
+            + " source, role or on-disk format binding is incomplete",
+        )
+        linux_filesystem_cell_evidence(item)
+        independent = next(
+            check for check in item["checks"] if check["name"] == "independent-cleanroom-restore"
+        )
+        require(
+            independent.get("isolated_python") is True
+            and independent.get("sources_at_recorded_paths") is False
+            and independent.get("workspace_exists") is False
+            and independent.get("command", {}).get("returncode") == 0
+            and all(
+                type(independent.get("restored_tree", {}).get(key)) is int
+                and independent["restored_tree"][key] > 0
+                for key in ("files", "directories")
+            ),
+            "Additional filesystem " + name + " independent recovery is incomplete",
+        )
+        qualified.append(name)
+        summary.append({"format": name, "state": "PASS", "roles": expected_roles})
+    state = "PASS" if not unavailable else "PARTIAL" if qualified else "NOT_QUALIFIED"
+    require(
+        row.get("state") == state
+        and row.get("success") is (state == "PASS")
+        and row.get("qualified_formats") == qualified
+        and row.get("unavailable_formats") == unavailable
+        and row.get("failed_formats") == [],
+        "Additional filesystem summary contradicts its completed and unavailable cells",
+    )
+    return {
+        "state": state,
+        "source_head_sha": row["source_head_sha"],
+        "source_tree_sha": row["source_tree_sha"],
+        "source_dirty": False,
+        "qualified_formats": qualified,
+        "unavailable_formats": unavailable,
+        "cells": summary,
+        "physical_media_qualification": "NOT_PERFORMED",
+        "native_aix_solaris_qualification": "NOT_PERFORMED",
+    }
+
+
 def extension_evidence(inputs, commit):
     """Require native integrations, not fixture tests presented as hardware evidence."""
     result = {}
@@ -939,92 +1205,7 @@ def extension_evidence(inputs, commit):
                 "Filesystem qualification requires each of the six declared native formats",
             )
             for item in filesystems:
-                expected_drivers = {
-                    "fat32": {"vfat"},
-                    "ntfs": {"ntfs3", "fuseblk", "fuse.ntfs-3g"},
-                }.get(item["format"], {item["format"]})
-                native = item.get("initial_inspection", {}).get("filesystem", {})
-                tools = item.get("tool_provenance", {})
-                require(
-                    item.get("driver") in expected_drivers
-                    and native.get("driver") == item.get("driver")
-                    and native.get("basis") == "/proc/self/mountinfo"
-                    and isinstance(tools.get("sha256"), str)
-                    and re.fullmatch(r"[0-9a-f]{64}", tools["sha256"])
-                    and tools.get("format_command", {}).get("returncode") == 0
-                    and tools.get("package_version", {}).get("returncode") == 0,
-                    "Filesystem formatter or observed driver provenance is incomplete",
-                )
-                checks = item.get("checks", [])
-                require(
-                    isinstance(checks, list) and all(isinstance(check, dict) for check in checks),
-                    "Filesystem checks are malformed",
-                )
-                check_names = [check.get("name") for check in checks]
-                required = REQUIRED_FILESYSTEM_CHECKS | (
-                    {"fat-file-limit-preflight"} if item["format"] == "fat32" else set()
-                )
-                require(
-                    item.get("state") == "PASS"
-                    and isinstance(item.get("driver"), str)
-                    and bool(item["driver"])
-                    and len(check_names) == len(set(check_names))
-                    and required <= set(check_names)
-                    and all(check.get("status") == "PASS" for check in checks)
-                    and item.get("readonly_inspection", {}).get("read_only") is True
-                    and item.get("codecs") == {"none": "PASS", "gzip": "PASS", "zstd": "PASS"}
-                    and bool(item.get("tool_provenance")),
-                    "Filesystem "
-                    + item["format"]
-                    + " lacks completed codec, copy, remount or recovery evidence",
-                )
-                by_name = {check["name"]: check for check in checks}
-                restored = by_name["native-restore-output"]
-                metadata = restored.get("metadata_application", {})
-                counts = restored.get("restored_tree", {})
-                require(
-                    restored.get("isolated_python") is True
-                    and restored.get("permissions_requested") is True
-                    and restored.get("restored_state") == "RESTORED_VERIFIED"
-                    and restored.get("destination_filesystem", {}).get("driver") == item["driver"]
-                    and type(counts.get("files")) is int
-                    and counts["files"] > 0
-                    and type(counts.get("directories")) is int
-                    and counts["directories"] > 0
-                    and metadata.get("permissions_requested") is True
-                    and metadata.get("state") in ("VERIFIED", "DEGRADED")
-                    and type(restored.get("metadata_loss")) is bool
-                    and restored["metadata_loss"] == (metadata["state"] == "DEGRADED")
-                    and restored.get("command", {}).get("returncode") == 0,
-                    "Filesystem restore-output evidence is incomplete or hides metadata loss",
-                )
-                for checked, mismatches in (
-                    ("timestamps_checked", "timestamp_mismatches"),
-                    ("modes_checked", "mode_mismatches"),
-                ):
-                    require(
-                        type(metadata.get(checked)) is int
-                        and metadata[checked] == counts["files"] + counts["directories"]
-                        and type(metadata.get(mismatches)) is int
-                        and 0 <= metadata[mismatches] <= metadata[checked],
-                        "Filesystem restore metadata observations do not cover the restored tree",
-                    )
-                require(
-                    restored["metadata_loss"]
-                    == bool(metadata["timestamp_mismatches"] or metadata["mode_mismatches"]),
-                    "Filesystem restore metadata-loss counts contradict their summary",
-                )
-                refused = by_name["read-only-restore-refusal"]
-                require(
-                    refused.get("isolated_python") is True
-                    and refused.get("output_created") is False
-                    and refused.get("directory_entries_unchanged") is True
-                    and refused.get("command", {}).get("returncode") == 1
-                    and refused.get("error_message")
-                    == "ERROR: Restore destination volume is read-only"
-                    and refused["error_message"] in refused["command"].get("stderr", ""),
-                    "Filesystem read-only restore refusal lacks the expected no-write evidence",
-                )
+                linux_filesystem_cell_evidence(item)
         else:
             runs = row.get("runs", [])
             require(
@@ -1105,6 +1286,13 @@ def extension_evidence(inputs, commit):
             "sha256": sha256(paths[0]),
             "checks": len(names) if minimum_checks else len(row["runs"]),
         }
+    additional = list((inputs / "extension-filesystems").rglob("additional-filesystems.json"))
+    require(len(additional) == 1, "Expected exactly one additional-filesystems report")
+    result["additional-filesystems"] = {
+        **additional_filesystem_evidence(read(additional[0]), commit),
+        "evidence": additional[0].relative_to(inputs).as_posix(),
+        "sha256": sha256(additional[0]),
+    }
     topology = list((inputs / "extension-scaling").rglob("scan-topology.json"))
     require(len(topology) == 1, "Expected exactly one filesystem scan-topology report")
     topology_row = read(topology[0])
