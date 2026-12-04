@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
-from . import recovery
+from . import recovery, write_access
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder
 from .recovery import publish_new
@@ -49,7 +49,7 @@ def readonly(path):
         )
     # The live-journal refusal above is mandatory before immutable mode: it
     # reads only the checked database file and cannot create source WAL/shm.
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    db = write_access.connect_immutable(path)
     try:
         db.row_factory = sqlite3.Row
         configure_sqlite(db, read_only=True)

@@ -245,9 +245,27 @@ class WriteAccessTests(unittest.TestCase):
         with sqlite3.connect(str(path)) as database:
             database.execute("CREATE TABLE example(id)")
         with self.scope():
-            with sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True) as database:
+            with write_access.connect_immutable(path) as database:
                 self.assertEqual(database.execute("SELECT count(*) FROM example").fetchone()[0], 0)
         self.assertEqual([p.name for p in self.other.iterdir()], ["readonly.sqlite"])
+
+    def test_sqlite_uri_query_text_does_not_authorize_a_literal_filename(self):
+        current = Path.cwd()
+        try:
+            os.chdir(self.other)
+            with self.scope():
+                for uri in ("file:literal.sqlite?mode=ro&immutable=1", "file:literal.sqlite?mode=memory"):
+                    with self.subTest(uri=uri):
+                        self.refused(lambda: sqlite3.connect(uri, uri=False))
+        finally:
+            os.chdir(current)
+        self.assertEqual(list(self.other.iterdir()), [])
+
+    def test_forced_sqlite_uri_does_not_grant_unapproved_mutations(self):
+        with self.scope():
+            self.refused(lambda: write_access.connect_uri((self.other / "no.sqlite").as_uri() + "?mode=rwc"))
+            self.refused(lambda: write_access.connect_uri("file::memory:", uri=False))
+        self.assertEqual(list(self.other.iterdir()), [])
 
     @unittest.skipUnless(os.name == "posix", "Descriptor-relative APIs are POSIX-only")
     def test_descriptor_relative_mutations_keep_the_selected_directory(self):

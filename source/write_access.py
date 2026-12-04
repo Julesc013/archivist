@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 import sys
 import threading
@@ -531,13 +532,18 @@ def _sqlite_write(path):
     if not text:
         _error("An unnamed SQLite temporary database has no approved storage path")
     if text.startswith("file:"):
+        verified_uri = text == getattr(_local, "sqlite_uri", None)
         parsed = urlsplit(text)
         query = parse_qs(parsed.query)
-        if query.get("mode") == ["memory"] or parsed.path == ":memory:":
+        if verified_uri and (query.get("mode") == ["memory"] or parsed.path == ":memory:"):
             return
         # mode=ro alone can still create WAL/shm files in SQLite's native code.
-        if query.get("mode") == ["ro"] and query.get("immutable") == ["1"]:
+        if verified_uri and query.get("mode") == ["ro"] and query.get("immutable") == ["1"]:
             return
+        if not verified_uri:
+            # The audit event omits the uri keyword. Without the forcing wrapper
+            # both the literal filename and interpreted URI must be authorized.
+            require_write(text)
         require(
             parsed.netloc in ("", "localhost"),
             "WRITE_ACCESS_REQUIRED",
@@ -547,6 +553,38 @@ def _sqlite_write(path):
         if os.name == "nt" and len(text) > 3 and text[0] == "/" and text[2] == ":":
             text = text[1:]
     require_write(text)
+
+
+def connect_uri(database_uri, **options):
+    """Connect using an explicitly forced URI interpretation, never a filename.
+
+    CPython's audit payload contains only the database argument, not ``uri``.
+    Keeping this token around the actual forced-URI connect closes the literal
+    filename escape without treating user-supplied query text as authority.
+    """
+    uri = database_uri
+    require(
+        isinstance(uri, str) and uri.startswith("file:") and "uri" not in options,
+        "WRITE_ACCESS_REQUIRED",
+        "SQLite URI connection requires a file URI and fixed uri=True",
+    )
+    previous = getattr(_local, "sqlite_uri", None)
+    _local.sqlite_uri = uri
+    try:
+        return sqlite3.connect(uri, uri=True, **options)
+    finally:
+        _local.sqlite_uri = previous
+
+
+def connect_immutable(path, **options):
+    """Read a separately checked quiescent SQLite file without WAL/shm creation.
+
+    The caller must reject active writers/journals before treating bytes as
+    immutable. This helper supplies no authority to modify the database.
+    """
+    path = no_links(Path(path))
+    require(path.is_file(), "WRITE_ACCESS_REQUIRED", "Immutable SQLite input must be a file")
+    return connect_uri(path.as_uri() + "?mode=ro&immutable=1", **options)
 
 
 def _audit(event, args):
