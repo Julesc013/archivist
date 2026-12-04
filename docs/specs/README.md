@@ -30,6 +30,7 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [20 Archive fleet](20-archive-fleet.md) | External/offline catalogues, immutable replication batches, per-target readback and byte-preserving migration |
 | [20 LTFS lifecycle](20-ltfs-lifecycle.md) | Explicit index finalization, observed detachment/remount and current retention evidence |
 | [21 Progress-history maintenance](21-history-maintenance.md) | Bounded verified private export before transactional progress compaction |
+| [22 Explicit write authority](22-write-authority.md) | Read-only startup, scoped workspace/media consent, exact target identity, explicit scratch and independent-reader/platform limits |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;

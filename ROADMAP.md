@@ -5,7 +5,30 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
-## 2.4.0 — reliability and interoperability
+## 2.4.1 — explicit storage write authority
+
+The [patch plan](docs/plans/2.4/write-protection-2.4.1.md) tightens the archival
+safety boundary without replacing published 2.4.0 assets or sealed archive
+readers. The [N241 acceptance items](TODO.md#241-write-authority-acceptance)
+and [specification](docs/specs/22-write-authority.md) govern the implementation.
+
+The first approved resource is a deliberately chosen control workspace. Every
+media-writing operation then requires its current scoped directory/file/device
+review; sources remain protected, scratch stays explicitly assigned, and a
+newly created or replaced root cannot inherit an old later-operation approval.
+Independent readers enforce their new output/scratch consent contracts while
+historical on-media helpers retain their original interfaces. Linux native
+inspection/capture opens read-only and separates motion authority from payload
+and filemark write authority.
+
+Release gates must cover the exact patch source on Linux, Windows and both macOS
+architectures, the full browser/operator workflows, independent readers,
+native filesystems/extensions, scaling and distribution packaging. The
+[patch ledger](docs/validation/2.4.1-development.md) separates development checks
+from these final results. No OS-wide disk lock, physical HBA/drive qualification
+or universal host/driver support is promised by an application guard.
+
+## 2.4.0 — published reliability and interoperability
 
 The [review package](docs/plans/2.4/archivist-2.4-review-and-plan.md) and
 [N24 acceptance backlog](TODO.md#24-implementation-and-qualification)

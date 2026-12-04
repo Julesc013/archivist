@@ -1,13 +1,16 @@
 # Archivist
 
-**2.4.0 — verified recovery, native metadata and archive migration.**
+**2.4.1 — explicit write permission for archival workflows.**
 
-This version strengthens restored-output verification, storage preflight,
-durable-job control and progress. It adds explicit Apple resource-fork and
-Windows named-stream preservation, independent native/portable recovery,
-multi-target archive replication and a verified offline archive catalogue.
-The [qualification record](docs/validation/README.md) identifies the exact
-release evidence; a development checkout is not qualified merely by its version.
+This patch requires approval of the control workspace before its first write,
+then a separate current review for each media-writing operation. Sources and
+archive inputs never gain write authority through those reviews. Temporary
+indexes use explicitly assigned scratch, and Linux tape inspection/capture
+opens read-only descriptors. The verified recovery, native metadata, archive
+duplication and offline catalogue workflows introduced in 2.4 remain available.
+The [qualification record](docs/validation/README.md) identifies the evidence;
+a development checkout is not qualified merely by its version. Published 2.4.0
+assets and existing sealed archive readers remain unchanged.
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -22,6 +25,41 @@ interpreters, operating systems, browsers and artifacts. A successful disk test
 does not qualify tape hardware. Mounted LTFS and the new Linux native-tape adapter
 are explicitly experimental. Native-device model tests do not qualify a physical
 drive, HBA or cartridge. Robotics and optical burning remain outside this release.
+
+## Write permission starts denied
+
+Choose one local **control workspace** for inventory, plans, locks, jobs and
+application scratch. The GUI starts before opening that workspace: select
+**Review workspace permission**, inspect the path and storage identity, then
+**Approve control workspace**. Review itself creates no database or job journal.
+Editing the path invalidates the review. Scanning and planning require this
+control permission because they record evidence; they still read source files
+without granting those files writable status.
+
+Assign each staging, replica, restore, export, import or tape-write target
+manually. Its operation review shows the exact writable path, role, observed
+identity and owned partial/probe locations. Only approval activates that scope.
+Registration writes a medium marker and therefore has its own review; a saved
+registration, job or label never permanently unlocks a disk. Recorded source
+roots remain protected even when disconnected. File permission covers that
+file, directory permission covers its reviewed subtree, and native tape-write
+permission covers the selected character device rather than other devices.
+
+Permission expires with the operation. Obtain a new review for continuation,
+retry or a changed location. Creating a previously missing root changes the
+next review's identity; do not cache the original approval for later calls.
+Within the active operation, the created root is pinned so replacing it cannot
+inherit the grant. The selected control workspace is retained only for the
+approved process/session, without authorizing a different path or replacement.
+
+**This is an application boundary, not an OS or hardware write lock.** Archivist
+does not remount sources, clear read-only flags or prevent another program from
+writing. Host access-time/journal updates can occur during reads of a writable
+mount. For media that must remain physically unchanged, prepare an appropriate
+read-only mount or independent hardware write blocker before scanning; use
+cartridge write protection for tape read/capture work. Unknown protection facts
+stay unknown. See the [write-authority contract](docs/specs/22-write-authority.md)
+and [operator workflow](docs/guides/operator.md).
 
 ## What changes in 2.4
 
@@ -100,11 +138,24 @@ operation: it reads back the existing sealed set before recording the new
 location, preserves committed archive bytes and invalidates earlier approvals.
 Ordinary Continue does not silently adopt a replacement at the old path.
 
+For a Linux tower, an explicitly selected SAS or Fibre Channel tape drive needs
+its compatible HBA, cable, firmware and kernel driver. The experimental native
+adapter uses Linux `st` devices such as `/dev/nst0`; the separate mounted-LTFS
+adapter requires a supported LTFS stack and an already mounted filesystem.
+Neither an HBA's presence nor CI establishes physical hardware qualification.
+
+A Windows laptop can scan ordinary mounted files, plan, build disk archives and
+verify recovery. A checked workspace export transfers evidence, not Linux source
+paths or execution approval: reobserve or explicitly rebind attached sources on
+the tower before building. Complete sealed sets can be moved intact and verified
+on Linux before tape copy. Native Windows/macOS tape is not implemented. Consult
+[platform compatibility](docs/guides/compatibility.md#media-scope) for the actual
+OS/driver and qualification boundaries.
+
 LTO-7's preset is **6,000,000,000,000 bytes native**, before reserve and filesystem
-overhead. It does not assume advertised compressed capacity. An external Dell
-unit still needs its actual supported host connection, driver and LTFS mount;
-Archivist does not format a tape or turn a device path into a mounted filesystem.
-Mounted-LTFS publication remains experimental and Linux-only.
+overhead. It does not assume advertised compressed capacity. Archivist does not
+format a tape or turn a device path into a mounted filesystem. Mounted-LTFS
+publication remains experimental and Linux-only.
 
 ## Features retained from 2.1
 
@@ -205,8 +256,12 @@ python3 archivist.py --workspace ./evidence find ./staging/archive-set Photos
 python3 archivist.py --workspace ./evidence restore ./staging/archive-set --output ./restored-data
 ```
 
-Build, copy and restore present a current review and ask for confirmation.
-For unattended runs, add `--yes` after deciding the paths and selection;
+Each process first requires approval to open the chosen control workspace.
+Destination registration, output exports, builds, copies, imports and restores
+also require their current operation reviews. For unattended runs, add `--yes`
+after deciding every path and selection; it approves those current reviews and
+does not disable identity, overlap or read-only checks. An unattended command
+without approval refuses before opening the workspace for writes.
 `--quiet --json` produces machine-readable results. Global options work before
 or after the subcommand. Handled operational failures use JSON on stderr and
 exit 2. Argument-parser errors use ordinary text; interruption exits 130.
@@ -252,14 +307,27 @@ Mounted Linux LTFS requires explicit opt-in and its own
 
 Every newly built set includes `ARCHIVE.json`, `ARCHIVE.html`, `SHA256SUMS`,
 `README.txt`, `RESTORE.py`, package receipts, compressed JSONL member manifests,
-and `.tar`, `.tar.gz` or `.tar.zst` payloads. Open the HTML catalogue offline,
-or run these commands from the archive-set directory:
+and `.tar`, `.tar.gz` or `.tar.zst` payloads. Open the HTML catalogue offline.
+For a helper shipped with 2.4.1, select an existing local scratch directory
+separate from the archive and output, then run from the archive-set directory:
 
 ```sh
-python3 RESTORE.py .
-python3 RESTORE.py . --to /path/to/new-directory
-python3 RESTORE.py . --to /path/to/another-new-directory --permissions
+python3 RESTORE.py . --scratch /local/recovery-scratch --yes
+python3 RESTORE.py . --to /restore/new-directory --scratch /local/recovery-scratch --yes
+python3 RESTORE.py . --to /restore/another-new-directory --permissions --scratch /local/recovery-scratch --yes
 ```
+
+Verification also writes temporary indexes in the selected scratch directory.
+Scratch cannot contain the archive/output or be inside either one. `--yes`
+explicitly approves the chosen scratch and any new restore output for this
+invocation; omit it for an interactive review requiring `YES`. Application-led
+verification uses its approved control workspace as scratch. Transport extraction
+and native capture helpers similarly require explicit output approval.
+
+Older sets keep their original sealed helpers and command interfaces. Use their
+`--help` and recorded recovery instructions; do not replace a sealed reader to
+add newer flags. Programmatic clients must also provide the current workspace
+and operation approval values described in the [contract](docs/specs/22-write-authority.md).
 
 The reader uses Python 3.8+ standard-library modules, including `sqlite3` for a
 temporary path index; it does not open the original evidence database. Zstandard

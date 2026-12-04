@@ -4,6 +4,79 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.4.1] — 2026-12-04
+
+Focus: explicit storage write authority, including control workspaces and
+independent readers. This patch deliberately tightens permissive automation
+paths: current workspace/operation approval and explicitly assigned scratch are
+required where described below. Existing archive formats, original sealed
+readers and the published 2.4.0 assets are retained. Qualification is tied to the
+exact release receipt; the [patch ledger](docs/validation/2.4.1-development.md)
+separates interim observations from required native and physical evidence.
+
+### Changed
+
+- GUI startup and workspace review create no control database or job journal.
+  The operator reviews the chosen local path and storage identity before opening
+  it. Editing the path invalidates the review. CLI/API construction likewise
+  requires explicit control-workspace approval before initialization, migration,
+  locking or journal creation.
+- Every application operation runs with scoped write authority. Reviewed
+  directory, file, probe and character-device targets retain their object and
+  containing-storage identity. Source/archive inputs override write grants;
+  missing/offline sources cannot be recreated by an export or import.
+- Destination registration, evidence/report/inventory/diagnostic export and
+  workspace import now require current operation approval. A registration marker,
+  saved job, previous copy or media label is not future write permission.
+  Missing roots become pinned after creation, and later operations need a fresh
+  review against their now-existing identity.
+- Python filesystem and SQLite mutation guards enforce the active scope,
+  including both rename endpoints, descriptor-relative paths, metadata changes
+  and output probes. File grants do not widen to their parent; owned sibling
+  names and ancestral directory creation are bounded. Real subprocess pipes
+  and the null sink do not confer disk write permission.
+- Independently checked external SQLite evidence uses a quiescent immutable
+  reader without creating WAL/shared-memory files. Observable live journals
+  refuse inspection; the operator must stop the writer rather than treating
+  uncheckpointed evidence as an immutable database. SQLite temporary indexes are
+  confined to approved storage or memory.
+- New `RESTORE.py` helpers require an explicitly selected existing `--scratch`
+  directory for verification and restore, separate from the input archive and
+  output. Output restoration requires its own current identity-bound approval.
+  `--yes` accepts the selected locations for unattended use; interactive review
+  requires `YES`. Existing sealed helpers retain their original interface.
+- New `READ_TAPE.py` extraction and `READ_NATIVE_TAPE.py` capture helpers require
+  explicit approval of the new output. Native capture also reviews selected
+  drive/media identity and requested motion. Application callers supply the
+  independently validated output token only within the reviewed operation.
+- Linux tape inspection and capture request `O_RDONLY`; capture never falls
+  back to a writable open. Read/control sessions refuse payload and filemark
+  writes before system calls. Only the reviewed native write operation obtains
+  a writable descriptor.
+
+### Qualification and operator guidance
+
+- Added focused missing/stale approval, replaced target, wrong object kind,
+  descriptor identity, protected source, SQLite journal and independent-reader
+  regressions. Existing interruption, rollback and external-mutation tests keep
+  their intended failure barriers with explicit disposable-fixture approval.
+- Browser/tutorial gates require observed read-only startup/review, path-edit
+  invalidation and explicit confirmation before workspace creation. All four
+  browser paths now require 33 original hash-bound screenshots.
+- Qualification scripts select disjoint standalone scratch, explicitly approve
+  fresh subprocess workspaces and distinguish immutable LTFS copy ownership
+  from a current application write grant.
+- Documented the Linux tower and Windows scanning/planning workflow, actual
+  platform boundaries and the difference between application permission and
+  independently established OS/hardware write protection.
+
+The software does not globally lock disks, change mount/device read-only flags,
+prevent OS access-time/journal updates, or qualify every host/driver/HBA/drive
+combination. Physical tape, power-loss durability and independent-drive recovery
+remain separate **NOT_PERFORMED** qualifications unless a named hardware record
+establishes them. No physical protection or universal compatibility is inferred
+from these application safeguards.
+
 ## [2.4.0] — 2026-12-04
 
 Focus: verified recovery, explicit native preservation and filesystem roles,
