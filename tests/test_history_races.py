@@ -2,11 +2,15 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
+import unittest
 from unittest.mock import patch
 
 import test_history_maintenance as fixtures
-from test_core import Fixture
+from test_core import Fixture, ROOT
 from archivist import history_maintenance as history
 from archivist.progress import Progress
 from archivist.store import Store
@@ -99,6 +103,31 @@ class HistoryStreamTests(Fixture):
 
     def test_inspection_rejects_self_consistent_seal_with_wrong_record_byte_count(self):
         self.assert_scope_contradiction("record_bytes", 1)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO boundary; no Windows named-pipe claim")
+    def test_inspection_rejects_fifo_before_blocking_on_open(self):
+        path = self.base / "progress-fifo.jsonl"
+        os.mkfifo(path)
+        script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from archivist.history_maintenance import inspect
+from archivist.util import Problem
+try:
+    inspect(sys.argv[2])
+except Problem as exc:
+    print(exc.code)
+else:
+    raise SystemExit('A FIFO must never be accepted as a history export')
+"""
+        child = subprocess.run(
+            [sys.executable, "-c", script, str(ROOT), str(path)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertIn(child.stdout.strip(), ("HISTORY_FORMAT", "HISTORY_TYPE"))
 
     def assert_scope_contradiction(self, field, value):
         ident = self.seed()
