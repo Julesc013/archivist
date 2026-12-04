@@ -629,6 +629,57 @@ def connect_immutable(path, **options):
     return connect_uri(path.as_uri() + "?mode=ro&immutable=1", **options)
 
 
+def _pipe_descriptor(descriptor):
+    """Identify a byte channel, never infer one from an arbitrary fd number."""
+    if type(descriptor) is not int or descriptor < 0:
+        return False
+    try:
+        current = os.fstat(descriptor)
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            function = ctypes.WinDLL("kernel32", use_last_error=True).GetFileType
+            function.argtypes = (wintypes.HANDLE,)
+            function.restype = wintypes.DWORD
+            return function(msvcrt.get_osfhandle(descriptor)) == 3  # FILE_TYPE_PIPE only.
+        if not stat.S_ISFIFO(current.st_mode):
+            return False
+        if sys.platform.startswith("linux"):
+            value = os.readlink("/proc/self/fd/" + str(descriptor))
+            return value.startswith("pipe:[") and value.endswith("]")
+        # Darwin anonymous pipes have no filesystem path. A named FIFO remains
+        # a pathname-controlled endpoint and receives ordinary policy checks.
+        if sys.platform == "darwin":
+            try:
+                return not str(_descriptor_path(descriptor))
+            except OSError:
+                return True
+        return False
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _null_sink(value):
+    """Permit only the operating system's nonpersistent null byte sink."""
+    if not isinstance(value, (str, bytes, os.PathLike)):
+        return False
+    path = os.fsdecode(value)
+    if os.name == "nt":
+        return path.lower() == os.devnull.lower()
+    if path != os.devnull:
+        return False
+    try:
+        current = Path(path).lstat()
+    except OSError:
+        return False
+    if not stat.S_ISCHR(current.st_mode):
+        return False
+    if sys.platform.startswith("linux"):
+        return os.major(current.st_rdev) == 1 and os.minor(current.st_rdev) == 3
+    return sys.platform == "darwin"
+
+
 def _audit(event, args):
     if not active() or getattr(_local, "inspecting", False):
         return
@@ -641,6 +692,8 @@ def _audit(event, args):
             and bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
         )
         if writing:
+            if _pipe_descriptor(path) or _null_sink(path):
+                return
             require_write(path)
     elif event == "sqlite3.connect":
         _sqlite_write(args[0])

@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -229,6 +231,40 @@ class WriteAccessTests(unittest.TestCase):
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(b"yes")
         self.assertEqual((self.output / "yes").read_bytes(), b"yes")
+
+    def test_fdopen_of_unapproved_disk_file_does_not_gain_pipe_permission(self):
+        target = self.other / "original"
+        target.write_bytes(b"keep")
+        descriptor = os.open(target, os.O_WRONLY)
+        try:
+            with self.scope():
+                self.refused(lambda: os.fdopen(descriptor, "wb", closefd=False))
+        finally:
+            os.close(descriptor)
+        self.assertEqual(target.read_bytes(), b"keep")
+
+    def test_real_subprocess_pipes_are_byte_channels_without_media_grants(self):
+        with self.scope(write_access.review_targets([])):
+            process = subprocess.Popen(
+                [sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            try:
+                output, error = process.communicate(b"owned byte channel", timeout=10)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+        self.assertEqual((process.returncode, output, error), (0, b"owned byte channel", b""))
+
+    def test_subprocess_devnull_is_not_a_disk_write_grant(self):
+        with self.scope(write_access.review_targets([])):
+            result = subprocess.run(
+                [sys.executable, "-I", "-c", "pass"], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=True,
+            )
+            self.refused(lambda: (self.other / "no").write_bytes(b"no"))
+        self.assertEqual((result.stdout, result.stderr), (b"", b""))
 
     def test_sqlite_storage_is_explicit_and_uri_paths_are_checked(self):
         with self.scope():
