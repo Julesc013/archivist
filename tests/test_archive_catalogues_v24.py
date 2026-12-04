@@ -122,6 +122,7 @@ class ArchiveCatalogueTests(Fixture):
         argv = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(app.workspace),
             "--json",

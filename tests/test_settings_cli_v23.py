@@ -14,6 +14,7 @@ class SettingsCliTests(Fixture):
             [
                 sys.executable,
                 str(ROOT / "archivist.py"),
+                "--yes",
                 "--workspace",
                 str(self.workspace),
                 "--quiet",

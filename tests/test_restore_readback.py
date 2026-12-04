@@ -223,7 +223,17 @@ class RestoreReadbackTests(Fixture):
         self.workspace.rename(self.base / "workspace-offline")
         output = self.base / "standalone"
         result = subprocess.run(
-            [sys.executable, "-I", str(root / "RESTORE.py"), str(root), "--to", str(output)],
+            [
+                sys.executable,
+                "-I",
+                str(root / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(root),
+                "--to",
+                str(output),
+            ],
             cwd=self.base,
             capture_output=True,
             text=True,

@@ -94,12 +94,15 @@ class V21OperationsTests(Fixture):
         ):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                cli.execute(["--workspace", str(self.workspace), "--quiet", command, plan["id"]])
+                cli.execute(
+                    ["--yes", "--workspace", str(self.workspace), "--quiet", command, plan["id"]]
+                )
             self.assertIn(label, output.getvalue())
         target = self.base / "review.json"
         with contextlib.redirect_stdout(io.StringIO()):
             cli.execute(
                 [
+                    "--yes",
                     "--workspace",
                     str(self.workspace),
                     "--quiet",

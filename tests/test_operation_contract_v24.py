@@ -19,6 +19,7 @@ class OperationContractTests(Fixture):
             [
                 sys.executable,
                 str(ROOT / "archivist.py"),
+                "--yes",
                 "--workspace",
                 str(self.workspace),
                 "--quiet",
@@ -145,7 +146,7 @@ class OperationContractTests(Fixture):
             self.assertEqual(rows[action]["preflight_action"], "preflight_" + action)
             self.assertIn(rows[action]["preflight_action"], rows)
             self.assertTrue(rows[action]["queueable"])
-        for action in ("scan", "settings_update", "destination"):
+        for action in ("scan", "settings_update"):
             self.assertFalse(rows[action]["approval_required"])
         self.assertEqual(rows["tape_write"]["retry_class"], "device_reconciliation")
         self.assertFalse(rows["job_cancel"]["queueable"])

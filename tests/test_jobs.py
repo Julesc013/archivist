@@ -106,6 +106,7 @@ class JobTests(Fixture):
         command = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(self.workspace),
             "--json",
@@ -422,6 +423,7 @@ finally:
                     sys.executable,
                     "-c",
                     control_script,
+                    "--yes",
                     "--workspace",
                     str(workspace),
                     "--json",
@@ -738,6 +740,7 @@ with locked(workspace/'.jobs.lock'):
         base = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(self.workspace),
             "--json",
@@ -773,6 +776,7 @@ with locked(workspace/'.jobs.lock'):
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(events):
             execute(
                 [
+                    "--yes",
                     "--workspace",
                     str(self.workspace),
                     "--json",
@@ -799,6 +803,7 @@ with locked(workspace/'.jobs.lock'):
             with self.assertRaises(Problem) as failure:
                 execute(
                     [
+                        "--yes",
                         "--workspace",
                         str(self.workspace),
                         "jobs",

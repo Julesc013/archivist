@@ -69,6 +69,11 @@ class Fixture(unittest.TestCase):
         self.assertEqual(cm.exception.code, code)
         return cm.exception
 
+    def standalone_scratch(self):
+        path = self.base / "reader-scratch"
+        path.mkdir(exist_ok=True)
+        return path
+
     def assert_approved_problem(self, code, action, args):
         with self.assertRaises(Problem) as caught:
             approved_call(self.app, action, args)
@@ -467,7 +472,17 @@ class ArchiveTests(Fixture):
         shutil.rmtree(self.workspace)
         out = self.base / "restored"
         proc = subprocess.run(
-            [sys.executable, "-I", str(copied / "RESTORE.py"), str(copied), "--to", str(out)],
+            [
+                sys.executable,
+                "-I",
+                str(copied / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(copied),
+                "--to",
+                str(out),
+            ],
             capture_output=True,
             text=True,
             timeout=30,

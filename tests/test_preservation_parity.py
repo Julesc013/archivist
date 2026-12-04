@@ -105,7 +105,18 @@ class UserXattrTests(ExtendedFixture):
         shutil.rmtree(self.workspace)
         out = self.base / "standalone"
         process = subprocess.run(
-            [sys.executable, "-I", "-S", str(bundle / "RESTORE.py"), str(bundle), "--to", str(out)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(bundle / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(bundle),
+                "--to",
+                str(out),
+            ],
             capture_output=True,
             text=True,
             timeout=30,
@@ -315,6 +326,9 @@ class ParityTests(ExtendedFixture):
                 "-I",
                 "-S",
                 str(scratch / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(scratch),
                 "--to",
                 str(output),

@@ -81,7 +81,16 @@ class CopyCommitReaderTests(Fixture):
             ):
                 call(self.bundle)
         result = subprocess.run(
-            [sys.executable, "-I", "-S", str(self.bundle / "RESTORE.py"), str(self.bundle)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(self.bundle / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(self.bundle),
+            ],
             capture_output=True,
             text=True,
             timeout=20,
@@ -110,6 +119,9 @@ class CopyCommitReaderTests(Fixture):
                 "-I",
                 "-S",
                 str(self.bundle / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(self.bundle),
                 "--to",
                 str(out),

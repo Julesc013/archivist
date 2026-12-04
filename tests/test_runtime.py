@@ -104,7 +104,9 @@ class HttpTests(Fixture):
     def switch_workspace(self, app):
         # The HTTP caller explicitly approves this exact control-workspace binding.
         review = Application.review_workspace(app.workspace)
-        return self.request("/api/workspace", {"path": str(app.workspace), "approval": review["approval"]})
+        return self.request(
+            "/api/workspace", {"path": str(app.workspace), "approval": review["approval"]}
+        )
 
     def test_missing_workspace_binding_refuses_reads_and_writes(self):
         for path, body in (
@@ -576,6 +578,7 @@ class CliWorkflowTests(Fixture):
                 [
                     sys.executable,
                     str(ROOT / "archivist.py"),
+                    "--yes",
                     "--workspace",
                     str(self.workspace),
                     "--quiet",

@@ -274,6 +274,7 @@ class DiagnosticExportTests(DiagnosticFixture):
         base = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(self.workspace),
             "--json",
@@ -295,20 +296,30 @@ class DiagnosticExportTests(DiagnosticFixture):
         self.assertEqual(refused.returncode, 2)
         self.assertIn("DIAGNOSTICS_OUTPUT", refused.stderr)
 
-    def test_queue_freezes_output_path_and_never_requires_approval(self):
+    def test_queue_freezes_output_path_after_current_explicit_approval(self):
         contracts = self.app.call("operations")
         descriptors = {row["name"]: row for row in contracts["operations"]}
         self.assertTrue(descriptors["diagnostics_report"]["read_only"])
         self.assertFalse(descriptors["diagnostics_report"]["queueable"])
         self.assertTrue(descriptors["export_diagnostics"]["queueable"])
-        self.assertFalse(descriptors["export_diagnostics"]["approval_required"])
+        self.assertTrue(descriptors["export_diagnostics"]["approval_required"])
         self.assertFalse(descriptors["export_diagnostics"]["automatic_replay_after_interruption"])
         original = Path.cwd()
         try:
             os.chdir(self.base)
+            arguments = {"output": "support.json"}
+            self.assert_problem(
+                "APPROVAL_REQUIRED",
+                "job_submit",
+                {"action": "export_diagnostics", "arguments": arguments},
+            )
+            review = self.app.call("preflight_export_diagnostics", arguments)
             row = self.app.call(
                 "job_submit",
-                {"action": "export_diagnostics", "arguments": {"output": "support.json"}},
+                {
+                    "action": "export_diagnostics",
+                    "arguments": {**arguments, "approval": review["approval"]},
+                },
             )
         finally:
             os.chdir(original)

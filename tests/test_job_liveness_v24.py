@@ -69,6 +69,7 @@ class JobLivenessTests(Fixture):
                     [
                         sys.executable,
                         str(ROOT / "archivist.py"),
+                        "--yes",
                         "--workspace",
                         str(app.workspace),
                         "--json",
