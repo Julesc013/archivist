@@ -369,6 +369,19 @@ app.call('history_compact',dict(args,approval=review['approval']))
             result = self.app.call("history_inspect", {"path": args["output"]})
         self.assertEqual(result["sha256"], expected)
 
+    def test_automatic_selection_continues_after_a_prefix_leaves_only_old_steps(self):
+        ident = self.seed(phases=13)
+        with patch.object(history, "MAX_RECORDS", 10):
+            first = self.compact(self.args(ident, "first.jsonl"))
+        self.assertEqual(first["removed_progress_records"], 10)
+        self.assertEqual(self.counts(ident)["events"], 3)
+        review = self.app.call("history_review", {"keep_steps": 3})
+        self.assertEqual(review["job_ids"], [ident])
+        self.assertEqual(review["records_to_compact"], 10)
+        second = self.compact({"keep_steps": 3, "output": str(self.base / "second.jsonl")})
+        self.assertEqual(second["removed_progress_records"], 10)
+        self.assertEqual(self.app.call("history_review", {"keep_steps": 3})["records"], 0)
+
     def test_inspection_rejects_same_inode_changes_after_the_parser_returns(self):
         ident = self.seed()
         args = self.args(ident)

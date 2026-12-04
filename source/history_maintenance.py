@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import recovery, storage_capabilities
@@ -72,10 +74,13 @@ def _select(store, job_ids, keep_steps, progress):
         job_ids = [
             row[0]
             for row in store.db.execute(
-                "SELECT j.id FROM jobs j WHERE j.state IN ('COMPLETE','CANCELLED') AND EXISTS "
+                "SELECT j.id FROM jobs j WHERE j.state IN ('COMPLETE','CANCELLED') AND (EXISTS "
                 "(SELECT 1 FROM job_events e WHERE e.job_id=j.id AND e.kind='PHASE' "
-                "ORDER BY e.cursor DESC LIMIT 1 OFFSET ?) ORDER BY j.created,j.id LIMIT ?",
-                (keep_steps, MAX_JOBS),
+                "ORDER BY e.cursor DESC LIMIT 1 OFFSET ?) OR EXISTS "
+                "(SELECT 1 FROM job_steps s JOIN job_attempts a ON a.id=s.attempt_id "
+                "WHERE a.job_id=j.id AND s.state='ENDED' ORDER BY s.id DESC LIMIT 1 OFFSET ?)) "
+                "ORDER BY j.created,j.id LIMIT ?",
+                (keep_steps, keep_steps, MAX_JOBS),
             )
         ]
     contexts = [_job(store, ident) for ident in sorted(job_ids)]
@@ -196,13 +201,35 @@ def _target(store, output, progress):
     return target, root_identity(target.parent)
 
 
+@contextmanager
+def _regular_stream(path):
+    target = no_links(Path(path))
+    before = target.lstat()
+    require(stat.S_ISREG(before.st_mode), "HISTORY_TYPE", "History export must be an ordinary file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(str(target), flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(opened.st_mode), "HISTORY_TYPE", "History export must be an ordinary file"
+        )
+        require(
+            _stat_identity(opened) == _stat_identity(before),
+            "HISTORY_CHANGED",
+            "History export changed before its contents could be read",
+        )
+        yield stream
+
+
 def _records_from_file(path, progress):
     """Yield validated bounded records, checking the closing seal on exhaustion."""
     hasher = hashlib.sha256()
     file_hasher = hashlib.sha256()
-    count = size = 0
+    records_hasher = hashlib.sha256()
+    count = size = record_bytes = 0
     header = None
-    with no_links(Path(path)).open("rb") as stream:
+    progress.check()
+    with _regular_stream(path) as stream:
         opened = _stat_identity(os.fstat(stream.fileno()))
         for line in iter(lambda: stream.readline(MAX_LINE + 1), b""):
             progress.check()
@@ -218,6 +245,15 @@ def _records_from_file(path, progress):
             except (ValueError, RecursionError) as exc:
                 raise Problem("HISTORY_FORMAT", "Invalid history JSON record") from exc
             require(isinstance(record, dict), "HISTORY_FORMAT", "History record must be an object")
+            try:
+                encoded = canonical(record) + b"\n"
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise Problem("HISTORY_FORMAT", "Invalid canonical history record") from exc
+            require(
+                encoded == line,
+                "HISTORY_FORMAT",
+                "History records must use the canonical export encoding",
+            )
             if header is None:
                 require(
                     set(record) == {"format", "scope", "scope_sha256"}
@@ -270,9 +306,11 @@ def _records_from_file(path, progress):
                     and record["records"] == count
                     and record["sha256"] == hasher.hexdigest()
                     and count == header["scope"].get("records")
+                    and record_bytes == header["scope"]["record_bytes"]
+                    and records_hasher.hexdigest() == header["scope"]["records_sha256"]
                     and stream.read(1) == b"",
                     "HISTORY_FORMAT",
-                    "History closing seal, count or trailing bytes disagree",
+                    "History closing seal, selected records, byte count or trailing bytes disagree",
                 )
                 require(
                     _stat_identity(os.fstat(stream.fileno())) == opened,
@@ -301,6 +339,8 @@ def _records_from_file(path, progress):
             count += 1
             require(count <= MAX_RECORDS, "HISTORY_FORMAT", "Too many history records")
             hasher.update(line)
+            records_hasher.update(encoded)
+            record_bytes += len(encoded)
             yield "record", record
     raise Problem("HISTORY_FORMAT", "History export has no complete closing seal")
 
@@ -398,7 +438,10 @@ def _check_existing(store, target, report, progress):
     present = missing = 0
     previous = {}
     records_hash = hashlib.sha256()
+    parsed_seal = None
     for kind, value in _records_from_file(target, progress):
+        if kind == "seal":
+            parsed_seal = value
         if kind != "record":
             continue
         table, row = value["table"], value["row"]
@@ -433,6 +476,13 @@ def _check_existing(store, target, report, progress):
         records_hash.hexdigest() == scope.get("records_sha256"),
         "HISTORY_FORMAT",
         "History record digest differs from the selected scope",
+    )
+    require(
+        parsed_seal is not None
+        and parsed_seal["file_sha256"] == report["sha256"]
+        and parsed_seal["file_bytes"] == report["bytes"],
+        "HISTORY_CHANGED",
+        "History validation read a different export from the reviewed bytes",
     )
     return present, missing
 
@@ -592,7 +642,10 @@ def compact(store, output, approval, *, job_ids=None, keep_steps=100, progress=N
         "Export changed before progress deletion",
     )
     removed = 0
+    deletion_seal = None
     for kind, value in _records_from_file(target, p):
+        if kind == "seal":
+            deletion_seal = value
         if kind != "record":
             continue
         table, row = value["table"], value["row"]
@@ -610,6 +663,13 @@ def compact(store, output, approval, *, job_ids=None, keep_steps=100, progress=N
         removed += changed
         p.advance(changed)
     require(removed == present, "HISTORY_CHANGED", "Progress selection changed during compaction")
+    require(
+        deletion_seal is not None
+        and deletion_seal["file_sha256"] == exported["sha256"]
+        and deletion_seal["file_bytes"] == exported["bytes"],
+        "HISTORY_CHANGED",
+        "Progress deletion read a different export; the transaction will roll back",
+    )
     p.check()
     require(
         root_identity(no_links(target.parent)) == current["parent_identity"]
