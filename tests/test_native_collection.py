@@ -192,7 +192,7 @@ class NativeCollectionTests(Fixture):
                 raise RuntimeError("stop native directory")
             return actual(callback, phase, done, total, path)
 
-        with NativeOutputModel(self.base / "native-model"):
+        with NativeOutputModel(self.workspace / "native-model"):
             with mock.patch.object(recovery, "pulse", stop):
                 with self.assertRaisesRegex(RuntimeError, "stop native directory"):
                     self.run_restore(native_metadata="native", progress=progress)
@@ -215,7 +215,7 @@ class NativeCollectionTests(Fixture):
                 raise RuntimeError("stop native directory")
             return actual(callback, phase, done, total, path)
 
-        with NativeOutputModel(self.base / "native-model") as model:
+        with NativeOutputModel(self.workspace / "native-model") as model:
             with mock.patch.object(recovery, "pulse", stop):
                 with self.assertRaisesRegex(RuntimeError, "stop native directory"):
                     self.run_restore(native_metadata="native")
@@ -246,7 +246,7 @@ class NativeCollectionTests(Fixture):
                 raise RuntimeError("stop before native file publish")
             return actual(source, destination)
 
-        with NativeOutputModel(self.base / "native-model"):
+        with NativeOutputModel(self.workspace / "native-model"):
             with mock.patch.object(recovery, "publish_new", stop):
                 with self.assertRaisesRegex(RuntimeError, "stop before native file publish"):
                     self.run_restore(native_metadata="native")

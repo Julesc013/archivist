@@ -29,7 +29,11 @@ class ExecutionBoundaryTests(Fixture):
 
         def worker():
             try:
-                with artifacts.encoded_writer(self.base / "out.zst", "zstd", 3, progress) as writer:
+                # A new worker must select its own scratch context; ContextVar
+                # state from the fixture thread is deliberately not authority.
+                with recovery.scratch_scope(self.workspace), artifacts.encoded_writer(
+                    self.base / "out.zst", "zstd", 3, progress
+                ) as writer:
                     writer.write(b"x" * (8 * 1024 * 1024))
             except BaseException as exc:
                 errors.append(exc)
