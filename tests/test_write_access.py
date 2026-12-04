@@ -10,6 +10,7 @@ from unittest import mock
 from test_core import Fixture
 from archivist import evidence, ltfs_publication, write_access
 from archivist.progress import Progress
+from archivist.store import Store
 from archivist.util import Problem
 
 
@@ -249,6 +250,48 @@ class WriteAccessTests(unittest.TestCase):
                 self.assertEqual(database.execute("SELECT count(*) FROM example").fetchone()[0], 0)
         self.assertEqual([p.name for p in self.other.iterdir()], ["readonly.sqlite"])
 
+    def test_immutable_reader_refuses_nonempty_journals_before_connect(self):
+        path = self.other / "readonly.sqlite"
+        with sqlite3.connect(str(path)) as database:
+            database.execute("CREATE TABLE example(id)")
+        for ending in ("-wal", "-journal"):
+            journal = Path(str(path) + ending)
+            journal.write_bytes(b"retained uncommitted evidence")
+            try:
+                with self.scope(), mock.patch.object(write_access.sqlite3, "connect") as connect:
+                    with self.assertRaises(Problem) as caught:
+                        write_access.connect_immutable(path)
+                    self.assertEqual(caught.exception.code, "LIVE_DATABASE")
+                    connect.assert_not_called()
+            finally:
+                journal.unlink()
+
+    def test_immutable_uri_wrapper_cannot_skip_the_live_journal_guard(self):
+        path = self.other / "readonly.sqlite"
+        with sqlite3.connect(str(path)) as database:
+            database.execute("CREATE TABLE example(id)")
+        Path(str(path) + "-wal").write_bytes(b"uncheckpointed data")
+        with self.scope(), self.assertRaises(Problem) as caught:
+            write_access.connect_uri(path.as_uri() + "?mode=ro&immutable=1")
+        self.assertEqual(caught.exception.code, "LIVE_DATABASE")
+
+    def test_immutable_reader_rechecks_for_new_journal_after_connect(self):
+        path = self.other / "readonly.sqlite"
+        with sqlite3.connect(str(path)) as database:
+            database.execute("CREATE TABLE example(id)")
+        original = write_access._quiescent_database
+        observations = []
+        def observed(value):
+            observations.append(value)
+            if len(observations) == 2:
+                raise Problem("LIVE_DATABASE", "model newly active writer")
+            return original(value)
+        with self.scope(), mock.patch.object(write_access, "_quiescent_database", side_effect=observed):
+            with self.assertRaises(Problem) as caught:
+                write_access.connect_immutable(path)
+            self.assertEqual(caught.exception.code, "LIVE_DATABASE")
+        self.assertEqual(len(observations), 2)
+
     def test_sqlite_uri_query_text_does_not_authorize_a_literal_filename(self):
         current = Path.cwd()
         try:
@@ -327,13 +370,13 @@ class ExportSourceBoundaryTests(Fixture):
     def test_rejected_workspace_export_creates_no_source_directories(self):
         self.file("original")
         self.scan()
-        self.assert_problem("EXPORT_SOURCE", "export", {"output": str(self.source / "new" / "evidence.zip")})
+        self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_export", {"output": str(self.source / "new" / "evidence.zip")})
         self.assertFalse((self.source / "new").exists())
 
     def test_rejected_inventory_export_creates_no_source_directories(self):
         self.file("original")
         snapshot = self.scan()["snapshot_id"]
-        self.assert_problem("EXPORT_SOURCE", "export_inventory", {
+        self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_export_inventory", {
             "snapshot_id": snapshot, "output": str(self.source / "new" / "inventory.gz")})
         self.assertFalse((self.source / "new").exists())
 
@@ -342,8 +385,38 @@ class ExportSourceBoundaryTests(Fixture):
         snapshot = self.scan()["snapshot_id"]
         self.source.rename(self.base / "offline-source")
         for action, options in (("export", {}), ("export_inventory", {"snapshot_id": snapshot})):
-            self.assert_problem("EXPORT_SOURCE", action, {**options, "output": str(self.source / "new" / "export")})
+            self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_" + action, {**options, "output": str(self.source / "new" / "export")})
             self.assertFalse(self.source.exists())
+
+    def test_direct_export_guards_precede_every_mkdir(self):
+        self.file("original")
+        snapshot = self.scan()["snapshot_id"]
+        review = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
+        with write_access.authorized_scope(review, review["approval"]), Store(self.workspace) as store:
+            with mock.patch.object(Path, "mkdir", side_effect=AssertionError("mkdir before source validation")):
+                for function in (
+                    lambda: evidence.export_workspace(store, self.source / "new" / "evidence.zip", Progress()),
+                    lambda: evidence.export_inventory(store, snapshot, self.source / "new" / "inventory.gz", Progress()),
+                ):
+                    with self.assertRaises(Problem) as caught:
+                        function()
+                    self.assertEqual(caught.exception.code, "EXPORT_SOURCE")
+        self.assertFalse((self.source / "new").exists())
+
+    def test_direct_exports_preserve_absent_source_roots(self):
+        self.file("original")
+        snapshot = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "offline-source")
+        review = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
+        with write_access.authorized_scope(review, review["approval"]), Store(self.workspace) as store:
+            for function in (
+                lambda: evidence.export_workspace(store, self.source / "new" / "evidence.zip", Progress()),
+                lambda: evidence.export_inventory(store, snapshot, self.source / "new" / "inventory.gz", Progress()),
+            ):
+                with self.assertRaises(Problem) as caught:
+                    function()
+                self.assertEqual(caught.exception.code, "EXPORT_SOURCE")
+        self.assertFalse(self.source.exists())
 
     def test_import_protected_root_check_precedes_parent_creation(self):
         package = self.base / "not-an-archive"

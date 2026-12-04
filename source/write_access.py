@@ -568,19 +568,61 @@ def connect_uri(database_uri, **options):
         "WRITE_ACCESS_REQUIRED",
         "SQLite URI connection requires a file URI and fixed uri=True",
     )
+    parsed = urlsplit(uri)
+    query = parse_qs(parsed.query)
+    immutable_path = None
+    if query.get("mode") == ["ro"] and query.get("immutable") == ["1"]:
+        require(parsed.netloc in ("", "localhost"), "WRITE_ACCESS_REQUIRED",
+                "Unrecognized immutable SQLite file authority")
+        value = unquote(parsed.path)
+        if os.name == "nt" and len(value) > 3 and value[0] == "/" and value[2] == ":":
+            value = value[1:]
+        immutable_path = no_links(Path(value))
+        immutable_identity = _quiescent_database(immutable_path)
     previous = getattr(_local, "sqlite_uri", None)
     _local.sqlite_uri = uri
     try:
-        return sqlite3.connect(uri, uri=True, **options)
+        connection = sqlite3.connect(uri, uri=True, **options)
+        if immutable_path is not None:
+            try:
+                require(
+                    _quiescent_database(immutable_path) == immutable_identity,
+                    "LIVE_DATABASE", "Immutable database changed while opening; stop its writer first",
+                    path=str(immutable_path),
+                )
+            except BaseException:
+                connection.close()
+                raise
+        return connection
     finally:
         _local.sqlite_uri = previous
+
+
+def _quiescent_database(path):
+    """Refuse observable hot state before bypassing SQLite journal recovery."""
+    current = path.lstat()
+    require(stat.S_ISREG(current.st_mode), "LIVE_DATABASE",
+            "Immutable SQLite input must be an ordinary database file", path=str(path))
+    for ending in ("-wal", "-journal"):
+        journal = no_links(Path(str(path) + ending), missing_ok=True)
+        try:
+            state = journal.lstat()
+        except FileNotFoundError:
+            continue
+        require(
+            stat.S_ISREG(state.st_mode) and state.st_size == 0,
+            "LIVE_DATABASE", "Stop the writer before reading evidence with a live SQLite journal",
+            path=str(path), journal=str(journal),
+        )
+    return (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns)
 
 
 def connect_immutable(path, **options):
     """Read a separately checked quiescent SQLite file without WAL/shm creation.
 
-    The caller must reject active writers/journals before treating bytes as
-    immutable. This helper supplies no authority to modify the database.
+    Refuse observable live journals before and after opening; callers must still
+    keep the input quiescent for the duration of their reads. This helper supplies
+    no authority to modify the database or recover an uncommitted journal.
     """
     path = no_links(Path(path))
     require(path.is_file(), "WRITE_ACCESS_REQUIRED", "Immutable SQLite input must be a file")
