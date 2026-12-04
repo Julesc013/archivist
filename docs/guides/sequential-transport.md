@@ -72,12 +72,22 @@ For a clean-room check without Archivist or its database:
 
 ```sh
 python3 /staging/transport-A/READ_TAPE.py /staging/transport-A \
-  --output /recovery/transport-A-groups
+  --output /recovery/transport-A-groups --yes
 python3 /recovery/transport-A-groups/GROUP_ID/RESTORE.py \
-  /recovery/transport-A-groups/GROUP_ID
+  /recovery/transport-A-groups/GROUP_ID --scratch /local/recovery-scratch --yes
 python3 /recovery/transport-A-groups/GROUP_ID/RESTORE.py \
-  /recovery/transport-A-groups/GROUP_ID --to /recovery/new-files
+  /recovery/transport-A-groups/GROUP_ID --to /recovery/new-files \
+  --scratch /local/recovery-scratch --yes
 ```
+
+These examples apply to readers shipped with 2.4.1. `READ_TAPE.py --output`
+requires explicit approval of the new extraction location; inspection without
+`--output` stays read-only. For `RESTORE.py`, select an
+existing ordinary local scratch directory disjoint from both the group and new
+restore output; verification also writes temporary indexes there. `--yes`
+explicitly approves the selected scratch/output locations for that operation.
+Omit it for interactive review. Older groups retain their sealed reader's
+original interface: inspect its `--help` and never edit the helper to add flags.
 
 Use the group IDs printed by the reader. Its bootstrap also carries READ_TAPE.py
 and plain instructions inside an ordinary TAR tape file. Do not automatically
@@ -202,9 +212,16 @@ Without the application or its database:
 python3 READ_NATIVE_TAPE.py /dev/nst0
 python3 READ_NATIVE_TAPE.py /dev/nst0 \
   --expected-drive-serial DRIVE_SERIAL --expected-medium-serial CARTRIDGE_SERIAL \
-  --output /recovery/new-tape-image --max-bytes 6000000000000 --rewind
-python3 READ_TAPE.py /recovery/new-tape-image --output /recovery/new-tape-groups
+  --output /recovery/new-tape-image --max-bytes 6000000000000 --rewind --yes
+python3 READ_TAPE.py /recovery/new-tape-image --output /recovery/new-tape-groups --yes
 ```
+
+Current helpers review the new output and containing storage before any output
+writes. `--yes` explicitly accepts that operation's review; omit it for an
+interactive confirmation. These two transport helpers do not need scratch
+indexes. A captured group's `RESTORE.py` has its own scratch/output approval as
+shown above. Follow older sealed helpers' original interfaces when recovering
+historical images; do not replace them to make a newer example fit.
 
 Continue with each group's sealed `RESTORE.py` as above. Keep known copies of
 both helpers with the off-tape catalogue as well; if only the cartridge remains,
