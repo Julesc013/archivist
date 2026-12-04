@@ -128,20 +128,31 @@ def formatter_state(name, record):
         observed = os.fstat(stream.fileno())
         identity = observed.st_dev, observed.st_ino
     record["formatter_state"] = {"created_exclusively": True, "cleanup_complete": False}
+    primary = None
     try:
         yield
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
-        observed = state.lstat()
-        require(
-            stat.S_ISREG(observed.st_mode)
-            and observed.st_nlink == 1
-            and observed.st_uid == os.getuid()
-            and (observed.st_dev, observed.st_ino) == identity,
-            "FIXTURE_FORMATTER_STATE",
-            "Legacy formatter state changed identity; retaining it instead of deleting",
-        )
-        state.unlink()
-        record["formatter_state"]["cleanup_complete"] = True
+        try:
+            observed = state.lstat()
+            require(
+                stat.S_ISREG(observed.st_mode)
+                and observed.st_nlink == 1
+                and observed.st_uid == os.getuid()
+                and (observed.st_dev, observed.st_ino) == identity,
+                "FIXTURE_FORMATTER_STATE",
+                "Legacy formatter state changed identity; retaining it instead of deleting",
+            )
+            state.unlink()
+            record["formatter_state"]["cleanup_complete"] = True
+        except Exception as cleanup:
+            record["formatter_state"]["cleanup_error"] = str(cleanup)
+            if primary is None:
+                raise
+            if isinstance(primary, Problem):
+                primary.detail["formatter_state_cleanup_error"] = str(cleanup)
 
 
 def observe_image_format(image, name, record):
@@ -799,6 +810,12 @@ def qualify(parent, formats=FORMATS):
             else {"type": type(exc).__name__, "message": str(exc)}
         )
     finally:
+        for row in report["filesystems"]:
+            state = row.get("formatter_state")
+            if state and state["cleanup_complete"] is not True:
+                report["cleanup_errors"].append(
+                    state.get("cleanup_error", "Legacy formatter state cleanup was not completed")
+                )
         for mount in reversed(mounts):
             try:
                 if mounted_at(mount):
@@ -839,6 +856,7 @@ def qualify(parent, formats=FORMATS):
                 report["cleanup_errors"].append(str(exc))
                 report["retained_fixture"] = str(base)
         if report["cleanup_errors"] or not report["cleanup_complete"]:
+            report["cleanup_complete"] = False
             report["state"], report["success"] = "FAIL", False
     return report
 
