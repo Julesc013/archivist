@@ -413,6 +413,43 @@ class JobStatusTests(Fixture):
             retried.cancel()
             coordinator.close()
 
+    def test_started_unbound_future_cannot_cancel_a_new_retry_generation(self):
+        calls = []
+
+        class Completed:
+            workspace = self.workspace
+
+            def call(self, action, args, progress):
+                calls.append(action)
+                return {"done": True}
+
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(Completed())
+        future = concurrent.futures.Future()
+        try:
+            with mock.patch.object(coordinator.executor, "submit", return_value=future):
+                ident = coordinator.submit("scan", {})
+            record = coordinator.items[ident]
+            coordinator.journal.control(ident, "CANCEL")
+            coordinator.journal.resume(self.app, ident)
+            # The executor starts before run binds the claimed generation to
+            # control_row. Its cache still describes the cancelled generation.
+            self.assertTrue(future.set_running_or_notify_cancel())
+            coordinator._poll_controls(coordinator.journal, [record])
+            try:
+                coordinator.run(record, record["row"]["arguments"])
+            finally:
+                future.set_result(None)
+            saved = coordinator.journal.show(ident)
+            self.assertEqual(
+                (saved["state"], saved["control_generation"], saved["attempt_count"]),
+                ("COMPLETE", 2, 1),
+            )
+            self.assertEqual(calls, ["scan"])
+        finally:
+            future.cancel()
+            coordinator.close()
+
     def test_pending_admission_pins_workspace_without_holding_status_lock(self):
         entered, release = threading.Event(), threading.Event()
         coordinator = Coordinator(self.app)

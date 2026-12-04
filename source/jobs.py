@@ -1223,6 +1223,7 @@ class Coordinator:
                 continue
             try:
                 with self.lock:
+                    bound = record.get("control_row") is not None
                     row = dict(record.get("control_row") or record["row"])
                 # Queued work has no control_row until claim. Its original
                 # immutable intent/generation still binds an accepted inbox.
@@ -1237,8 +1238,15 @@ class Coordinator:
                         or record["row"]["control_generation"] != row["control_generation"]
                     ):
                         continue
+                    stopped = record["future"].cancel()
+                    if not stopped and not bound:
+                        # The worker may have started and claimed a newer
+                        # explicitly resumed generation before publishing its
+                        # control_row. Its own bound poller checks that claim;
+                        # this old queued snapshot cannot cancel running work.
+                        continue
                     (progress.cancelled if request == "CANCEL" else progress.paused).set()
-                    if record["future"].cancel():
+                    if stopped:
                         progress.finish()
                         # A successfully cancelled pending Future never claimed
                         # this generation. Its exact durable inbox authorizes a
