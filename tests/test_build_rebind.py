@@ -372,7 +372,15 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
 
         with Store(self.workspace) as store, mock.patch.object(recovery, "verify_package", cancel):
             with self.assertRaises(Problem) as caught:
-                build_rebind.run(store, result["build_id"], str(root), progress, review["approval"])
+                self.app.call(
+                    "rebind_build",
+                    {
+                        "build_id": result["build_id"],
+                        "path": str(root),
+                        "approval": review["approval"],
+                    },
+                    progress,
+                )
             self.assertEqual(caught.exception.code, "CANCELLED")
             self.assertFalse(build_rebind.journal_path(store, result["build_id"]).exists())
         self.assertEqual(self.contents(root), before)

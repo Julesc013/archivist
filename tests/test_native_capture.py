@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import external_change
 from archivist import artifacts, capacity, planning, preservation, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -197,7 +198,7 @@ class NativeCaptureTests(Fixture):
         ) as model:
             # A real native write updates owner metadata. Model that boundary,
             # not the unsupported claim that an unchanged hostile stream is frozen.
-            model.after_read = lambda: os.utime(file, ns=(1, 1))
+            model.after_read = lambda: external_change(lambda: os.utime(file, ns=(1, 1)))
             with self.assertRaises(Problem) as caught:
                 self.build(preservation=recovery.WINDOWS_PROFILE)
             self.assertEqual(caught.exception.code, "SOURCE_NATIVE_CHANGED")

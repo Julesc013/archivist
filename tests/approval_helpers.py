@@ -8,6 +8,14 @@ from archivist.application import Application
 from archivist.operations import approval_action
 
 
+def external_change(function):
+    """Model another actor outside the executing application's write scope."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as actor:
+        return actor.submit(function).result(timeout=10)
+
+
 def reviewed_app(path):
     review = Application.review_workspace(path)
     return Application(path, workspace_approval=review["approval"])
