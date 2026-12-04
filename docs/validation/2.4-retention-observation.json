@@ -1,0 +1,59 @@
+{
+  "workflow_run": "https://github.com/Julesc013/archivist/actions/runs/47248099018",
+  "job_url": "https://github.com/Julesc013/archivist/actions/runs/47248099018/job/144756512488",
+  "source_commit": "2cde4419ff8d375cd659c6e941362501ed505ba4",
+  "platform": "Windows Server 2022",
+  "python": "3.13.17",
+  "test": "test_retention_application.RetentionApplicationTests.test_durable_preflight_and_execution_exclude_only_their_own_job",
+  "suite_counts": {
+    "run": 996,
+    "passed": 894,
+    "failed": 1,
+    "errors": 0,
+    "skipped": 101
+  },
+  "original_job_log_sha256": "b718c3746071e1c2e0aca822d9c79793053371170f5ac3f7de037dd318929151",
+  "original_job_log_bytes": 255454,
+  "test_completion_deadline_seconds": 10,
+  "observed_job": {
+    "id": "task-e91a688e56794612",
+    "action": "staging_retire",
+    "state": "RUNNING",
+    "updated": "2026-12-04T02:13:49.535+00:00",
+    "completed": null,
+    "progress_source": "COORDINATOR_OBSERVATION"
+  },
+  "observed_progress": {
+    "phase": "Check TAR trailer",
+    "unit": "bytes",
+    "done": 193511,
+    "total": 10240,
+    "path": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\ap20-test-f38fbwdy\\replica-disk-1\\AP20-archives\\replica-e228310f67ef3f447b96\\ARCHIVE.json",
+    "elapsed_seconds": 10.12,
+    "idle_seconds": 0.31,
+    "liveness": {
+      "counter_age_seconds": 0.31,
+      "worker_checkpoint_age_seconds": 0.29,
+      "worker_finished": false,
+      "coordinator_heartbeat_age_seconds": 0.23,
+      "observation_stale": false,
+      "clock_relation": "bounded_wall_interval"
+    }
+  },
+  "observed_attempt": {
+    "id": "attempt-bab0f845e8054b73",
+    "job_id": "task-e91a688e56794612",
+    "ordinal": 1,
+    "owner": "coordinator-a16c5bd3c510401c",
+    "state": "COMPLETE",
+    "started": "2026-12-04T02:13:40.003+00:00",
+    "completed": "2026-12-04T02:13:50.042+00:00",
+    "error": null
+  },
+  "attempt_elapsed_seconds": 10.039,
+  "interpretation": {
+    "completion": "The bounded job and attempt reads crossed an atomic finish commit; the attempt completed after the test deadline.",
+    "progress": "Direct retirement hashes reused the independent reader phase total while adding bytes from other files.",
+    "qualification": "This failed candidate is not successful release qualification."
+  }
+}
