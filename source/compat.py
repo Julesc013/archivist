@@ -8,7 +8,9 @@ workspace/import connection, not inferred from the Python version.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import struct
 import sys
 
 from .util import Problem, require
@@ -16,6 +18,40 @@ from .util import Problem, require
 
 MIN_PYTHON = (3, 8)
 MIN_SQLITE = (3, 31, 0)
+
+
+def platform_description():
+    """Describe observed kernel/runtime facts without starting external probes.
+
+    This is display metadata, not a capability check. POSIX releases name the
+    kernel (Darwin on macOS), not a guessed marketing version. Windows supplies
+    Python's platform_version logging observation, which can differ from the OS
+    release; native machine type remains unknown. Python pointer width describes
+    this process and must not be presented as host architecture.
+    """
+    system, release, machine = sys.platform, "unknown", "unknown"
+    version_label = "kernel"
+    if sys.platform == "win32":
+        system = "Windows"
+        version_label = "reported version"
+        try:
+            version = sys.getwindowsversion().platform_version
+        except (AttributeError, OSError):
+            pass
+        else:
+            release = ".".join(map(str, version))
+    else:
+        try:
+            observed = os.uname()
+        except (AttributeError, OSError):
+            pass
+        else:
+            system = observed.sysname or system
+            release = observed.release or "unknown"
+            machine = observed.machine or "unknown"
+    return "{} {} {}; machine {}; Python {}-bit process".format(
+        system, version_label, release, machine, struct.calcsize("P") * 8
+    )
 
 
 def wal_concurrency_safe(version=None):

@@ -1671,16 +1671,16 @@ def _darwin_case_sensitive(path):
 
 def _darwin_filesystem(path):
     import ctypes
-    import platform
 
-    if ctypes.sizeof(ctypes.c_void_p) != 8 or platform.machine() not in ("x86_64", "arm64"):
+    machine = os.uname().machine
+    if ctypes.sizeof(ctypes.c_void_p) != 8 or machine not in ("x86_64", "arm64"):
         raise ValueError("Filesystem inspection has no qualified Darwin ABI on this architecture")
     structure = _darwin_statfs_type()
     if ctypes.sizeof(structure) != 2168:
         raise ValueError("Unexpected Darwin statfs64 ABI size")
     libc = ctypes.CDLL(None, use_errno=True)
     query = getattr(libc, "statfs$INODE64", None)
-    if query is None and platform.machine() == "arm64":
+    if query is None and machine == "arm64":
         query = getattr(libc, "statfs", None)
     if query is None:
         raise ValueError("The public Darwin statfs64 entry point is unavailable")

@@ -11,7 +11,6 @@ import argparse
 import hashlib
 import json
 import os
-import platform
 import stat
 import sys
 import tempfile
@@ -28,8 +27,18 @@ def fetch(name, output, variant=None):
     if variant:
         key = variant
     else:
-        system = {"Windows": "win", "Darwin": "macos", "Linux": "linux"}.get(platform.system())
-        machine = platform.machine().lower()
+        system = {"win32": "win", "darwin": "macos", "linux": "linux"}.get(sys.platform)
+        if system == "win":
+            # These are the same observed environment fields used by Python's
+            # Windows platform helper, without its optional external probes.
+            machine = os.environ.get(
+                "PROCESSOR_ARCHITEW6432", os.environ.get("PROCESSOR_ARCHITECTURE", "")
+            ).lower()
+        else:
+            try:
+                machine = os.uname().machine.lower()
+            except (AttributeError, OSError):
+                machine = ""
         if not system or machine not in ("arm64", "aarch64", "amd64", "x86_64"):
             raise ValueError(
                 "No automatic pinned-tool selection for this operating system/architecture"

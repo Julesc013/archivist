@@ -6,7 +6,6 @@ import faulthandler
 import json
 import math
 import os
-import platform
 import sqlite3
 import shutil
 import sys
@@ -19,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
+from archivist.compat import platform_description
 
 
 class Result(unittest.TextTestResult):
@@ -155,7 +155,7 @@ def main():
     }
     data = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "python": sys.version,
         "sqlite": sqlite3.sqlite_version,
         "product_version": __version__,

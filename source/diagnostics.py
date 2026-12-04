@@ -12,7 +12,6 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import sys
@@ -185,6 +184,10 @@ def _settings(store):
 
 def _runtime(include_paths):
     runtime = runtime_capabilities()
+    try:
+        machine = os.uname().machine
+    except (AttributeError, OSError):
+        machine = "unknown"
     booleans = (
         "python_supported",
         "sqlite_version_supported",
@@ -197,15 +200,15 @@ def _runtime(include_paths):
     result = {key: bool(runtime.get(key)) for key in booleans}
     result.update(
         python_version=".".join(map(str, sys.version_info[:3])),
-        python_implementation=platform.python_implementation()
-        if platform.python_implementation() in ("CPython", "PyPy")
-        else "other",
+        python_implementation={"cpython": "CPython", "pypy": "PyPy"}.get(
+            sys.implementation.name, "other"
+        ),
         sqlite_version=runtime["sqlite_version"],
         operating_system=sys.platform
         if sys.platform in ("win32", "linux", "darwin", "freebsd", "aix", "sunos5")
         else "other",
-        architecture=platform.machine()
-        if platform.machine()
+        architecture=machine
+        if machine
         in ("x86_64", "AMD64", "arm64", "aarch64", "i386", "i686", "ppc64", "ppc64le", "s390x")
         else "other",
         workspace_journal_mode=runtime["workspace_journal_mode"],

@@ -9,7 +9,6 @@ import argparse
 import csv
 import hashlib
 import json
-import platform
 import subprocess
 import sys
 import time
@@ -168,8 +167,11 @@ def main():
             )
             results.append(result)
             print(json.dumps(result), flush=True)
+    sys.path.insert(0, str(APP))
+    from archivist.compat import platform_description
+
     data = {
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "python": sys.version,
         "files": a.files,
         "rounds": a.rounds,

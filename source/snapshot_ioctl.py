@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
 import re
 import struct
 import sys
@@ -102,8 +101,11 @@ print(json.dumps({'state': 'REMOVED_AND_SYNCED' if mode == 'delete' else 'SYNCED
 
 
 def capabilities():
-    release = platform.release()
-    machine = platform.machine().lower()
+    try:
+        observed = os.uname()
+        release, machine = observed.release, observed.machine.lower()
+    except (AttributeError, OSError):
+        release, machine = "unknown", "unknown"
     match = re.match(r"(\d+)\.(\d+)", release)
     kernel = tuple(map(int, match.groups())) if match else None
     available = (

@@ -13,7 +13,6 @@ import argparse
 import base64
 import json
 import os
-import platform
 import plistlib
 import re
 import shutil
@@ -25,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__, storage_capabilities
+from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.store import Store
 from archivist.util import Problem, no_links, now, require
@@ -584,7 +584,7 @@ def qualify(parent, selected=None):
         "source_commit": os.environ.get("GITHUB_SHA"),
         "product_version": __version__,
         "created_utc": now(),
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "python": sys.version,
         "filesystems": [],
         "state": "FAIL",

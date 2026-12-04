@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import contextlib
 import os
-import platform
 import shutil
 import sqlite3
 import subprocess
@@ -54,7 +53,7 @@ from . import (
     workflow_review,
     volumes,
 )
-from .compat import require_runtime, runtime_capabilities
+from .compat import platform_description, require_runtime, runtime_capabilities
 from .progress import Progress
 from . import jobs
 from .store import Store, default_workspace
@@ -369,7 +368,7 @@ def diagnose_runtime(workspace=None):
     return {
         "version": __version__,
         "python": sys.version,
-        "platform": platform.platform(),
+        "platform": platform_description(),
         "sqlite": sqlite3.sqlite_version,
         "workspace": selected_workspace,
         "workspace_error": workspace_error,

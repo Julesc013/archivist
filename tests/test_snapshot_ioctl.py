@@ -142,8 +142,11 @@ class SnapshotIoctlTests(unittest.TestCase):
     def test_unsupported_kernel_or_architecture_has_no_cleanup_fallback(self):
         for release, machine in (("5.6.19", "x86_64"), ("6.8.0", "mips"), ("unknown", "x86_64")):
             with self.subTest(release=release, machine=machine), mock.patch.object(
-                snapshot_ioctl.platform, "release", return_value=release
-            ), mock.patch.object(snapshot_ioctl.platform, "machine", return_value=machine):
+                snapshot_ioctl.os,
+                "uname",
+                return_value=types.SimpleNamespace(release=release, machine=machine),
+                create=True,
+            ):
                 with self.assertRaises(Problem) as caught:
                     snapshot_ioctl.require_available()
                 self.assertEqual(caught.exception.code, "SNAPSHOT_CLEANUP_UNSUPPORTED")
