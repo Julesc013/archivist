@@ -25,6 +25,12 @@ separates interim observations from required native and physical evidence.
   directory, file, probe and character-device targets retain their object and
   containing-storage identity. Source/archive inputs override write grants;
   missing/offline sources cannot be recreated by an export or import.
+- Source separation also checks observable native object/ancestor identity, so
+  existing case/name/mount aliases and a source moved inside an approved output
+  tree cannot gain write authority from different path text. Nested scopes keep
+  source protection, and current standalone output/scratch separation shares the
+  check. Grants remain lexical; offline sources retain lexical protection and
+  unobservable namespace races remain outside this application guarantee.
 - Destination registration, evidence/report/inventory/diagnostic export and
   workspace import now require current operation approval. A registration marker,
   saved job, previous copy or media label is not future write permission.

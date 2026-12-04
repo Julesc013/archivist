@@ -163,13 +163,29 @@ directory creation, so a disconnected source cannot be recreated as an output
 folder. Output reviews refuse overlap with the workspace and recorded archive/
 destination locations as required by the corresponding service contract.
 
+Source separation also compares observable native object identities: device,
+inode and object type for existing paths and their ancestors. Preflight and
+active mutation checks refuse an alternate case spelling, name or mount alias
+when it identifies the same protected source object, including a source moved
+inside an otherwise approved output tree. Nested scopes retain that source
+protection. Current standalone restore output/scratch and transport-reader
+source/output checks use the same separation rule.
+
+Write grants themselves remain lexical; this check does not globally fold case
+or grant access to alternate names. Missing/offline sources keep their lexical
+protection, and native alias comparisons require an observable existing identity.
+Distinct case-sensitive directories remain distinct. These checks do not create
+an OS sandbox or guarantee protection against arbitrary concurrent mount or
+namespace replacement.
+
 Explicit removal of an Archivist-owned derived filesystem snapshot is a
 separate lifecycle action. Its current ownership, container, native identity,
 read-only state and original-source separation must pass the existing removal
 review. Only that verified derived snapshot subtree can receive cleanup
-authority, even if it was previously scanned. The original source, ancestor
-source roots and every unrelated source remain protected. There is no automatic
-source deletion after a successful build or copy.
+authority, even if it was previously scanned. An alias exception is limited to
+that exact derived snapshot subtree. The original source, ancestor source roots
+and every unrelated source remain protected. There is no automatic source
+deletion after a successful build or copy.
 
 ## 6. Mutation enforcement and SQLite
 
