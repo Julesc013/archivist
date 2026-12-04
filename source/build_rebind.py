@@ -22,6 +22,7 @@ from . import (
     recovery,
     storage_capabilities,
     storage_probe,
+    write_access,
 )
 from .util import (
     atomic_json,
@@ -541,6 +542,8 @@ def _replace_marker(store, review, journal):
         )
         present = opened.st_size
         while present < len(data):
+            if write_access.active():
+                write_access.require_write(fd)
             written_bytes = os.write(fd, data[present:])
             require(
                 written_bytes > 0, "BUILD_REBIND_WRITE", "Reconnect marker write made no progress"

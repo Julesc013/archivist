@@ -756,6 +756,9 @@ def _set_apple_attribute(descriptor, name, value):
     ]
     write.restype = ctypes.c_int
     data = ctypes.create_string_buffer(value)
+    guard = _native_write_check.get()
+    if guard is not None:
+        guard(descriptor)
     if write(descriptor, name.encode("utf-8"), data, len(value), 0, 0) != 0:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
