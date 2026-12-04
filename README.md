@@ -1,12 +1,13 @@
 # Archivist
 
-**2.4.0 development — recovery assurance, native filesystem qualification and archive fleet workflows.**
+**2.4.0 — verified recovery, native metadata and archive migration.**
 
-This `dev` checkout is undergoing implementation and qualification. It is not a
-published 2.4 release. The [implementation ledger](docs/validation/2.4-development.md)
-distinguishes committed behavior, pending native gates and conditional support.
-The existing published 2.3 release remains the stable baseline until every 2.4
-release gate succeeds on the final source commit.
+This version strengthens restored-output verification, storage preflight,
+durable-job control and progress. It adds explicit Apple resource-fork and
+Windows named-stream preservation, independent native/portable recovery,
+multi-target archive replication and a verified offline archive catalogue.
+The [qualification record](docs/validation/README.md) identifies the exact
+release evidence; a development checkout is not qualified merely by its version.
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -22,7 +23,27 @@ does not qualify tape hardware. Mounted LTFS and the new Linux native-tape adapt
 are explicitly experimental. Native-device model tests do not qualify a physical
 drive, HBA or cartridge. Robotics and optical burning remain outside this release.
 
-## What changes in 2.3
+## What changes in 2.4
+
+| Workflow | Implemented behavior | Operating boundary |
+|---|---|---|
+| Recovery assurance | Reread ordinary and native destination bytes before verified publication; check target names, component/path limits and private working paths | Existing archives keep their sealed readers; unsupported target representations refuse before payload work |
+| Apple and Windows preservation | Explicit `apple-forks-v1` and `windows-ads-v1` profiles with bounded streamed objects and native, portable or deliberate-discard recovery policies | Selected metadata only; no complete filesystem image, ACL/ownership, EFS key or allocation-layout preservation |
+| Filesystem roles and capacity | Native Apple/Windows/Linux fixtures, source/DB/staging/replica/restore role checks, APFS/ZFS shared-pool accounting and explicit unknowns | Support is tied to the actual host, driver, role, profile and evidence; specialist and physical-hardware cells remain separate |
+| Archive duplication and migration | Immutable multi-target manifests, per-target readback, durable partial success and fresh verification before reuse | Sequential execution; byte-preserving package migration retains source archives |
+| External and offline catalogues | Fully verify and adopt existing sets without original workspace/plan records; page cached package/object evidence while media are offline | Cached records do not prove current media availability or replace full readback |
+| Operator control and progress | Stable Jobs controls/focus, chunk hashing progress, separate target/package/byte counts, bounded status reads, stop requests and uncertain-request reconciliation | A live coordinator does not prove bytes are moving; blocked kernel I/O has no promised shutdown deadline |
+| Workspace maintenance | Review, publish and independently verify bounded private progress-history exports before compaction | Job intent, outcomes, errors and recovery evidence remain; reusable SQLite pages do not imply a smaller database file |
+| Measured scaling | Disk-spilled traversal frontier, bounded pages/selections and repeated real wide/deep/hashed scan qualification | Fixed-fixture envelopes and the separate million-record catalogue test are not universal disk or tape throughput promises |
+
+Read the [filesystem support matrix](docs/guides/filesystem-support.md),
+[native metadata guide](docs/guides/native-metadata.md),
+[archive duplication/migration guide](docs/guides/archive-fleet.md), and
+[progress-history maintenance guide](docs/guides/progress-history-maintenance.md).
+The [2.4 acceptance map](docs/validation/2.4-acceptance.md) connects the accepted
+plan to implemented contracts, tests and explicit deferred scope.
+
+## Multi-disk workflows retained from 2.3
 
 | Workflow | Implemented behavior | Operating boundary |
 |---|---|---|
@@ -42,16 +63,17 @@ Read [multiple staging disks](docs/guides/multiple-staging-disks.md),
 an offline screenshot tutorial generated from its exact-source Chromium run;
 its provenance and image hashes are retained with the qualification evidence.
 
-Existing schema-1/2 workspaces receive a verified pre-migration backup before the
-schema-3 transaction. Older applications refuse the new workspace schema. Existing
+Existing schema-1/2/3 workspaces receive verified pre-migration backups before the
+schema-4 migration. Older applications refuse the new workspace schema. Existing
 sealed archive helpers remain unchanged; use a checked evidence export/import for
 transfer and keep the pre-upgrade backup if older workspace tooling is required.
 
 ## Start with source disks and retained staging
 
-Use the [multi-disk to tape guide](docs/guides/multi-disk-to-tape.md) for the
-FAT/FAT32, exFAT, NTFS, ext4/XFS and Btrfs workflow. Readable mounted ordinary
-files are the source contract; full filesystem metadata is a separate profile.
+Use the [multi-disk to tape guide](docs/guides/multi-disk-to-tape.md) together
+with the [filesystem support matrix](docs/guides/filesystem-support.md) for the
+actual host and storage roles. Readable mounted ordinary files are the source
+contract; selected native metadata requires its explicit preservation profile.
 An unknown filesystem is reported as unknown, not guessed from a drive letter.
 
 ```sh
@@ -87,7 +109,7 @@ Mounted-LTFS publication remains experimental and Linux-only.
 ## Features retained from 2.1
 
 The bounded work previously scheduled across 2.1–2.6 was consolidated in 2.1
-and is retained in 2.3. Each extension has a specific scope; the [qualification record](docs/validation/README.md)
+and is retained in 2.4. Each extension has a specific scope; the [qualification record](docs/validation/README.md)
 separates implementation tests from completed native and hardware exercises.
 
 | Capability | Available behavior | Boundary |

@@ -5,15 +5,15 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
-## 2.4.0 — proposed reliability and interoperability release
+## 2.4.0 — reliability and interoperability
 
 The [review package](docs/plans/2.4/archivist-2.4-review-and-plan.md) and
-[N24 acceptance backlog](TODO.md#24-proposed-reliability-and-interoperability-work)
-are a plan, not an implemented release. The review found reproducible restored-byte
+[N24 acceptance backlog](TODO.md#24-implementation-and-qualification)
+define the implemented core and conditional extensions. The review found reproducible restored-byte
 verification, queued approval/exit-status, role-preflight, progress/control and GUI
 polling defects. Those corrections precede broader support claims.
 
-The proposed core adds shared operation/storage/progress contracts, native
+The core adds shared operation/storage/progress contracts, native
 APFS/HFS+ qualification, explicit names and preservation profiles, stronger
 Windows/Linux qualification, sequential bulk archive duplication, external archive
 cataloguing/migration, usable settings/reviews and measured performance gates.
@@ -21,7 +21,7 @@ Separate filesystem type, host/driver, role, preservation and evidence in the
 published support matrix. Shared capacity is distinct from write authorization
 identity and physical failure-domain independence.
 
-LTFS index finalization and retention eligibility need explicit evidence. A
+LTFS index finalization and retention eligibility require explicit evidence. A
 dedicated sequential sealed-staging mode, additional native hosts, APFS/VSS
 snapshots and bounded parallel execution have separate conditional gates; they
 are not enabled by recognizing more filesystem names. Physical tape/drive/HBA
@@ -29,8 +29,17 @@ qualification remains separate from disk images and modeled device calls.
 
 Preserve existing archives and sealed readers. New required archive features need
 versioned contracts and independent readers; an intentional incompatible public
-contract requires an explicit major-version decision. No 2.4 tag, source change
-or new qualification claim is created by this planning checkpoint.
+contract requires an explicit major-version decision. The
+[acceptance map](docs/validation/2.4-acceptance.md) connects each N24 requirement
+to implemented behavior and its tests. The exact release receipt determines
+qualification; a configured fixture or passing earlier commit is insufficient.
+
+The core also includes bounded real-scan performance gates and reviewed private
+progress-history export/compaction. Additional Linux filesystem cells retain
+their actual availability, driver and cleanup result. Optional parallel-drive
+scheduling, APFS/VSS snapshot creation, dedicated LTFS sealed-staging and native
+specialist-host qualification remain deferred with their original acceptance
+requirements. These do not become implied support through generic mounted reads.
 
 ## 2.3.0 — durable multi-disk and media workflows
 
@@ -137,7 +146,7 @@ Valid sealed helpers in existing sets are never silently rewritten during an
 application upgrade. Wider type coverage is incremental and must not create a
 parallel model whose values drift from the live SQLite/manifest evidence.
 
-## After 2.3: capability extensions with their own acceptance gates
+## After 2.4: capability extensions with their own acceptance gates
 
 Additional compatible work can ship as a minor release after its own evidence
 exists: more native snapshot adapters, additional explicit preservation profiles,

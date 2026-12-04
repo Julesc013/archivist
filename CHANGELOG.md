@@ -4,10 +4,12 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
-## [2.4.0] — in development
+## [2.4.0] — 2026-12-04
 
-Implementation and qualification are ongoing. This section records committed
-behavior; it does not claim a released or physically qualified product.
+Focus: verified recovery, explicit native preservation and filesystem roles,
+archive duplication/migration, responsive controls and bounded maintenance.
+The release receipt binds the exact source, environments and completed gates;
+software and image-backed tests do not qualify physical storage hardware.
 
 ### Corrected
 
@@ -31,12 +33,22 @@ behavior; it does not claim a released or physically qualified product.
 - LTFS retention requires explicit index finalization and full readback after
   an observed remount. Read-only remounted copies remain usable as retention
   evidence; ordinary fsync or operator notes cannot establish that lifecycle.
+- FAT/exFAT collection publication retains strict owned anchors when a native
+  rename changes directory file IDs. Recovery checks target name, Unicode,
+  component and observed path limits before payload I/O, including temporary paths.
+- Batch continuation refuses missing or corrupt declared parity instead of
+  promoting a degraded target to complete. Unknown APFS/ZFS pool identities
+  cannot create independent aggregate capacity or retention authority.
+- History inspection and compaction bind decisions to the exact parsed stream,
+  validate scope digests/lengths and refuse special files. Replaced export bytes
+  cause transactional rollback even when the original path is restored later.
 
-### Added and in qualification
+### Added
 
 - Versioned native fork/ADS stream format, independent verification, explicit
   Apple/Windows capture profiles and measured stream/PAR2 capacity accounting.
-  Native/portable/discard restore policies are being integrated separately.
+  Native/portable/discard restore policies are explicit across CLI, GUI,
+  collection continuation and the independently sealed recovery reader.
 - Native Apple case-capability inspection and owned APFS/HFS+/HFSX filesystem
   gates, plus native Windows NTFS/exFAT/FAT32 image workflows.
 - Compact immutable package selections shared by CLI, jobs and GUI. Large
@@ -51,7 +63,26 @@ behavior; it does not claim a released or physically qualified product.
   shared-capacity budgets and byte-preserving migration lineage. Originals and
   successfully copied objects remain retained after interruption or cancellation.
 - Expanded real-browser workflow gates and tutorial capture points for live
-  Jobs, lost acknowledgements, settings and diagnostics.
+  Jobs, lost acknowledgements, settings, diagnostics, archive migration and
+  history maintenance. The offline tutorial includes 32 hash-bound screenshots.
+- Additional owned Linux ext2/ext3/F2FS/JFS fixtures and read-only original-HFS
+  logical-source ingestion. Each cell records PASS, FAIL or UNAVAILABLE;
+  unavailable drivers are retained as qualification gaps.
+- Bounded traversal with an owned disk spool and repeated real wide/deep/hashed
+  scan qualification. The million-record metadata gate remains separate.
+- Reviewed private JSONL export and compaction of old progress for completed or
+  cancelled jobs. Independent readback precedes deletion; authoritative job and
+  archive evidence remain. No automatic vacuum or unknown-temp cleanup occurs.
+
+### Explicit boundaries
+
+Physical tape/drive/HBA/media, native AIX/Solaris/BSD/Storage Scale/ReFS cells,
+parallel-device scheduling, APFS/VSS snapshot creation and sequential LTFS
+sealed-staging are not claimed by this release. Mounted LTFS source/archive reads
+and the explicit experimental replica adapter remain distinct from mutable
+workspace, scratch, ordinary staging and expanded restore-output roles.
+Checksums and recorded GitHub workflow provenance provide the existing integrity
+boundary; no publisher signature or independent attestation is asserted.
 
 The [development ledger](docs/validation/2.4-development.md) and
 [acceptance backlog](TODO.md) track remaining work and qualification boundaries.

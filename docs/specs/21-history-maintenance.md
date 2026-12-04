@@ -30,7 +30,12 @@ bytes and original selection are verified. Already removed rows require matching
 committed compaction evidence; absence alone does not prove successful compaction.
 
 `history_inspect` validates a saved export with bounded reads and reports its
-scope, counts and digest. Records can be inspected independently as ordinary JSONL.
+scope, counts and digest. It accepts only ordinary files and canonical JSONL,
+checks the selected record digest/byte count as well as the closing seal, and
+derives the file digest from the same stream it parsed. Every compaction read
+must end with the exact reviewed file digest/length; a transient replacement
+causes rollback even if the original pathname is restored before the final check.
+Records can be inspected independently as ordinary JSONL.
 They do not recreate a runnable job or overwrite authoritative workspace evidence.
 Compaction frees SQLite pages for reuse. It does not promise an immediate reduction
 in the database file's size; authoritative history grows with completed work.
