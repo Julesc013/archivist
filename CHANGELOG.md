@@ -31,6 +31,9 @@ software and image-backed tests do not qualify physical storage hardware.
   durable completion. Cancelled queued jobs reconcile their actual durable state
   and bounded history reads retain older active and uncertain work. Response deadlines and opaque submission receipts expose
   uncertain acknowledgement without automatic mutation replay.
+  Cancel/pause and worker observations are bound to the exact retry generation,
+  including delayed GUI acknowledgements and SQL-busy fallback. Submission and
+  resume return committed acceptance without racing a worker's database lock.
 - LTFS retention requires explicit index finalization and full readback after
   an observed remount. Read-only remounted copies remain usable as retention
   evidence; ordinary fsync or operator notes cannot establish that lifecycle.
@@ -45,6 +48,11 @@ software and image-backed tests do not qualify physical storage hardware.
   cause transactional rollback even when the original path is restored later.
   Windows pathname/handle timestamp differences use normalized native identity
   without relaxing descriptor mutation checks.
+
+- Fresh workspace schema, version headers and initial identity commit together
+  with FULL synchronization. Failed or interrupted initialization cannot publish
+  a recognized database lacking its required identity metadata; cleanup errors
+  retain the primary failure. This also avoids separate schema-statement commits.
 
 ### Added
 

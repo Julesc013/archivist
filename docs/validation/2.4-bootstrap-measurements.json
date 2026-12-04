@@ -1,0 +1,93 @@
+{
+  "kind": "development microbenchmark; not release qualification",
+  "reference_date": "2026-12-04",
+  "method": "One untimed fresh Store captures SQL transaction state; 15 separate fresh Stores are then opened and closed in one owned TemporaryDirectory. perf_counter covers path construction, Store construction and close, excluding TemporaryDirectory cleanup. Timed samples have no trace callback. No cache dropping or randomization.",
+  "before_store_git_blob": "505b7651ffb4ecc1a967dd533226d7966ee25213",
+  "after_store_git_blob": "a289640118809e31dc2ef83754d1a18fbb83b390",
+  "physical_flushes_measured": false,
+  "native_windows_speed_measured": false,
+  "before": {
+    "source": "85ee55750b67f1edc2258e87296e9317c459d508",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "sqlite": "3.53.1",
+    "samples": 15,
+    "seconds": [
+      0.006754039000043122,
+      0.005061716000454908,
+      0.006436274999941816,
+      0.006176049000714556,
+      0.005666262999511673,
+      0.007374133000666916,
+      0.005529748000299151,
+      0.004718052000498574,
+      0.00576110299971333,
+      0.005903294999370701,
+      0.004986947999896074,
+      0.005242328999884194,
+      0.004804603000593488,
+      0.005069599999842467,
+      0.004183383000054164
+    ],
+    "median_seconds": 0.005529748000299151,
+    "min_seconds": 0.004183383000054164,
+    "max_seconds": 0.007374133000666916,
+    "synchronous": 2,
+    "journal_mode": "wal",
+    "schema_statements": 55,
+    "schema_in_transaction": 0,
+    "transactions": [
+      {
+        "sql": "BEGIN",
+        "active": false
+      },
+      {
+        "sql": "COMMIT",
+        "active": true
+      }
+    ]
+  },
+  "after": {
+    "source": "85ee557 plus transactional bootstrap patch",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "sqlite": "3.53.1",
+    "samples": 15,
+    "seconds": [
+      0.0039736620001349365,
+      0.003268896000008681,
+      0.0030074880005486193,
+      0.0032355270004700287,
+      0.004141467999943416,
+      0.0032984849995045806,
+      0.0032699429993954254,
+      0.003960715999710374,
+      0.004042778000439284,
+      0.004072424000696628,
+      0.0041515960001561325,
+      0.0038914090000616852,
+      0.004288508999707119,
+      0.003970980999838503,
+      0.004246967000653967
+    ],
+    "median_seconds": 0.003970980999838503,
+    "min_seconds": 0.0030074880005486193,
+    "max_seconds": 0.004288508999707119,
+    "synchronous": 2,
+    "journal_mode": "wal",
+    "schema_statements": 55,
+    "schema_in_transaction": 55,
+    "transactions": [
+      {
+        "sql": "BEGIN IMMEDIATE",
+        "active": false
+      },
+      {
+        "sql": "COMMIT",
+        "active": true
+      }
+    ]
+  },
+  "baseline_harness": "import collections,json,platform,sqlite3,statistics,tempfile,time\nfrom pathlib import Path\nfrom unittest import mock\nfrom archivist import store\ntrace=[]\nconnect=sqlite3.connect\nclass Observed(sqlite3.Connection):\n    def __init__(self,*args,**kwargs):\n        super().__init__(*args,**kwargs)\n        self.set_trace_callback(lambda sql:trace.append({'sql':sql.strip().splitlines()[0][:100],'active':self.in_transaction}))\nwith tempfile.TemporaryDirectory(prefix='archivist-bootstrap-baseline-') as td:\n    root=Path(td).resolve()\n    with mock.patch.object(store.sqlite3,'connect',side_effect=lambda *a,**kw:connect(*a,factory=Observed,**kw)):\n        with store.Store(root/'trace') as s:\n            sync=s.db.execute('PRAGMA synchronous').fetchone()[0]\n            mode=s.db.execute('PRAGMA journal_mode').fetchone()[0]\n    measurements=[]\n    for n in range(15):\n        t=time.perf_counter()\n        with store.Store(root/('sample-'+str(n))):pass\n        measurements.append(time.perf_counter()-t)\nresult={'source':'85ee55750b67f1edc2258e87296e9317c459d508','platform':platform.platform(),'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'samples':15,'seconds':measurements,'median_seconds':statistics.median(measurements),'min_seconds':min(measurements),'max_seconds':max(measurements),'synchronous':sync,'journal_mode':mode,'schema_statements':sum(x['sql'].startswith('CREATE') for x in trace),'schema_in_transaction':sum(x['sql'].startswith('CREATE') and x['active'] for x in trace),'transactions':[x for x in trace if x['sql'].startswith(('BEGIN','COMMIT','ROLLBACK'))]}\nPath('../bootstrap-baseline.json').write_text(json.dumps(result,indent=2)+'\\n')\nprint(json.dumps(result,indent=2))\n",
+  "after_harness": "import json,platform,sqlite3,statistics,tempfile,time\nfrom pathlib import Path\nfrom unittest import mock\nfrom archivist import store\ntrace=[]\nconnect=sqlite3.connect\nclass Observed(sqlite3.Connection):\n    def __init__(self,*args,**kwargs):\n        super().__init__(*args,**kwargs)\n        self.set_trace_callback(lambda sql:trace.append({'sql':sql.strip().splitlines()[0][:100],'active':self.in_transaction}))\nwith tempfile.TemporaryDirectory(prefix='archivist-bootstrap-after-') as td:\n    root=Path(td).resolve()\n    with mock.patch.object(store.sqlite3,'connect',side_effect=lambda *a,**kw:connect(*a,factory=Observed,**kw)):\n        with store.Store(root/'trace') as s:\n            sync=s.db.execute('PRAGMA synchronous').fetchone()[0]\n            mode=s.db.execute('PRAGMA journal_mode').fetchone()[0]\n    measurements=[]\n    for n in range(15):\n        t=time.perf_counter()\n        with store.Store(root/('sample-'+str(n))):pass\n        measurements.append(time.perf_counter()-t)\nresult={'source':'85ee557 plus transactional bootstrap patch','platform':platform.platform(),'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'samples':15,'seconds':measurements,'median_seconds':statistics.median(measurements),'min_seconds':min(measurements),'max_seconds':max(measurements),'synchronous':sync,'journal_mode':mode,'schema_statements':sum(x['sql'].startswith('CREATE') for x in trace),'schema_in_transaction':sum(x['sql'].startswith('CREATE') and x['active'] for x in trace),'transactions':[x for x in trace if x['sql'].startswith(('BEGIN','COMMIT','ROLLBACK'))]}\nPath('../bootstrap-after.json').write_text(json.dumps(result,indent=2)+'\\n')\nbaseline=json.loads(Path('../bootstrap-baseline.json').read_text())\nresult['observed_median_ratio_before_over_after']=baseline['median_seconds']/result['median_seconds']\nprint(json.dumps(result,indent=2))\n"
+}
