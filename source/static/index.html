@@ -13,7 +13,7 @@
 <section id="workspace-onboarding" class="compatibility" hidden>
   <h1>Approve a control workspace</h1>
   <p>Archivist starts with application write access denied. Choose a local directory for its database, locks, temporary files and job evidence. Keep it off disks that must remain entirely read-only.</p>
-  <p>Source, staging, replica, recovery and tape media need their own explicit role and operation approval before writes. This screen does not change operating-system or hardware write protection.</p>
+  <p>Archivist keeps source inputs read-only. Staging, replica, recovery and tape outputs require explicit target roles and operation approval before writes. This screen does not change operating-system or hardware write protection.</p>
   <label>Control workspace directory <input id="workspace-approval-path" aria-label="Control workspace directory" spellcheck="false"></label>
   <div class="toolbar"><button id="workspace-approval-review">Review workspace permission</button><button id="workspace-approval-accept" disabled>Approve control workspace</button></div>
   <p id="workspace-approval-state" role="status" aria-live="polite"></p>

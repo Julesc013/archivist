@@ -163,6 +163,14 @@ directory creation, so a disconnected source cannot be recreated as an output
 folder. Output reviews refuse overlap with the workspace and recorded archive/
 destination locations as required by the corresponding service contract.
 
+Explicit removal of an Archivist-owned derived filesystem snapshot is a
+separate lifecycle action. Its current ownership, container, native identity,
+read-only state and original-source separation must pass the existing removal
+review. Only that verified derived snapshot subtree can receive cleanup
+authority, even if it was previously scanned. The original source, ancestor
+source roots and every unrelated source remain protected. There is no automatic
+source deletion after a successful build or copy.
+
 ## 6. Mutation enforcement and SQLite
 
 Inside an active application scope, Python audit events check writable opens,
@@ -177,6 +185,14 @@ writers and subprocess tools still need their service-level checks, fixed
 arguments, owned paths and applicable OS permissions. Python auditing does not
 intercept every possible native syscall or close every time-of-check/time-of-use
 race. Unrelated host/test code outside an application scope is not sandboxed.
+
+Native metadata setters and reconnect descriptor writes recheck their actual
+descriptor before mutation. Native child writers declare the output paths or
+inherited descriptors that the active application scope validates immediately
+before process creation, after any progress callback. A target refusal prevents
+the child from starting; this does not sandbox the child or a tool supplied by
+the host. Background job/control/heartbeat writes retain checked workspace
+authority for their complete storage operation.
 
 Control SQLite writes require the approved control path. Temporary SQLite work
 uses selected scratch or `temp_store=MEMORY`, avoiding an implicit spill onto

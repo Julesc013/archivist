@@ -45,6 +45,10 @@ roots remain protected even when disconnected. File permission covers that
 file, directory permission covers its reviewed subtree, and native tape-write
 permission covers the selected character device rather than other devices.
 
+Cleanup of a separately created, Archivist-owned filesystem snapshot requires
+its own explicit removal review. That operation can remove only the verified
+derived snapshot; its original source remains protected.
+
 Permission expires with the operation. Obtain a new review for continuation,
 retry or a changed location. Creating a previously missing root changes the
 next review's identity; do not cache the original approval for later calls.
