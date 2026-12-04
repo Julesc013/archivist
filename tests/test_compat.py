@@ -1,6 +1,7 @@
 """Runtime negotiation and narrowly scoped native-filesystem compatibility."""
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -8,12 +9,14 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import sqlite3
 import stat
 import sys
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from test_core import Fixture
 from archivist import compat, evidence, inventory, recovery, util
+from archivist.application import Application
 from archivist.store import Store
 
 
@@ -23,7 +26,8 @@ class RuntimeCompatibilityTests(Fixture):
         report = compat.runtime_capabilities()
         self.assertTrue(report["compatible"], report)
         self.assertEqual(
-            report["sqlite_pragmas"], {"trusted_schema": 0, "foreign_keys": 1, "query_only": 0}
+            report["sqlite_pragmas"],
+            {"trusted_schema": 0, "foreign_keys": 1, "query_only": 0, "temp_store": 2},
         )
         self.assertTrue(report["sqlite_upsert"])
         self.assertTrue(report["sqlite_backup"])
@@ -34,7 +38,7 @@ class RuntimeCompatibilityTests(Fixture):
         output = self.base / "unsupported-workspace"
         with mock.patch.object(compat.sqlite3, "sqlite_version_info", (3, 30, 1)):
             with self.assertRaises(util.Problem) as caught:
-                Store(output)
+                Store(output, workspace_approval=Application.review_workspace(output)["approval"])
             self.assertEqual(caught.exception.code, "SQLITE_VERSION")
             self.assertFalse(output.exists())
             report = compat.runtime_capabilities()
@@ -159,11 +163,28 @@ class WindowsIdentityTests(Fixture):
                 data = self.stream.read(size)
                 if data and not evidence["mutated"]:
                     # Actual same-size mutation with restored mtime; descriptor
-                    # change time is the remaining guard under test.
-                    path.write_bytes(b"X" * original.st_size)
-                    os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
-                    evidence["change_time"] += 1_000_000_000
-                    evidence["mutated"] = True
+                    # change time is the remaining guard under test. A separate
+                    # actor has no inherited Archivist operation write scope.
+                    failure = []
+
+                    def external_mutation():
+                        try:
+                            path.write_bytes(b"X" * original.st_size)
+                            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+                            evidence["change_time"] += 1_000_000_000
+                            evidence["mutated"] = True
+                        except Exception as exc:
+                            failure.append(exc)
+
+                    actor = threading.Thread(
+                        target=contextvars.Context().run, args=(external_mutation,)
+                    )
+                    actor.start()
+                    actor.join(timeout=5)
+                    if actor.is_alive():
+                        raise RuntimeError("Outside source mutation did not complete")
+                    if failure:
+                        raise failure[0]
                 return data
 
         @contextlib.contextmanager
@@ -192,7 +213,10 @@ class WindowsIdentityTests(Fixture):
         before, after = evidence["handles"]
         self.assertNotEqual(before.st_birthtime_ns, before.st_ctime_ns)
         self.assertEqual(before.st_ctime_ns, after.st_ctime_ns)
-        with Store(self.workspace) as store:
+        with Store(
+            self.workspace,
+            workspace_approval=Application.review_workspace(self.workspace)["approval"],
+        ) as store:
             row = store.one(
                 "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
                 (scanned["snapshot_id"],),
@@ -314,7 +338,10 @@ class WindowsIdentityTests(Fixture):
         self.assertEqual(scanned["counts"]["excluded"], 0, diagnostic)
         self.assertEqual(scanned["counts"]["errors"], 0, diagnostic)
         self.assertEqual(cached_reads, [], diagnostic)
-        with Store(self.workspace) as store:
+        with Store(
+            self.workspace,
+            workspace_approval=Application.review_workspace(self.workspace)["approval"],
+        ) as store:
             for row in store.rows(
                 "SELECT * FROM nodes WHERE snapshot_id=? AND kind='file'", (scanned["snapshot_id"],)
             ):

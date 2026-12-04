@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from archivist import store
+from archivist.application import Application
 from archivist.util import APP_ID, Problem
 
 
@@ -30,7 +31,11 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         before = path.read_bytes()
         for create in (False, True):
             with self.assertRaises(Problem) as caught:
-                store.Store(root, create=create)
+                store.Store(
+                    root,
+                    create=create,
+                    workspace_approval=Application.review_workspace(root)["approval"],
+                )
             self.assertEqual(caught.exception.code, "WORKSPACE_VERSION")
             self.assertEqual(path.read_bytes(), before)
 
@@ -56,13 +61,17 @@ class WorkspaceBootstrapTests(unittest.TestCase):
             return original_uid(kind)
 
         with mock.patch.object(store, "uid", inspect_before_metadata):
-            with store.Store(root) as opened:
+            with store.Store(
+                root, workspace_approval=Application.review_workspace(root)["approval"]
+            ) as opened:
                 self.assertEqual(opened.db.execute("PRAGMA synchronous").fetchone()[0], 2)
                 identity = opened.one("SELECT value FROM meta WHERE key='collection_id'")["value"]
                 created = opened.one("SELECT value FROM meta WHERE key='created'")["value"]
         self.assertEqual(len(observed), 1)
         self.assertIn(observed[0], ((0, 0, []), "locked"))
-        with store.Store(root, create=False) as reopened:
+        with store.Store(
+            root, create=False, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as reopened:
             self.assertEqual(reopened.db.execute("PRAGMA application_id").fetchone()[0], APP_ID)
             self.assertEqual(
                 reopened.db.execute("PRAGMA user_version").fetchone()[0], store.SCHEMA_VERSION
@@ -81,7 +90,7 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         root = self.base / "schema-failure"
         with mock.patch.object(store, "SCHEMA", store.SCHEMA + "\nINVALID BOOTSTRAP SQL;"):
             with self.assertRaises(sqlite3.OperationalError):
-                store.Store(root)
+                store.Store(root, workspace_approval=Application.review_workspace(root)["approval"])
         self.assert_unaccepted(root)
 
     def test_unconfirmed_full_synchronization_refuses_before_schema_writes(self):
@@ -99,7 +108,7 @@ class WorkspaceBootstrapTests(unittest.TestCase):
 
         with mock.patch.object(store.sqlite3, "connect", open_database):
             with self.assertRaises(Problem) as caught:
-                store.Store(root)
+                store.Store(root, workspace_approval=Application.review_workspace(root)["approval"])
         self.assertEqual(caught.exception.code, "SQLITE_DURABILITY")
         self.assert_unaccepted(root)
 
@@ -110,7 +119,9 @@ class WorkspaceBootstrapTests(unittest.TestCase):
                 failure = RuntimeError("injected " + function + " failure")
                 with mock.patch.object(store, function, side_effect=failure):
                     with self.assertRaises(RuntimeError) as caught:
-                        store.Store(root)
+                        store.Store(
+                            root, workspace_approval=Application.review_workspace(root)["approval"]
+                        )
                 self.assertIs(caught.exception, failure)
                 self.assert_unaccepted(root)
 
@@ -128,7 +139,7 @@ class WorkspaceBootstrapTests(unittest.TestCase):
 
         with mock.patch.object(store.sqlite3, "connect", open_database):
             with self.assertRaises(sqlite3.OperationalError) as caught:
-                store.Store(root)
+                store.Store(root, workspace_approval=Application.review_workspace(root)["approval"])
         self.assertIs(caught.exception, failure)
         self.assert_unaccepted(root)
 
@@ -149,7 +160,9 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         with mock.patch.object(store.sqlite3, "connect", open_database):
             with mock.patch.object(store, "uid", side_effect=failure):
                 with self.assertRaises(RuntimeError) as caught:
-                    store.Store(root)
+                    store.Store(
+                        root, workspace_approval=Application.review_workspace(root)["approval"]
+                    )
         self.assertIs(caught.exception, failure)
         self.assertIs(caught.exception.__cause__, cleanup)
         self.assert_unaccepted(root)
@@ -159,8 +172,9 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         script = """
 import os, sys
 from archivist import store
+from archivist.application import Application
 store.uid = lambda kind: os._exit(73)
-store.Store(sys.argv[1])
+store.Store(sys.argv[1], workspace_approval=Application.review_workspace(sys.argv[1])["approval"])
 """
         child = subprocess.run(
             [sys.executable, "-c", script, str(root)],

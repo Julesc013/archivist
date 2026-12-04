@@ -10,6 +10,7 @@ from unittest import mock
 from test_core import Fixture
 from approval_helpers import approved_call, reviewed_app
 from archivist import schema
+from archivist.application import Application
 from archivist.store import Store
 from archivist.util import APP_ID, Problem, canonical, hash_file
 
@@ -33,7 +34,9 @@ class WorkspaceFourTests(Fixture):
     def test_schema_three_upgrade_preserves_verified_backup_and_original_evidence(self):
         root, identity = self.old_workspace()
         reviewed_app(root)
-        with Store(root) as store:
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(
                 store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
@@ -110,7 +113,9 @@ class WorkspaceFourTests(Fixture):
         imported = self.base / "old-import"
         approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
         reviewed_app(imported)
-        with Store(imported) as store:
+        with Store(
+            imported, workspace_approval=Application.review_workspace(imported)["approval"]
+        ) as store:
             self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(store.one("SELECT id FROM operations")["id"], "operation-historical")
         self.assertTrue((imported / "migrations/workspace-v3.sqlite").exists())
@@ -121,7 +126,10 @@ class WorkspaceFourTests(Fixture):
         destination = approved_call(
             self.app, "destination", {"path": str(self.base / "disk"), "label": "Disk"}
         )
-        with Store(self.workspace) as store:
+        with Store(
+            self.workspace,
+            workspace_approval=Application.review_workspace(self.workspace)["approval"],
+        ) as store:
             store.db.execute(
                 "INSERT INTO archive_catalogues VALUES ('cat',?,'external-build','external-plan',?,'external-root','{}','VERIFIED','then','then','{}')",
                 ("a" * 64, "b" * 64),
@@ -164,7 +172,9 @@ class WorkspaceFourTests(Fixture):
         self.assertEqual(exported["format"], "AP20Workspace/4")
         imported = self.base / "fleet-import"
         approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
-        with Store(imported) as store:
+        with Store(
+            imported, workspace_approval=Application.review_workspace(imported)["approval"]
+        ) as store:
             batch = store.one("SELECT * FROM archive_batches")
             self.assertEqual((batch["state"], batch["local_authority"]), ("INTERRUPTED", 0))
             self.assertEqual(

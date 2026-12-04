@@ -9,6 +9,7 @@ from unittest import mock
 from test_core import Fixture
 from approval_helpers import approved_call, reviewed_app
 from archivist import compat, schema
+from archivist.application import Application
 from archivist.store import Store
 from archivist.util import APP_ID, Problem, canonical, hash_file
 
@@ -43,7 +44,9 @@ class WorkspaceMigrationTests(Fixture):
     def test_development_schema_two_upgrade_keeps_generation_and_exact_replica_event(self):
         root, expected = self.schema_two_workspace()
         app = reviewed_app(root)
-        with Store(root) as store:
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             self.assertEqual(
                 store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
             )
@@ -110,7 +113,9 @@ class WorkspaceMigrationTests(Fixture):
         root, expected = self.old_workspace()
         app = reviewed_app(root)
         self.assertEqual(app.call("preferences")["appearance"], "dark")
-        with Store(root) as store:
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             self.assertEqual(
                 store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
             )
@@ -136,7 +141,7 @@ class WorkspaceMigrationTests(Fixture):
     def test_direct_store_requires_coordinated_migration(self):
         root, _ = self.old_workspace()
         with self.assertRaises(Problem) as caught:
-            Store(root)
+            Store(root, workspace_approval=Application.review_workspace(root)["approval"])
         self.assertEqual(caught.exception.code, "WORKSPACE_MIGRATION")
         self.assertFalse((root / "migrations").exists())
 
@@ -173,7 +178,9 @@ class WorkspaceMigrationTests(Fixture):
     def test_export_import_preserves_evidence_but_revokes_jobs_and_attachments(self):
         root, _ = self.old_workspace()
         app = reviewed_app(root)
-        with Store(root) as store:
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             store.db.execute(
                 "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated) "
                 "VALUES ('job-transfer','build','{}','{}','digest','QUEUED','now','now')"
@@ -183,7 +190,9 @@ class WorkspaceMigrationTests(Fixture):
         approved_call(app, "export", {"output": str(bundle)})
         target = self.base / "imported"
         approved_call(app, "import", {"input": str(bundle), "output": str(target)})
-        with Store(target) as store:
+        with Store(
+            target, workspace_approval=Application.review_workspace(target)["approval"]
+        ) as store:
             self.assertEqual(store.one("SELECT state FROM jobs")["state"], "INTERRUPTED")
             self.assertEqual(store.one("SELECT enabled FROM destinations")["enabled"], 0)
             self.assertIsNotNone(store.one("SELECT detached FROM volume_attachments")["detached"])
@@ -198,6 +207,11 @@ class JournalCompatibilityTests(Fixture):
 
     def test_old_runtime_uses_checked_full_rollback_journal(self):
         with mock.patch.object(compat.sqlite3, "sqlite_version_info", (3, 40, 1)):
-            with Store(self.base / "compatibility") as store:
+            with Store(
+                self.base / "compatibility",
+                workspace_approval=Application.review_workspace(self.base / "compatibility")[
+                    "approval"
+                ],
+            ) as store:
                 self.assertEqual(store.db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
                 self.assertEqual(store.db.execute("PRAGMA synchronous").fetchone()[0], 2)

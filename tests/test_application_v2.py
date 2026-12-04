@@ -52,7 +52,10 @@ class ApplicationV2Tests(Fixture):
         self.assertFalse(result["payload_verified"])
         self.assertEqual(result["scope"], "CATALOGUE_SEARCH")
         self.assertTrue(result["package_ids"])
-        restored = reviewed_restore(built["path"], self.base / "restored", result["package_ids"])
+        with recovery.scratch_scope(self.standalone_scratch()):
+            restored = reviewed_restore(
+                built["path"], self.base / "restored", result["package_ids"]
+            )
         self.assertEqual(restored["logical_bytes"], 5 * len(b"preserve"))
 
     def test_subtree_search_does_not_match_sibling_prefix(self):
