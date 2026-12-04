@@ -99,11 +99,13 @@ def _target(value):
     require(
         isinstance(prefixes, (tuple, list)) and len(prefixes) <= 16
         and all(isinstance(prefix, str) and 1 < len(prefix) <= 255
-                and prefix.startswith(".") and prefix not in (".", "..")
+                and (prefix.startswith("." + path.name + ".")
+                     or prefix.startswith(path.name + ".")
+                     or prefix == ".archivist-storage-check-")
                 and not any(char in prefix for char in ("/", "\\", "\0", "*", "?", "[", "]"))
                 and prefix.isprintable() for prefix in prefixes)
         and len(prefixes) == len(set(prefixes)),
-        "WRITE_ACCESS_REQUIRED", "Sibling permissions need bounded explicit hidden-name prefixes",
+        "WRITE_ACCESS_REQUIRED", "Sibling permissions must name this target's owned prefixes or the bounded storage probe",
     )
     require(type(create_parents) is bool, "WRITE_ACCESS_REQUIRED", "create_parents must be a boolean")
     require(kind != "device" or not prefixes and not create_parents,

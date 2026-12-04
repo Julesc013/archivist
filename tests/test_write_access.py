@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from test_core import Fixture
-from archivist import evidence, write_access
+from archivist import evidence, ltfs_publication, write_access
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -118,6 +118,19 @@ class WriteAccessTests(unittest.TestCase):
             os.rename(partial, file_path)
             self.refused(lambda: (self.output / "different.json").write_bytes(b"no"))
         self.assertEqual(file_path.read_bytes(), b"report")
+
+    def test_nonhidden_export_partials_are_bound_to_the_named_target(self):
+        target = self.output / "report.json"
+        review = write_access.review_targets([
+            {"path": str(target), "role": "export", "kind": "file",
+             "sibling_prefixes": ["report.json.partial-"]}
+        ])
+        with self.scope(review):
+            partial = self.output / "report.json.partial-123"
+            partial.write_bytes(b"report")
+            os.rename(partial, target)
+            self.refused(lambda: (self.output / "unrelated.partial-123").write_bytes(b"no"))
+        self.refused(lambda: self.review(sibling_prefixes=[".unrelated-"]))
 
     def test_restore_partial_and_probe_siblings_are_explicit_and_bounded(self):
         restored = self.output / "restored"
@@ -236,6 +249,26 @@ class WriteAccessTests(unittest.TestCase):
             os.close(outside)
         self.assertTrue((self.output / "yes").exists())
         self.assertEqual(list(self.other.iterdir()), [])
+
+    @unittest.skipUnless(ltfs_publication.capabilities()["available"], "Linux descriptor-relative LTFS model")
+    def test_ltfs_relative_writers_retain_scope_and_refuse_foreign_descriptors(self):
+        directory = os.open(self.output, os.O_RDONLY | os.O_DIRECTORY)
+        outside = os.open(self.other, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self.scope():
+                ltfs_publication._exclusive_bytes(directory, "owned", b"record")
+                self.refused(lambda: ltfs_publication._exclusive_bytes(outside, "no", b"no"))
+            unapproved = os.open(self.other / "original", os.O_WRONLY | os.O_CREAT, 0o600)
+            try:
+                with self.scope():
+                    self.refused(lambda: ltfs_publication._write_all(unapproved, b"no"))
+            finally:
+                os.close(unapproved)
+        finally:
+            os.close(directory)
+            os.close(outside)
+        self.assertEqual((self.output / "owned").read_bytes(), b"record")
+        self.assertEqual((self.other / "original").read_bytes(), b"")
 
     def test_mount_replacement_model_is_rejected_before_mutation(self):
         original = write_access._light_filesystem
