@@ -12,7 +12,9 @@ sudo "$(command -v python)" - <<'PY'
 from pathlib import Path
 import re
 
-paths = [Path("/etc/apt/sources.list")]
+# Ubuntu 22.04 runners can store the selected URLs behind a mirror+file URI;
+# rewriting only source-list entries leaves their Azure mirror active.
+paths = [Path("/etc/apt/sources.list"), Path("/etc/apt/apt-mirrors.txt")]
 paths.extend(sorted(Path("/etc/apt/sources.list.d").glob("*.list")))
 paths.extend(sorted(Path("/etc/apt/sources.list.d").glob("*.sources")))
 for path in paths:
