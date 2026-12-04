@@ -5,6 +5,7 @@ transport is a separate adapter; this module never guesses a device from a path.
 """
 
 from __future__ import annotations
+from . import recovery
 import contextlib
 import hashlib
 import io
@@ -14,7 +15,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from . import destinations, linux_tape, recovery, storage_capabilities, transport_reader
+from . import destinations, linux_tape, storage_capabilities, transport_reader
 from .progress import Progress
 from .util import canonical, digest, disjoint, fsync_dir, no_links, require, root_identity
 
@@ -229,7 +230,9 @@ def group_recipe(bundle, package_ids, progress, validated=None):
         refs = [ref for ref in index["packages"] if ref["package_id"] in package_ids]
         require(len(refs) == len(package_ids), "TAPE_GROUP", "Unknown selected group package")
     selected = destinations.selected_index(index, refs, kit)
-    with tempfile.TemporaryDirectory(prefix="archivist-transport-kit-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="archivist-transport-kit-", dir=recovery.scratch_directory()
+    ) as temporary:
         controls = destinations.prepare_exclusive_kit(root, selected, refs, kit, Path(temporary))
         objects = {
             name: {"source": item["source"], "bytes": item["size"], "sha256": item["sha256"]}

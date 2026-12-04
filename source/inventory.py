@@ -1,6 +1,7 @@
 """Streaming acquisition and normalized evidence. Index observations are not snapshots."""
 
 from __future__ import annotations
+from . import recovery
 import csv
 import datetime as dt
 import hashlib
@@ -641,7 +642,7 @@ def scan_filesystem(
 def import_efu(store, source, root, label, progress, source_id=None, provenance=None):
     source = Path(source)
     # Freeze the input before multiple passes; never mutate the user's export.
-    with tempfile.TemporaryDirectory(prefix="ap20-efu-") as td:
+    with tempfile.TemporaryDirectory(prefix="ap20-efu-", dir=recovery.scratch_directory()) as td:
         frozen = Path(td) / "input.efu"
         shutil.copyfile(source, frozen)
         meta = {
@@ -800,12 +801,12 @@ def scan_everything(
         "Everything readiness check failed; no implicit filesystem scan occurred",
         readiness=readiness,
     )
-    with tempfile.TemporaryDirectory(prefix="ap20-es-") as td:
+    with tempfile.TemporaryDirectory(prefix="ap20-es-", dir=recovery.scratch_directory()) as td:
         target = Path(td) / "export.efu"
         args = es_arguments(exe, root, target, instance)
         progress.phase("Everything IPC", None, "bytes")
         started = time.monotonic()
-        with tempfile.TemporaryFile() as errors:
+        with tempfile.TemporaryFile(dir=recovery.scratch_directory()) as errors:
             process = subprocess.Popen(args, stdout=errors, stderr=errors, shell=False)
             try:
                 while process.poll() is None:

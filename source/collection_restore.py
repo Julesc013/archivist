@@ -563,7 +563,9 @@ def _inspect(
 
 @contextlib.contextmanager
 def _paths(state, progress):
-    with tempfile.TemporaryDirectory(prefix="archivist-collection-paths-") as folder:
+    with tempfile.TemporaryDirectory(
+        prefix="archivist-collection-paths-", dir=recovery.scratch_directory()
+    ) as folder:
         db = sqlite3.connect(str(Path(folder) / "paths.sqlite"))
         try:
             configure_sqlite(db)

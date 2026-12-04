@@ -12,6 +12,12 @@ from .util import require
 APPROVALS = {
     name: "preflight_" + name
     for name in (
+        "destination",
+        "export",
+        "export_inventory",
+        "export_review",
+        "export_diagnostics",
+        "import",
         "build",
         "staging_build",
         "staging_retire",
@@ -84,4 +90,11 @@ def describe(reads, writes, heavy_reads, controls, name=None):
                 "automatic_replay_after_interruption": False,
             }
         )
-    return {"format": "ArchivistOperationContracts/1", "operations": rows}
+    return {
+        "format": "ArchivistOperationContracts/2",
+        "operations": rows,
+        "default_media_access": "READ_ONLY",
+        "write_authority": "CURRENT_REVIEW_PER_OPERATION",
+        "workspace_authority": "EXPLICIT_CURRENT_PROCESS",
+        "os_read_only_changed": False,
+    }

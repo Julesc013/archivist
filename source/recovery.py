@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import contextvars
 import gzip
 import hashlib
 import json
@@ -62,6 +63,83 @@ ROOT_CONTROL_FILES = frozenset(
 
 class RecoveryError(Exception):
     pass
+
+
+_scratch_root = contextvars.ContextVar("archivist_recovery_scratch", default=None)
+_native_write_check = contextvars.ContextVar("archivist_native_write_check", default=None)
+
+
+@contextlib.contextmanager
+def scratch_scope(path):
+    """Use explicitly assigned scratch; never discover writable system temp paths."""
+    root = no_links(Path(path))
+    check(root.is_dir(), "Approved scratch storage must be an existing directory")
+    facts = filesystem_facts(root)
+    check(facts.get("read_only") is not True, "Approved scratch storage is read-only")
+    check("ltfs" not in str(facts.get("driver", "")).lower(), "Scratch cannot use LTFS")
+    token = _scratch_root.set(str(root))
+    try:
+        yield root
+    finally:
+        _scratch_root.reset(token)
+
+
+def scratch_directory():
+    path = _scratch_root.get()
+    check(path is not None, "Scratch storage needs explicit assignment and approval")
+    return path
+
+
+@contextlib.contextmanager
+def temporary_database(prefix="archivist-index-"):
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_directory()) as folder:
+        db = sqlite3.connect(str(Path(folder) / "index.sqlite"))
+        try:
+            # SQLite's anonymous temporary files otherwise follow process-wide
+            # environment paths that may refer to protected source media.
+            db.execute("PRAGMA temp_store=MEMORY")
+            db.execute("PRAGMA cache_size=-4096")
+            yield db
+        finally:
+            db.close()
+
+
+@contextlib.contextmanager
+def native_write_scope(callback):
+    token = _native_write_check.set(callback)
+    try:
+        yield
+    finally:
+        _native_write_check.reset(token)
+
+
+def write_review(root, output):
+    """Read-only approval binding for independently invoked restored output."""
+    archive = no_links(Path(root))
+    target = no_links(Path(output), missing=True)
+    check(not target.exists(), "Restore destination must not already exist")
+    check(target.parent.is_dir(), "Restore parent directory must exist")
+    check(
+        archive != target and archive not in target.parents and target not in archive.parents,
+        "Restore destination overlaps archive set",
+    )
+    facts = filesystem_facts(target.parent)
+    check(facts.get("read_only") is not True, "Restore destination volume is read-only")
+    stable = {
+        key: facts.get(key) for key in ("driver", "mount_id", "mount_path", "source", "volume_id")
+    }
+    value = {
+        "format": "ArchivistRecoveryWriteApproval/1",
+        "archive": str(archive),
+        "archive_identity": directory_identity(archive),
+        "output": str(target),
+        "parent_identity": directory_identity(target.parent),
+        "storage_identity": stable,
+        "role": "restore",
+        "owned_sibling_prefixes": ["." + target.name + ".partial-", ".archivist-storage-check-"],
+        "scope": "This restore and its owned partial/probe files only; no permanent media unlock",
+    }
+    return {**value, "approval": hashlib.sha256(canonical(value)).hexdigest()}
 
 
 def check(ok, message):
@@ -1796,6 +1874,10 @@ def publish_new(source, destination):
     file or an empty directory. Use the OS's exclusive rename primitive instead.
     This does not protect against an attacker changing ancestor directories.
     """
+    guard = _native_write_check.get()
+    if guard is not None:
+        guard(source)
+        guard(destination)
     source, destination = Path(source), Path(destination)
     if os.name == "nt":
         os.rename(source, destination)  # Windows rename fails if destination exists.
@@ -2200,7 +2282,7 @@ def decoded(path, codec, tar_bytes):
     raw = path.open("rb")
     stream = raw
     proc = None
-    with tempfile.TemporaryFile() as errors:
+    with tempfile.TemporaryFile(dir=scratch_directory()) as errors:
         try:
             if codec == "gzip":
                 stream = gzip.GzipFile(fileobj=raw, mode="rb")
@@ -3269,6 +3351,7 @@ def run(
     _pending_copy=None,
     _output_parent_identity=None,
     _max_file_bytes=None,
+    write_approval=None,
 ):
     check(
         _pending_copy is None or output is None,
@@ -3293,6 +3376,11 @@ def run(
         )
 
     if output:
+        consent = write_review(root, output)
+        check(
+            isinstance(write_approval, str) and write_approval == consent["approval"],
+            "Restore writes require the current explicit destination approval",
+        )
         check(not output.exists(), "Restore destination must not already exist")
         check(output.parent.is_dir(), "Restore parent directory must exist")
         parent_identity = destination_identity(output.parent)
@@ -3332,8 +3420,9 @@ def run(
             "Restore destination overlaps archive set",
         )
     partial = None
-    with tempfile.TemporaryDirectory(prefix="ap20-recovery-") as td:
+    with tempfile.TemporaryDirectory(prefix="ap20-recovery-", dir=scratch_directory()) as td:
         db = sqlite3.connect(str(Path(td) / "paths.sqlite"))
+        db.execute("PRAGMA temp_store=MEMORY")
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
             native_requirements = (
@@ -3561,6 +3650,17 @@ def main():
     )
     parser.add_argument("--package", action="append", help="Optional package ID; can be repeated")
     parser.add_argument(
+        "--scratch",
+        type=Path,
+        required=True,
+        help="Explicit existing local scratch directory; never the archive/source directory",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Approve the displayed exact scratch and restore destinations for this operation",
+    )
+    parser.add_argument(
         "--discard-xattrs",
         action="store_true",
         help="Explicitly restore file bytes while discarding recorded user xattrs; reported as metadata loss",
@@ -3578,19 +3678,60 @@ def main():
     )
     args = parser.parse_args()
     try:
-        print(
-            json.dumps(
-                run(
-                    args.archive_set,
-                    args.to,
-                    args.package,
-                    permissions=args.permissions,
-                    discard_xattrs=args.discard_xattrs,
-                    native_metadata=args.native_metadata,
-                ),
-                indent=2,
-            )
+        archive = no_links(args.archive_set)
+        scratch = no_links(args.scratch)
+        check(scratch.is_dir(), "Scratch must be an existing directory")
+        check(
+            archive != scratch
+            and archive not in scratch.parents
+            and scratch not in archive.parents,
+            "Scratch must be separate from the archive set",
         )
+        consent = write_review(archive, args.to) if args.to else None
+        if args.to:
+            target = no_links(args.to, missing=True)
+            check(
+                scratch != target
+                and target not in scratch.parents
+                and scratch not in target.parents,
+                "Scratch must be separate from restored output",
+            )
+        selected = {
+            "scratch": str(scratch),
+            "scratch_identity": directory_identity(scratch),
+            "restore": consent,
+            "archive_read_only": str(archive),
+            "os_read_only_changed": False,
+        }
+        print(json.dumps(selected, indent=2), file=sys.stderr)
+        if not args.yes:
+            check(
+                sys.stdin.isatty(),
+                "Explicit --yes is required for unattended scratch/output writes",
+            )
+            check(
+                input("Approve these write locations for this operation? [no]: ").strip() == "YES",
+                "Write approval declined; no output created",
+            )
+        check(
+            directory_identity(no_links(scratch)) == selected["scratch_identity"],
+            "Scratch identity changed after review",
+        )
+        with scratch_scope(scratch):
+            print(
+                json.dumps(
+                    run(
+                        archive,
+                        args.to,
+                        args.package,
+                        permissions=args.permissions,
+                        discard_xattrs=args.discard_xattrs,
+                        native_metadata=args.native_metadata,
+                        write_approval=consent["approval"] if consent else None,
+                    ),
+                    indent=2,
+                )
+            )
     except (OSError, ValueError, RecoveryError, tarfile.TarError) as exc:
         print("ERROR: " + str(exc), file=sys.stderr)
         raise SystemExit(1)

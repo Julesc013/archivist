@@ -418,7 +418,9 @@ def parser():
     s.add_argument("--media", help="Optional media JSON used by allocation")
     s.add_argument("--bundle")
     s.add_argument("--output", help="New report filename; omit to print the review")
-    s.add_argument("--yes", action="store_true", help="Approve workspace and any selected export target")
+    s.add_argument(
+        "--yes", action="store_true", help="Approve workspace and any selected export target"
+    )
     s.add_argument("--format", choices=["json", "html"], default="json")
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
@@ -662,7 +664,9 @@ def parser():
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true")
-    s.add_argument("--yes", action="store_true", help="Approve this control workspace before opening the GUI")
+    s.add_argument(
+        "--yes", action="store_true", help="Approve this control workspace before opening the GUI"
+    )
     sub.add_parser("shell", help="Small guided prompt; accepts the normal commands")
     return p
 
@@ -808,7 +812,8 @@ def approve_workspace(workspace, yes=False):
             "Choose --workspace PATH and use --yes after reviewing that path, or launch gui to review it in the browser.",
         )
         require(
-            input("Approve writes to this control workspace for this session? Type YES: ").strip() == "YES",
+            input("Approve writes to this control workspace for this session? Type YES: ").strip()
+            == "YES",
             "NOT_APPROVED",
             "Control workspace was not opened; no write performed",
         )
@@ -854,7 +859,12 @@ def execute(argv):
     if command == "gui" and not explicit_yes:
         from .web import serve
 
-        return serve(None, workspace=global_args.workspace, port=args["port"], open_browser=not args["no_browser"])
+        return serve(
+            None,
+            workspace=global_args.workspace,
+            port=args["port"],
+            open_browser=not args["no_browser"],
+        )
     if command == "jobs" and args["job_command"] in ("pause", "cancel"):
         approval = approve_workspace(global_args.workspace, explicit_yes)
         result = Application.request_job_control(

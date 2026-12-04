@@ -1,0 +1,214 @@
+"""Map reviewed operations to their exact temporary filesystem write authority."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import write_access
+from .util import digest, disjoint, no_links, require
+
+NEW_APPROVALS = frozenset(
+    ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "import")
+)
+
+
+def protected_paths(store, action, arguments, raw=None):
+    roots = {str(row["root"]) for row in store.rows("SELECT root FROM sources")}
+    # These inputs must stay readable without acquiring destination authority.
+    for key in ("bundle", "image", "source"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value:
+            roots.add(str(no_links(Path(value), missing_ok=True)))
+    if action in ("scan", "import_efu", "bind") and arguments.get("root"):
+        # EFU's foreign root is logical evidence, not a host pathname.
+        if action != "import_efu":
+            roots.add(str(no_links(Path(arguments["root"]), missing_ok=True)))
+    for value in arguments.get("bundles", []):
+        roots.add(str(no_links(Path(value), missing_ok=True)))
+    if action in ("import", "migrate", "import_efu") and arguments.get("input"):
+        roots.add(str(no_links(Path(arguments["input"]), missing_ok=True)))
+    if raw and action == "batch_copy":
+        for item in raw["items"]:
+            source = item.get("source_evidence", {})
+            if source.get("path"):
+                roots.add(source["path"])
+            if source.get("root"):
+                roots.add(source["root"])
+    return sorted(roots)
+
+
+def output_review(store, action, arguments, progress):
+    require(action in NEW_APPROVALS - {"destination"}, "ACTION", "Unknown output review")
+    require(
+        isinstance(arguments.get("output"), str) and arguments["output"],
+        "WRITE_TARGET",
+        "Choose an explicit output path",
+    )
+    target = no_links(Path(arguments["output"]), missing_ok=True)
+    require(
+        not target.exists(),
+        "WRITE_TARGET_EXISTS",
+        "Choose a new output; existing files are retained",
+        path=str(target),
+    )
+    require(
+        disjoint(target, store.root),
+        "WRITE_TARGET_OVERLAP",
+        "Output must be separate from the control workspace",
+    )
+    protected = protected_paths(store, action, arguments)
+    for table, column in (("builds", "path"), ("replicas", "path"), ("destinations", "path")):
+        protected.extend(row[column] for row in store.rows("SELECT " + column + " FROM " + table))
+    for value in protected:
+        progress.check()
+        require(
+            disjoint(target, Path(value)),
+            "WRITE_TARGET_OVERLAP",
+            "Output must be separate from recorded source and archive locations, including offline media",
+            protected=value,
+        )
+    value = {
+        "operation": action,
+        "output": str(target),
+        "arguments": arguments,
+        "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
+    }
+    return {**value, "approval": digest(value)}
+
+
+def access_review(store, action, arguments, raw):
+    targets = []
+
+    def directory(path, role, *, siblings=(), create=False):
+        targets.append(
+            {
+                "path": str(path),
+                "role": role,
+                "kind": "directory",
+                "sibling_prefixes": list(siblings),
+                "create_parents": create,
+            }
+        )
+
+    def file(path, role="export", create=False):
+        path = Path(path)
+        targets.append(
+            {
+                "path": str(path),
+                "role": role,
+                "kind": "file",
+                "sibling_prefixes": ["." + path.name + ".partial-", path.name + ".partial-"],
+                "create_parents": create,
+            }
+        )
+
+    if action == "destination":
+        directory(arguments["path"], "destination", create=True)
+    elif action == "build":
+        directory(arguments["output"], "staging", create=True)
+        targets.append(
+            {"path": raw["staging_location"]["path"], "role": "staging", "kind": "probe"}
+        )
+    elif action == "staging_build":
+        for placement in raw["placements"]:
+            if placement.get("build_packages"):
+                directory(placement["output"], "staging", create=True)
+                targets.append(
+                    {
+                        "path": placement["build_review"]["staging_location"]["path"],
+                        "role": "staging",
+                        "kind": "probe",
+                    }
+                )
+    elif action == "copy":
+        directory(store.need("destinations", arguments["destination"])["path"], "replica")
+    elif action == "batch_copy":
+        for item in raw["items"]:
+            if item["state"] == "READY" and item.get("mode") == "copy":
+                directory(store.need("destinations", item["destination_id"])["path"], "replica")
+    elif action == "restore":
+        output = Path(raw["output"])
+        directory(
+            output,
+            "restore",
+            siblings=("." + output.name + ".partial-", ".archivist-storage-check-"),
+        )
+    elif action == "collection_restore":
+        directory(raw["output"], "restore", siblings=(".archivist-storage-check-",))
+        session = Path(raw["session"])
+        directory(session, "recovery-state", siblings=(session.name + ".initializing-",))
+    elif action in ("rebind_build", "rebase_rebind"):
+        directory(raw["path"], "staging")
+    elif action == "staging_retire":
+        for key in ("original_path", "quarantine_path", "journal_path"):
+            target = Path(raw[key])
+            directory(
+                target,
+                "retention",
+                siblings=(target.name + ".initializing-",) if key == "journal_path" else (),
+            )
+    elif action == "snapshot_create":
+        directory(raw["output"], "snapshot")
+    elif action == "snapshot_remove":
+        if not raw["already_removed"]:
+            directory(raw["container"], "snapshot")
+    elif action == "replica_finalize":
+        directory(Path(raw["path"]).parent.parent, "replica")
+    elif action == "transport_write":
+        for volume in raw["volumes"]:
+            if volume["groups"]:
+                directory(volume["path"], "transport")
+    elif action in ("transport_read", "tape_capture"):
+        directory(arguments["output"], "transport")
+    elif action == "tape_write":
+        targets.append({"path": arguments["device"], "role": "tape-write", "kind": "device"})
+    elif action == "import":
+        output = Path(arguments["output"])
+        directory(output, "import", siblings=("." + output.name + ".partial-",), create=True)
+    elif action in (
+        "export",
+        "export_inventory",
+        "export_review",
+        "export_diagnostics",
+        "history_compact",
+    ):
+        file(arguments["output"], create=action in ("export", "export_inventory"))
+    elif action not in ("replica_verify", "destination_repair"):
+        require(
+            False, "WRITE_POLICY", "No write policy is defined for this operation", action=action
+        )
+
+    # Several batch items can share one medium. Review that root only once.
+    targets = list(
+        {
+            (str(Path(item["path"]).absolute()), item["role"], item["kind"]): item
+            for item in targets
+        }.values()
+    )
+    for target in targets:
+        if target["kind"] in ("device", "probe"):
+            continue
+        for source in protected_paths(store, action, arguments, raw):
+            require(
+                disjoint(Path(target["path"]), Path(source)),
+                "WRITE_SOURCE",
+                "A source or archive input cannot receive write authority",
+                source=source,
+            )
+    return write_access.review_targets(targets)
+
+
+def approval(raw, access):
+    return digest({"operation": raw["approval"], "write_access": access["approval"]})
+
+
+def public_review(store, action, arguments, raw):
+    access = access_review(store, action, arguments, raw)
+    return {
+        **raw,
+        "approval": approval(raw, access),
+        "write_targets": access["targets"],
+        "default_media_access": "READ_ONLY",
+        "write_authority_lifetime": "THIS_OPERATION_ONLY",
+        "os_read_only_changed": False,
+    }

@@ -93,7 +93,7 @@ def require_runtime():
 def configure_sqlite(db, *, read_only=False):
     """Apply and read back required connection settings, or fail closed."""
     require_runtime()
-    wanted = {"trusted_schema": 0, "foreign_keys": 1, "query_only": int(read_only)}
+    wanted = {"trusted_schema": 0, "foreign_keys": 1, "query_only": int(read_only), "temp_store": 2}
     observed = {}
     for name, expected in wanted.items():
         try:

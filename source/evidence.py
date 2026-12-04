@@ -111,7 +111,9 @@ def export_workspace(store, output, progress):
     output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    with tempfile.TemporaryDirectory(prefix=".ap20-export-", dir=recovery.scratch_directory()) as td:
+    with tempfile.TemporaryDirectory(
+        prefix=".ap20-export-", dir=recovery.scratch_directory()
+    ) as td:
         dbpath = Path(td) / "workspace.sqlite"
         target = sqlite3.connect(dbpath)
         try:

@@ -18,6 +18,7 @@ from . import (
     storage_capabilities,
     storage_probe,
     volumes,
+    write_access,
 )
 from .artifacts import recovery_progress
 from .tooling import run_tool
@@ -270,6 +271,10 @@ def destination_boundaries(store, path):
         )
 
 
+def preflight_register(store, **arguments):
+    return register(store, **arguments, _preflight=True)
+
+
 def register(
     store,
     path,
@@ -280,6 +285,7 @@ def register(
     reserve=0,
     experimental=False,
     media_id=None,
+    _preflight=False,
 ):
     require(
         kind in ("disk", "ltfs"),
@@ -314,6 +320,23 @@ def register(
     path = no_links(Path(path), missing_ok=(kind == "disk"))
     destination_boundaries(store, path)
     storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
+    if _preflight:
+        marker = no_links(path / MARKER, missing_ok=True)
+        value = {
+            "operation": "destination",
+            "path": str(path),
+            "label": label,
+            "kind": kind,
+            "capacity": capacity,
+            "max_file": max_file,
+            "reserve": reserve,
+            "experimental": experimental,
+            "media_id": media_id,
+            "existing_marker_sha256": hash_file(marker) if marker.exists() else None,
+            "effect": "Register this selected destination and create its ownership marker only if absent; no archive copy is authorized",
+        }
+        return {**value, "approval": digest(value)}
+    write_access.require_write(path, "destination")
     path.mkdir(parents=True, exist_ok=True)
     storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
     identity = mount_identity(path, kind)

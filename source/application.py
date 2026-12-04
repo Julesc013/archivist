@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 import json
-import contextlib
 import os
 import shutil
 import sqlite3
@@ -52,6 +51,9 @@ from . import (
     storage_capabilities,
     workflow_review,
     volumes,
+    write_access,
+    write_policy,
+    workspace_access,
 )
 from .compat import platform_description, require_runtime, runtime_capabilities
 from .progress import Progress
@@ -125,6 +127,12 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_build",
         "preflight_copy",
         "preflight_destination_repair",
+        "preflight_destination",
+        "preflight_export",
+        "preflight_export_inventory",
+        "preflight_export_review",
+        "preflight_export_diagnostics",
+        "preflight_import",
         "preflight_restore",
         "preflight_collection_restore",
         "allocate",
@@ -399,10 +407,22 @@ def diagnose_runtime(workspace=None):
 
 
 class Application:
-    def __init__(self, workspace=None):
+    @staticmethod
+    def review_workspace(workspace=None):
         require_runtime()
+        return workspace_access.review(workspace or default_workspace())
+
+    def __init__(self, workspace=None, *, workspace_approval=None):
+        require_runtime()
+        sys.dont_write_bytecode = True
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         storage_capabilities.require_role(self.workspace, "workspace")
+        workspace_access.approve(self.workspace, workspace_approval)
+        with workspace_access.scope(self.workspace):
+            self._initialize()
+        self._control = workspace_access.rebind_created(self.workspace)
+
+    def _initialize(self):
         with locked(self.workspace / ".initialise.lock"):
             if (self.workspace / "workspace.sqlite").exists():
                 try:
@@ -417,20 +437,35 @@ class Application:
                     pass
 
     @staticmethod
-    def request_job_control(workspace, job_id, action):
+    def request_job_control(workspace, job_id, action, *, workspace_approval=None):
         """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
         require_runtime()
         require(action in ("pause", "cancel"), "JOB_CONTROL", "Only stop requests are accepted")
         root = no_links(Path(workspace or default_workspace()))
         require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
-        return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
+        workspace_access.approve(root, workspace_approval)
+        with workspace_access.scope(root):
+            return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
 
     def call(self, action, arguments=None, progress=None):
+        with workspace_access.scope(self.workspace), recovery.scratch_scope(self.workspace):
+            with recovery.native_write_scope(write_access.require_write):
+                return self._call(action, arguments, progress)
+
+    def _call(self, action, arguments=None, progress=None):
         require(
             action in READ_ACTIONS | WRITE_ACTIONS, "ACTION", "Unknown operation", action=action
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+        if action in ("scan", "bind", "import_efu") and isinstance(args.get("root"), str):
+            if action != "import_efu" or os.name == "nt":
+                source_root = no_links(Path(args["root"]), missing_ok=True)
+                require(
+                    disjoint(source_root, self.workspace),
+                    "SOURCE_WORKSPACE",
+                    "Source media must be separate from the approved control workspace; choose another control location",
+                )
         operations.require_approval(action, args)
         if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
             return jobs.dispatch(self, action, args)
@@ -445,6 +480,8 @@ class Application:
                 with p.sqlite(s.db):
                     call_args, selection = selections.arguments(s, action, effective, p)
                     result = self._read(s, action, call_args, p)
+                    if action.startswith("preflight_") and action[10:] in operations.APPROVALS:
+                        result = write_policy.public_review(s, action[10:], call_args, result)
                     return selections.result(action, result, selection)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
@@ -455,7 +492,33 @@ class Application:
                 try:
                     with p.sqlite(s.db):
                         call_args, selection = selections.arguments(s, action, args, p)
-                        result = self._write(s, action, call_args, p)
+                        execution = dict(call_args)
+                        approval_action = operations.approval_action(action)
+                        if approval_action:
+                            review_args = {
+                                key: value for key, value in call_args.items() if key != "approval"
+                            }
+                            raw = self._read(s, approval_action, review_args, p)
+                            access = write_policy.access_review(s, action, review_args, raw)
+                            expected = write_policy.approval(raw, access)
+                            require(
+                                call_args.get("approval") == expected,
+                                "APPROVAL",
+                                "Write target or operation changed; review and approve again",
+                            )
+                            if action in write_policy.NEW_APPROVALS:
+                                execution.pop("approval", None)
+                            else:
+                                execution["approval"] = raw["approval"]
+                        else:
+                            access = write_access.review_targets([])
+                        protected = write_policy.protected_paths(
+                            s, action, execution, raw if approval_action else None
+                        )
+                        with write_access.authorized_scope(
+                            access, access["approval"], control=self._control, protected=protected
+                        ):
+                            result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)
                     s.finish(op, result=result)
                     return result
@@ -493,6 +556,10 @@ class Application:
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "preflight_destination":
+            return destinations.preflight_register(s, **a)
+        if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
+            return write_policy.output_review(s, action[10:], a, p)
         if action == "operations":
             return operations.describe(
                 READ_ACTIONS,
@@ -1139,6 +1206,7 @@ class Application:
                 native_metadata=a.get("native_metadata", "native"),
                 _output_parent_identity=review["output_parent_identity"],
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
+                write_approval=recovery.write_review(a["bundle"], a["output"])["approval"],
             )
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
@@ -1280,8 +1348,7 @@ class Application:
             "RESTORE_READ_ONLY",
             "Restore destination is mounted read-only",
         )
-        with contextlib.closing(sqlite3.connect("")) as paths, progress.sqlite(paths):
-            paths.execute("PRAGMA temp_store=FILE")
+        with recovery.temporary_database() as paths, progress.sqlite(paths):
             paths.execute("PRAGMA cache_size=-4096")
             receipts, total, members = recovery.prepare_paths(root, refs, paths, callback)
             largest_member = paths.execute(

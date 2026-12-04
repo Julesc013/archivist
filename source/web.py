@@ -45,7 +45,9 @@ class PendingWorkspace:
 
     def bound_app(self, generation):
         self.require_workspace(generation)
-        require(False, "WORKSPACE_APPROVAL_REQUIRED", "Review and approve the control workspace first")
+        require(
+            False, "WORKSPACE_APPROVAL_REQUIRED", "Review and approve the control workspace first"
+        )
 
     def list(self, *args, **kwargs):
         self.bound_app(kwargs.get("workspace_generation", ""))
@@ -154,18 +156,32 @@ def make_server(app=None, port=8765, *, workspace=None):
                 if path == "/api/session":
                     with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
-                        return self.reply({
-                            "workspace_approved": tasks.app is not None,
-                            "workspace": str(tasks.app.workspace if tasks.app else tasks.workspace),
-                            "workspace_generation": tasks.workspace_generation,
-                        })
+                        return self.reply(
+                            {
+                                "workspace_approved": tasks.app is not None,
+                                "workspace": str(
+                                    tasks.app.workspace if tasks.app else tasks.workspace
+                                ),
+                                "workspace_generation": tasks.workspace_generation,
+                            }
+                        )
                 if path == "/api/workspace-review":
                     q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                     with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
-                        require(not tasks.busy(), "BUSY", "Finish or cancel work before changing workspace")
-                        candidate = q.get("path", [str(tasks.app.workspace if tasks.app else tasks.workspace)])[0]
-                        require(isinstance(candidate, str) and 0 < len(candidate) <= 4096, "WORKSPACE", "Choose a workspace directory")
+                        require(
+                            not tasks.busy(),
+                            "BUSY",
+                            "Finish or cancel work before changing workspace",
+                        )
+                        candidate = q.get(
+                            "path", [str(tasks.app.workspace if tasks.app else tasks.workspace)]
+                        )[0]
+                        require(
+                            isinstance(candidate, str) and 0 < len(candidate) <= 4096,
+                            "WORKSPACE",
+                            "Choose a workspace directory",
+                        )
                         return self.reply(Application.review_workspace(candidate))
                 if path == "/api/tasks":
                     return self.reply(tasks.list(workspace_generation=generation))
@@ -242,7 +258,9 @@ def make_server(app=None, port=8765, *, workspace=None):
                                 "Choose an existing supported workspace",
                             )
                         next_generation = secrets.token_urlsafe(24)
-                        replacement = Application(candidate, workspace_approval=body.get("approval"))
+                        replacement = Application(
+                            candidate, workspace_approval=body.get("approval")
+                        )
                         result = replacement.call("status")
                         result["workspace_generation"] = next_generation
                         # Preparing the next coordinator may fail. Keep the old
@@ -317,7 +335,11 @@ def serve(app=None, port=8765, open_browser=True, *, workspace=None):
         + str(app.workspace if app is not None else server.tasks.workspace)
         + "\nGUI: "
         + url
-        + ("\nReview and approve the control workspace in the browser before it is opened." if app is None else "")
+        + (
+            "\nReview and approve the control workspace in the browser before it is opened."
+            if app is None
+            else ""
+        )
         + "\nKeep this process open. Ctrl+C stops it; the GUI also has File → Quit.",
         flush=True,
     )

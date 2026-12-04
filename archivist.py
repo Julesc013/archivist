@@ -5,6 +5,9 @@ import importlib.util
 import sys
 from pathlib import Path
 
+# Reading the application from archival media must not create bytecode there.
+sys.dont_write_bytecode = True
+
 if sys.version_info < (3, 8):
     raise SystemExit("Archivist requires Python 3.8 or newer.")
 

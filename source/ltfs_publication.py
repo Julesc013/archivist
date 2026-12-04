@@ -568,7 +568,9 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                         parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
                     )
                 else:
-                    descriptor = _open_write(parent, parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    descriptor = _open_write(
+                        parent, parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK
+                    )
             except FileNotFoundError:
                 require(claim is None, "COPY_CLAIM", "Claimed object is missing", path=relative)
                 if read_only:
@@ -581,7 +583,8 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                     }
                 _allow_mutation(root, relative)
                 descriptor = _open_write(
-                    parent, parts[-1],
+                    parent,
+                    parts[-1],
                     os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                 )
                 try:

@@ -87,7 +87,7 @@ def encoded_writer(path, codec, level, progress=None):
     proc = None
     stop_monitor = threading.Event()
     monitor = None
-    with path.open("xb") as raw, tempfile.TemporaryFile() as errors:
+    with path.open("xb") as raw, tempfile.TemporaryFile(dir=recovery.scratch_directory()) as errors:
         stream = raw
         try:
             if codec == "gzip":

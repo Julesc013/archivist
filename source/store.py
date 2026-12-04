@@ -9,6 +9,7 @@ from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
+from . import workspace_access
 from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2, migrate_v3, statements
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
@@ -92,8 +93,24 @@ def remember_workspace(path):
 
 
 class Store:
-    def __init__(self, workspace: str | Path, create=True, *, migrate=False, busy_timeout=10000):
+    def __init__(
+        self,
+        workspace: str | Path,
+        create=True,
+        *,
+        migrate=False,
+        busy_timeout=10000,
+        workspace_approval=None,
+    ):
         require_runtime()
+        root = no_links(Path(workspace), missing_ok=create)
+        require_role(root, "workspace")
+        if workspace_approval is not None:
+            workspace_access.approve(root, workspace_approval)
+        with workspace_access.scope(root):
+            self._open(workspace, create, migrate=migrate, busy_timeout=busy_timeout)
+
+    def _open(self, workspace, create, *, migrate, busy_timeout):
         require(
             type(busy_timeout) is int and 0 <= busy_timeout <= 60000,
             "SQLITE_TIMEOUT",
@@ -112,7 +129,7 @@ class Store:
             self.db.row_factory = sqlite3.Row
             configure_sqlite(self.db)
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
-            self.db.execute("PRAGMA temp_store=FILE")
+            self.db.execute("PRAGMA temp_store=MEMORY")
             self.db.execute("PRAGMA cache_size=-8192")
             if new:
                 # Publish schema, version and identity in one durable transaction.
