@@ -619,6 +619,12 @@ def _paths(state, progress):
                     row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
                     for row in state["rows"].values()
                 ),
+                alternate_outputs=(state["session"] / "data",),
+                control_paths=(
+                    state["session"].with_name(state["session"].name + ".initializing-00000000")
+                    / "SESSION.json.partial-00000000",
+                    state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),
+                ),
             )
             yield db
         finally:

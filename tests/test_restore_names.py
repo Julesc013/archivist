@@ -53,6 +53,41 @@ class RestoreNameTests(Fixture):
         report = recovery.check_destination_paths(db, facts, self.base / "out")
         self.assertFalse(report["component_limit_checked"])
 
+    def test_total_path_limit_reserves_the_terminating_null_byte(self):
+        output = self.base / "out"
+        db = self.paths("ééé")
+        encoded_size = len(str(output / "ééé").encode("utf-8"))
+        facts = {"driver": "ext4", "path_max": {"value": encoded_size + 1, "unit": "bytes"}}
+        report = recovery.check_destination_paths(db, facts, output)
+        self.assertTrue(report["path_limit_checked"])
+        facts["path_max"]["value"] = encoded_size
+        with self.assertRaisesRegex(recovery.RecoveryError, "total path limit"):
+            recovery.check_destination_paths(db, facts, output)
+
+    def test_owned_work_path_is_checked_even_when_final_path_fits(self):
+        output = self.base / "out"
+        partial = self.base / ".out.partial-00000000"
+        db = self.paths("file")
+        facts = {
+            "driver": "ext4",
+            "path_max": {"value": len(str(partial / "file")), "unit": "bytes"},
+        }
+        recovery.check_destination_paths(db, facts, output)
+        with self.assertRaisesRegex(recovery.RecoveryError, "total path limit"):
+            recovery.check_destination_paths(db, facts, output, alternate_outputs=(partial,))
+
+    def test_new_ancestor_names_and_control_paths_receive_the_same_limits(self):
+        output = self.base / "out"
+        db = self.paths("file")
+        facts = {"driver": "ext4", "name_max": {"value": 7, "unit": "bytes"}}
+        for field in ("alternate_outputs", "control_paths"):
+            with self.subTest(field=field), self.assertRaisesRegex(
+                recovery.RecoveryError, "component limit"
+            ):
+                recovery.check_destination_paths(
+                    db, facts, output, **{field: (self.base / "too-long-ancestor" / "data",)}
+                )
+
     def test_fat_forbidden_names_are_refused_on_non_windows_hosts_too(self):
         for name in ("bad:name", "trailing.", "COM1.txt", "NUL"):
             with self.subTest(name=name):

@@ -36,7 +36,10 @@ links within a source or restore tree.
 
 Restore review consumes observed component limits in bytes or UTF-16 code units;
 an unknown encoding unit remains explicitly unchecked. FAT-family targets use
-their forbidden-name rules on every host. Approved execution creates each
+their forbidden-name rules on every host. Observed POSIX total-path limits include
+the terminating NUL; final output and planned private restore paths are checked.
+Unknown Windows long-path capability is not replaced by an invented universal
+260-character limit. Approved execution creates each
 planned directory once before reading payloads and binds its native identity in
 a disk-backed uniqueness table. This refuses native aliases beyond the portable
 NFC/casefold rule without guessing the driver's Unicode comparison algorithm.

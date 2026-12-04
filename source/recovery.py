@@ -1725,6 +1725,7 @@ def filesystem_facts(path):
         "read_only": None,
         "max_file_bytes": None,
         "name_max": None,
+        "path_max": None,
         "case_sensitive": None,
         "issues": [],
     }
@@ -1767,6 +1768,13 @@ def filesystem_facts(path):
                 }
         except OSError as exc:
             result["issues"].append("statvfs: " + str(exc))
+    if hasattr(os, "pathconf"):
+        try:
+            maximum_path = os.pathconf(path, "PC_PATH_MAX")
+            if type(maximum_path) is int and maximum_path > 0:
+                result["path_max"] = {"value": maximum_path, "unit": "bytes"}
+        except (OSError, ValueError) as exc:
+            result["issues"].append("pathconf: " + str(exc))
     return result
 
 
@@ -2759,7 +2767,16 @@ def prepare_paths(root, refs, db, progress=None):
     return receipts, total, count
 
 
-def check_destination_paths(db, filesystem, output, progress=None, *, portable_native=False):
+def check_destination_paths(
+    db,
+    filesystem,
+    output,
+    progress=None,
+    *,
+    portable_native=False,
+    alternate_outputs=(),
+    control_paths=(),
+):
     """Read-only target limits, without guessing an unknown comparison/encoding."""
     limit = filesystem.get("name_max")
     known_limit = (
@@ -2768,6 +2785,14 @@ def check_destination_paths(db, filesystem, output, progress=None, *, portable_n
         and limit["value"] > 0
         and limit.get("unit") in ("bytes", "UTF-16 code units")
     )
+    path_limit = filesystem.get("path_max")
+    known_path_limit = (
+        isinstance(path_limit, dict)
+        and type(path_limit.get("value")) is int
+        and path_limit["value"] > 0
+        and path_limit.get("unit") in ("bytes", "UTF-16 code units")
+    )
+    roots = (Path(output), *(Path(path) for path in alternate_outputs))
     driver = str(filesystem.get("driver") or "").lower()
     windows_names = os.name == "nt" or driver in (
         "fat",
@@ -2809,21 +2834,50 @@ def check_destination_paths(db, filesystem, output, progress=None, *, portable_n
                 "Name cannot be represented safely on the destination filesystem: " + repr(name),
             )
 
-    component(Path(output).name)
+    def full_path(path):
+        if known_path_limit:
+            size = (
+                len(os.fsencode(path))
+                if path_limit["unit"] == "bytes"
+                else len(str(path).encode("utf-16-le")) // 2
+            )
+            # POSIX PATH_MAX includes the terminating NUL. Do not invent a
+            # Windows 260-character rule when long-path capability is unknown.
+            check(
+                size < path_limit["value"],
+                "Name exceeds the destination total path limit (%d %s including the terminator): %r"
+                % (path_limit["value"], path_limit["unit"], str(path)),
+            )
+
+    for root in (*roots, *(Path(path) for path in control_paths)):
+        try:
+            new_components = root.relative_to(Path(output).parent).parts
+        except ValueError:
+            new_components = (root.name,)
+        for name in new_components:
+            component(name)
+        full_path(root)
     count = 0
     for (path,) in db.execute("SELECT path FROM paths ORDER BY path"):
         # Each ancestor has its own row, so check each component just once.
         component(path.rsplit("/", 1)[-1])
+        for root in roots:
+            full_path(root.joinpath(*parts(path)))
         count += 1
         if count % 256 == 0:
             pulse(progress, "Check destination names", count, None, path)
     if portable_native:
         for name in (NATIVE_EXPORT_ROOT, "0" * 64, "metadata.json", "stream-0063.bin"):
             component(name)
+        for root in roots:
+            full_path(root / NATIVE_EXPORT_ROOT / ("0" * 64) / "stream-0063.bin")
     return {
         "paths_checked": count,
         "component_limit": limit,
         "component_limit_checked": bool(known_limit),
+        "path_limit": path_limit,
+        "path_limit_checked": bool(known_path_limit),
+        "output_roots_checked": len(roots),
         "windows_name_rules": windows_names,
         "portable_native_names_checked": bool(portable_native),
         "native_directory_comparison": "Checked with distinct directory identities during execution",
@@ -3282,6 +3336,7 @@ def run(
                     progress,
                     portable_native=native_metadata == "portable"
                     and native_requirements["members"] > 0,
+                    alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
                 )
                 check(
                     total + native_requirements["stream_bytes"] <= MAX_BYTES,
