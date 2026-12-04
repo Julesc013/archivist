@@ -9,7 +9,7 @@ from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
-from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2, migrate_v3
+from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2, migrate_v3, statements
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
 SCHEMA = (
@@ -115,7 +115,17 @@ class Store:
             self.db.execute("PRAGMA temp_store=FILE")
             self.db.execute("PRAGMA cache_size=-8192")
             if new:
-                self.db.executescript(SCHEMA)
+                # Publish schema, version and identity in one durable transaction.
+                # executescript without BEGIN commits each DDL statement separately.
+                self.db.execute("PRAGMA synchronous=FULL")
+                require(
+                    self.db.execute("PRAGMA synchronous").fetchone()[0] == 2,
+                    "SQLITE_DURABILITY",
+                    "SQLite did not confirm FULL synchronization",
+                )
+                self.db.execute("BEGIN IMMEDIATE")
+                for statement in statements(SCHEMA):
+                    self.db.execute(statement)
                 self.db.execute(f"PRAGMA application_id={APP_ID}")
                 self.db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
                 self.db.execute("INSERT INTO meta VALUES ('collection_id',?)", (uid("collection"),))
@@ -151,8 +161,11 @@ class Store:
                 "SQLITE_DURABILITY",
                 "SQLite did not confirm FULL synchronization",
             )
-        except BaseException:
-            self.db.close()
+        except BaseException as exc:
+            try:
+                self.db.close()
+            except BaseException as cleanup:
+                raise exc from cleanup
             raise
         self._paths: PathCache[int, str] = PathCache()
 
