@@ -1,5 +1,6 @@
 """Retention counters describe the current hashed file, including empty files."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -88,10 +89,14 @@ class RetentionProgressTests(Fixture):
                 rows = progress.observations
                 self.assertTrue(rows)
                 self.assertEqual(rows[0]["done"], 0)
-                self.assertEqual(rows[-1]["done"], len(data))
-                self.assertTrue(all(row["phase"] == "Hash retention file" for row in rows))
+                hashes = [row for row in rows if row["phase"] == "Hash retention file"]
+                self.assertEqual(hashes[-1]["done"], len(data))
+                self.assertEqual(rows[-1]["phase"], "Verify retention file")
+                self.assertEqual(rows[-1]["done"], 0)
                 self.assertTrue(all(row["total"] == len(data) for row in rows))
                 self.assertTrue(all(row["path"] == str(target) for row in rows))
+                self.assertEqual(progress.state()["phase"], "Verify retention file")
+                self.assertEqual(progress.state()["done"], len(data))
                 self.assertEqual(target.read_bytes(), data)
                 if data:
                     self.assertGreater(len(rows), 2)
@@ -195,7 +200,184 @@ class RetentionProgressTests(Fixture):
                 self.assertEqual(changed, [str(target)])
                 self.assertEqual(target.read_bytes(), b"changed!")
 
-    def later_replica_change(self, replace_root):
+    def test_changed_bytes_are_refused_when_all_metadata_observations_stay_equal(self):
+        target = self.base / "owned-file"
+        target.write_bytes(b"original")
+        item = self.record(target)
+        before = retention._hash_observation(target)
+        changed = []
+
+        class ChangeAfterHash(Progress):
+            def advance(self, amount, path=""):
+                super().advance(amount, path)
+                if not changed:
+                    Path(path).write_bytes(b"changed!")
+                    changed.append(path)
+
+        with mock.patch.object(retention, "_hash_observation", return_value=before):
+            with self.assertRaises(Problem) as caught:
+                retention._check_file(target, item, ChangeAfterHash())
+        self.assertEqual(caught.exception.code, "RETENTION_CHANGED")
+        self.assertEqual(changed, [str(target)])
+        self.assertEqual(target.read_bytes(), b"changed!")
+
+    def test_final_phase_callback_change_precedes_and_fails_content_verification(self):
+        target = self.base / "owned-file"
+        target.write_bytes(b"original")
+        item = self.record(target)
+        before = retention._hash_observation(target)
+        changed = []
+
+        class ChangeBeforeProof(Progress):
+            def phase(self, name, *args, **kwargs):
+                super().phase(name, *args, **kwargs)
+                if name == "Verify retention file":
+                    target.write_bytes(b"changed!")
+                    changed.append(target)
+
+        with mock.patch.object(retention, "_hash_observation", return_value=before):
+            with self.assertRaises(Problem) as caught:
+                retention._check_file(target, item, ChangeBeforeProof())
+        self.assertEqual(caught.exception.code, "RETENTION_CHANGED")
+        self.assertEqual(changed, [target])
+        self.assertEqual(target.read_bytes(), b"changed!")
+
+    def observe_reads(self, target, observe):
+        actual = Path.open
+        passes = []
+
+        @contextlib.contextmanager
+        def opened(path, mode="r", *args, **kwargs):
+            with actual(path, mode, *args, **kwargs) as stream:
+                if path != target or mode != "rb":
+                    yield stream
+                    return
+                reads = []
+                passes.append(reads)
+                number = len(passes)
+
+                class Reader:
+                    def read(self, size=-1):
+                        block = stream.read(size)
+                        reads.append((size, len(block)))
+                        observe(number, block)
+                        return block
+
+                yield Reader()
+
+        return mock.patch.object(Path, "open", opened), passes
+
+    def test_final_read_is_bounded_visible_and_invokes_no_caller_hooks(self):
+        target = self.base / "owned-file"
+        data = b"payload bytes" * 300
+        target.write_bytes(data)
+        item = self.record(target)
+        proving, observed = [], []
+        test = self
+
+        class HookProgress(RecordedProgress):
+            def check(self):
+                test.assertFalse(proving, "Final proof invoked the caller's check method")
+                super().check()
+
+            def advance(self, amount, path=""):
+                test.assertFalse(proving, "Final proof invoked the caller's advance method")
+                super().advance(amount, path)
+
+        progress = HookProgress()
+        progress.callback = lambda state: self.assertFalse(proving, "Final proof called observer")
+        progress.control_poll = lambda: self.assertFalse(proving, "Final proof polled caller")
+
+        def observe(number, block):
+            if number == 2:
+                proving.append(True)
+                observed.append(progress.state(include_events=False))
+
+        probe, passes = self.observe_reads(target, observe)
+        with probe, mock.patch.object(util, "CHUNK", 16):
+            retention._check_file(target, item, progress)
+        self.assertEqual(len(passes), 2)
+        self.assertEqual([sum(size for _, size in run) for run in passes], [len(data)] * 2)
+        self.assertTrue(all(requested == 16 for run in passes for requested, _ in run))
+        self.assertGreater(len(observed), 100)
+        self.assertEqual(observed[0]["done"], 0)
+        self.assertEqual(observed[-1]["done"], len(data))
+        self.assertTrue(all(row["phase"] == "Verify retention file" for row in observed))
+        self.assertTrue(all(row["total"] == len(data) for row in observed))
+        self.assertTrue(all(row["path"] == str(target) for row in observed))
+        self.assertTrue(all(0 <= row["done"] <= len(data) for row in observed))
+        self.assertIsNotNone(observed[-1]["liveness"]["worker_checkpoint_age_seconds"])
+        self.assertLessEqual(len(progress.samples), 100)
+        self.assertEqual(target.read_bytes(), data)
+
+    def test_final_read_honors_shared_cancel_and_pause_on_the_next_chunk(self):
+        target = self.base / "owned-file"
+        target.write_bytes(b"payload bytes" * 7)
+        item = self.record(target)
+        for flag, code in (("cancelled", "CANCELLED"), ("paused", "PAUSED")):
+            with self.subTest(flag=flag):
+                progress = Progress()
+
+                def request_stop(number, block):
+                    if number == 2 and block:
+                        getattr(progress, flag).set()
+
+                probe, passes = self.observe_reads(target, request_stop)
+                with probe, mock.patch.object(util, "CHUNK", 16):
+                    with self.assertRaises(Problem) as caught:
+                        retention._check_file(target, item, progress)
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(len(passes), 2)
+                self.assertEqual(passes[1], [(16, 16)])
+                self.assertTrue(getattr(progress, flag).is_set())
+                self.assertEqual(progress.state()["phase"], "Verify retention file")
+                self.assertEqual(target.read_bytes(), b"payload bytes" * 7)
+
+    def test_empty_final_read_honors_stop_requested_by_the_phase_callback(self):
+        target = self.base / "owned-file"
+        target.write_bytes(b"")
+        item = self.record(target)
+        for flag, code in (("cancelled", "CANCELLED"), ("paused", "PAUSED")):
+            with self.subTest(flag=flag):
+
+                class StopBeforeProof(Progress):
+                    def phase(self, name, *args, **kwargs):
+                        super().phase(name, *args, **kwargs)
+                        if name == "Verify retention file":
+                            getattr(self, flag).set()
+
+                with mock.patch.object(retention, "hash_file", wraps=retention.hash_file) as hasher:
+                    with self.assertRaises(Problem) as caught:
+                        retention._check_file(target, item, StopBeforeProof())
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(hasher.call_count, 1)
+                self.assertEqual(target.read_bytes(), b"")
+
+    def test_final_read_preserves_the_io_error_after_an_observer_failure(self):
+        target = self.base / "owned-file"
+        target.write_bytes(b"retained payload")
+        item = self.record(target)
+        primary = OSError("final verification read failed")
+
+        def fail_read(number, block):
+            if number == 2:
+                raise primary
+
+        observer = mock.Mock(side_effect=ValueError("observer failed first"))
+        progress = Progress(callback=observer)
+        probe, passes = self.observe_reads(target, fail_read)
+        with probe:
+            with self.assertRaises(OSError) as caught:
+                retention._check_file(target, item, progress)
+        self.assertIs(caught.exception, primary)
+        self.assertEqual(len(passes), 2)
+        self.assertEqual(observer.call_count, 1)
+        self.assertTrue(
+            any(event["code"] == "PROGRESS_OBSERVER_FAILED" for event in progress.events)
+        )
+        self.assertEqual(target.read_bytes(), b"retained payload")
+
+    def later_replica_change(self, replace_root, stable_metadata=False):
         self.prepare()
         with self.domains, Store(self.workspace) as store:
             report = retention.preflight(
@@ -230,11 +412,22 @@ class RetentionProgressTests(Fixture):
                             target = first / "REPLICA.json"
                             data = target.read_bytes()
                             target.write_bytes(b" " + data[1:])
+                            if stable_metadata:
+                                os.utime(target, ns=(1600000000000000000,) * 2)
                         changed.append(first)
 
             progress.control_poll = change_earlier_copy
-            with self.assertRaises(Problem) as caught:
-                retention._guard_replicas(store, report, progress)
+            actual_observation, cached = retention._hash_observation, {}
+
+            def unchanged_observation(path):
+                if path not in cached:
+                    cached[path] = actual_observation(path)
+                return cached[path]
+
+            observation = unchanged_observation if stable_metadata else actual_observation
+            with mock.patch.object(retention, "_hash_observation", side_effect=observation):
+                with self.assertRaises(Problem) as caught:
+                    retention._guard_replicas(store, report, progress)
             self.assertEqual(caught.exception.code, "RETENTION_REPLICA")
             self.assertEqual(changed, [first])
             if replace_root:
@@ -257,6 +450,95 @@ class RetentionProgressTests(Fixture):
 
     def test_later_replica_callback_cannot_change_an_earlier_control_file(self):
         self.later_replica_change(replace_root=False)
+
+    def test_later_replica_change_is_refused_even_when_metadata_stays_equal(self):
+        self.later_replica_change(replace_root=False, stable_metadata=True)
+
+    def test_reclaim_has_no_late_caller_hook_after_member_content_proof(self):
+        self.prepare()
+        actual_member = retention._guard_member
+        armed, changed, polls, checked = [], [], [], []
+
+        def guard_member(*args, **kwargs):
+            path = actual_member(*args, **kwargs)
+            if kwargs.get("contents", True) and path.is_file():
+                armed[:] = [path]
+                checked.append(path)
+            return path
+
+        def change_after_proof():
+            polls.append(True)
+            if armed and armed[0].exists():
+                target = armed.pop()
+                data = target.read_bytes()
+                if data:
+                    target.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                    changed.append(target)
+
+        with self.domains:
+            retired = self.execute()
+            progress = Progress()
+            progress.control_poll = change_after_proof
+            with mock.patch.object(retention, "_guard_member", side_effect=guard_member):
+                result = self.execute("reclaim", progress=progress)
+        self.assertEqual(result["state"], "RECLAIMED")
+        self.assertTrue(checked)
+        self.assertTrue(polls)
+        self.assertEqual(changed, [])
+        self.assertFalse(Path(retired["quarantine_path"]).exists())
+
+    def later_staged_file_change(self, action):
+        self.prepare()
+        actual_check, actual_observation = retention._check_file, retention._hash_observation
+        armed, changed, cached = [], [], {}
+
+        def remember_first_read(path, item, progress, observations=None):
+            result = actual_check(path, item, progress, observations)
+            if observations is not None and not armed and not changed:
+                armed.append(path)
+            return result
+
+        def change_earlier_file():
+            if armed:
+                target = armed.pop()
+                value = target.stat()
+                data = target.read_bytes()
+                replacement = bytes([data[0] ^ 1]) + data[1:]
+                target.write_bytes(replacement)
+                os.utime(target, ns=(value.st_atime_ns, value.st_mtime_ns))
+                changed.append((target, replacement))
+
+        def unchanged_observation(path):
+            if path not in cached:
+                cached[path] = actual_observation(path)
+            return cached[path]
+
+        with self.domains:
+            if action == "undo":
+                retired = self.execute()
+                present = Path(retired["quarantine_path"])
+            else:
+                present = self.root
+            progress = Progress()
+            progress.control_poll = change_earlier_file
+            with mock.patch.object(retention, "_check_file", side_effect=remember_first_read):
+                with mock.patch.object(
+                    retention, "_hash_observation", side_effect=unchanged_observation
+                ):
+                    with self.assertRaises(Problem) as caught:
+                        self.execute(action, progress=progress)
+        self.assertEqual(caught.exception.code, "RETENTION_CHANGED")
+        self.assertEqual(len(changed), 1)
+        self.assertEqual(changed[0][0].read_bytes(), changed[0][1])
+        self.assertTrue(present.is_dir())
+        if action == "undo":
+            self.assertFalse(self.root.exists())
+
+    def test_retire_deferred_proof_refuses_a_later_callback_changing_an_earlier_file(self):
+        self.later_staged_file_change("retire")
+
+    def test_undo_deferred_proof_refuses_a_later_callback_changing_an_earlier_file(self):
+        self.later_staged_file_change("undo")
 
     def test_windows_change_time_uses_native_field_and_fails_closed(self):
         import ctypes
