@@ -176,7 +176,7 @@ class PlatformDescriptionTests(unittest.TestCase):
 
     def test_windows_tool_selection_uses_observed_environment_without_probes(self):
         with tempfile.TemporaryDirectory(prefix="archivist-platform-tool-") as temporary:
-            output = Path(temporary) / "tools"
+            output = Path(temporary).resolve() / "tools"
             with self.forbidden_probes(), mock.patch.object(
                 fetch_qualification_tools, "sys", SimpleNamespace(platform="win32")
             ), mock.patch.dict(
@@ -195,7 +195,7 @@ class PlatformDescriptionTests(unittest.TestCase):
 
     def test_unknown_tool_architecture_refuses_before_download_or_directory_creation(self):
         with tempfile.TemporaryDirectory(prefix="archivist-platform-unknown-") as temporary:
-            output = Path(temporary) / "not-created"
+            output = Path(temporary).resolve() / "not-created"
             with self.forbidden_probes(), mock.patch.object(
                 fetch_qualification_tools, "sys", SimpleNamespace(platform="win32")
             ), mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
@@ -205,6 +205,29 @@ class PlatformDescriptionTests(unittest.TestCase):
                     fetch_qualification_tools.fetch("par2", output)
             download.assert_not_called()
             self.assertFalse(output.exists())
+
+    @unittest.skipUnless(os.name == "posix", "Owned POSIX temporary-directory symlink fixture")
+    def test_owned_temporary_alias_is_canonicalized_without_weakening_download_guard(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-platform-alias-") as temporary:
+            root = Path(temporary).resolve()
+            physical, alias = root / "physical", root / "alias"
+            physical.mkdir()
+            alias.symlink_to(physical, target_is_directory=True)
+            raw_output = alias / "not-created"
+            with self.forbidden_probes(), mock.patch.object(
+                fetch_qualification_tools.urllib.request, "urlopen"
+            ) as download:
+                with self.assertRaisesRegex(ValueError, "Tool output must not traverse a link"):
+                    fetch_qualification_tools.fetch("par2", raw_output, variant="win-x64")
+            download.assert_not_called()
+            self.assertFalse((physical / "not-created").exists())
+
+            # Exercise the actual fixtures through an owned alias, as on hosts
+            # whose default temporary directory has a /var symlink ancestor.
+            with mock.patch.object(tempfile, "tempdir", str(alias)):
+                self.test_windows_tool_selection_uses_observed_environment_without_probes()
+                self.test_unknown_tool_architecture_refuses_before_download_or_directory_creation()
+            self.assertEqual(list(physical.iterdir()), [])
 
 
 if __name__ == "__main__":
