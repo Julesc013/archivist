@@ -482,9 +482,16 @@ def require_write(path, role=None, *, directory=None, action="write"):
                     for prefix in target["sibling_prefixes"]
                 ):
                     selected = True
+            if candidate == root and (
+                target["kind"] == "file" and action == "mkdir"
+                or target["kind"] == "directory" and action == "open" and not root.exists()
+                or target["kind"] == "device" and action not in ("write", "open")
+            ):
+                selected = False
             if (
                 action == "mkdir"
                 and target.get("create_parents")
+                and candidate != root
                 and within(root, candidate)
                 and within(candidate, Path(target["anchor"]))
             ):
@@ -715,7 +722,11 @@ def _audit(event, args):
         if writing:
             if _pipe_descriptor(path) or _null_sink(path):
                 return
-            require_write(path)
+            temporary_flag = getattr(os, "O_TMPFILE", 0)
+            anonymous_temporary = (
+                temporary_flag and isinstance(flags, int) and flags & temporary_flag == temporary_flag
+            )
+            require_write(path, action="temporary" if anonymous_temporary else "open")
     elif event == "sqlite3.connect":
         _sqlite_write(args[0])
     elif event in ("os.rename", "os.replace"):

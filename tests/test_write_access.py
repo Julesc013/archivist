@@ -202,6 +202,32 @@ class WriteAccessTests(unittest.TestCase):
             (target / "yes").write_text("yes")
             self.refused(lambda: (target.parent / "no").write_text("no"))
 
+    def test_file_grant_cannot_create_a_directory_at_its_filename(self):
+        target = self.output / "report"
+        review = write_access.review_targets([
+            {"path": str(target), "role": "export", "kind": "file", "create_parents": True}
+        ])
+        with self.scope(review):
+            self.refused(lambda: target.mkdir())
+        self.assertFalse(target.exists())
+
+    def test_directory_grant_cannot_create_a_regular_file_at_its_root(self):
+        target = self.output / "new-root"
+        review = write_access.review_targets([{"path": str(target), "role": "staging"}])
+        with self.scope(review):
+            self.refused(lambda: target.write_bytes(b"wrong object type"))
+        self.assertFalse(target.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Nonmutating Linux null-device identity fixture")
+    def test_device_grant_does_not_authorize_device_node_mutation(self):
+        # No device operation is performed: this inspects the standard null
+        # node and calls the policy checker, never chmod/unlink/rename itself.
+        review = write_access.review_targets([{"path": os.devnull, "role": "tape-write", "kind": "device"}])
+        with self.scope(review):
+            for action in ("mkdir", "remove", "rename", "chmod", "chown", "utime", "xattr"):
+                with self.subTest(action=action):
+                    self.refused(lambda: write_access.require_write(os.devnull, action=action))
+
     def test_probe_grant_permits_only_its_owned_child_namespace(self):
         review = write_access.review_targets([
             {"path": str(self.output), "role": "staging", "kind": "probe"}
