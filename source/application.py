@@ -420,7 +420,7 @@ class Application:
         workspace_access.approve(self.workspace, workspace_approval)
         with workspace_access.scope(self.workspace):
             self._initialize()
-        self._control = workspace_access.rebind_created(self.workspace)
+            self._control = workspace_access.rebind_created(self.workspace)
 
     def _initialize(self):
         with locked(self.workspace / ".initialise.lock"):
