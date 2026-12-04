@@ -352,11 +352,15 @@ def _journal_path(row):
 
 @contextlib.contextmanager
 def _db(folder, read_only=True, create=False):
+    from . import write_access
+
     path = no_links(folder / "inventory.sqlite", missing_ok=create)
     if path.exists():
         _file_identity(path, "file")
-    db = sqlite3.connect(
-        path.as_uri() + "?mode=ro" if read_only else str(path), uri=read_only, timeout=2
+    db = (
+        write_access.connect_immutable(path, timeout=2)
+        if read_only
+        else sqlite3.connect(str(path), timeout=2)
     )
     try:
         db.row_factory = sqlite3.Row

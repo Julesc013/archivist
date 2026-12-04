@@ -875,7 +875,8 @@ def execute(argv):
     if command == "jobs" and args["job_command"] in ("show", "follow", "events"):
         from .jobs import JobObserver
 
-        app = JobObserver(global_args.workspace)
+        approval = approve_workspace(global_args.workspace, explicit_yes)
+        app = JobObserver(global_args.workspace, workspace_approval=approval)
     else:
         approval = approve_workspace(global_args.workspace, explicit_yes)
         app = Application(global_args.workspace, workspace_approval=approval)

@@ -1655,10 +1655,11 @@ class Coordinator:
 
 
 class JobObserver:
-    """Read-only CLI observer that does not wait for workspace initialization."""
+    """Status observer without initialization locks; SQLite needs control authority."""
 
-    def __init__(self, workspace=None):
+    def __init__(self, workspace=None, *, workspace_approval=None):
         from .compat import require_runtime
+        from . import workspace_access
 
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()))
@@ -1667,6 +1668,9 @@ class JobObserver:
             "WORKSPACE_MISSING",
             "Workspace not found",
         )
+        if workspace_approval is not None:
+            workspace_access.approve(self.workspace, workspace_approval)
+        workspace_access.authority(self.workspace)
         self.journal = Journal(self.workspace)
 
     def call(self, action, arguments):
