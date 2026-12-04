@@ -337,14 +337,23 @@ def _recheck(target, full=False, observed=None):
         if previous is not None:
             require(
                 current == previous,
-                "WRITE_ACCESS_REQUIRED", "A newly created approved target was replaced or removed",
+                "WRITE_ACCESS_REQUIRED",
+                "A newly created approved target was replaced or removed",
                 path=key,
             )
         elif current is not None:
-            expected = {"directory": stat.S_IFDIR, "file": stat.S_IFREG,
-                        "device": stat.S_IFCHR, "probe": stat.S_IFDIR}[target["kind"]]
-            require(current["type"] == expected, "WRITE_ACCESS_REQUIRED",
-                    "A newly created target has the wrong object type", path=key)
+            expected = {
+                "directory": stat.S_IFDIR,
+                "file": stat.S_IFREG,
+                "device": stat.S_IFCHR,
+                "probe": stat.S_IFDIR,
+            }[target["kind"]]
+            require(
+                current["type"] == expected,
+                "WRITE_ACCESS_REQUIRED",
+                "A newly created target has the wrong object type",
+                path=key,
+            )
             observed[key] = current
 
 
@@ -379,11 +388,13 @@ def authorized_scope(review, approval, *, control=None, protected=()):
             _recheck(target, full=True, observed=observed)
     # Nested operations may narrow targets but cannot discard parent source protection.
     inherited = previous["protected"] if previous is not None else ()
-    _local.scope = {"targets": external + controls, "protected": inherited + protected_paths,
-                    "observed": observed}
+    _local.scope = {
+        "targets": external + controls,
+        "protected": inherited + protected_paths,
+        "observed": observed,
+    }
     try:
-        yield {"format": FORMAT, "approval": approval,
-               "targets": json.loads(canonical(external))}
+        yield {"format": FORMAT, "approval": approval, "targets": json.loads(canonical(external))}
     finally:
         _local.scope = previous
 
@@ -434,14 +445,18 @@ def _descriptor_path(descriptor):
 
 
 def _bound_descriptor_path(descriptor, value):
-    require(isinstance(value, str) and bool(value) and Path(value).is_absolute(),
-            "WRITE_ACCESS_REQUIRED", "Descriptor has no identifiable absolute filesystem path")
+    require(
+        isinstance(value, str) and bool(value) and Path(value).is_absolute(),
+        "WRITE_ACCESS_REQUIRED",
+        "Descriptor has no identifiable absolute filesystem path",
+    )
     path = no_links(Path(value))
     opened, visible = os.fstat(descriptor), path.lstat()
     require(
         (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
         == (visible.st_dev, visible.st_ino, stat.S_IFMT(visible.st_mode)),
-        "WRITE_ACCESS_REQUIRED", "Descriptor no longer identifies its resolved filesystem path",
+        "WRITE_ACCESS_REQUIRED",
+        "Descriptor no longer identifies its resolved filesystem path",
         path=str(path),
     )
     return path
@@ -497,9 +512,13 @@ def require_write(path, role=None, *, directory=None, action="write"):
                 ):
                     selected = True
             if candidate == root and (
-                target["kind"] == "file" and action == "mkdir"
-                or target["kind"] == "directory" and action == "open" and not root.exists()
-                or target["kind"] == "device" and action not in ("write", "open")
+                target["kind"] == "file"
+                and action == "mkdir"
+                or target["kind"] == "directory"
+                and action == "open"
+                and not root.exists()
+                or target["kind"] == "device"
+                and action not in ("write", "open")
             ):
                 selected = False
             if (
@@ -614,8 +633,11 @@ def connect_uri(database_uri, **options):
     query = parse_qs(parsed.query)
     immutable_path = None
     if query.get("mode") == ["ro"] and query.get("immutable") == ["1"]:
-        require(parsed.netloc in ("", "localhost"), "WRITE_ACCESS_REQUIRED",
-                "Unrecognized immutable SQLite file authority")
+        require(
+            parsed.netloc in ("", "localhost"),
+            "WRITE_ACCESS_REQUIRED",
+            "Unrecognized immutable SQLite file authority",
+        )
         value = unquote(parsed.path)
         if os.name == "nt" and len(value) > 3 and value[0] == "/" and value[2] == ":":
             value = value[1:]
@@ -629,7 +651,8 @@ def connect_uri(database_uri, **options):
             try:
                 require(
                     _quiescent_database(immutable_path) == immutable_identity,
-                    "LIVE_DATABASE", "Immutable database changed while opening; stop its writer first",
+                    "LIVE_DATABASE",
+                    "Immutable database changed while opening; stop its writer first",
                     path=str(immutable_path),
                 )
             except BaseException:
@@ -643,8 +666,12 @@ def connect_uri(database_uri, **options):
 def _quiescent_database(path):
     """Refuse observable hot state before bypassing SQLite journal recovery."""
     current = path.lstat()
-    require(stat.S_ISREG(current.st_mode), "LIVE_DATABASE",
-            "Immutable SQLite input must be an ordinary database file", path=str(path))
+    require(
+        stat.S_ISREG(current.st_mode),
+        "LIVE_DATABASE",
+        "Immutable SQLite input must be an ordinary database file",
+        path=str(path),
+    )
     for ending in ("-wal", "-journal"):
         journal = no_links(Path(str(path) + ending), missing_ok=True)
         try:
@@ -653,10 +680,18 @@ def _quiescent_database(path):
             continue
         require(
             stat.S_ISREG(state.st_mode) and state.st_size == 0,
-            "LIVE_DATABASE", "Stop the writer before reading evidence with a live SQLite journal",
-            path=str(path), journal=str(journal),
+            "LIVE_DATABASE",
+            "Stop the writer before reading evidence with a live SQLite journal",
+            path=str(path),
+            journal=str(journal),
         )
-    return (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns)
+    return (
+        current.st_dev,
+        current.st_ino,
+        current.st_size,
+        current.st_mtime_ns,
+        current.st_ctime_ns,
+    )
 
 
 def connect_immutable(path, **options):
@@ -681,6 +716,7 @@ def _pipe_descriptor(descriptor):
             import ctypes
             import msvcrt
             from ctypes import wintypes
+
             function = ctypes.WinDLL("kernel32", use_last_error=True).GetFileType
             function.argtypes = (wintypes.HANDLE,)
             function.restype = wintypes.DWORD
@@ -695,6 +731,7 @@ def _pipe_descriptor(descriptor):
         if sys.platform == "darwin":
             try:
                 import fcntl
+
                 raw = fcntl.fcntl(descriptor, 50, b"\0" * 1024)  # Public F_GETPATH.
                 return not raw.split(b"\0", 1)[0]
             except OSError:
@@ -740,7 +777,9 @@ def _audit(event, args):
                 return
             temporary_flag = getattr(os, "O_TMPFILE", 0)
             anonymous_temporary = (
-                temporary_flag and isinstance(flags, int) and flags & temporary_flag == temporary_flag
+                temporary_flag
+                and isinstance(flags, int)
+                and flags & temporary_flag == temporary_flag
             )
             require_write(path, action="temporary" if anonymous_temporary else "open")
     elif event == "sqlite3.connect":

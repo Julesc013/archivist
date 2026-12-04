@@ -38,7 +38,9 @@ class PreferenceDelayApplication(Application):
     """Hold one real settings write inside its normal writer-lock boundary."""
 
     def __init__(self, workspace):
-        super().__init__(workspace, workspace_approval=Application.review_workspace(workspace)["approval"])
+        super().__init__(
+            workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+        )
         self.hold_preferences = threading.Event()
         self.preferences_started = threading.Event()
         self.release_preferences = threading.Event()
@@ -379,19 +381,29 @@ def main():
                     # browser cannot create even the control workspace.
                     pending_workspace = base / "reviewed-control-workspace"
                     pending_server = make_server(None, 0, workspace=pending_workspace)
-                    pending_thread = threading.Thread(target=pending_server.serve_forever, daemon=True)
+                    pending_thread = threading.Thread(
+                        target=pending_server.serve_forever, daemon=True
+                    )
                     pending_thread.start()
                     try:
                         pending_origin = "http://127.0.0.1:" + str(pending_server.server_port)
                         page.goto(pending_origin + "/", wait_until="networkidle")
                         expect(page.locator("#workspace-onboarding")).to_be_visible()
                         expect(page.locator("#app-shell")).to_be_hidden()
-                        expect(page.get_by_role("button", name="Approve control workspace", exact=True)).to_be_disabled()
+                        expect(
+                            page.get_by_role("button", name="Approve control workspace", exact=True)
+                        ).to_be_disabled()
                         assert not pending_workspace.exists()
                         assert pending_server.tasks.app is None
-                        page.get_by_role("button", name="Review workspace permission", exact=True).click()
-                        expect(page.locator("#workspace-approval-report")).to_contain_text(str(pending_workspace))
-                        expect(page.get_by_role("button", name="Approve control workspace", exact=True)).to_be_enabled()
+                        page.get_by_role(
+                            "button", name="Review workspace permission", exact=True
+                        ).click()
+                        expect(page.locator("#workspace-approval-report")).to_contain_text(
+                            str(pending_workspace)
+                        )
+                        expect(
+                            page.get_by_role("button", name="Approve control workspace", exact=True)
+                        ).to_be_enabled()
                         assert not pending_workspace.exists()
                         screenshot(
                             "tutorial-00-workspace-permission.png",
@@ -399,13 +411,25 @@ def main():
                             "The application has not created its database, locks or job journal. This read-only review names the exact control workspace and identity; archive media retain separate per-operation write approval.",
                         )
                         changed = base / "unapproved-control-workspace"
-                        page.get_by_label("Control workspace directory", exact=True).fill(str(changed))
-                        expect(page.get_by_role("button", name="Approve control workspace", exact=True)).to_be_disabled()
+                        page.get_by_label("Control workspace directory", exact=True).fill(
+                            str(changed)
+                        )
+                        expect(
+                            page.get_by_role("button", name="Approve control workspace", exact=True)
+                        ).to_be_disabled()
                         assert not changed.exists() and not pending_workspace.exists()
-                        page.get_by_label("Control workspace directory", exact=True).fill(str(pending_workspace))
-                        page.get_by_role("button", name="Review workspace permission", exact=True).click()
-                        expect(page.get_by_role("button", name="Approve control workspace", exact=True)).to_be_enabled()
-                        page.get_by_role("button", name="Approve control workspace", exact=True).click()
+                        page.get_by_label("Control workspace directory", exact=True).fill(
+                            str(pending_workspace)
+                        )
+                        page.get_by_role(
+                            "button", name="Review workspace permission", exact=True
+                        ).click()
+                        expect(
+                            page.get_by_role("button", name="Approve control workspace", exact=True)
+                        ).to_be_enabled()
+                        page.get_by_role(
+                            "button", name="Approve control workspace", exact=True
+                        ).click()
                         expect(page.locator("#app-shell")).to_be_visible()
                         expect(page.locator("#workspace-name")).to_have_text(str(pending_workspace))
                         assert (pending_workspace / "workspace.sqlite").is_file()
@@ -418,7 +442,9 @@ def main():
                             "explicit_confirmation_created_workspace": True,
                             "unapproved_other_path_created": False,
                         }
-                        passed("Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write")
+                        passed(
+                            "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write"
+                        )
                     finally:
                         pending_server.shutdown()
                         pending_server.server_close()
@@ -861,7 +887,9 @@ def main():
                         str(base / "review.html")
                     )
                     page.get_by_role("button", name="Export review", exact=True).click()
-                    page.get_by_role("button", name="Confirm plan review export", exact=True).click()
+                    page.get_by_role(
+                        "button", name="Confirm plan review export", exact=True
+                    ).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "Review exported:", timeout=15000
                     )
@@ -1189,7 +1217,9 @@ def main():
                         str(base / "disk"), timeout=15000
                     )
                     page.get_by_role("button", name="Review registration", exact=True).click()
-                    page.get_by_role("button", name="Confirm destination registration", exact=True).click()
+                    page.get_by_role(
+                        "button", name="Confirm destination registration", exact=True
+                    ).click()
                     expect(page.locator("#destination-list")).to_contain_text(
                         "Backup disk", timeout=15000
                     )
@@ -1517,7 +1547,9 @@ def main():
                         )
                         page.get_by_label("Label", exact=True).fill("Staging disk " + str(number))
                         page.get_by_role("button", name="Review registration", exact=True).click()
-                        page.get_by_role("button", name="Confirm destination registration", exact=True).click()
+                        page.get_by_role(
+                            "button", name="Confirm destination registration", exact=True
+                        ).click()
                         expect(page.locator("#destination-list")).to_contain_text(
                             "Staging disk " + str(number), timeout=15000
                         )
@@ -2073,7 +2105,9 @@ def main():
                             "Fleet target " + str(index + 1)
                         )
                         page.get_by_role("button", name="Review registration", exact=True).click()
-                        page.get_by_role("button", name="Confirm destination registration", exact=True).click()
+                        page.get_by_role(
+                            "button", name="Confirm destination registration", exact=True
+                        ).click()
                         expect(page.locator("#destination-list")).to_contain_text(
                             "Fleet target " + str(index + 1), timeout=15000
                         )
@@ -2331,7 +2365,9 @@ def main():
                         str(base / "portable.ap20")
                     )
                     page.get_by_role("button", name="Export", exact=True).click()
-                    page.get_by_role("button", name="Confirm workspace evidence export", exact=True).click()
+                    page.get_by_role(
+                        "button", name="Confirm workspace evidence export", exact=True
+                    ).click()
                     expect(page.locator("#notice")).to_contain_text("Exported:", timeout=15000)
                     assert (base / "portable.ap20").exists()
                     passed("Unified File export produces a real portable workspace bundle")
@@ -2373,7 +2409,12 @@ def main():
                     context.close()
                     passed("Missing browser capability blocks the app before API submission")
                     other_workspace = base / "other-workspace"
-                    Application(other_workspace, workspace_approval=Application.review_workspace(other_workspace)["approval"])
+                    Application(
+                        other_workspace,
+                        workspace_approval=Application.review_workspace(other_workspace)[
+                            "approval"
+                        ],
+                    )
                     previous_generation = page.evaluate("workspaceGeneration")
                     switcher = page.context.new_page()
                     switcher.on("pageerror", lambda e: errors.append(str(e)))
@@ -2389,8 +2430,12 @@ def main():
                         str(other_workspace)
                     )
                     switcher.get_by_role("button", name="Review workspace", exact=True).click()
-                    switcher.get_by_role("button", name="Approve control workspace", exact=True).click()
-                    expect(switcher.locator("#notice")).to_have_text("Control workspace opened. Media writes require separate approval.")
+                    switcher.get_by_role(
+                        "button", name="Approve control workspace", exact=True
+                    ).click()
+                    expect(switcher.locator("#notice")).to_have_text(
+                        "Control workspace opened. Media writes require separate approval."
+                    )
                     expect(switcher.locator("#workspace-name")).to_have_text(str(other_workspace))
                     generation_rotated = server.tasks.workspace_generation != previous_generation
                     initiating_tab_refreshed = (

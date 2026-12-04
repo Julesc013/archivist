@@ -30,9 +30,18 @@ class WorkspaceApprovalAdapterTests(unittest.TestCase):
 
     def invoke(self, *arguments):
         return subprocess.run(
-            [sys.executable, str(ROOT / "archivist.py"), "--workspace", str(self.workspace),
-             "--quiet", "--json", *arguments],
-            capture_output=True, text=True, timeout=30,
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--quiet",
+                "--json",
+                *arguments,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
 
     def test_noninteractive_status_refuses_before_creating_workspace(self):
@@ -50,23 +59,25 @@ class WorkspaceApprovalAdapterTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.base.iterdir()], ["control"])
 
     def test_declined_workspace_prompt_leaves_no_entries(self):
-        with mock.patch("archivist.cli.sys.stdin.isatty", return_value=True), \
-                mock.patch("builtins.input", return_value="NO"), \
-                contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch("archivist.cli.sys.stdin.isatty", return_value=True), mock.patch(
+            "builtins.input", return_value="NO"
+        ), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(Exception) as caught:
                 cli.approve_workspace(self.workspace)
         self.assertEqual(getattr(caught.exception, "code", None), "NOT_APPROVED")
         self.assertFalse(self.workspace.exists())
 
     def test_gui_launch_defers_application_initialization_to_browser(self):
-        with mock.patch("archivist.web.serve", return_value="pending") as serve, \
-                mock.patch("archivist.cli.Application") as application:
+        with mock.patch("archivist.web.serve", return_value="pending") as serve, mock.patch(
+            "archivist.cli.Application"
+        ) as application:
             result = cli.execute(["--workspace", str(self.workspace), "gui", "--no-browser"])
         self.assertEqual(result, "pending")
         application.assert_not_called()
         application.review_workspace.assert_not_called()
-        serve.assert_called_once_with(None, workspace=str(self.workspace), port=8765,
-                                      open_browser=False)
+        serve.assert_called_once_with(
+            None, workspace=str(self.workspace), port=8765, open_browser=False
+        )
         self.assertFalse(self.workspace.exists())
 
     def test_destination_registration_yes_uses_current_target_preflight(self):
@@ -111,8 +122,9 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
             return error.code, json.loads(error.read())
 
     def review(self, path=None):
-        status, record = self.request("/api/workspace-review?path=" +
-                                      urllib.parse.quote(str(path or self.workspace)))
+        status, record = self.request(
+            "/api/workspace-review?path=" + urllib.parse.quote(str(path or self.workspace))
+        )
         self.assertEqual(status, 200, record)
         return record
 
@@ -138,16 +150,21 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
             with self.subTest(path=path):
                 status, record = self.request(path, body)
                 self.assertEqual(status, 400, record)
-                self.assertIn(record["error"]["code"],
-                              ("WORKSPACE_APPROVAL_REQUIRED", "APPROVAL_REQUIRED"))
+                self.assertIn(
+                    record["error"]["code"], ("WORKSPACE_APPROVAL_REQUIRED", "APPROVAL_REQUIRED")
+                )
                 self.assertFalse(self.workspace.exists())
 
     def test_approval_initializes_one_workspace_and_rotates_browser_binding(self):
         review = self.review()
         previous = self.server.tasks.workspace_generation
-        status, opened = self.request("/api/workspace", {
-            "path": str(self.workspace), "approval": review["approval"],
-        })
+        status, opened = self.request(
+            "/api/workspace",
+            {
+                "path": str(self.workspace),
+                "approval": review["approval"],
+            },
+        )
         self.assertEqual(status, 200, opened)
         self.assertTrue((self.workspace / "workspace.sqlite").is_file())
         self.assertNotEqual(opened["workspace_generation"], previous)
@@ -162,9 +179,13 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
     def test_workspace_approval_cannot_be_retargeted_to_another_directory(self):
         review = self.review()
         other = self.base / "different"
-        status, record = self.request("/api/workspace", {
-            "path": str(other), "approval": review["approval"],
-        })
+        status, record = self.request(
+            "/api/workspace",
+            {
+                "path": str(other),
+                "approval": review["approval"],
+            },
+        )
         self.assertEqual(status, 400, record)
         self.assertFalse(other.exists())
         self.assertFalse(self.workspace.exists())

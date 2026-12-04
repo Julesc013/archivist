@@ -30,9 +30,9 @@ class WriteAccessTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def review(self, **options):
-        return write_access.review_targets([
-            {"path": str(self.output), "role": "destination", **options}
-        ])
+        return write_access.review_targets(
+            [{"path": str(self.output), "role": "destination", **options}]
+        )
 
     def scope(self, review=None, **options):
         review = review or self.review()
@@ -91,9 +91,11 @@ class WriteAccessTests(unittest.TestCase):
     def test_new_directory_identity_is_pinned_after_first_observation(self):
         target = self.output / "new-root"
         review = write_access.review_targets([{"path": str(target), "role": "restore"}])
+
         def replace_from_outside_operation():
             target.rename(self.output / "original-root")
             target.mkdir()
+
         with self.scope(review):
             target.mkdir()
             (target / "first").write_bytes(b"owned")
@@ -107,9 +109,11 @@ class WriteAccessTests(unittest.TestCase):
     def test_nested_scope_cannot_forget_a_created_target_identity(self):
         target = self.output / "new-root"
         review = write_access.review_targets([{"path": str(target), "role": "restore"}])
+
         def replace_from_outside_operation():
             target.rename(self.output / "original-root")
             target.mkdir()
+
         with self.scope(review):
             target.mkdir()
             with self.scope(review):
@@ -140,21 +144,29 @@ class WriteAccessTests(unittest.TestCase):
             # Simulate an external attachment replacement without granting the
             # application authority to perform that external action itself.
             original = write_access.root_identity
+
             def changed(path):
                 value = original(path)
                 if Path(path) == self.output:
                     value["inode"] = "changed"
                 return value
+
             with mock.patch.object(write_access, "root_identity", side_effect=changed):
                 self.refused(lambda: (self.output / "no").write_bytes(b"no"))
         self.assertEqual(list(self.output.iterdir()), [])
 
     def test_file_grant_does_not_include_unrelated_siblings(self):
         file_path = self.output / "report.json"
-        review = write_access.review_targets([
-            {"path": str(file_path), "role": "export", "kind": "file",
-             "sibling_prefixes": [".report.json.partial-"]}
-        ])
+        review = write_access.review_targets(
+            [
+                {
+                    "path": str(file_path),
+                    "role": "export",
+                    "kind": "file",
+                    "sibling_prefixes": [".report.json.partial-"],
+                }
+            ]
+        )
         with self.scope(review):
             partial = self.output / ".report.json.partial-123"
             partial.write_bytes(b"report")
@@ -164,10 +176,16 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_nonhidden_export_partials_are_bound_to_the_named_target(self):
         target = self.output / "report.json"
-        review = write_access.review_targets([
-            {"path": str(target), "role": "export", "kind": "file",
-             "sibling_prefixes": ["report.json.partial-"]}
-        ])
+        review = write_access.review_targets(
+            [
+                {
+                    "path": str(target),
+                    "role": "export",
+                    "kind": "file",
+                    "sibling_prefixes": ["report.json.partial-"],
+                }
+            ]
+        )
         with self.scope(review):
             partial = self.output / "report.json.partial-123"
             partial.write_bytes(b"report")
@@ -177,10 +195,15 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_restore_partial_and_probe_siblings_are_explicit_and_bounded(self):
         restored = self.output / "restored"
-        review = write_access.review_targets([
-            {"path": str(restored), "role": "restore",
-             "sibling_prefixes": [".restored.partial-", ".archivist-storage-check-"]}
-        ])
+        review = write_access.review_targets(
+            [
+                {
+                    "path": str(restored),
+                    "role": "restore",
+                    "sibling_prefixes": [".restored.partial-", ".archivist-storage-check-"],
+                }
+            ]
+        )
         with self.scope(review):
             partial = self.output / ".restored.partial-123"
             partial.mkdir()
@@ -194,9 +217,9 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_create_parents_authority_is_only_ancestral_mkdir(self):
         target = self.output / "new" / "nested"
-        review = write_access.review_targets([
-            {"path": str(target), "role": "staging", "create_parents": True}
-        ])
+        review = write_access.review_targets(
+            [{"path": str(target), "role": "staging", "create_parents": True}]
+        )
         with self.scope(review):
             target.mkdir(parents=True)
             (target / "yes").write_text("yes")
@@ -204,9 +227,9 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_file_grant_cannot_create_a_directory_at_its_filename(self):
         target = self.output / "report"
-        review = write_access.review_targets([
-            {"path": str(target), "role": "export", "kind": "file", "create_parents": True}
-        ])
+        review = write_access.review_targets(
+            [{"path": str(target), "role": "export", "kind": "file", "create_parents": True}]
+        )
         with self.scope(review):
             self.refused(lambda: target.mkdir())
         self.assertFalse(target.exists())
@@ -218,20 +241,24 @@ class WriteAccessTests(unittest.TestCase):
             self.refused(lambda: target.write_bytes(b"wrong object type"))
         self.assertFalse(target.exists())
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Nonmutating Linux null-device identity fixture")
+    @unittest.skipUnless(
+        sys.platform.startswith("linux"), "Nonmutating Linux null-device identity fixture"
+    )
     def test_device_grant_does_not_authorize_device_node_mutation(self):
         # No device operation is performed: this inspects the standard null
         # node and calls the policy checker, never chmod/unlink/rename itself.
-        review = write_access.review_targets([{"path": os.devnull, "role": "tape-write", "kind": "device"}])
+        review = write_access.review_targets(
+            [{"path": os.devnull, "role": "tape-write", "kind": "device"}]
+        )
         with self.scope(review):
             for action in ("mkdir", "remove", "rename", "chmod", "chown", "utime", "xattr"):
                 with self.subTest(action=action):
                     self.refused(lambda: write_access.require_write(os.devnull, action=action))
 
     def test_probe_grant_permits_only_its_owned_child_namespace(self):
-        review = write_access.review_targets([
-            {"path": str(self.output), "role": "staging", "kind": "probe"}
-        ])
+        review = write_access.review_targets(
+            [{"path": str(self.output), "role": "staging", "kind": "probe"}]
+        )
         with self.scope(review):
             self.refused(lambda: self.output.chmod(0o700))
             self.refused(lambda: (self.output / "unrelated").mkdir())
@@ -261,8 +288,12 @@ class WriteAccessTests(unittest.TestCase):
         target.write_bytes(b"keep")
         before = target.stat()
         with self.scope():
-            for function in (lambda: target.unlink(), lambda: target.chmod(0o600),
-                             lambda: os.utime(target, (1, 1)), lambda: os.truncate(target, 0)):
+            for function in (
+                lambda: target.unlink(),
+                lambda: target.chmod(0o600),
+                lambda: os.utime(target, (1, 1)),
+                lambda: os.truncate(target, 0),
+            ):
                 self.refused(function)
         self.assertEqual(target.read_bytes(), b"keep")
         self.assertEqual(target.stat().st_mtime_ns, before.st_mtime_ns)
@@ -309,7 +340,9 @@ class WriteAccessTests(unittest.TestCase):
             os.close(descriptor)
         self.assertEqual(target.read_bytes(), b"keep")
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux descriptor-path replacement model")
+    @unittest.skipUnless(
+        sys.platform.startswith("linux"), "Linux descriptor-path replacement model"
+    )
     def test_descriptor_path_mapping_must_match_its_opened_inode(self):
         target = self.other / "original"
         target.write_bytes(b"keep")
@@ -317,10 +350,12 @@ class WriteAccessTests(unittest.TestCase):
         approved.write_bytes(b"approved")
         descriptor = os.open(target, os.O_WRONLY)
         original = os.readlink
+
         def changed(path, **options):
             if str(path) == "/proc/self/fd/" + str(descriptor):
                 return str(approved)
             return original(path, **options)
+
         try:
             with self.scope(), mock.patch.object(os, "readlink", side_effect=changed):
                 self.refused(lambda: os.fdopen(descriptor, "wb", closefd=False))
@@ -332,8 +367,15 @@ class WriteAccessTests(unittest.TestCase):
     def test_real_subprocess_pipes_are_byte_channels_without_media_grants(self):
         with self.scope(write_access.review_targets([])):
             process = subprocess.Popen(
-                [sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             )
             try:
                 output, error = process.communicate(b"owned byte channel", timeout=10)
@@ -346,8 +388,12 @@ class WriteAccessTests(unittest.TestCase):
     def test_subprocess_devnull_is_not_a_disk_write_grant(self):
         with self.scope(write_access.review_targets([])):
             result = subprocess.run(
-                [sys.executable, "-I", "-c", "pass"], stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=True,
+                [sys.executable, "-I", "-c", "pass"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+                check=True,
             )
             self.refused(lambda: (self.other / "no").write_bytes(b"no"))
         self.assertEqual((result.stdout, result.stderr), (b"", b""))
@@ -357,7 +403,9 @@ class WriteAccessTests(unittest.TestCase):
             with sqlite3.connect(str(self.output / "okay.sqlite")) as database:
                 database.execute("CREATE TABLE example(id)")
             self.refused(lambda: sqlite3.connect(str(self.other / "no.sqlite")))
-            self.refused(lambda: sqlite3.connect((self.other / "no.sqlite").as_uri() + "?mode=rwc", uri=True))
+            self.refused(
+                lambda: sqlite3.connect((self.other / "no.sqlite").as_uri() + "?mode=rwc", uri=True)
+            )
             self.refused(lambda: sqlite3.connect(""))
             with sqlite3.connect(":memory:") as database:
                 database.execute("CREATE TABLE example(id)")
@@ -403,12 +451,16 @@ class WriteAccessTests(unittest.TestCase):
             database.execute("CREATE TABLE example(id)")
         original = write_access._quiescent_database
         observations = []
+
         def observed(value):
             observations.append(value)
             if len(observations) == 2:
                 raise Problem("LIVE_DATABASE", "model newly active writer")
             return original(value)
-        with self.scope(), mock.patch.object(write_access, "_quiescent_database", side_effect=observed):
+
+        with self.scope(), mock.patch.object(
+            write_access, "_quiescent_database", side_effect=observed
+        ):
             with self.assertRaises(Problem) as caught:
                 write_access.connect_immutable(path)
             self.assertEqual(caught.exception.code, "LIVE_DATABASE")
@@ -419,7 +471,10 @@ class WriteAccessTests(unittest.TestCase):
         try:
             os.chdir(self.other)
             with self.scope():
-                for uri in ("file:literal.sqlite?mode=ro&immutable=1", "file:literal.sqlite?mode=memory"):
+                for uri in (
+                    "file:literal.sqlite?mode=ro&immutable=1",
+                    "file:literal.sqlite?mode=memory",
+                ):
                     with self.subTest(uri=uri):
                         self.refused(lambda: sqlite3.connect(uri, uri=False))
         finally:
@@ -428,7 +483,9 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_forced_sqlite_uri_does_not_grant_unapproved_mutations(self):
         with self.scope():
-            self.refused(lambda: write_access.connect_uri((self.other / "no.sqlite").as_uri() + "?mode=rwc"))
+            self.refused(
+                lambda: write_access.connect_uri((self.other / "no.sqlite").as_uri() + "?mode=rwc")
+            )
             self.refused(lambda: write_access.connect_uri("file::memory:", uri=False))
         self.assertEqual(list(self.other.iterdir()), [])
 
@@ -441,7 +498,9 @@ class WriteAccessTests(unittest.TestCase):
                 os.mkdir("child", dir_fd=directory)
                 self.refused(lambda: os.mkdir("no", dir_fd=outside))
                 with write_access.descriptor_scope(directory):
-                    fd = os.open("yes", os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600, dir_fd=directory)
+                    fd = os.open(
+                        "yes", os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600, dir_fd=directory
+                    )
                     os.close(fd)
                 self.refused(lambda: write_access.descriptor_scope(outside).__enter__())
         finally:
@@ -450,7 +509,9 @@ class WriteAccessTests(unittest.TestCase):
         self.assertTrue((self.output / "yes").exists())
         self.assertEqual(list(self.other.iterdir()), [])
 
-    @unittest.skipUnless(ltfs_publication.capabilities()["available"], "Linux descriptor-relative LTFS model")
+    @unittest.skipUnless(
+        ltfs_publication.capabilities()["available"], "Linux descriptor-relative LTFS model"
+    )
     def test_ltfs_relative_writers_retain_scope_and_refuse_foreign_descriptors(self):
         directory = os.open(self.output, os.O_RDONLY | os.O_DIRECTORY)
         outside = os.open(self.other, os.O_RDONLY | os.O_DIRECTORY)
@@ -472,11 +533,15 @@ class WriteAccessTests(unittest.TestCase):
 
     def test_mount_replacement_model_is_rejected_before_mutation(self):
         original = write_access._light_filesystem
+
         def changed(path, target):
             if Path(path) == self.output:
                 raise Problem("WRITE_ACCESS_REQUIRED", "model replaced mount")
             return original(path, target)
-        with self.scope(), mock.patch.object(write_access, "_light_filesystem", side_effect=changed):
+
+        with self.scope(), mock.patch.object(
+            write_access, "_light_filesystem", side_effect=changed
+        ):
             self.refused(lambda: (self.output / "no").write_bytes(b"no"))
         self.assertEqual(list(self.output.iterdir()), [])
 
@@ -492,14 +557,21 @@ class ExportSourceBoundaryTests(Fixture):
     def test_rejected_workspace_export_creates_no_source_directories(self):
         self.file("original")
         self.scan()
-        self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_export", {"output": str(self.source / "new" / "evidence.zip")})
+        self.assert_problem(
+            "WRITE_TARGET_OVERLAP",
+            "preflight_export",
+            {"output": str(self.source / "new" / "evidence.zip")},
+        )
         self.assertFalse((self.source / "new").exists())
 
     def test_rejected_inventory_export_creates_no_source_directories(self):
         self.file("original")
         snapshot = self.scan()["snapshot_id"]
-        self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_export_inventory", {
-            "snapshot_id": snapshot, "output": str(self.source / "new" / "inventory.gz")})
+        self.assert_problem(
+            "WRITE_TARGET_OVERLAP",
+            "preflight_export_inventory",
+            {"snapshot_id": snapshot, "output": str(self.source / "new" / "inventory.gz")},
+        )
         self.assertFalse((self.source / "new").exists())
 
     def test_offline_source_is_not_recreated_by_either_export(self):
@@ -507,18 +579,30 @@ class ExportSourceBoundaryTests(Fixture):
         snapshot = self.scan()["snapshot_id"]
         self.source.rename(self.base / "offline-source")
         for action, options in (("export", {}), ("export_inventory", {"snapshot_id": snapshot})):
-            self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_" + action, {**options, "output": str(self.source / "new" / "export")})
+            self.assert_problem(
+                "WRITE_TARGET_OVERLAP",
+                "preflight_" + action,
+                {**options, "output": str(self.source / "new" / "export")},
+            )
             self.assertFalse(self.source.exists())
 
     def test_direct_export_guards_precede_every_mkdir(self):
         self.file("original")
         snapshot = self.scan()["snapshot_id"]
         review = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
-        with write_access.authorized_scope(review, review["approval"]), Store(self.workspace) as store:
-            with mock.patch.object(Path, "mkdir", side_effect=AssertionError("mkdir before source validation")):
+        with write_access.authorized_scope(review, review["approval"]), Store(
+            self.workspace
+        ) as store:
+            with mock.patch.object(
+                Path, "mkdir", side_effect=AssertionError("mkdir before source validation")
+            ):
                 for function in (
-                    lambda: evidence.export_workspace(store, self.source / "new" / "evidence.zip", Progress()),
-                    lambda: evidence.export_inventory(store, snapshot, self.source / "new" / "inventory.gz", Progress()),
+                    lambda: evidence.export_workspace(
+                        store, self.source / "new" / "evidence.zip", Progress()
+                    ),
+                    lambda: evidence.export_inventory(
+                        store, snapshot, self.source / "new" / "inventory.gz", Progress()
+                    ),
                 ):
                     with self.assertRaises(Problem) as caught:
                         function()
@@ -530,10 +614,16 @@ class ExportSourceBoundaryTests(Fixture):
         snapshot = self.scan()["snapshot_id"]
         self.source.rename(self.base / "offline-source")
         review = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
-        with write_access.authorized_scope(review, review["approval"]), Store(self.workspace) as store:
+        with write_access.authorized_scope(review, review["approval"]), Store(
+            self.workspace
+        ) as store:
             for function in (
-                lambda: evidence.export_workspace(store, self.source / "new" / "evidence.zip", Progress()),
-                lambda: evidence.export_inventory(store, snapshot, self.source / "new" / "inventory.gz", Progress()),
+                lambda: evidence.export_workspace(
+                    store, self.source / "new" / "evidence.zip", Progress()
+                ),
+                lambda: evidence.export_inventory(
+                    store, snapshot, self.source / "new" / "inventory.gz", Progress()
+                ),
             ):
                 with self.assertRaises(Problem) as caught:
                     function()
@@ -544,7 +634,11 @@ class ExportSourceBoundaryTests(Fixture):
         package = self.base / "not-an-archive"
         package.write_bytes(b"invalid")
         with self.assertRaises(Problem) as caught:
-            evidence.import_workspace(package, self.source / "new" / "workspace", Progress(),
-                                      protected_roots=[self.source])
+            evidence.import_workspace(
+                package,
+                self.source / "new" / "workspace",
+                Progress(),
+                protected_roots=[self.source],
+            )
         self.assertEqual(caught.exception.code, "IMPORT_SOURCE")
         self.assertFalse((self.source / "new").exists())
