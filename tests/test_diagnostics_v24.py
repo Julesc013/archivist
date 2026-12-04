@@ -206,7 +206,7 @@ class DiagnosticExportTests(DiagnosticFixture):
         self.assertEqual(json.loads(output.read_text())["format"], diagnostics.FORMAT)
         self.assertFalse(receipt["paths_included"])
         self.assert_approved_problem(
-            "DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(output)}
+            "WRITE_TARGET_EXISTS", "export_diagnostics", {"output": str(output)}
         )
         for path in (
             self.workspace / "support.json",
@@ -215,13 +215,13 @@ class DiagnosticExportTests(DiagnosticFixture):
         ):
             with self.subTest(path=path):
                 self.assert_approved_problem(
-                    "DIAGNOSTICS_OVERLAP", "export_diagnostics", {"output": str(path)}
+                    "WRITE_TARGET_OVERLAP", "export_diagnostics", {"output": str(path)}
                 )
                 self.assertFalse(path.exists())
         self.source.rename(self.base / "offline-source")
         self.source.mkdir()
         self.assert_approved_problem(
-            "DIAGNOSTICS_OVERLAP",
+            "WRITE_TARGET_OVERLAP",
             "export_diagnostics",
             {"output": str(self.source / "support.json")},
         )
@@ -244,18 +244,13 @@ class DiagnosticExportTests(DiagnosticFixture):
     def test_changed_parent_is_refused_before_report_file_creation(self):
         parent = self.base / "support-medium"
         parent.mkdir()
-        original = diagnostics.report
-
-        def replace(*args, **kwargs):
-            value = original(*args, **kwargs)
-            parent.rename(self.base / "old-support-medium")
-            parent.mkdir()
-            return value
-
-        with patch.object(diagnostics, "report", replace):
-            self.assert_approved_problem(
-                "DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(parent / "support.json")}
-            )
+        arguments = {"output": str(parent / "support.json")}
+        review = self.app.call("preflight_export_diagnostics", arguments)
+        parent.rename(self.base / "old-support-medium")
+        parent.mkdir()
+        self.assert_problem(
+            "APPROVAL", "export_diagnostics", {**arguments, "approval": review["approval"]}
+        )
         self.assertEqual(list(parent.iterdir()), [])
         self.assertEqual(list((self.base / "old-support-medium").iterdir()), [])
 
@@ -294,7 +289,7 @@ class DiagnosticExportTests(DiagnosticFixture):
             base + ["--output", str(output)], capture_output=True, text=True, timeout=30
         )
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("DIAGNOSTICS_OUTPUT", refused.stderr)
+        self.assertIn("WRITE_TARGET_EXISTS", refused.stderr)
 
     def test_queue_freezes_output_path_after_current_explicit_approval(self):
         contracts = self.app.call("operations")

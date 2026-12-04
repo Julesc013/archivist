@@ -137,7 +137,7 @@ class OperationContractTests(Fixture):
         result = self.invoke("operations")
         self.assertEqual(result.returncode, 0, result.stderr)
         catalogue = json.loads(result.stdout)
-        self.assertEqual(catalogue["format"], "ArchivistOperationContracts/1")
+        self.assertEqual(catalogue["format"], "ArchivistOperationContracts/2")
         rows = {row["name"]: row for row in catalogue["operations"]}
         self.assertGreaterEqual(
             {name for name, row in rows.items() if row["approval_required"]}, set(APPROVAL_ACTIONS)

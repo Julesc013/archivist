@@ -743,7 +743,7 @@ class DestinationEvidenceTests(Fixture):
         other = reviewed_app(dest)
         self.assertEqual(other.call("plans")[0]["fingerprint"], p["fingerprint"])
         self.assertEqual(other.call("destinations")[0]["enabled"], 0)
-        self.assert_approved_problem("EXPORT_EXISTS", "export", {"output": str(bundle)})
+        self.assert_approved_problem("WRITE_TARGET_EXISTS", "export", {"output": str(bundle)})
         with self.assertRaises(Problem) as cm:
             other.call(
                 "preflight_build", {"plan_id": p["id"], "output": str(self.base / "newbuild")}
