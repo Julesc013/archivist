@@ -144,7 +144,9 @@ jobs:
       matrix:
         engine: [chromium, firefox, webkit]
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # A measured Firefox run spent the old 15-minute budget downloading native
+    # dependencies. Provisioning headroom does not relax browser workflow checks.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
