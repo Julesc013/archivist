@@ -96,14 +96,15 @@ class HttpTests(Fixture):
         self.assertEqual(self.request("/api/read?action=status")[0], 200)
 
     def other_workspace(self):
-        app = Application(self.base / "other-workspace")
+        path = self.base / "other-workspace"
+        app = Application(path, workspace_approval=Application.review_workspace(path)["approval"])
         app.call("status")
         return app
 
     def switch_workspace(self, app):
-        # Keep the real HTTP/SQLite path; do not alter the operator's launch history.
-        with mock.patch("archivist.web.remember_workspace"):
-            return self.request("/api/workspace", {"path": str(app.workspace)})
+        # The HTTP caller explicitly approves this exact control-workspace binding.
+        review = Application.review_workspace(app.workspace)
+        return self.request("/api/workspace", {"path": str(app.workspace), "approval": review["approval"]})
 
     def test_missing_workspace_binding_refuses_reads_and_writes(self):
         for path, body in (

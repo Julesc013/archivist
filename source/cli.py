@@ -56,7 +56,7 @@ def parser():
     p = argparse.ArgumentParser(
         prog="archivist",
         description="Scan -> plan -> build -> copy -> verify/restore. Offline by default. No source deletion.",
-        epilog="Global options --workspace PATH, --json and --quiet may appear before or after the command.",
+        epilog="Global options --workspace PATH, --yes, --json and --quiet may appear before or after the command. --yes approves the selected control workspace and current operation write targets.",
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
@@ -322,6 +322,7 @@ def parser():
     s = sub.add_parser("dest", help="Register an explicitly chosen destination directory")
     s.add_argument("path")
     s.add_argument("--label", required=True)
+    s.add_argument("--yes", action="store_true", help="Approve this exact destination registration")
     s.add_argument("--kind", choices=["disk", "ltfs"], default="disk")
     s.add_argument("--capacity", type=bytes_value)
     s.add_argument("--max-file", type=bytes_value)
@@ -417,6 +418,7 @@ def parser():
     s.add_argument("--media", help="Optional media JSON used by allocation")
     s.add_argument("--bundle")
     s.add_argument("--output", help="New report filename; omit to print the review")
+    s.add_argument("--yes", action="store_true", help="Approve workspace and any selected export target")
     s.add_argument("--format", choices=["json", "html"], default="json")
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
@@ -476,12 +478,15 @@ def parser():
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export", help="Export a checked workspace; no source/archive payloads")
     s.add_argument("output")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export-inventory", help="Generate an optional full gzip JSONL listing")
     s.add_argument("snapshot_id")
     s.add_argument("output")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("import", help="Import a .ap20 bundle into a NEW unbound workspace")
     s.add_argument("input")
     s.add_argument("--output", required=True)
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "migrate-v13", help="Read-only migration of old scans and supported plan membership"
     )
@@ -552,6 +557,7 @@ def parser():
     s.add_argument("--recording-format", default="ltfs")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
     s = sub.add_parser("diagnostics", help="Inspect or export a bounded, redacted support report")
+    s.add_argument("--yes", action="store_true")
     s.add_argument(
         "--job",
         dest="job_ids",
@@ -656,6 +662,7 @@ def parser():
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true")
+    s.add_argument("--yes", action="store_true", help="Approve this control workspace before opening the GUI")
     sub.add_parser("shell", help="Small guided prompt; accepts the normal commands")
     return p
 
@@ -789,11 +796,31 @@ def print_result(value, machine=False):
     print(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
 
 
+def approve_workspace(workspace, yes=False):
+    """Review without creating files; the constructor validates the accepted identity."""
+    review = Application.review_workspace(workspace)
+    if not yes:
+        print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+        require(
+            sys.stdin.isatty(),
+            "WORKSPACE_APPROVAL_REQUIRED",
+            "Opening the control workspace can write its database, locks and job evidence. "
+            "Choose --workspace PATH and use --yes after reviewing that path, or launch gui to review it in the browser.",
+        )
+        require(
+            input("Approve writes to this control workspace for this session? Type YES: ").strip() == "YES",
+            "NOT_APPROVED",
+            "Control workspace was not opened; no write performed",
+        )
+    return review["approval"]
+
+
 def execute(argv):
     global_parser = argparse.ArgumentParser(add_help=False)
     global_parser.add_argument("--workspace")
     global_parser.add_argument("--json", action="store_true")
     global_parser.add_argument("--quiet", action="store_true")
+    global_parser.add_argument("--yes", action="store_true")
     global_parser.add_argument(
         "--progress-jsonl",
         action="store_true",
@@ -803,6 +830,9 @@ def execute(argv):
     p = parser()
     args = vars(p.parse_args(remaining))
     command = args.pop("command")
+    explicit_yes = bool(global_args.yes or args.get("yes", False))
+    if "yes" in args:
+        args["yes"] = explicit_yes
     if command is None:
         if sys.stdin.isatty():
             command = "shell"
@@ -821,9 +851,14 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
+    if command == "gui" and not explicit_yes:
+        from .web import serve
+
+        return serve(None, workspace=global_args.workspace, port=args["port"], open_browser=not args["no_browser"])
     if command == "jobs" and args["job_command"] in ("pause", "cancel"):
+        approval = approve_workspace(global_args.workspace, explicit_yes)
         result = Application.request_job_control(
-            global_args.workspace, args["job_id"], args["job_command"]
+            global_args.workspace, args["job_id"], args["job_command"], workspace_approval=approval
         )
         print_result(result, global_args.json)
         return result
@@ -832,7 +867,8 @@ def execute(argv):
 
         app = JobObserver(global_args.workspace)
     else:
-        app = Application(global_args.workspace)
+        approval = approve_workspace(global_args.workspace, explicit_yes)
+        app = Application(global_args.workspace, workspace_approval=approval)
     if command == "jobs":
         observed_command = args["job_command"]
         completion_required = observed_command == "follow" or (
@@ -1029,7 +1065,7 @@ def execute(argv):
         args["selection"] = json_read(Path(args["selection"]), limit=64 * 1024)
     else:
         args.pop("selection", None)
-    yes = args.pop("yes", False)
+    yes = bool(args.pop("yes", False) or explicit_yes)
     args = app.resolve_arguments(command, args)
     with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
         preparation = operations.approval_action(command)

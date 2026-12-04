@@ -65,6 +65,7 @@ function allocatedGroup(group, bundle, medium, basis = 'measured', count = group
     return Object.assign({}, group, { packages_count: count, packages_omitted: count - group.packages.length, metadata_completeness: 'complete', selection: receipt, selection_state: 'FROZEN', copy_ready: basis === 'measured', allocation_binding: { format: 'ArchivistAllocatedGroup/1', plan_id: 'plan-one', plan_fingerprint: receipt.plan_fingerprint, selection_digest: receipt.selection_digest, medium_label: medium, source_bundle: bundle, measurement_basis: basis, payload_verified: false, execution_approved: false, binding_sha256: 'd'.repeat(64) } });
 }
 function harness(options = {}) {
+    const incompleteReview = options.incompleteReview;
     const elements = new Map();
     const node = id => { if (!elements.has(id)) { const element = new Element(id.includes('select') ? 'select' : 'div'); element.ownerDocument = document; elements.set(id, element); document.body.append(element); } return elements.get(id); };
     const requests = []; let respond = null, respondWork = null, respondSelection = args => selectionReceipt(args.plan_id, args.criteria), respondRaw = null, timerId = 0, taskId = 0, api; const timers = new Map(), queuedTasks = new Map();
@@ -91,6 +92,7 @@ function harness(options = {}) {
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
                 try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
                 catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message }; }
+                if (task.result && submission.action.startsWith('preflight_') && !incompleteReview && task.result.write_targets === undefined) task.result.write_targets = [];
                 if (task.result && task.result.execution_state === 'WAITING') task.state = 'WAITING';
                 queuedTasks.set(id, task); value = { task_id: id };
                 setImmediate(() => api.polling());
@@ -101,7 +103,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -133,6 +135,41 @@ async function check(name, fn) {
 }
 
 (async () => {
+    await check('The common permission review distinguishes application scope from an OS lock', async () => {
+        const h = harness(), panel = h.api.writeTargetsReview({ write_targets: [{ path: '/stage/new-set', role: 'staging', anchor: '/stage', scope: 'subtree', read_only: false, storage_identity: { volume: 'fixture-one' } }, { path: '/tape', role: 'destination', anchor: '/tape', scope: 'subtree', read_only: null }] });
+        assert(panel.textContent.includes('write access starts denied')); assert(panel.textContent.includes('/stage/new-set')); assert(panel.textContent.includes('staging')); assert(panel.textContent.includes('does not permanently unlock')); assert(panel.textContent.includes('no operating-system lock is claimed'));
+        assert.equal(h.requests.length, 0);
+    });
+    await check('An incomplete backend permission review cannot offer execution', async () => {
+        const h = harness({ incompleteReview: true }); h.respond(baseRead); h.respondWork(() => ({ approval: 'missing-targets' }));
+        await assert.rejects(h.api.reviewAndRun('destination', { path: '/unreviewed', label: 'No permission' }), /complete write-target review/);
+        assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('Initial workspace page reviews read-only and invalidates permission after path edits', async () => {
+        const h = harness();
+        h.respond(url => { assert(url.startsWith('/api/workspace-review?')); return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', anchor: '/', scope: 'subtree', read_only: false }] }; });
+        h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false });
+        assert.equal(h.node('app-shell').hidden, true); assert.equal(h.node('workspace-onboarding').hidden, false); assert.equal(h.node('workspace-approval-accept').disabled, true); assert.equal(h.requests.length, 0);
+        await h.node('workspace-approval-review').onclick();
+        assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, undefined); assert.equal(h.node('workspace-approval-accept').disabled, false);
+        assert(h.node('workspace-approval-report').textContent.includes('/control'));
+        h.node('workspace-approval-path').value = '/different'; h.node('workspace-approval-path').listeners.input[0]();
+        assert.equal(h.node('workspace-approval-accept').disabled, true); await h.node('workspace-approval-accept').onclick();
+        assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0);
+    });
+    await check('A lost initial workspace acknowledgement cannot be replayed from the approval button', async () => {
+        const h = harness(); h.respond(url => { if (url.startsWith('/api/workspace-review?')) return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', scope: 'subtree' }] }; if (url === '/api/workspace') throw new Error('Response lost'); return baseRead(url); });
+        h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false }); await h.node('workspace-approval-review').onclick(); await h.node('workspace-approval-accept').onclick();
+        assert(h.node('workspace-approval-state').textContent.includes('Reload before continuing')); assert.equal(h.node('workspace-approval-accept').disabled, true); await h.node('workspace-approval-accept').onclick();
+        assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 1);
+        assert.deepEqual(JSON.parse(h.requests.find(r => r.url === '/api/workspace').options.body), { path: '/control', approval: 'workspace-current' });
+    });
+    await check('Workspace switching requires review and submits its exact approval only after confirmation', async () => {
+        const h = harness(); h.respond(url => url.startsWith('/api/workspace-review?') ? { approval: 'switch-current', write_targets: [{ path: '/next', role: 'workspace', scope: 'subtree' }] } : url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
+        await assert.rejects(h.api.activateWorkspace('/next'), /Review and approve/); assert.equal(h.requests.length, 0);
+        await h.api.reviewWorkspace('/next'); assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0); assert(h.node('dialog-body').textContent.includes('/next'));
+        await submit(h); const call = h.requests.find(r => r.url === '/api/workspace'); assert.deepEqual(JSON.parse(call.options.body), { path: '/next', approval: 'switch-current' });
+    });
     await check('Off-page selection opens its actual gzip encoding and level', async () => {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packages: [{ ...fullPackage, id: 'P000101', codec: 'none', level: 3 }] });
         h.respond(url => { assert.equal(readAction(url), 'package'); return fullPackage; });
@@ -440,7 +477,7 @@ async function check(name, fn) {
         h.respondWork(() => ({ id: 'once-in-original-workspace' }));
         h.api.prefs(); flushPreferences(h);
         const pending = h.api.work('destination', { path: '/original-destination' });
-        const switching = h.api.activateWorkspace('/next').then(value => ({ value }), error => ({ error }));
+        const switching = h.api.activateWorkspace('/next', 'workspace-review').then(value => ({ value }), error => ({ error }));
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0, 'A waiting foreground operation must exclude a workspace switch');
         assert((await switching).error.message.includes('Finish or cancel current work'));
@@ -461,7 +498,7 @@ async function check(name, fn) {
             return baseRead(url);
         });
         h.api.prefs(); flushPreferences(h);
-        const switching = h.api.activateWorkspace('/next');
+        const switching = h.api.activateWorkspace('/next', 'workspace-review');
         assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0);
         await assert.rejects(h.api.work('destination', { path: '/before-switch' }), /workspace switch/);
         h.api.prefs(); flushPreferences(h); assert.equal(preferenceCalls, 1);
@@ -479,7 +516,7 @@ async function check(name, fn) {
     await check('An unconfirmed workspace switch blocks further work without retry or guess', async () => {
         const h = harness();
         h.respond(url => { if (url === '/api/workspace') throw new Error('Connection lost after acceptance'); return baseRead(url); });
-        await assert.rejects(h.api.activateWorkspace('/next'), /server may have changed workspace/);
+        await assert.rejects(h.api.activateWorkspace('/next', 'workspace-review'), /server may have changed workspace/);
         await assert.rejects(h.api.work('destination', { path: '/never-written' }), /Reload/);
         h.api.prefs(); flushPreferences(h); await h.api.polling();
         assert.equal(h.node('connection-state').textContent, 'Confirm workspace · reload');
@@ -509,7 +546,7 @@ async function check(name, fn) {
             });
             h.respondWork(() => ({ id: 'next-workspace-result' }));
             const poll = h.api.polling();
-            const switching = h.api.activateWorkspace('/next');
+            const switching = h.api.activateWorkspace('/next', 'workspace-review');
             if (timing === 'after') { releaseSwitch({ workspace_generation: 'workspace-next' }); await switching; }
             releasePoll({ error: { code: 'WORKSPACE_CHANGED', message: 'Previous request binding' } }); await poll;
             if (timing === 'during') { releaseSwitch({ workspace_generation: 'workspace-next' }); await switching; }
@@ -646,11 +683,12 @@ async function check(name, fn) {
         h.node('media-count').value = '2'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '5';
         h.respondWork((action, args) => {
             assert.equal(args.offset, 100); assert.equal(args.limit, 100); assert.equal(args.bundle, '/build'); assert.equal(args.preservation, 'posix-user-xattrs-v1'); assert.equal(args.media.length, 2);
+            if (action === 'preflight_export_review') return { ...args, approval: 'review-export' };
             if (action === 'export_review') return { path: '/report.html', packages_omitted: 200, sha256: 'a'.repeat(64) };
             return { plan, packages: [fullPackage], total: 201, packages_omitted: 200, sources: [], source_count: 1, staging: {}, staging_scope: 'Shown rows only', media: [{ id: 'Medium 1', used: 1024, package_count: 201, packages: ['P000101'], packages_omitted: 200, selection_complete: false }], basis: 'Not an execution approval' };
         });
         await h.api.planReport('plan_review', 100); assert(h.node('plan-report').textContent.includes('partial selection')); assert(h.node('plan-report').textContent.includes('200 omitted'));
-        await h.node('export-review').onclick(); input(h, 'New plan review filename').value = '/report.html'; await submit(h);
+        await h.node('export-review').onclick(); input(h, 'New plan review filename').value = '/report.html'; await submit(h); assert.equal(posted(h, 'export_review').length, 0); await submit(h);
         assert.equal(posted(h, 'export_review')[0].args.format, 'html'); assert(h.node('notice').textContent.includes('SHA-256'));
     });
     await check('Duplicate report states missing hash coverage and preserves literal member names', async () => {
@@ -673,8 +711,8 @@ async function check(name, fn) {
     });
     await check('Destination media identity and explicit health device are passed to shared actions', async () => {
         const h = harness(); h.respond(baseRead);
-        h.respondWork(action => action === 'destination' ? { id: 'dest-one' } : { device: '/dev/sg4', tool: 'sg_logs', status: 'OBSERVED', health_passed: null, capability: { status: 'AVAILABLE' }, warnings: ['TapeAlert was not read'] });
-        h.api.destDialog(); input(h, 'Destination directory').value = '/disk'; input(h, 'Cartridge barcode or disk ID (optional)').value = 'TAPE001'; await submit(h);
+        h.respondWork(action => action === 'preflight_destination' ? { approval: 'register-approved', path: '/disk', write_targets: [{ path: '/disk', role: 'destination', scope: 'subtree', read_only: false }] } : action === 'destination' ? { id: 'dest-one' } : { device: '/dev/sg4', tool: 'sg_logs', status: 'OBSERVED', health_passed: null, capability: { status: 'AVAILABLE' }, warnings: ['TapeAlert was not read'] });
+        h.api.destDialog(); input(h, 'Destination directory').value = '/disk'; input(h, 'Cartridge barcode or disk ID (optional)').value = 'TAPE001'; await submit(h); assert.equal(posted(h, 'destination').length, 0); await submit(h);
         assert.equal(posted(h, 'destination')[0].args.media_id, 'TAPE001');
         h.node('drive-health').onclick(); input(h, 'Device path').value = '/dev/sg4'; input(h, 'Health query tool').value = 'sg_logs'; await submit(h);
         const args = posted(h, 'drive_health')[0].args; assert.equal(args.device, '/dev/sg4'); assert.equal(args.tool, 'sg_logs'); assert.equal(args.device_type, undefined);
@@ -888,7 +926,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = plan.id; const dest = { id: 'dest-one', label: 'A', kind: 'disk', path: '/copy', enabled: true };
         h.respond(url => readAction(url) === 'destinations' ? [dest] : baseRead(url)); h.respondWork((action, args) => action === 'destination' ? dest : { approval: 'review', ...args });
         h.api.copyDialog('/sealed', { plan_id: plan.id, medium: 'Medium 2', packages: ['P000002', 'P000003'] });
-        assert.equal(h.node('dialog-title').textContent, 'Register destination'); input(h, 'Destination directory').value = '/copy'; await submit(h);
+        assert.equal(h.node('dialog-title').textContent, 'Register destination'); input(h, 'Destination directory').value = '/copy'; await submit(h); assert.equal(posted(h, 'destination').length, 0); await submit(h);
         assert.equal(h.node('dialog-title').textContent, 'Copy verified artifacts'); assert.equal(input(h, 'Package IDs (optional)').value, 'P000002, P000003'); await submit(h); assert.deepEqual(posted(h, 'preflight_copy')[0].args.packages, ['P000002', 'P000003']);
     });
     await check('Collection media allocation preserves each staged root and its exact copy selection', async () => {
@@ -992,7 +1030,7 @@ async function check(name, fn) {
     await check('A late settings response from another workspace cannot render its draft', async () => {
         const h = harness(); let release;
         h.respond(url => readAction(url) === 'settings' ? new Promise(resolve => { release = resolve; }) : readAction(url) === 'settings_schema' ? settingsSchemaFixture : url === '/api/workspace' ? { workspace_generation: 'new-generation' } : baseRead(url));
-        const old = h.api.openSettings(); await h.api.activateWorkspace('/next'); release({ ...workspaceSettings(), workspace: '/old' }); await old;
+        const old = h.api.openSettings(); await h.api.activateWorkspace('/next', 'workspace-review'); release({ ...workspaceSettings(), workspace: '/old' }); await old;
         assert.equal(h.node('settings-fields').children.length, 0); assert(!h.node('settings-workspace').textContent.includes('/old'));
     });
     await check('Windows scan dialog stays filesystem by default and saved opt-in is explicit', async () => {
@@ -1230,14 +1268,14 @@ async function check(name, fn) {
     await check('Diagnostics preview is read-only and paths remain an explicit export choice', async () => {
         const h = harness(), id = 'task-0000000000000001';
         h.respond(url => readAction(url) === 'diagnostics_report' ? { jobs: [{ id }], privacy: { paths_included: readArgs(url).include_paths }, evidence_basis: 'Recorded checkpoints; no hardware qualification' } : baseRead(url));
-        h.respondWork((action, args) => { assert.equal(action, 'export_diagnostics'); return { path: args.output, bytes: 3000, jobs: 1, paths_included: args.include_paths, sha256: 'a'.repeat(64) }; });
+        h.respondWork((action, args) => { if (action === 'preflight_export_diagnostics') return { ...args, approval: 'diagnostic-export' }; assert.equal(action, 'export_diagnostics'); return { path: args.output, bytes: 3000, jobs: 1, paths_included: args.include_paths, sha256: 'a'.repeat(64) }; });
         h.api.diagnosticsDialog([id]); const paths = descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox'); assert.equal(paths.checked, false);
         await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Preview diagnostic report').listeners.click[0]();
         const request = h.requests.find(entry => readAction(entry.url) === 'diagnostics_report'); assert.deepEqual(readArgs(request.url), { limit: 20, include_paths: false, job_ids: [id] });
         assert(h.node('dialog-body').textContent.includes('filesystem paths omitted')); assert.equal(posted(h, 'export_diagnostics').length, 0);
         paths.checked = true; paths.listeners.change[0](); assert(h.node('dialog-body').textContent.includes('Report choices changed'));
-        input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h);
-        assert.deepEqual(posted(h, 'export_diagnostics')[0].args, { limit: 20, include_paths: true, job_ids: [id], output: '/support/new-report.json' });
+        input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h); assert.equal(posted(h, 'export_diagnostics').length, 0); await submit(h);
+        assert.deepEqual(posted(h, 'export_diagnostics')[0].args, { limit: 20, include_paths: true, job_ids: [id], output: '/support/new-report.json', approval: 'diagnostic-export' });
         assert.equal(h.node('dialog-title').textContent, 'Diagnostic report exported'); assert(h.node('dialog-body').textContent.includes('Review the file before sharing'));
     });
     await check('Diagnostics rejects unbounded or non-durable selection before submission', async () => {
