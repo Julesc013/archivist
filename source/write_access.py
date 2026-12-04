@@ -405,12 +405,12 @@ def _descriptor_path(descriptor):
             "WRITE_ACCESS_REQUIRED",
             "Unlinked or non-file descriptors cannot acquire write authority",
         )
-        return Path(value)
+        return _bound_descriptor_path(descriptor, value)
     if sys.platform == "darwin":
         import fcntl
 
         value = fcntl.fcntl(descriptor, 50, b"\0" * 1024)  # Public F_GETPATH.
-        return Path(os.fsdecode(value.split(b"\0", 1)[0]))
+        return _bound_descriptor_path(descriptor, os.fsdecode(value.split(b"\0", 1)[0]))
     if os.name == "nt":
         import ctypes
         import msvcrt
@@ -429,8 +429,22 @@ def _descriptor_path(descriptor):
             value = "\\\\" + value[8:]
         elif value.startswith("\\\\?\\"):
             value = value[4:]
-        return Path(value)
+        return _bound_descriptor_path(descriptor, value)
     _error("This platform cannot identify descriptor-relative writes")
+
+
+def _bound_descriptor_path(descriptor, value):
+    require(isinstance(value, str) and bool(value) and Path(value).is_absolute(),
+            "WRITE_ACCESS_REQUIRED", "Descriptor has no identifiable absolute filesystem path")
+    path = no_links(Path(value))
+    opened, visible = os.fstat(descriptor), path.lstat()
+    require(
+        (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
+        == (visible.st_dev, visible.st_ino, stat.S_IFMT(visible.st_mode)),
+        "WRITE_ACCESS_REQUIRED", "Descriptor no longer identifies its resolved filesystem path",
+        path=str(path),
+    )
+    return path
 
 
 def _path(value, directory=None):
@@ -680,7 +694,9 @@ def _pipe_descriptor(descriptor):
         # a pathname-controlled endpoint and receives ordinary policy checks.
         if sys.platform == "darwin":
             try:
-                return not str(_descriptor_path(descriptor))
+                import fcntl
+                raw = fcntl.fcntl(descriptor, 50, b"\0" * 1024)  # Public F_GETPATH.
+                return not raw.split(b"\0", 1)[0]
             except OSError:
                 return True
         return False

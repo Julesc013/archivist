@@ -309,6 +309,26 @@ class WriteAccessTests(unittest.TestCase):
             os.close(descriptor)
         self.assertEqual(target.read_bytes(), b"keep")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux descriptor-path replacement model")
+    def test_descriptor_path_mapping_must_match_its_opened_inode(self):
+        target = self.other / "original"
+        target.write_bytes(b"keep")
+        approved = self.output / "approved"
+        approved.write_bytes(b"approved")
+        descriptor = os.open(target, os.O_WRONLY)
+        original = os.readlink
+        def changed(path, **options):
+            if str(path) == "/proc/self/fd/" + str(descriptor):
+                return str(approved)
+            return original(path, **options)
+        try:
+            with self.scope(), mock.patch.object(os, "readlink", side_effect=changed):
+                self.refused(lambda: os.fdopen(descriptor, "wb", closefd=False))
+        finally:
+            os.close(descriptor)
+        self.assertEqual(target.read_bytes(), b"keep")
+        self.assertEqual(approved.read_bytes(), b"approved")
+
     def test_real_subprocess_pipes_are_byte_channels_without_media_grants(self):
         with self.scope(write_access.review_targets([])):
             process = subprocess.Popen(
