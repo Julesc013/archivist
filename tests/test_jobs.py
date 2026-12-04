@@ -497,9 +497,11 @@ finally:
         script = """
 import sys, time
 from pathlib import Path
+from archivist.application import Application
 from archivist.jobs import Journal
 from archivist.util import locked
 workspace=Path(sys.argv[1])
+Application(workspace, workspace_approval=Application.review_workspace(workspace)['approval'])
 with locked(workspace/'.jobs.lock'):
     journal=Journal(workspace)
     journal.claim(sys.argv[2], 'process-death-fixture')
@@ -803,7 +805,6 @@ with locked(workspace/'.jobs.lock'):
             with self.assertRaises(Problem) as failure:
                 execute(
                     [
-                        "--yes",
                         "--workspace",
                         str(self.workspace),
                         "jobs",
@@ -813,7 +814,7 @@ with locked(workspace/'.jobs.lock'):
                         str(args_path),
                     ]
                 )
-        self.assertEqual(failure.exception.code, "CONFIRMATION")
+        self.assertEqual(failure.exception.code, "WORKSPACE_APPROVAL_REQUIRED")
         self.assertEqual(self.app.call("jobs"), [])
         self.assertFalse((self.base / "build").exists())
 

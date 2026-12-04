@@ -402,8 +402,10 @@ class TapeTransportTests(Fixture):
         script = """
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
-from archivist import tape_transport
+from archivist import recovery, tape_transport
+from archivist.application import Application
 from archivist.store import Store
+Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])['approval'])
 original = tape_transport.FileTape.filemark
 def exit_after_group(self, length, sha):
     result = original(self, length, sha)
@@ -411,7 +413,7 @@ def exit_after_group(self, length, sha):
         os._exit(81)
     return result
 tape_transport.FileTape.filemark = exit_after_group
-with Store(sys.argv[2]) as store:
+with recovery.scratch_scope(sys.argv[2]), Store(sys.argv[2]) as store:
     bundles, media = json.loads(sys.argv[3]), json.loads(sys.argv[4])
     review = tape_transport.preflight(store, bundles, media)
     tape_transport.write(store, bundles, media, review['approval'])
