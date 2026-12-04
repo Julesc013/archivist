@@ -53,6 +53,48 @@ class RestoreNameTests(Fixture):
         report = recovery.check_destination_paths(db, facts, self.base / "out")
         self.assertFalse(report["component_limit_checked"])
 
+    def test_linux_native_name_units_are_not_mislabeled_as_utf8_bytes(self):
+        # ntfs3 and hfsplus expose 255 native Unicode units through statvfs.
+        # This name needs only 100 units but 300 UTF-8 bytes. Other FUSE/native
+        # charset adapters cannot be assigned byte semantics from their label.
+        db = self.paths("界" * 100)
+        for driver in ("ntfs3", "ntfs", "hfsplus", "hfs", "fuseblk", "fuse.ltfs"):
+            with self.subTest(driver=driver), mock.patch.object(
+                recovery, "sys", SimpleNamespace(platform="linux")
+            ), mock.patch.object(
+                recovery, "_linux_mount_identity", return_value=("7", "8:9")
+            ), mock.patch.object(
+                recovery, "_linux_filesystem", return_value={"driver": driver}
+            ), mock.patch.object(
+                recovery.os,
+                "statvfs",
+                return_value=SimpleNamespace(f_flag=0, f_namemax=255),
+                create=True,
+            ):
+                facts = recovery.filesystem_facts(self.base)
+                report = recovery.check_destination_paths(db, facts, self.base / "out")
+                self.assertEqual(facts["name_max"]["value"], 255)
+                self.assertFalse(report["component_limit_checked"])
+
+    def test_linux_observed_byte_limit_remains_enforced(self):
+        db = self.paths("界" * 100)
+        with mock.patch.object(
+            recovery, "sys", SimpleNamespace(platform="linux")
+        ), mock.patch.object(
+            recovery, "_linux_mount_identity", return_value=("7", "8:9")
+        ), mock.patch.object(
+            recovery, "_linux_filesystem", return_value={"driver": "ext4"}
+        ), mock.patch.object(
+            recovery.os,
+            "statvfs",
+            return_value=SimpleNamespace(f_flag=0, f_namemax=255),
+            create=True,
+        ):
+            facts = recovery.filesystem_facts(self.base)
+        self.assertEqual(facts["name_max"], {"value": 255, "unit": "bytes"})
+        with self.assertRaisesRegex(recovery.RecoveryError, "component limit"):
+            recovery.check_destination_paths(db, facts, self.base / "out")
+
     def test_total_path_limit_reserves_the_terminating_null_byte(self):
         output = self.base / "out"
         db = self.paths("ééé")

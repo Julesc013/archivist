@@ -1760,10 +1760,21 @@ def filesystem_facts(path):
                 readonly = bool(volume.f_flag & os.ST_RDONLY)
                 result["read_only"] = result["read_only"] is True or readonly
             if volume.f_namemax > 0:
+                # Linux ntfs3/hfsplus report native Unicode name units through
+                # statvfs, while their host paths can require more UTF-8 bytes.
+                # Legacy NLS and generic FUSE drivers also do not establish a
+                # byte unit. Keep the observation without inventing an encoding
+                # or normalization rule from the numeric limit alone.
+                driver = str(result["driver"] or "").lower()
+                native_name_units = (
+                    sys.platform == "darwin"
+                    or driver in ("ntfs", "ntfs3", "hfs", "hfsplus")
+                    or driver.startswith("fuse")
+                )
                 result["name_max"] = {
                     "value": volume.f_namemax,
                     "unit": "native limit; encoding unit unverified"
-                    if sys.platform == "darwin"
+                    if native_name_units
                     else "bytes",
                 }
         except OSError as exc:

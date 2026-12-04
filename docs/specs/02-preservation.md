@@ -35,7 +35,9 @@ alias normalization is a root-path compatibility rule, not permission to follow
 links within a source or restore tree.
 
 Restore review consumes observed component limits in bytes or UTF-16 code units;
-an unknown encoding unit remains explicitly unchecked. FAT-family targets use
+an unknown encoding unit remains explicitly unchecked. Linux NTFS/HFS and generic
+FUSE observations retain an unverified unit instead of treating native Unicode or
+charset limits as UTF-8 byte counts. FAT-family targets use
 their forbidden-name rules on every host. Observed POSIX total-path limits include
 the terminating NUL; final output and planned private restore paths are checked.
 Unknown Windows long-path capability is not replaced by an invented universal
