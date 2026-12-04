@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
+from . import recovery
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder
 from .recovery import publish_new
@@ -46,7 +47,9 @@ def readonly(path):
             "Stop the old writer before importing evidence with a live journal",
             path=str(path),
         )
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    # The live-journal refusal above is mandatory before immutable mode: it
+    # reads only the checked database file and cannot create source WAL/shm.
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
         db.row_factory = sqlite3.Row
         configure_sqlite(db, read_only=True)
@@ -99,17 +102,16 @@ def check_database(db):
 def export_workspace(store, output, progress):
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
-    output.parent.mkdir(parents=True, exist_ok=True)
     for src in store.rows("SELECT root FROM sources"):
-        if Path(src["root"]).is_dir():
-            require(
-                disjoint(Path(src["root"]), output),
-                "EXPORT_SOURCE",
-                "Evidence export must not be written inside a source",
-            )
+        require(
+            disjoint(Path(src["root"]), output),
+            "EXPORT_SOURCE",
+            "Evidence export must not be written inside any recorded source, including an offline source",
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    with tempfile.TemporaryDirectory(prefix=".ap20-export-", dir=output.parent) as td:
+    with tempfile.TemporaryDirectory(prefix=".ap20-export-", dir=recovery.scratch_directory()) as td:
         dbpath = Path(td) / "workspace.sqlite"
         target = sqlite3.connect(dbpath)
         try:
@@ -163,7 +165,7 @@ def export_workspace(store, output, progress):
     }
 
 
-def import_workspace(source, destination, progress):
+def import_workspace(source, destination, progress, *, protected_roots=()):
     source = no_links(Path(source))
     destination = no_links(Path(destination), missing_ok=True)
     require(not destination.exists(), "IMPORT_EXISTS", "Import requires a NEW workspace directory")
@@ -172,6 +174,12 @@ def import_workspace(source, destination, progress):
         "IMPORT_OVERLAP",
         "Input is inside the proposed destination",
     )
+    for root in protected_roots:
+        require(
+            disjoint(no_links(Path(root), missing_ok=True), destination),
+            "IMPORT_SOURCE",
+            "Evidence import must not overlap a protected source or workspace",
+        )
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = destination.with_name("." + destination.name + ".partial-" + uid("import"))
     temp.mkdir()
@@ -323,14 +331,13 @@ def export_inventory(store, snapshot, output, progress):
     scan = store.need("snapshots", snapshot)
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Inventory export must use a new filename")
-    output.parent.mkdir(parents=True, exist_ok=True)
     for src in store.rows("SELECT root FROM sources"):
-        if Path(src["root"]).is_dir():
-            require(
-                disjoint(Path(src["root"]), output),
-                "EXPORT_SOURCE",
-                "Do not write an export inside a source",
-            )
+        require(
+            disjoint(Path(src["root"]), output),
+            "EXPORT_SOURCE",
+            "Do not write an export inside any recorded source, including an offline source",
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export records", json.loads(scan["counts"]).get("observations"), "records")
     n = 0
     partial = output.with_name(output.name + ".partial-" + uuid_short())

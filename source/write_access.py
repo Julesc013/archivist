@@ -1,0 +1,443 @@
+"""Transient, reviewed application write scopes; never an operating-system sandbox.
+
+The application enters a scope around every operation. Outside a scope this
+module does not restrict unrelated host/test code; ``require_write`` still
+fails closed. Python audit events catch accidental Python filesystem mutations
+inside a scope. Native code, subprocesses, inherited descriptors and races need
+their existing service checks and operating-system/hardware protection too.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import threading
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import recovery
+from .util import Problem, canonical, digest, no_links, require, root_identity, within
+
+
+FORMAT = "ArchivistWriteAccess/1"
+WRITE_ROLES = frozenset(
+    ("workspace", "scratch", "staging", "destination", "replica", "restore",
+     "export", "import", "snapshot", "transport", "tape-write", "maintenance",
+     "recovery-state", "retention")
+)
+READ_ROLES = frozenset(("source", "archive_source"))
+FILESYSTEM_KEYS = (
+    "driver", "basis", "mount_path", "mount_root", "mount_id", "source", "volume_id"
+)
+MAX_TARGETS = 256
+_local = threading.local()
+
+
+def _error(message, path=None, **detail):
+    if path is not None:
+        detail["path"] = str(path)
+    raise Problem("WRITE_ACCESS_REQUIRED", message, **detail)
+
+
+def _node(path):
+    value = path.lstat()
+    require(
+        not recovery.is_link(value), "WRITE_ACCESS_REQUIRED",
+        "Links and reparse points cannot acquire write authority", path=str(path),
+    )
+    if stat.S_ISREG(value.st_mode):
+        require(
+            value.st_nlink == 1, "WRITE_ACCESS_REQUIRED",
+            "A multiply linked or unidentifiable file cannot acquire write authority",
+            path=str(path),
+        )
+    return {
+        "device": str(value.st_dev), "inode": str(value.st_ino),
+        "type": stat.S_IFMT(value.st_mode), "rdev": str(value.st_rdev),
+    }
+
+
+def _filesystem(path):
+    facts = recovery.filesystem_facts(path)
+    require(
+        facts.get("read_only") is not True, "WRITE_ACCESS_REQUIRED",
+        "The approved resource is currently mounted read-only; Archivist does not unlock it",
+        path=str(path),
+    )
+    return {key: facts.get(key) for key in FILESYSTEM_KEYS}
+
+
+def _target(value):
+    require(isinstance(value, dict), "WRITE_ACCESS_REQUIRED", "A write target must be an object")
+    role = value.get("role")
+    require(
+        isinstance(role, str) and role in WRITE_ROLES, "WRITE_ACCESS_REQUIRED",
+        "Assign a writable role explicitly; source and archive-source roles remain read-only",
+        role=role,
+    )
+    kind = value.get("kind", "directory")
+    require(isinstance(kind, str) and kind in ("directory", "file", "device"),
+            "WRITE_ACCESS_REQUIRED", "Unknown write target kind")
+    path_value = value.get("path")
+    require(
+        isinstance(path_value, (str, os.PathLike)) and bool(str(path_value))
+        and "\0" not in str(path_value),
+        "WRITE_ACCESS_REQUIRED", "Choose an explicit write target path",
+    )
+    path = no_links(Path(path_value), missing_ok=kind != "device")
+    existing = path.exists()
+    node = _node(path) if existing else None
+    if existing:
+        expected = {"directory": stat.S_IFDIR, "file": stat.S_IFREG, "device": stat.S_IFCHR}[kind]
+        require(node["type"] == expected, "WRITE_ACCESS_REQUIRED", "Write target has the wrong type", path=str(path))
+    require(kind != "device" or role == "tape-write", "WRITE_ACCESS_REQUIRED", "Only the explicit tape-write role accepts a character device")
+    prefixes = value.get("sibling_prefixes", [])
+    create_parents = value.get("create_parents", False)
+    require(
+        isinstance(prefixes, (tuple, list)) and len(prefixes) <= 16
+        and all(isinstance(prefix, str) and 1 < len(prefix) <= 255
+                and prefix.startswith(".") and prefix not in (".", "..")
+                and not any(char in prefix for char in ("/", "\\", "\0", "*", "?", "[", "]"))
+                and prefix.isprintable() for prefix in prefixes)
+        and len(prefixes) == len(set(prefixes)),
+        "WRITE_ACCESS_REQUIRED", "Sibling permissions need bounded explicit hidden-name prefixes",
+    )
+    require(type(create_parents) is bool, "WRITE_ACCESS_REQUIRED", "create_parents must be a boolean")
+    require(kind != "device" or not prefixes and not create_parents,
+            "WRITE_ACCESS_REQUIRED", "A device grant cannot include filesystem paths")
+    anchor = path if kind == "directory" else path.parent
+    while not anchor.exists():
+        require(anchor != anchor.parent, "WRITE_ACCESS_REQUIRED", "No existing write-target ancestor")
+        anchor = anchor.parent
+    require(anchor.is_dir(), "WRITE_ACCESS_REQUIRED", "Write-target ancestor is not a directory")
+    identity = root_identity(anchor)
+    filesystem = _filesystem(anchor)
+    require(root_identity(no_links(anchor)) == identity, "WRITE_ACCESS_REQUIRED", "Write target changed during review")
+    result = {
+        "path": str(path), "role": role, "kind": kind,
+        "existing": existing, "node": node,
+        "anchor": str(anchor), "anchor_identity": identity,
+        "filesystem": filesystem,
+        "sibling_prefixes": sorted(prefixes), "create_parents": create_parents,
+    }
+    if prefixes:
+        parent = path.parent
+        while not parent.exists():
+            parent = parent.parent
+        sibling_identity = root_identity(no_links(parent))
+        sibling_filesystem = _filesystem(parent)
+        require(
+            sibling_identity["device"] == identity["device"] and sibling_filesystem == filesystem,
+            "WRITE_ACCESS_REQUIRED", "Owned sibling paths are on another volume; review them separately",
+        )
+        result["sibling_anchor"] = str(parent)
+        result["sibling_identity"] = sibling_identity
+    return result
+
+
+def review_targets(targets):
+    """Observe exact requested writable roots without creating or unlocking anything.
+
+    ``directory`` grants its subtree, ``file`` one pathname, and ``device`` one
+    character node. Owned probe/partial locations must appear in the reviewed
+    roots; this function never silently widens a file grant to its parent.
+    """
+    require(
+        isinstance(targets, (tuple, list)) and len(targets) <= MAX_TARGETS,
+        "WRITE_ACCESS_REQUIRED", "Write targets must be a bounded explicit list",
+    )
+    with _inspection():
+        observed = [_target(value) for value in targets]
+    observed.sort(key=lambda value: (value["path"], value["role"], value["kind"]))
+    keys = [(value["path"], value["role"], value["kind"]) for value in observed]
+    require(len(keys) == len(set(keys)), "WRITE_ACCESS_REQUIRED", "Duplicate write target")
+    document = {"format": FORMAT, "targets": observed}
+    return {**document, "approval": digest(document)}
+
+
+def _review(value, approval=None):
+    require(
+        isinstance(value, dict) and value.get("format") == FORMAT
+        and isinstance(value.get("targets"), list) and len(value["targets"]) <= MAX_TARGETS,
+        "WRITE_ACCESS_REQUIRED", "A current write-access review is required",
+    )
+    # Detach the active grant from caller-owned mutable dictionaries.
+    document = json.loads(canonical({"format": FORMAT, "targets": value["targets"]}))
+    expected = digest(document)
+    require(
+        isinstance(approval, str) and approval == expected and value.get("approval") == expected,
+        "WRITE_ACCESS_REQUIRED", "Write authority does not match the reviewed targets",
+    )
+    for target in document["targets"]:
+        require(
+            target.get("role") in WRITE_ROLES and target.get("kind") in ("directory", "file", "device"),
+            "WRITE_ACCESS_REQUIRED", "Invalid approved write target",
+        )
+    return document["targets"]
+
+
+@contextlib.contextmanager
+def _inspection():
+    previous = getattr(_local, "inspecting", False)
+    _local.inspecting = True
+    try:
+        yield
+    finally:
+        _local.inspecting = previous
+
+
+def _light_filesystem(path, target):
+    """Native mount identity only; no pool tools or capacity probes per mutation."""
+    if sys.platform.startswith("linux") and target["filesystem"].get("mount_id") is not None:
+        mount_id, device = recovery._linux_mount_identity(path)
+        expected_device = int(target["anchor_identity"]["device"])
+        require(
+            mount_id == target["filesystem"]["mount_id"]
+            and device == "%s:%s" % (os.major(expected_device), os.minor(expected_device)),
+            "WRITE_ACCESS_REQUIRED", "Write crossed into a changed or unapproved mounted filesystem",
+            path=str(path),
+        )
+    else:
+        require(_filesystem(path) == target["filesystem"], "WRITE_ACCESS_REQUIRED",
+                "Write mounted-volume identity changed", path=str(path))
+
+
+def _recheck(target, full=False):
+    anchor = no_links(Path(target["anchor"]))
+    require(
+        root_identity(anchor) == target["anchor_identity"],
+        "WRITE_ACCESS_REQUIRED", "Write-target directory or mounted volume changed; review again",
+        path=target["path"],
+    )
+    if full:
+        require(_filesystem(anchor) == target["filesystem"], "WRITE_ACCESS_REQUIRED",
+                "Write mounted-volume identity changed", path=target["path"])
+    else:
+        _light_filesystem(anchor, target)
+    if target.get("sibling_prefixes"):
+        require(
+            root_identity(no_links(Path(target["sibling_anchor"]))) == target["sibling_identity"],
+            "WRITE_ACCESS_REQUIRED", "Approved sibling parent changed; review again",
+        )
+    if target["existing"]:
+        path = no_links(Path(target["path"]))
+        require(
+            _node(path) == target["node"], "WRITE_ACCESS_REQUIRED",
+            "Approved write target was replaced; review again", path=str(path),
+        )
+
+
+@contextlib.contextmanager
+def authorized_scope(review, approval, *, control=None, protected=()):
+    """Activate one reviewed operation, then restore the previous scope.
+
+    ``control`` is another already approved review for workspace/scratch roots;
+    passing it asserts that its approval was obtained by the caller. It never
+    persists a device unlock. Protected source paths override every write grant.
+    Scopes belong to the executing thread; a worker must enter its own scope.
+    """
+    external = _review(review, approval)
+    controls = [] if control is None else _review(control, control.get("approval"))
+    require(
+        all(target["role"] in ("workspace", "scratch") for target in controls),
+        "WRITE_ACCESS_REQUIRED", "Control grants may cover only workspace and scratch roles",
+    )
+    require(isinstance(protected, (tuple, list)), "WRITE_ACCESS_REQUIRED", "Protected roots must be explicit")
+    with _inspection():
+        protected_paths = tuple(no_links(Path(path), missing_ok=True) for path in protected)
+        for target in external + controls:
+            _recheck(target, full=True)
+    previous = getattr(_local, "scope", None)
+    # Nested operations may narrow targets but cannot discard parent source protection.
+    inherited = previous["protected"] if previous is not None else ()
+    _local.scope = {"targets": external + controls, "protected": inherited + protected_paths}
+    try:
+        yield {"format": FORMAT, "approval": approval, "targets": external}
+    finally:
+        _local.scope = previous
+
+
+def active():
+    return getattr(_local, "scope", None) is not None
+
+
+def _descriptor_path(descriptor):
+    require(type(descriptor) is int and descriptor >= 0, "WRITE_ACCESS_REQUIRED", "Invalid write descriptor")
+    if sys.platform.startswith("linux"):
+        value = os.readlink("/proc/self/fd/" + str(descriptor))
+        require(
+            value.startswith("/") and not value.endswith(" (deleted)"),
+            "WRITE_ACCESS_REQUIRED", "Unlinked or non-file descriptors cannot acquire write authority",
+        )
+        return Path(value)
+    if sys.platform == "darwin":
+        import fcntl
+        value = fcntl.fcntl(descriptor, 50, b"\0" * 1024)  # Public F_GETPATH.
+        return Path(os.fsdecode(value.split(b"\0", 1)[0]))
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        function = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+        function.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+        function.restype = wintypes.DWORD
+        buffer = ctypes.create_unicode_buffer(32768)
+        amount = function(msvcrt.get_osfhandle(descriptor), buffer, len(buffer), 0)
+        require(0 < amount < len(buffer), "WRITE_ACCESS_REQUIRED", "Cannot identify write descriptor")
+        value = buffer.value
+        if value.startswith("\\\\?\\UNC\\"):
+            value = "\\\\" + value[8:]
+        elif value.startswith("\\\\?\\"):
+            value = value[4:]
+        return Path(value)
+    _error("This platform cannot identify descriptor-relative writes")
+
+
+def _path(value, directory=None):
+    if type(value) is int:
+        return no_links(_descriptor_path(value), missing_ok=True)
+    try:
+        path = Path(os.fsdecode(value))
+    except (TypeError, ValueError) as exc:
+        raise Problem("WRITE_ACCESS_REQUIRED", "Unidentifiable write target") from exc
+    if not path.is_absolute():
+        if directory is not None and directory != -1:
+            path = _descriptor_path(directory) / path
+        elif getattr(_local, "directory", None) is not None:
+            path = _descriptor_path(_local.directory) / path
+    return no_links(path, missing_ok=True)
+
+
+def require_write(path, role=None, *, directory=None, action="write"):
+    """Require current authority immediately before a native or Python mutation."""
+    scope = getattr(_local, "scope", None)
+    if scope is None:
+        _error("No operation has approved write access", path)
+    with _inspection():
+        candidate = _path(path, directory)
+        for protected in scope["protected"]:
+            if within(candidate, protected) or (
+                action in ("rename", "remove", "chmod", "chown", "utime", "xattr")
+                and within(protected, candidate)
+            ):
+                _error("Source and archive-source paths remain read-only", candidate)
+        matching = []
+        for target in scope["targets"]:
+            root = Path(target["path"])
+            selected = candidate == root or (
+                target["kind"] == "directory" and within(candidate, root)
+            )
+            if target.get("sibling_prefixes") and within(candidate, root.parent):
+                parts = candidate.relative_to(root.parent).parts
+                if parts and any(parts[0].startswith(prefix) and len(parts[0]) > len(prefix)
+                                 for prefix in target["sibling_prefixes"]):
+                    selected = True
+            if (action == "mkdir" and target.get("create_parents")
+                    and within(root, candidate) and within(candidate, Path(target["anchor"]))):
+                selected = True
+            if selected and (role is None or target["role"] == role):
+                matching.append(target)
+        if not matching:
+            _error("This operation has no approved write role for the selected path", candidate, role=role)
+        # A stale matching grant must not prevent a separately valid narrower grant.
+        failures = []
+        for target in matching:
+            try:
+                _recheck(target)
+                existing = candidate
+                while not existing.exists():
+                    existing = existing.parent
+                current = _node(existing)
+                if target["kind"] != "device":
+                    require(
+                        current["device"] == target["anchor_identity"]["device"],
+                        "WRITE_ACCESS_REQUIRED", "Write crossed into an unapproved mounted filesystem",
+                        path=str(candidate),
+                    )
+                    directory_path = existing if existing.is_dir() else existing.parent
+                    _light_filesystem(directory_path, target)
+                if candidate.exists():
+                    require(
+                        current["type"] in (stat.S_IFREG, stat.S_IFDIR)
+                        or target["kind"] == "device" and candidate == Path(target["path"]),
+                        "WRITE_ACCESS_REQUIRED", "Special objects cannot acquire filesystem write authority",
+                        path=str(candidate),
+                    )
+                return str(candidate)
+            except (Problem, OSError, recovery.RecoveryError) as exc:
+                failures.append(str(exc))
+        _error("Approved write identity is no longer current", candidate, reasons=failures)
+
+
+@contextlib.contextmanager
+def descriptor_scope(descriptor):
+    """Bind relative ``os.open(..., dir_fd=descriptor)`` audit paths explicitly.
+
+    CPython's open audit event omits dir_fd. Only callers holding the validated
+    descriptor may use this helper; it does not authorize any additional path.
+    """
+    require_write(descriptor)
+    previous = getattr(_local, "directory", None)
+    _local.directory = descriptor
+    try:
+        yield
+    finally:
+        _local.directory = previous
+
+
+def _sqlite_write(path):
+    text = os.fsdecode(path)
+    if text == ":memory:":
+        return
+    if not text:
+        _error("An unnamed SQLite temporary database has no approved storage path")
+    if text.startswith("file:"):
+        parsed = urlsplit(text)
+        query = parse_qs(parsed.query)
+        if query.get("mode") == ["memory"] or parsed.path == ":memory:":
+            return
+        # mode=ro alone can still create WAL/shm files in SQLite's native code.
+        if query.get("mode") == ["ro"] and query.get("immutable") == ["1"]:
+            return
+        require(parsed.netloc in ("", "localhost"), "WRITE_ACCESS_REQUIRED", "Unrecognized SQLite file authority")
+        text = unquote(parsed.path)
+        if os.name == "nt" and len(text) > 3 and text[0] == "/" and text[2] == ":":
+            text = text[1:]
+    require_write(text)
+
+
+def _audit(event, args):
+    if not active() or getattr(_local, "inspecting", False):
+        return
+    if event == "open":
+        path, mode, flags = args
+        writing = isinstance(mode, str) and any(letter in mode for letter in "wax+")
+        writing = writing or isinstance(flags, int) and bool(
+            flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+        )
+        if writing:
+            require_write(path)
+    elif event == "sqlite3.connect":
+        _sqlite_write(args[0])
+    elif event in ("os.rename", "os.replace"):
+        require_write(args[0], directory=args[2] if len(args) > 2 else None, action="rename")
+        require_write(args[1], directory=args[3] if len(args) > 3 else None, action="rename")
+    elif event in ("os.link", "os.symlink"):
+        _error("Link creation is not part of an approved archive write operation")
+    elif event in ("os.mkdir", "os.remove", "os.rmdir", "os.chmod", "os.chown", "os.utime"):
+        indices = {"os.mkdir": 2, "os.remove": 1, "os.rmdir": 1,
+                   "os.chmod": 2, "os.chown": 3, "os.utime": 3}
+        action = {"os.mkdir": "mkdir", "os.remove": "remove", "os.rmdir": "remove",
+                  "os.chmod": "chmod", "os.chown": "chown", "os.utime": "utime"}[event]
+        index = indices[event]
+        require_write(args[0], directory=args[index] if len(args) > index else None, action=action)
+    elif event in ("os.truncate", "os.setxattr", "os.removexattr"):
+        require_write(args[0], action="xattr" if "xattr" in event else "write")
+    elif event == "mmap.__new__" and args[0] != -1 and args[2] not in (1, 3):
+        require_write(args[0])
+
+
+sys.addaudithook(_audit)
