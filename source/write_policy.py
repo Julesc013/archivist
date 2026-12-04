@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import write_access
-from .util import digest, disjoint, no_links, require, within
+from .recovery import path_is_within
+from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
     ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "import")
@@ -25,7 +26,7 @@ def protected_paths(store, action, arguments, raw=None):
         # explicit removal is the requested effect. Its original source remains
         # protected. No other operation can obtain this cleanup exception.
         owned = Path(raw["path"])
-        roots = {root for root in roots if not within(Path(root), owned)}
+        roots = {root for root in roots if not path_is_within(Path(root), owned)}
     # These inputs must stay readable without acquiring destination authority.
     for key in ("bundle", "image", "source"):
         value = arguments.get(key)

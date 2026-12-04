@@ -13,7 +13,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Iterator
-from .recovery import normalize_system_path
+from .recovery import normalize_system_path, paths_disjoint
 
 CHUNK = 1024 * 1024
 APP_ID = 0x41503230
@@ -228,8 +228,7 @@ def within(path: Path, root: Path) -> bool:
 
 
 def disjoint(a: Path, b: Path) -> bool:
-    a, b = a.resolve(), b.resolve()
-    return not within(a, b) and not within(b, a)
+    return paths_disjoint(a, b)
 
 
 def root_identity(path: Path) -> dict:

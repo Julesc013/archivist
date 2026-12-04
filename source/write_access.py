@@ -390,8 +390,23 @@ def authorized_scope(review, approval, *, control=None, protected=()):
     # Keep discoveries across nested service scopes, without mutating any
     # reviewed document or retaining authority beyond this outer operation.
     observed = previous["observed"] if previous is not None else {}
+    protected_roots = set(previous["protected_native_roots"]) if previous is not None else set()
+    protected_ancestors = (
+        set(previous["protected_native_ancestors"]) if previous is not None else set()
+    )
     with _inspection():
         protected_paths = tuple(no_links(Path(path), missing_ok=True) for path in protected)
+        # Source identities are observed once per scope, sharing ancestor reads.
+        # Each mutation then needs only its own current ancestry, not a native
+        # lookup for every recorded source on every filesystem event.
+        native_cache = {}
+        for path in protected_paths:
+            identity = recovery.native_path_identity(path, native_cache)
+            if identity is not None:
+                protected_roots.add(identity)
+            protected_ancestors.update(
+                identity for _path, identity in recovery.native_path_ancestors(path, native_cache)
+            )
         for target in external + controls:
             _recheck(target, full=True, observed=observed)
     # Nested operations may narrow targets but cannot discard parent source protection.
@@ -399,6 +414,8 @@ def authorized_scope(review, approval, *, control=None, protected=()):
     _local.scope = {
         "targets": external + controls,
         "protected": inherited + protected_paths,
+        "protected_native_roots": frozenset(protected_roots),
+        "protected_native_ancestors": frozenset(protected_ancestors),
         "observed": observed,
     }
     try:
@@ -580,6 +597,18 @@ def require_write(path, role=None, *, directory=None, action="write"):
                 and within(protected, candidate)
             ):
                 _error("Source and archive-source paths remain read-only", candidate)
+        native_cache = {}
+        if scope["protected_native_roots"] and any(
+            identity in scope["protected_native_roots"]
+            for _path, identity in recovery.native_path_ancestors(candidate, native_cache)
+        ):
+            _error(
+                "A native alias of source or archive-source storage remains read-only", candidate
+            )
+        if action in ("rename", "remove", "chmod", "chown", "utime", "xattr"):
+            identity = recovery.native_path_identity(candidate, native_cache)
+            if identity is not None and identity in scope["protected_native_ancestors"]:
+                _error("This native ancestor contains protected source storage", candidate)
         for key, identity in scope["observed"].items():
             observed_root = Path(key)
             if within(candidate, observed_root):

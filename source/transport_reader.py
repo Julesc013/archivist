@@ -214,6 +214,32 @@ def _path_identity(path):
     return {"device": str(value.st_dev), "inode": str(value.st_ino), "platform": sys.platform}
 
 
+def _paths_disjoint(first, second):
+    """The independent reader cannot import a supplied recovery/application file."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    if first == second or first in second.parents or second in first.parents:
+        return False
+    identities = {}
+
+    def identity(path):
+        if path not in identities:
+            try:
+                value = path.lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                identities[path] = None
+            else:
+                identities[path] = (value.st_dev, value.st_ino, stat.S_IFMT(value.st_mode))
+        return identities[path]
+
+    for root, candidate in ((first, second), (second, first)):
+        native = identity(root)
+        if native is not None and any(
+            identity(path) == native for path in (candidate, *candidate.parents)
+        ):
+            return False
+    return True
+
+
 def write_review(image, output, expected_volume=None):
     """Describe one explicitly selected extraction target without writing it."""
     root = no_links(image)
@@ -227,7 +253,7 @@ def write_review(image, output, expected_volume=None):
     check(not target.exists(), "Recovery output must be a new directory")
     check(target.parent.is_dir(), "Recovery output parent must already exist")
     check(
-        root != target and root not in target.parents and target not in root.parents,
+        _paths_disjoint(root, target),
         "Recovery output and input image must be separate",
     )
     read_only = None

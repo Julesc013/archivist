@@ -175,7 +175,7 @@ def write_review(root, output):
     check(not target.exists(), "Restore destination must not already exist")
     check(target.parent.is_dir(), "Restore parent directory must exist")
     check(
-        archive != target and archive not in target.parents and target not in archive.parents,
+        paths_disjoint(archive, target),
         "Restore destination overlaps archive set",
     )
     facts = filesystem_facts(target.parent)
@@ -1586,6 +1586,58 @@ def no_links(path, missing=False):
             continue
         check(not is_link(s), "Link/reparse path refused: " + str(p))
     return path
+
+
+def native_path_identity(path, cache=None):
+    """Read an existing object's native identity without assuming name case rules."""
+    path = Path(path)
+    if cache is not None and path in cache:
+        return cache[path]
+    try:
+        value = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        identity = None
+    else:
+        identity = (value.st_dev, value.st_ino, stat.S_IFMT(value.st_mode))
+    if cache is not None:
+        cache[path] = identity
+    return identity
+
+
+def native_path_ancestors(path, cache=None):
+    """Yield current existing ancestors, retaining mount and case aliases by ID."""
+    path = Path(path)
+    for current in (path, *path.parents):
+        identity = native_path_identity(current, cache)
+        if identity is not None:
+            yield current, identity
+
+
+def path_is_within(path, root):
+    """Read-only source containment; never use this to enlarge a write grant."""
+    path, root = Path(path).resolve(), Path(root).resolve()
+    if path == root or root in path.parents:
+        return True
+    cache = {}
+    identity = native_path_identity(root, cache)
+    return identity is not None and any(
+        observed == identity for _path, observed in native_path_ancestors(path, cache)
+    )
+
+
+def paths_disjoint(first, second):
+    """Reject lexical overlap and aliases to the same native ancestor object."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    if first == second or first in second.parents or second in first.parents:
+        return False
+    cache = {}
+    for root, candidate in ((first, second), (second, first)):
+        identity = native_path_identity(root, cache)
+        if identity is not None and any(
+            observed == identity for _path, observed in native_path_ancestors(candidate, cache)
+        ):
+            return False
+    return True
 
 
 def _mount_escape(value):
@@ -3472,7 +3524,7 @@ def run(
     )
     if output:
         check(
-            root != output and output not in root.parents and root not in output.parents,
+            paths_disjoint(root, output),
             "Restore destination overlaps archive set",
         )
     partial = None
@@ -3738,18 +3790,14 @@ def main():
         scratch = no_links(args.scratch)
         check(scratch.is_dir(), "Scratch must be an existing directory")
         check(
-            archive != scratch
-            and archive not in scratch.parents
-            and scratch not in archive.parents,
+            paths_disjoint(archive, scratch),
             "Scratch must be separate from the archive set",
         )
         consent = write_review(archive, args.to) if args.to else None
         if args.to:
             target = no_links(args.to, missing=True)
             check(
-                scratch != target
-                and target not in scratch.parents
-                and scratch not in target.parents,
+                paths_disjoint(scratch, target),
                 "Scratch must be separate from restored output",
             )
         selected = {
