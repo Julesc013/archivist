@@ -2,10 +2,15 @@
 
 import json
 from pathlib import Path
+import threading
+from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import recovery
+from archivist import artifact_locations, recovery
+from archivist.jobs import Journal
+from archivist.progress import Progress
+from archivist.store import Store
 
 
 class ArtifactLocationTests(Fixture):
@@ -111,3 +116,57 @@ class ArtifactLocationTests(Fixture):
         with self.assertRaises(recovery.RecoveryError):
             self.app.call("register_artifacts", {"bundle": str(roots[0])})
         self.assertEqual(len(self.app.call("artifact_locations", {"plan_id": plan["id"]})), 4)
+
+    def test_registration_survives_concurrent_journal_write_before_first_location_insert(self):
+        self.file("document.txt", b"recorded artifact bytes")
+        built = self.build()
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM artifact_locations")
+            store.commit()
+        journal = Journal(self.workspace)
+        arguments = {"bundle": built["path"]}
+        row = journal.enqueue(self.app, "register_artifacts", arguments)
+        attempt = journal.claim(row["id"], "location-journal-fixture")
+        ready, finished = threading.Event(), threading.Event()
+        failures = []
+        progress = Progress()
+        observed = progress.state()
+
+        def checkpoint():
+            try:
+                if not ready.wait(10):
+                    raise AssertionError("Registration did not reach its record timestamp")
+                journal.checkpoint(row["id"], attempt, observed)
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                finished.set()
+
+        original_now = artifact_locations.now
+
+        def interleaved_timestamp():
+            # Synchronize a real, separate journal connection just before the
+            # record is written. No SQL response or transaction is simulated.
+            ready.set()
+            if not finished.wait(10):
+                raise AssertionError("Concurrent journal checkpoint did not return")
+            return original_now()
+
+        worker = threading.Thread(target=checkpoint, daemon=True)
+        worker.start()
+        try:
+            with mock.patch.object(artifact_locations, "now", interleaved_timestamp):
+                result = self.app.call("register_artifacts", arguments, progress)
+        finally:
+            ready.set()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(failures, [])
+        self.assertTrue(result["registered_packages"])
+        progress.finish()
+        journal.finish(row["id"], attempt, "COMPLETE", progress.state(), result, None)
+        self.assertEqual(journal.show(row["id"])["state"], "COMPLETE")
+        recorded = self.app.call("artifact_locations")
+        self.assertEqual(
+            {item["package_id"] for item in recorded}, set(result["registered_packages"])
+        )
