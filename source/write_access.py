@@ -73,7 +73,9 @@ def _node(path):
         "device": str(value.st_dev),
         "inode": str(value.st_ino),
         "type": stat.S_IFMT(value.st_mode),
-        "rdev": str(value.st_rdev),
+        # Windows stat records have no POSIX special-device number. Ordinary
+        # files and directories still bind their native volume and file IDs.
+        "rdev": str(value.st_rdev) if hasattr(value, "st_rdev") else None,
     }
 
 
@@ -132,6 +134,11 @@ def _target(value):
         kind != "device" or role == "tape-write",
         "WRITE_ACCESS_REQUIRED",
         "Only the explicit tape-write role accepts a character device",
+    )
+    require(
+        kind != "device" or node["rdev"] is not None,
+        "WRITE_ACCESS_REQUIRED",
+        "The character device has no verifiable native device number",
     )
     prefixes = value.get("sibling_prefixes", [])
     create_parents = value.get("create_parents", False)
