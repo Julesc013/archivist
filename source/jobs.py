@@ -1320,6 +1320,15 @@ class Coordinator:
         attempt = journal.claim(record["id"], self.owner)
         if attempt is None:
             record["progress"].finish()
+            # Cancellation or authority revocation can win after the monitor
+            # adopts a QUEUED row. Observe its durable outcome instead of
+            # leaving that old queue snapshot active forever. A concurrent
+            # explicit retry may already have advanced the generation; keep
+            # the observed row, never infer CANCELLED merely from refusal.
+            row = journal.show(record["id"])
+            with self.lock:
+                record["row"] = row
+                self._remember(row)
             return
         p = record["progress"]
         # Retention must exclude only this exact durable attempt when checking
@@ -1400,7 +1409,13 @@ class Coordinator:
                     self._remember(row)
                 active = dict(self.items)
                 present = {row["id"] for row in rows}
-                if not details:
+                # A successful journal read already includes every durable
+                # active job (the queue admits at most 16). Cached QUEUED
+                # records may have been cancelled while waiting for a worker;
+                # appending them would resurrect work and unbound this page.
+                # Keep memory observations only when the journal is busy,
+                # including finished workers whose terminal write failed.
+                if stale and not details:
                     rows.extend(
                         dict(record["row"])
                         for ident, record in active.items()
