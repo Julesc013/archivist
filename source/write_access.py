@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import ntpath
 import os
 from pathlib import Path
 import sqlite3
@@ -410,6 +411,74 @@ def active():
     return getattr(_local, "scope", None) is not None
 
 
+def _native_stream_owner(value, platform, *, descriptor=False):
+    """Map only supported native data streams to their checked ordinary owner.
+
+    Darwin's exact resource-fork suffix is a kernel directive, not directories
+    that can be traversed with lstat. Windows named $DATA streams likewise need
+    the owner's link, identity, source protection and volume checks. Other NTFS
+    attribute types and malformed pseudo-paths never receive this treatment.
+    """
+    owner = None
+    if platform == "darwin" and "..namedfork" in value.split("/"):
+        suffix = "/..namedfork/rsrc"
+        require(
+            value.endswith(suffix) and value.split("/").count("..namedfork") == 1,
+            "WRITE_ACCESS_REQUIRED",
+            "Only the exact native resource-fork suffix is writable",
+        )
+        owner = value[: -len(suffix)]
+        require(
+            bool(owner)
+            and not owner.endswith("/")
+            and not any(part in (".", "..") for part in owner.split("/")),
+            "WRITE_ACCESS_REQUIRED",
+            "A native resource fork needs an unambiguous ordinary owner path",
+        )
+        permitted_types = (stat.S_IFREG,)
+    elif platform == "win32":
+        _drive, tail = ntpath.splitdrive(value)
+        if ":" not in tail:
+            return None
+        parent, name = ntpath.split(tail)
+        fields = name.split(":")
+        # Windows may omit the implicit type in a kernel-returned handle name.
+        # Caller-supplied write paths still need the exact full $DATA syntax.
+        if descriptor and len(fields) == 2:
+            fields.append("$DATA")
+        require(
+            ":" not in parent
+            and len(fields) == 3
+            and fields[0] not in ("", ".", "..")
+            and fields[2] == "$DATA"
+            and not any(part in (".", "..") for part in tail.replace("\\", "/").split("/")),
+            "WRITE_ACCESS_REQUIRED",
+            "Only a named $DATA stream on an ordinary owner is writable",
+        )
+        try:
+            recovery.native_stream_name("alternate-data", fields[1], recovery.WINDOWS_PROFILE)
+        except (recovery.RecoveryError, UnicodeError) as exc:
+            raise Problem("WRITE_ACCESS_REQUIRED", "Invalid native data stream name") from exc
+        owner = value[: -len(name)] + fields[0]
+        permitted_types = (stat.S_IFREG, stat.S_IFDIR)
+    if owner is None:
+        return None
+    try:
+        path = no_links(Path(owner))
+        identity = _node(path)
+    except (OSError, ValueError) as exc:
+        raise Problem(
+            "WRITE_ACCESS_REQUIRED", "A native stream needs an existing identifiable owner"
+        ) from exc
+    require(
+        identity["type"] in permitted_types,
+        "WRITE_ACCESS_REQUIRED",
+        "Native stream owner is not a supported ordinary filesystem object",
+        path=str(path),
+    )
+    return path
+
+
 def _descriptor_path(descriptor):
     require(
         type(descriptor) is int and descriptor >= 0,
@@ -457,11 +526,16 @@ def _bound_descriptor_path(descriptor, value):
         "WRITE_ACCESS_REQUIRED",
         "Descriptor has no identifiable absolute filesystem path",
     )
-    path = no_links(Path(value))
+    owner = _native_stream_owner(value, sys.platform, descriptor=True)
+    path = owner if owner is not None else no_links(Path(value))
     opened, visible = os.fstat(descriptor), path.lstat()
     require(
-        (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
-        == (visible.st_dev, visible.st_ino, stat.S_IFMT(visible.st_mode)),
+        (opened.st_dev, opened.st_ino) == (visible.st_dev, visible.st_ino)
+        and (
+            stat.S_ISREG(opened.st_mode)
+            if owner is not None
+            else stat.S_IFMT(opened.st_mode) == stat.S_IFMT(visible.st_mode)
+        ),
         "WRITE_ACCESS_REQUIRED",
         "Descriptor no longer identifies its resolved filesystem path",
         path=str(path),
@@ -469,19 +543,28 @@ def _bound_descriptor_path(descriptor, value):
     return path
 
 
-def _path(value, directory=None):
+def _path(value, directory=None, action="write"):
     if type(value) is int:
         return no_links(_descriptor_path(value), missing_ok=True)
     try:
-        path = Path(os.fsdecode(value))
+        spelling = os.fsdecode(value)
+        path = Path(spelling)
     except (TypeError, ValueError) as exc:
         raise Problem("WRITE_ACCESS_REQUIRED", "Unidentifiable write target") from exc
     if not path.is_absolute():
         if directory is not None and directory != -1:
-            path = _descriptor_path(directory) / path
+            spelling = os.path.join(str(_descriptor_path(directory)), spelling)
         elif getattr(_local, "directory", None) is not None:
-            path = _descriptor_path(_local.directory) / path
-    return no_links(path, missing_ok=True)
+            spelling = os.path.join(str(_descriptor_path(_local.directory)), spelling)
+    owner = _native_stream_owner(spelling, sys.platform)
+    if owner is not None:
+        require(
+            action in ("write", "open"),
+            "WRITE_ACCESS_REQUIRED",
+            "Native data stream paths cannot authorize filesystem namespace mutations",
+        )
+        return owner
+    return no_links(Path(spelling), missing_ok=True)
 
 
 def require_write(path, role=None, *, directory=None, action="write"):
@@ -490,7 +573,7 @@ def require_write(path, role=None, *, directory=None, action="write"):
     if scope is None:
         _error("No operation has approved write access", path)
     with _inspection():
-        candidate = _path(path, directory)
+        candidate = _path(path, directory, action)
         for protected in scope["protected"]:
             if within(candidate, protected) or (
                 action in ("rename", "remove", "chmod", "chown", "utime", "xattr")
