@@ -1347,6 +1347,21 @@ async function check(name, fn) {
         assert(h.node('notice').textContent.includes('already in the batch'));
         assert.equal(descendants(h.node('dialog-body'), 'BUTTON').filter(node => /^Remove target/.test(node.textContent)).length, 1);
     });
+    await check('Offline catalogue selections explain receipt boundaries without broadening scope', async () => {
+        const h = harness(), receipt = selectionReceipt('plan-one', {}, { package_count: 15000 });
+        h.respond(url => readAction(url) === 'destinations' ? [{ id: 'dest-a', kind: 'disk', label: 'A' }] : baseRead(url));
+        await h.api.batchDialog({ catalogue_id: 'catalogue-one', selection: receipt });
+        assert(h.node('dialog-body').textContent.includes('all cached packages or explicit package IDs'));
+        const add = descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Add copy target');
+        await add.listeners.click[0]();
+        assert(h.node('notice').textContent.includes('require an attached archive-set path'));
+        assert.equal(input(h, 'Batch package scope').value, 'receipt');
+        assert.equal(input(h, 'Frozen batch selection JSON').value, JSON.stringify(receipt));
+        assert.equal(descendants(h.node('dialog-body'), 'BUTTON').filter(node => /^Remove target/.test(node.textContent)).length, 0);
+        assert.equal(posted(h, 'batch_plan').length, 0);
+        input(h, 'Batch package scope').value = 'ids'; input(h, 'Batch package IDs').value = 'P000002'; await add.listeners.click[0]();
+        assert.equal(descendants(h.node('dialog-body'), 'BUTTON').filter(node => /^Remove target/.test(node.textContent)).length, 1);
+    });
     await check('A cancelled batch dialog cannot open a stale review after planning finishes', async () => {
         const h = harness(); let release; const pending = new Promise(resolve => { release = resolve; });
         h.respond(url => readAction(url) === 'destinations' ? [{ id: 'dest-a', kind: 'disk', label: 'A' }] : baseRead(url));

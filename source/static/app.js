@@ -2002,10 +2002,10 @@ async function batchDialog(seed = {}) {
     const sourceKind = select('Batch source kind', [['bundle', 'Attached archive-set path'], ['catalogue_id', 'Recorded catalogue ID']], seed.catalogue_id ? 'catalogue_id' : 'bundle');
     const source = field('Batch source path or catalogue ID', seed.catalogue_id || seed.bundle || ''), destination = select('Batch destination', choices.map(row => [row.id, row.label + ' · ' + row.kind + (row.enabled ? '' : ' · unbound')]).concat([['', 'Enter another registered destination ID']]), choices.length ? choices[0].id : '');
     const otherDestination = field('Registered destination ID'), scope = select('Batch package scope', [['all', 'All packages in this archive'], ['ids', 'Explicit package IDs'], ['receipt', 'Frozen package-selection receipt']], seed.selection ? 'receipt' : 'all');
-    const packages = field('Batch package IDs'), selection = transportText('Frozen batch selection JSON', seed.selection ? JSON.stringify(seed.selection) : '');
+    const packages = field('Batch package IDs'), selection = transportText('Frozen batch selection JSON', seed.selection ? JSON.stringify(seed.selection) : ''), scopeHelp = el('p', undefined, 'muted');
     const draft = [], draftList = el('div', undefined, 'batch-draft-items'), count = el('p', 'No targets added.', 'muted');
-    const updateChoices = () => { otherDestination.label.hidden = destination.input.value !== ''; packages.label.hidden = scope.input.value !== 'ids'; selection.label.hidden = scope.input.value !== 'receipt'; };
-    for (const control of [destination, scope]) control.input.addEventListener('change', updateChoices); updateChoices();
+    const updateChoices = () => { otherDestination.label.hidden = destination.input.value !== ''; packages.label.hidden = scope.input.value !== 'ids'; selection.label.hidden = scope.input.value !== 'receipt'; scopeHelp.textContent = sourceKind.input.value === 'catalogue_id' ? 'A recorded catalogue supports all cached packages or explicit package IDs. Frozen workspace-selection receipts require an attached archive-set path.' : 'An attached archive-set path supports all packages, explicit package IDs or a frozen workspace-selection receipt.'; };
+    for (const control of [destination, scope, sourceKind]) control.input.addEventListener('change', updateChoices); updateChoices();
     const render = () => {
         clear(draftList); count.textContent = draft.length + ' exact copy items · maximum 256 per batch.';
         draft.forEach((item, index) => {
@@ -2021,6 +2021,7 @@ async function batchDialog(seed = {}) {
         const item = { destination: target }; item[sourceKind.input.value] = value;
         if (scope.input.value === 'ids') { item.packages = packageIds(packages.input.value, 10000); if (!item.packages.length) throw new Error('Enter at least one package ID, or choose all packages explicitly.'); }
         if (scope.input.value === 'receipt') {
+            if (sourceKind.input.value === 'catalogue_id') throw new Error('Frozen workspace-selection receipts require an attached archive-set path. For a recorded catalogue, choose all packages or explicit package IDs. Your selection has not been changed.');
             if (selection.input.value.length > 65536) throw new Error('The frozen selection receipt exceeds its 64 KiB bound.');
             try { item.selection = JSON.parse(selection.input.value); } catch (error) { throw new Error('Paste a valid frozen package-selection JSON receipt.'); }
             if (!item.selection || item.selection.format !== 'ArchivistPackageSelection/1') throw new Error('Use the complete ArchivistPackageSelection/1 receipt.');
@@ -2028,7 +2029,7 @@ async function batchDialog(seed = {}) {
         if (draft.some(other => JSON.stringify(canonicalArguments(other)) === JSON.stringify(canonicalArguments(item)))) throw new Error('This exact source, target and selection are already in the batch.');
         draft.push(item); render();
     });
-    dialog('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
+    dialog('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, scopeHelp, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the batch.');
         if (!draft.length) throw new Error('Add at least one copy target.');
         if (!label.input.value.trim()) throw new Error('Enter a batch label.');

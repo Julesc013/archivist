@@ -50,10 +50,12 @@ failure domains.
    source and target checks are still required before copying.
 3. Choose a registered destination. If it is outside the loaded chooser, select
    **Enter another registered destination ID** and supply its exact ID.
-4. Choose all packages, explicit package IDs, or a complete frozen
-   `ArchivistPackageSelection/1` receipt. A frozen receipt keeps large selections
-   compact and exact. Required directory metadata remains part of the backend
-   closure. An empty explicit package selection is refused.
+4. Choose all packages or explicit package IDs. An attached archive-set path also
+   accepts a complete frozen `ArchivistPackageSelection/1` receipt, which keeps
+   large workspace selections compact and exact. A recorded catalogue uses its
+   own cached package closure and does not accept a workspace-selection receipt.
+   Required directory metadata remains part of the backend closure. An empty
+   explicit package selection is refused.
 5. Select **Add copy target** for each intended source/target pair. The draft
    lists every accepted pair and its selection. Remove an unwanted row before
    proceeding. One manifest has at most 256 copy items.
