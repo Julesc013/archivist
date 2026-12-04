@@ -185,7 +185,7 @@ def verify_fixture(output, fixture, *, policy):
     }
 
 
-def _helper_restore(bundle, destination, fixture, policy):
+def _helper_restore(bundle, destination, fixture, policy, *, scratch):
     process = command(
         [
             sys.executable,
@@ -197,6 +197,9 @@ def _helper_restore(bundle, destination, fixture, policy):
             str(destination),
             "--native-metadata",
             policy,
+            "--yes",
+            "--scratch",
+            str(scratch),
         ],
         timeout=120,
     )
@@ -239,7 +242,9 @@ def exercise_metadata(mounted, work, row, *, native_supported):
     fixture = _write_fixture(source, profile)
     evidence["source_inspection"] = storage_capabilities.inspect_path(source, "source")
     workspace = area / "workspace"
-    app = Application(workspace)
+    app = Application(
+        workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+    )
     snapshot = app.call(
         "scan",
         {
@@ -277,9 +282,13 @@ def exercise_metadata(mounted, work, row, *, native_supported):
         packages=len(index["packages"]),
         review_native_bytes=review["extended_metadata_review"]["native_stream_bytes"],
     )
+    destination_args = {
+        "path": str(mounted / "metadata-replicas"),
+        "label": "Native metadata image replica",
+    }
+    destination_review = app.call("preflight_destination", destination_args)
     destination = app.call(
-        "destination",
-        {"path": str(mounted / "metadata-replicas"), "label": "Native metadata image replica"},
+        "destination", {**destination_args, "approval": destination_review["approval"]}
     )
     replica = copy_with_interruption(app, bundle, destination, evidence)
     evidence["replica_relative"] = replica.relative_to(mounted).as_posix()
@@ -316,7 +325,9 @@ def exercise_metadata(mounted, work, row, *, native_supported):
         "FIXTURE_CLEANROOM",
         "Native metadata original evidence paths remain available",
     )
-    independent = _helper_restore(replica, mounted / "metadata-independent-output", fixture, policy)
+    independent = _helper_restore(
+        replica, mounted / "metadata-independent-output", fixture, policy, scratch=area
+    )
     passed(
         evidence,
         "native-metadata-independent-helper",
@@ -353,5 +364,6 @@ def verify_readonly_metadata(mounted, work, row):
         Path(work) / "native-metadata" / "after-remount-native",
         evidence["fixture"],
         "native",
+        scratch=Path(work) / "native-metadata",
     )
     passed(evidence, "read-only-remount-native-helper", **independent, isolated_python=True)

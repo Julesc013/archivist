@@ -91,8 +91,15 @@ class FilesystemQualificationTests(unittest.TestCase):
                 returncode=1, stderr="ERROR: Restore destination volume is read-only\n"
             )
             row = {}
-            with mock.patch.object(fixture, "restore_command", return_value=result):
-                fixture.readonly_restore_refusal(root / "bundle", root, row)
+            with mock.patch.object(fixture, "restore_command", return_value=result) as command:
+                fixture.readonly_restore_refusal(root / "bundle", root, row, scratch=root)
+            command.assert_called_once_with(
+                root / "bundle",
+                root / "read-only-restore-refused",
+                permissions=True,
+                allow_failure=True,
+                scratch=root,
+            )
             self.assertEqual(row["checks"][0]["name"], "read-only-restore-refusal")
             self.assertFalse(row["checks"][0]["output_created"])
 
@@ -102,7 +109,7 @@ class FilesystemQualificationTests(unittest.TestCase):
 
             with mock.patch.object(fixture, "restore_command", side_effect=changed_entries):
                 with self.assertRaises(Problem) as error:
-                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+                    fixture.readonly_restore_refusal(root / "bundle", root, {}, scratch=root)
             self.assertIn("created or changed", str(error.exception))
 
     def test_readonly_restore_unrelated_failure_is_not_qualification(self):
@@ -111,7 +118,7 @@ class FilesystemQualificationTests(unittest.TestCase):
             result = self._command_result(returncode=1, stderr="ERROR: archive is missing\n")
             with mock.patch.object(fixture, "restore_command", return_value=result):
                 with self.assertRaises(Problem) as error:
-                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+                    fixture.readonly_restore_refusal(root / "bundle", root, {}, scratch=root)
             self.assertIn("preflight boundary", str(error.exception))
 
     def test_formatter_target_refuses_directory_wrong_size_and_symlink(self):

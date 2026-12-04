@@ -147,7 +147,10 @@ def qualify(mount):
         with tempfile.TemporaryDirectory(prefix="archivist-btrfs-evidence-") as temporary:
             work = Path(temporary)
             passed("btrfs-ioctl-abi-matches-native-headers", **qualify_ioctl_abi(work))
-            app = Application(work / "workspace")
+            workspace = work / "workspace"
+            app = Application(
+                workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+            )
             command(["subvolume", "create", "--", str(source)])
             original = b"the frozen version\n" * 128
             (source / "project").mkdir()
@@ -356,6 +359,9 @@ def qualify(mount):
                     str(archive),
                     "--to",
                     str(restored),
+                    "--yes",
+                    "--scratch",
+                    str(work),
                 ],
                 timeout=120,
             )

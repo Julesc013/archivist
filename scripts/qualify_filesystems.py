@@ -270,11 +270,12 @@ def build(app, snapshots, output, codec):
     review = app.call("preflight_build", args)
     result = app.call("build", {**args, "approval": review["approval"]})
     require(result["state"] == "COMPLETE", "FIXTURE_BUILD", "Native build is incomplete")
-    require(
-        recovery.run(output)["state"] == "CONTENTS_VERIFIED",
-        "FIXTURE_VERIFY",
-        "Build failed independent readback",
-    )
+    with recovery.scratch_scope(app.workspace):
+        require(
+            recovery.run(output)["state"] == "CONTENTS_VERIFIED",
+            "FIXTURE_VERIFY",
+            "Build failed independent readback",
+        )
     return plan, result
 
 
@@ -350,7 +351,7 @@ def no_replace_check(mount, record):
     passed(record, "existing-output-no-replace")
 
 
-def restore_command(bundle, destination, *, permissions=False, allow_failure=False):
+def restore_command(bundle, destination, *, permissions=False, allow_failure=False, scratch=None):
     arguments = [
         sys.executable,
         "-I",
@@ -359,6 +360,9 @@ def restore_command(bundle, destination, *, permissions=False, allow_failure=Fal
         str(bundle),
         "--to",
         str(destination),
+        "--yes",
+        "--scratch",
+        str(destination.parent if scratch is None else scratch),
     ]
     if permissions:
         arguments.append("--permissions")
@@ -441,11 +445,13 @@ def native_restore_output(bundle, destination, expected, namespaces, report):
     )
 
 
-def readonly_restore_refusal(bundle, mounted, report):
+def readonly_restore_refusal(bundle, mounted, report, *, scratch):
     destination = mounted / "read-only-restore-refused"
     before = sorted(path.name for path in mounted.iterdir())
     require(not destination.exists(), "FIXTURE_RESTORE", "Read-only restore target already exists")
-    result = restore_command(bundle, destination, permissions=True, allow_failure=True)
+    result = restore_command(
+        bundle, destination, permissions=True, allow_failure=True, scratch=scratch
+    )
     expected_error = "ERROR: Restore destination volume is read-only"
     require(
         result.returncode == 1 and expected_error in result.stderr,
@@ -588,7 +594,10 @@ def qualify(parent, formats=FORMATS):
         base_identity = (base_stat.st_dev, base_stat.st_ino)
         work = base / "work"
         work.mkdir()
-        app = Application(work / "workspace")
+        workspace = work / "workspace"
+        app = Application(
+            workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+        )
         snapshots, expected, original_sources, copies = [], {}, [], {}
         for name in formats:
             row = {
@@ -685,8 +694,13 @@ def qualify(parent, formats=FORMATS):
         )
         source_only_copy = None
         if any(name in SOURCE_ONLY_FORMATS for name in formats):
+            destination_args = {
+                "path": str(work / "source-only-replicas"),
+                "label": "Host disk",
+            }
+            destination_review = app.call("preflight_destination", destination_args)
             destination = app.call(
-                "destination", {"path": str(work / "source-only-replicas"), "label": "Host disk"}
+                "destination", {**destination_args, "approval": destination_review["approval"]}
             )
             reviewed = app.call(
                 "preflight_copy",
@@ -717,8 +731,10 @@ def qualify(parent, formats=FORMATS):
                 built.append({"codec": codec, "state": result["state"]})
                 row["codecs"][codec] = "PASS"
             passed(row, "staging-build-readback", codecs=built)
+            destination_args = {"path": str(mounted / "replicas"), "label": name}
+            destination_review = app.call("preflight_destination", destination_args)
             destination = app.call(
-                "destination", {"path": str(mounted / "replicas"), "label": name}
+                "destination", {**destination_args, "approval": destination_review["approval"]}
             )
             copied = copy_with_interruption(app, work / "staging", destination, row)
             copies[name] = copied.relative_to(mounted)
@@ -791,7 +807,7 @@ def qualify(parent, formats=FORMATS):
             passed(
                 row, "read-only-remount", original_source_path_absent=True, observed_read_only=True
             )
-            readonly_restore_refusal(mounted / copies[name], mounted, row)
+            readonly_restore_refusal(mounted / copies[name], mounted, row, scratch=work)
             cleanroom_restore(
                 mounted / copies[name],
                 work / ("restore-" + name),

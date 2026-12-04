@@ -26,7 +26,7 @@ def worker(version, installation, root, export):
         from archivist.application import Application
         from archivist.store import Store
 
-        app = Application(root)
+        app = Application(root, workspace_approval=Application.review_workspace(root)["approval"])
         result = app.call("import_efu", {"input": str(export), "root": "D:\\", "label": "BENCH"})
         scan_end = time.perf_counter()
         plan = app.call(

@@ -101,7 +101,10 @@ def qualify(everything, es):
             else:
                 raise RuntimeError("Isolated Everything instance did not index the fixture")
             checks.append("live named instance and explicit folder index")
-            app = Application(base / "workspace")
+            workspace = base / "workspace"
+            app = Application(
+                workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+            )
             scan = app.call(
                 "scan",
                 {
@@ -175,6 +178,9 @@ def qualify(everything, es):
                     built["path"],
                     "--to",
                     str(restored),
+                    "--yes",
+                    "--scratch",
+                    str(base),
                 ],
                 capture_output=True,
                 text=True,

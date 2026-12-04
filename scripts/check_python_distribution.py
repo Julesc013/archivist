@@ -285,7 +285,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
         (source / "Projects/empty").mkdir()
-        global_options = ["--workspace", workspace, "--quiet", "--json"]
+        global_options = ["--workspace", workspace, "--quiet", "--json", "--yes"]
         transcript = []
 
         def cli(*arguments):
@@ -326,7 +326,18 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         restored = working / "restored-without-installation"
         recovery_result = json.loads(
             execute(
-                [sys.executable, "-I", "-S", bundle / "RESTORE.py", bundle, "--to", restored],
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    bundle / "RESTORE.py",
+                    bundle,
+                    "--to",
+                    restored,
+                    "--yes",
+                    "--scratch",
+                    working,
+                ],
                 unrelated,
             ).stdout
         )
@@ -366,6 +377,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
                     "--workspace",
                     working / "sdist-workspace",
                     "--quiet",
+                    "--yes",
                 ],
                 unrelated,
                 input_text="status\nquit\n",

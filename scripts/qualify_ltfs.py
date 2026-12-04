@@ -349,7 +349,10 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             (source / "project").mkdir()
             (source / "project/data.bin").write_bytes(bytes(range(256)) * 4096)
             (source / "empty").mkdir()
-            app = Application(base / "workspace")
+            workspace = base / "workspace"
+            app = Application(
+                workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+            )
             observation = app.call(
                 "scan", {"root": str(source), "backend": "filesystem", "hash_files": True}
             )
@@ -368,15 +371,16 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             args = {"plan_id": plan["id"], "output": str(base / "bundle")}
             review = app.call("preflight_build", args)
             built = app.call("build", {**args, "approval": review["approval"]})
+            destination_args = {
+                "path": str(mounted),
+                "label": "LTFS file backend",
+                "kind": "ltfs",
+                "experimental": True,
+                "media_id": "VIRTUAL-LTFS-TEST",
+            }
+            destination_review = app.call("preflight_destination", destination_args)
             dest = app.call(
-                "destination",
-                {
-                    "path": str(mounted),
-                    "label": "LTFS file backend",
-                    "kind": "ltfs",
-                    "experimental": True,
-                    "media_id": "VIRTUAL-LTFS-TEST",
-                },
+                "destination", {**destination_args, "approval": destination_review["approval"]}
             )
             args = {"bundle": built["path"], "destination": dest["id"]}
             review = app.call("preflight_copy", args)
@@ -454,6 +458,9 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
                     copied["path"],
                     "--to",
                     output,
+                    "--yes",
+                    "--scratch",
+                    base,
                 ],
                 timeout=120,
             )

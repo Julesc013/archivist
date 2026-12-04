@@ -290,7 +290,9 @@ def application_worker(spec):
     from archivist.progress import Progress
 
     workspace = Path(spec["workspace"])
-    app = Application(workspace)
+    app = Application(
+        workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+    )
     memory = {"before_acquisition": rss()}
     start = time.perf_counter()
     progress_observation = {"callbacks": 0, "maximum_callback_gap_seconds": 0.0, "phases": {}}
