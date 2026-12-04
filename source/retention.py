@@ -104,11 +104,33 @@ def _file_identity(path, kind):
     return root_identity(path), value.st_size
 
 
+def _windows_change_time(descriptor):
+    import ctypes
+    import msvcrt
+
+    class FileBasicInfo(ctypes.Structure):
+        _fields_ = [
+            (name, ctypes.c_int64)
+            for name in ("CreationTime", "LastAccessTime", "LastWriteTime", "ChangeTime")
+        ] + [("FileAttributes", ctypes.c_uint32)]
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    query.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    query.restype = ctypes.c_int
+    information = FileBasicInfo()
+    # FileBasicInfo = 0. Keep native 100-nanosecond ticks for equality checks.
+    if not query(
+        msvcrt.get_osfhandle(descriptor), 0, ctypes.byref(information), ctypes.sizeof(information)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return information.ChangeTime
+
+
 def _hash_observation(path):
     value = no_links(path).stat()
     require(stat.S_ISREG(value.st_mode), "RETENTION_OBJECT", "Expected an ordinary retention file")
-    # Descriptor observations retain Windows ChangeTime; pathname st_ctime can
-    # be birth time. Close the descriptor before any observer/control callback.
+    # Legacy Windows fstat and newer pathname st_ctime can expose birth time.
+    # Observe native ChangeTime too, and close before any progress callback.
     with recovery.native_owner(path) as descriptor:
         value = os.fstat(descriptor)
         require(
@@ -116,7 +138,10 @@ def _hash_observation(path):
             "RETENTION_OBJECT",
             "Retention hashing requires an ordinary single-link file",
         )
-        return {"bytes": value.st_size, "identity": recovery._native_owner_signature(value)}
+        observed = {"bytes": value.st_size, "identity": recovery._native_owner_signature(value)}
+        if sys.platform == "win32":
+            observed["windows_change_time"] = _windows_change_time(descriptor)
+        return observed
 
 
 def _hash_file(path, progress, observations=None):

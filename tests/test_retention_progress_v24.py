@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
+from types import SimpleNamespace
 from unittest import mock
 
 import test_retention_v23 as retention_fixture
@@ -255,3 +257,33 @@ class RetentionProgressTests(Fixture):
 
     def test_later_replica_callback_cannot_change_an_earlier_control_file(self):
         self.later_replica_change(replace_root=False)
+
+    def test_windows_change_time_uses_native_field_and_fails_closed(self):
+        import ctypes
+
+        calls = []
+
+        def query(handle, information_class, buffer, size):
+            calls.append((handle, information_class, size))
+            information = buffer._obj
+            information.CreationTime = 100
+            information.LastWriteTime = 200
+            information.ChangeTime = 300
+            return 1
+
+        kernel = SimpleNamespace(GetFileInformationByHandleEx=query)
+        crt = SimpleNamespace(get_osfhandle=mock.Mock(return_value=1234))
+        with mock.patch.dict(sys.modules, {"msvcrt": crt}):
+            with mock.patch.object(ctypes, "WinDLL", return_value=kernel, create=True):
+                self.assertEqual(retention._windows_change_time(7), 300)
+                self.assertEqual(calls, [(1234, 0, 40)])
+                crt.get_osfhandle.assert_called_once_with(7)
+                kernel.GetFileInformationByHandleEx = mock.Mock(return_value=0)
+                with mock.patch.object(
+                    ctypes, "WinError", return_value=OSError("native query failed"), create=True
+                ) as native_error, mock.patch.object(
+                    ctypes, "get_last_error", return_value=5, create=True
+                ):
+                    with self.assertRaisesRegex(OSError, "native query failed"):
+                        retention._windows_change_time(7)
+                    native_error.assert_called_once_with(5)
