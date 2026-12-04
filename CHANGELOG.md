@@ -30,6 +30,8 @@ software and image-backed tests do not qualify physical storage hardware.
   Retirement hashing reports each file against its own phase and byte total.
   File and replica identity checks are renewed after progress callbacks before
   retirement can advance, including same-length mutations during hashing.
+  A final streamed content check prevents restored timestamps from disguising
+  changed bytes; this adds one sequential read per retention-hashed file.
 - Jobs polling preserves controls/focus and separates live observation from
   durable completion. Cancelled queued jobs reconcile their actual durable state
   and bounded history reads retain older active and uncertain work. Response deadlines and opaque submission receipts expose

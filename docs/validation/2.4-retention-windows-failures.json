@@ -1,0 +1,173 @@
+{
+  "workflow_run": "https://github.com/Julesc013/archivist/actions/runs/47254537463",
+  "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+  "version": "2.4.0",
+  "windows_reports": [
+    {
+      "python": "3.8",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 904,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "b21b32a974395b13b56ca23e93a82461c2727eb33950c38f173b4beb2ae5e0c5",
+      "job_id": 144778381902,
+      "failure_headers": [
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "963228e289d9ebaea59429e3ede3b72cee5e8a0524ce358b4de9a3a8f83d6e04"
+    },
+    {
+      "python": "3.9",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 904,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "486119033c947cf50010ded628525167f2fd26da5834872c5e51776db502610e",
+      "job_id": 144778381912,
+      "failure_headers": [
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "ef7e15909333b4b92759c956c549e11800ab6210f7e68e497ac8199b3d8ac1d7"
+    },
+    {
+      "python": "3.10",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 904,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "e876089ca6e80be941f548ac384d2bede1423c4da133d2e48dd07979ac1d1cd2",
+      "job_id": 144778381991,
+      "failure_headers": [
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "bc243fa3a45ce3230ad35480eb67946346c434b277bca068afe26e942331f444"
+    },
+    {
+      "python": "3.11",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 904,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "0ce1169ddd7f922ff209ab430acdeb45f4c15ff0365c39ff75da506eb96b85b8",
+      "job_id": 144778381894,
+      "failure_headers": [
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests.test_same_length_in_place_change_after_hash_chunk_is_refused) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "5237f28410dcce214a540f179eabaf767f4645785d2ffe02c1647c78ffb81104"
+    },
+    {
+      "python": "3.12",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 904,
+        "failed": 1,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "fa997bd3e4e4f86299225d2f80524e2f67d1bb5c872d049486a89b0da6fc60bb",
+      "job_id": 144778382011,
+      "failure_headers": [
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests.test_same_length_in_place_change_after_hash_chunk_is_refused) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "46fbfd9ddd09e06545b1610615ef82f411c3551ca88654f02ef20c312ca4b088"
+    },
+    {
+      "python": "3.13",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 903,
+        "failed": 2,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "2f89252a54495f0d34896f943fd4abbfca13c2f897779d20410f6649e857ecd1",
+      "job_id": 144778382085,
+      "failure_headers": [
+        "FAIL: test_cli_live_status_and_events_return_during_exclusive_database_wait (test_job_liveness_v24.JobLivenessTests.test_cli_live_status_and_events_return_during_exclusive_database_wait)",
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests.test_same_length_in_place_change_after_hash_chunk_is_refused) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: 1.27 not less than 1.0",
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "f92c559086168b3fa4bd28582936430ff09e27e8f9b2a54c929ffa324ce00d97"
+    },
+    {
+      "python": "3.14",
+      "source_commit": "a70fc02de26877300200c1fae38f2e5af2ee1cba",
+      "reported_counts": {
+        "run": 1007,
+        "passed": 903,
+        "failed": 2,
+        "errors": 0,
+        "skipped": 102
+      },
+      "per_test_records": 1006,
+      "job_log_sha256": "b93e2f9ef0055cedb7f9533107f2a66983b715fec6c92ba11b162548d7e6ade3",
+      "job_id": 144778382018,
+      "failure_headers": [
+        "FAIL: test_cli_live_status_and_events_return_during_exclusive_database_wait (test_job_liveness_v24.JobLivenessTests.test_cli_live_status_and_events_return_during_exclusive_database_wait)",
+        "FAIL: test_same_length_in_place_change_after_hash_chunk_is_refused (test_retention_progress_v24.RetentionProgressTests.test_same_length_in_place_change_after_hash_chunk_is_refused) (restore_mtime=True)"
+      ],
+      "assertions": [
+        "AssertionError: 1.13 not less than 1.0",
+        "AssertionError: Problem not raised"
+      ],
+      "native_report_sha256": "3ec3030a1f41141e6e6ae6029170c3fd3c0a7111e759598659cf1f2ef6720dfe"
+    }
+  ],
+  "findings": {
+    "content_mutation": "The restore_mtime=True same-length mutation was not refused on all seven Windows interpreters.",
+    "timestamp_mechanism": "UNVERIFIED: original logs did not capture before/after timestamp values. Metadata comparison was insufficient in the observed native case.",
+    "reporting": "Failed subtest parent missing from JSON records; strict qualification still rejected failure counts and incomplete records.",
+    "liveness": "Observed ages of 1.27 s and 1.13 s violated a test-only 1.0 s bound while remaining inside the implemented 0-to-3-second freshness contract."
+  },
+  "qualification": "FAILED; retained for diagnosis, never used as successful qualification of a corrected source.",
+  "native_totals": {
+    "reports": 19,
+    "run": 19133,
+    "passed": 18024,
+    "failed": 9,
+    "errors": 0,
+    "skipped": 1100
+  }
+}
