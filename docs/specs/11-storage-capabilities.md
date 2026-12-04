@@ -67,7 +67,12 @@ referenced, changed or foreign media refuse; concurrent arrivals are retained.
 **STOR-09 (2.4).** Capacity accounting MUST distinguish a mounted volume from
 its shared allocation pool. On native macOS, bounded `diskutil` observations of
 the explicitly selected APFS volume and its containing container identify the
-pool and constrain available space by observed quota. Native ZFS mount source,
+pool and constrain available space by observed quota. The volume query MUST use
+the device or mountpoint already resolved by native `statfs`, not an arbitrary
+descendant directory that `diskutil info` cannot resolve. Native device identities
+must agree. A mounted snapshot MAY associate with its containing volume only
+through an observed unambiguous volume UUID, never a guessed device-name suffix.
+Native ZFS mount source,
 optional pool GUID and effective dataset `available` observations identify and
 constrain shared capacity. Reservations MUST NOT be added as extra free space.
 Unknown APFS/ZFS pool identity MUST refuse aggregate-capacity and independent-

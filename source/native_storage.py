@@ -12,6 +12,7 @@ import plistlib
 import re
 import shutil
 import sys
+from xml.parsers.expat import ExpatError
 
 from .tooling import run_tool
 from .util import Problem
@@ -30,15 +31,44 @@ def _integer(value):
 def _query(argv):
     result = run_tool(argv, timeout=3, output_limit=1024 * 1024)
     if result.returncode != 0 or result.truncated:
-        raise ValueError("Native allocation-pool query failed or exceeded its output bound")
+        detail = result.stderr.strip()[:512]
+        if not detail and not result.truncated:
+            try:
+                error = plistlib.loads(result.stdout.encode("utf-8"))
+                if isinstance(error, dict) and isinstance(error.get("ErrorMessage"), str):
+                    detail = error["ErrorMessage"][:512]
+            except (ValueError, plistlib.InvalidFileException, ExpatError):
+                pass
+        raise ValueError(
+            "Native allocation-pool query failed (exit %s, truncated=%s)%s"
+            % (result.returncode, result.truncated, ": " + detail if detail else "")
+        )
     return result.stdout
 
 
-def _apfs(path):
+def _apfs(facts):
     executable = shutil.which("diskutil")
     if executable is None:
         raise ValueError("diskutil is unavailable for APFS container inspection")
-    info = plistlib.loads(_query([executable, "info", "-plist", str(path)]).encode("utf-8"))
+    # diskutil info accepts a disk/volume identity or an actual mountpoint, not
+    # an arbitrary descendant path. statfs has already resolved that path's
+    # filesystem, including the Data-volume firmlinks under /Users and /private.
+    source, mounted = facts.get("source"), facts.get("mount_path")
+    source_is_device = isinstance(source, str) and re.fullmatch(
+        r"/dev/disk[0-9]+s[0-9]+(?:s[0-9]+)*", source
+    )
+    if source_is_device:
+        target = source
+    elif (
+        isinstance(mounted, str)
+        and mounted.startswith("/")
+        and len(mounted) <= 4096
+        and "\0" not in mounted
+    ):
+        target = mounted
+    else:
+        raise ValueError("A native APFS mounted device or mountpoint was not observed")
+    info = plistlib.loads(_query([executable, "info", "-plist", target]).encode("utf-8"))
     if not isinstance(info, dict):
         raise ValueError("APFS volume information is not a dictionary")
     reference = info.get("APFSContainerReference")
@@ -46,8 +76,13 @@ def _apfs(path):
         raise ValueError("APFS container reference was not observed")
     reference = reference[5:] if reference.startswith("/dev/") else reference
     device = info.get("DeviceIdentifier")
-    if not isinstance(device, str) or re.fullmatch(r"disk[0-9]+s[0-9]+", device) is None:
+    if (
+        not isinstance(device, str)
+        or re.fullmatch(r"disk[0-9]+s[0-9]+(?:s[0-9]+)*", device) is None
+    ):
         raise ValueError("APFS volume device identifier was not observed")
+    if source_is_device and "/dev/" + device != source:
+        raise ValueError("Native mounted device and APFS volume observations disagree")
     data = plistlib.loads(_query([executable, "apfs", "list", "-plist", reference]).encode("utf-8"))
     containers = data.get("Containers") if isinstance(data, dict) else None
     if not isinstance(containers, list) or len(containers) > 256:
@@ -74,6 +109,23 @@ def _apfs(path):
         for item in volumes
         if isinstance(item, dict) and item.get("DeviceIdentifier") == device
     ]
+    if not selected and info.get("APFSSnapshot") is True:
+        # A mounted sealed-system snapshot has its own disk identifier. Bind
+        # it through an observed volume UUID; never infer a parent by trimming
+        # a device-name suffix or count the snapshot as another allocation pool.
+        volume_uuid = info.get("APFSVolumeUUID") or info.get("VolumeUUID")
+        if (
+            isinstance(volume_uuid, str)
+            and re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", volume_uuid)
+            is not None
+        ):
+            selected = [
+                item
+                for item in volumes
+                if isinstance(item, dict)
+                and isinstance(item.get("APFSVolumeUUID"), str)
+                and item["APFSVolumeUUID"].lower() == volume_uuid.lower()
+            ]
     if len(selected) != 1:
         raise ValueError("The requested APFS volume was not identified inside its container")
     volume = selected[0]
@@ -94,6 +146,9 @@ def _apfs(path):
             "volume_reserve_bytes": _integer(volume.get("CapacityReserve")),
             "container_free_bytes": _integer(container.get("CapacityFree")),
         },
+        "volume_query_target": target,
+        "mounted_device": device,
+        "volume_device": volume.get("DeviceIdentifier"),
         "issues": [],
     }
 
@@ -178,9 +233,16 @@ def allocation_pool(path, facts, *, platform_name=None):
         if driver == "apfs":
             if (platform_name or sys.platform) != "darwin":
                 raise ValueError("No native APFS container observer on this host")
-            return _apfs(path)
+            return _apfs(facts)
         if driver == "zfs":
             return _zfs(facts)
-    except (OSError, ValueError, TypeError, plistlib.InvalidFileException, Problem) as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        plistlib.InvalidFileException,
+        ExpatError,
+        Problem,
+    ) as exc:
         result["issues"].append(str(exc))
     return result
