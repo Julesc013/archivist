@@ -1296,6 +1296,7 @@ class Application:
                 storage["filesystem"],
                 output,
                 callback,
+                alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
                 portable_native=native_metadata == "portable"
                 and native_requirements["members"] > 0,
             )
