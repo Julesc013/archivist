@@ -350,6 +350,8 @@ def qualify(mount):
             shutil.rmtree(work / "workspace")
             archive = Path(built["path"])
             restored = work / "restored"
+            scratch = work / "recovery-scratch"
+            scratch.mkdir()
             native = run_tool(
                 [
                     sys.executable,
@@ -361,7 +363,7 @@ def qualify(mount):
                     str(restored),
                     "--yes",
                     "--scratch",
-                    str(work),
+                    str(scratch),
                 ],
                 timeout=120,
             )

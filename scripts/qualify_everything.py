@@ -169,6 +169,8 @@ def qualify(everything, es):
             shutil.rmtree(source)
             shutil.rmtree(app.workspace)
             restored = base / "restored"
+            scratch = base / "recovery-scratch"
+            scratch.mkdir()
             result = subprocess.run(
                 [
                     sys.executable,
@@ -180,7 +182,7 @@ def qualify(everything, es):
                     str(restored),
                     "--yes",
                     "--scratch",
-                    str(base),
+                    str(scratch),
                 ],
                 capture_output=True,
                 text=True,

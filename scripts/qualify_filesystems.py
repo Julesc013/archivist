@@ -352,6 +352,8 @@ def no_replace_check(mount, record):
 
 
 def restore_command(bundle, destination, *, permissions=False, allow_failure=False, scratch=None):
+    scratch = destination.parent / "recovery-scratch" if scratch is None else Path(scratch)
+    scratch.mkdir(exist_ok=True)
     arguments = [
         sys.executable,
         "-I",
@@ -362,7 +364,7 @@ def restore_command(bundle, destination, *, permissions=False, allow_failure=Fal
         str(destination),
         "--yes",
         "--scratch",
-        str(destination.parent if scratch is None else scratch),
+        str(scratch),
     ]
     if permissions:
         arguments.append("--permissions")
@@ -807,7 +809,9 @@ def qualify(parent, formats=FORMATS):
             passed(
                 row, "read-only-remount", original_source_path_absent=True, observed_read_only=True
             )
-            readonly_restore_refusal(mounted / copies[name], mounted, row, scratch=work)
+            readonly_restore_refusal(
+                mounted / copies[name], mounted, row, scratch=work / "recovery-scratch"
+            )
             cleanroom_restore(
                 mounted / copies[name],
                 work / ("restore-" + name),

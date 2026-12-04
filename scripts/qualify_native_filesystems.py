@@ -570,7 +570,9 @@ def exercise(image, base, row):
     passed(row, "read-only-remount")
     row["stage"] = "readonly-cleanroom-recovery"
     verify_readonly_metadata(image.mount, work, row)
-    readonly_restore_refusal(image.mount / relative, image.mount, row, scratch=work)
+    readonly_restore_refusal(
+        image.mount / relative, image.mount, row, scratch=work / "recovery-scratch"
+    )
     cleanroom_restore(
         image.mount / relative,
         work / "clean-restore",

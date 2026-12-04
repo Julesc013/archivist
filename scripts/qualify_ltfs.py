@@ -449,6 +449,8 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             shutil.rmtree(source)
             shutil.rmtree(app.workspace)
             output = base / "restored"
+            scratch = base / "recovery-scratch"
+            scratch.mkdir()
             run(
                 [
                     sys.executable,
@@ -460,7 +462,7 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
                     output,
                     "--yes",
                     "--scratch",
-                    base,
+                    scratch,
                 ],
                 timeout=120,
             )

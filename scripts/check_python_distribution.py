@@ -324,6 +324,8 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         shutil.rmtree(workspace)
         shutil.rmtree(environment)
         restored = working / "restored-without-installation"
+        scratch = working / "recovery-scratch"
+        scratch.mkdir()
         recovery_result = json.loads(
             execute(
                 [
@@ -336,7 +338,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
                     restored,
                     "--yes",
                     "--scratch",
-                    working,
+                    scratch,
                 ],
                 unrelated,
             ).stdout

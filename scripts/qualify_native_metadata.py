@@ -186,6 +186,7 @@ def verify_fixture(output, fixture, *, policy):
 
 
 def _helper_restore(bundle, destination, fixture, policy, *, scratch):
+    Path(scratch).mkdir(exist_ok=True)
     process = command(
         [
             sys.executable,
@@ -326,7 +327,11 @@ def exercise_metadata(mounted, work, row, *, native_supported):
         "Native metadata original evidence paths remain available",
     )
     independent = _helper_restore(
-        replica, mounted / "metadata-independent-output", fixture, policy, scratch=area
+        replica,
+        mounted / "metadata-independent-output",
+        fixture,
+        policy,
+        scratch=area / "recovery-scratch",
     )
     passed(
         evidence,
@@ -364,6 +369,6 @@ def verify_readonly_metadata(mounted, work, row):
         Path(work) / "native-metadata" / "after-remount-native",
         evidence["fixture"],
         "native",
-        scratch=Path(work) / "native-metadata",
+        scratch=Path(work) / "native-metadata" / "recovery-scratch",
     )
     passed(evidence, "read-only-remount-native-helper", **independent, isolated_python=True)
