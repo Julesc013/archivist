@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from archivist import __version__, artifacts, inventory, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -660,7 +660,7 @@ class ArchiveTests(Fixture):
         out.mkdir()
         (out / "precious").write_text("keep")
         with self.assertRaises(recovery.RecoveryError):
-            recovery.run(b["path"], out)
+            reviewed_restore(b["path"], out)
         self.assertEqual((out / "precious").read_text(), "keep")
 
     def test_subset_is_labelled_partial(self):

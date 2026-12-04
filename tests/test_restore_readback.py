@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 import test_recovery_v2
 from archivist import recovery
 from archivist.util import Problem, atomic_json, canonical, hash_file, json_read
@@ -61,7 +62,7 @@ class RestoreReadbackTests(Fixture):
         opened, flushed, injections = self.inject_flush_fault(corrupt)
         with opened, flushed:
             with self.assertRaisesRegex(recovery.RecoveryError, "Restored file checksum"):
-                recovery.run(root, output)
+                reviewed_restore(root, output)
         self.assertEqual(len(injections), 1)
         self.assertFalse(output.exists())
         partial = next(self.base.glob(".restored.partial-*"))
@@ -76,7 +77,7 @@ class RestoreReadbackTests(Fixture):
         )
         with opened, flushed:
             with self.assertRaisesRegex(recovery.RecoveryError, "Restored file.*length"):
-                recovery.run(root, output)
+                reviewed_restore(root, output)
         self.assertEqual(len(injections), 1)
         self.assertFalse(output.exists())
 
@@ -100,7 +101,7 @@ class RestoreReadbackTests(Fixture):
 
         with mock.patch.object(recovery, "verify_package", replace):
             with self.assertRaisesRegex(recovery.RecoveryError, "Restored file identity"):
-                recovery.run(root, output)
+                reviewed_restore(root, output)
         self.assertEqual(len(replacements), 1)
         self.assertFalse(output.exists())
 
@@ -116,7 +117,7 @@ class RestoreReadbackTests(Fixture):
                     raise Problem("CANCELLED", "Controlled destination readback cancellation")
 
         with self.assertRaises(Problem) as error:
-            recovery.run(root, output, progress=stop)
+            reviewed_restore(root, output, progress=stop)
         self.assertEqual(error.exception.code, "CANCELLED")
         self.assertTrue(observed)
         self.assertFalse(output.exists())
@@ -138,7 +139,7 @@ class RestoreReadbackTests(Fixture):
                 changed.append(target)
 
         with self.assertRaisesRegex(recovery.RecoveryError, "Restored file.*readback|checksum"):
-            recovery.run(root, output, progress=mutate)
+            reviewed_restore(root, output, progress=mutate)
         self.assertEqual(len(changed), 1)
         self.assertFalse(output.exists())
 
@@ -178,7 +179,7 @@ class RestoreReadbackTests(Fixture):
         fixture.reseal(root)
         output = self.base / "restored"
         try:
-            result = recovery.run(root, output, permissions=True)
+            result = reviewed_restore(root, output, permissions=True)
             self.assertEqual(result["destination_readback"]["logical_bytes"], len(content))
             self.assertEqual((output / "private").stat().st_mode & 0o777, 0)
             (output / "private").chmod(0o700)
@@ -194,7 +195,7 @@ class RestoreReadbackTests(Fixture):
         root = self.archive(codec)
         output = self.base / "restored"
         phases = []
-        result = recovery.run(root, output, progress=lambda *args: phases.append(args[0]))
+        result = reviewed_restore(root, output, progress=lambda *args: phases.append(args[0]))
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         self.assertEqual(
             result["destination_readback"],

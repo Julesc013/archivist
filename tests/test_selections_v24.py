@@ -7,7 +7,7 @@ import tracemalloc
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call
+from approval_helpers import approved_call, reviewed_restore
 from archivist import selections
 from archivist.progress import Progress
 from archivist.store import Store
@@ -193,7 +193,6 @@ class SelectionExecutionTests(Fixture):
 
     def test_direct_build_copy_and_independent_reader_preserve_exact_scope(self):
         from pathlib import Path
-        from archivist import recovery
 
         plan, receipt, _ = self.source_selection()
         (self.base / "second-source").rename(self.base / "offline-source")
@@ -220,7 +219,7 @@ class SelectionExecutionTests(Fixture):
         self.assertEqual(copied["state"], "COPY_READBACK")
         self.assertEqual(copied["selection"], receipt)
         restored = self.base / "restored"
-        result = recovery.run(copy_review["target"], restored)
+        result = reviewed_restore(copy_review["target"], restored)
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         contents = sorted(path.read_bytes() for path in Path(restored).rglob("*") if path.is_file())
         self.assertEqual(contents, [b"source one", b"source one, second package"])

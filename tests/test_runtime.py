@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
+from approval_helpers import reviewed_restore
 from archivist import artifacts, recovery
 from archivist.application import Application
 from archivist.progress import Progress
@@ -387,7 +388,7 @@ class FailureBoundaryTests(Fixture):
         (self.source / "Empty" / "Nested").mkdir(parents=True)
         b = self.build()
         out = self.base / "restore"
-        r = recovery.run(b["path"], out)
+        r = reviewed_restore(b["path"], out)
         ns = json_read(Path(b["path"]) / "ARCHIVE.json")["sources"][0]["namespace"]
         self.assertTrue((out / ns / "Empty" / "Nested").is_dir())
         self.assertEqual(r["logical_bytes"], 0)
@@ -479,7 +480,7 @@ class FailureBoundaryTests(Fixture):
         root = self.hostile_bundle("../outside")
         out = self.base / "restore"
         with self.assertRaises(recovery.RecoveryError):
-            recovery.run(root, out)
+            reviewed_restore(root, out)
         self.assertFalse(out.exists())
         self.assertFalse((self.base / "outside").exists())
 
@@ -487,7 +488,7 @@ class FailureBoundaryTests(Fixture):
         root = self.hostile_bundle("link", tar_type=tarfile.SYMTYPE)
         out = self.base / "restore"
         with self.assertRaises(recovery.RecoveryError):
-            recovery.run(root, out)
+            reviewed_restore(root, out)
         self.assertFalse(out.exists())
 
     def test_declared_decode_limit_enforced(self):

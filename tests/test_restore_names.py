@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 import test_recovery_v2
 from archivist import recovery
 
@@ -24,7 +25,7 @@ class RestoreNameTests(Fixture):
             recovery, "verify_package", side_effect=AssertionError("payload read too early")
         ):
             with self.assertRaisesRegex(recovery.RecoveryError, "component limit"):
-                recovery.run(archive, self.base / "out")
+                reviewed_restore(archive, self.base / "out")
         self.assertFalse((self.base / "out").exists())
         self.assertFalse(list(self.base.glob(".out.partial-*")))
 
@@ -165,7 +166,7 @@ class RestoreNameTests(Fixture):
             recovery, "verify_package", wraps=recovery.verify_package
         ) as decoded:
             with self.assertRaisesRegex(recovery.RecoveryError, "directory names collide"):
-                recovery.run(archive, self.base / "out")
+                reviewed_restore(archive, self.base / "out")
             decoded.assert_not_called()
         self.assertFalse((self.base / "out").exists())
 
@@ -237,6 +238,6 @@ class RestoreNameTests(Fixture):
 
         with mock.patch.object(recovery, "verify_package", replace):
             with self.assertRaisesRegex(recovery.RecoveryError, "directory identity changed"):
-                recovery.run(archive, self.base / "out")
+                reviewed_restore(archive, self.base / "out")
         self.assertTrue(replaced)
         self.assertFalse((self.base / "out").exists())

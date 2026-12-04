@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call
+from approval_helpers import approved_call, reviewed_restore
 from archivist import destinations, recovery
 from archivist.store import Store
 from archivist.util import Problem, atomic_json, canonical, hash_file, json_read
@@ -103,7 +103,7 @@ class RecoveryV2Tests(Fixture):
 
     def test_legacy_v1_without_html_still_restores_independently(self):
         root = self.bundle()
-        result = recovery.run(root, self.base / "restored")
+        result = reviewed_restore(root, self.base / "restored")
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         self.assertEqual((self.base / "restored" / "safe.txt").read_bytes(), b"x")
         self.assertEqual(result["recovery_kit"], "KIT_VERIFIED")
@@ -241,7 +241,7 @@ class RecoveryV2Tests(Fixture):
         os.utime(source, ns=(1234567890123456789, 1234567890123456789))
         root = Path(self.build()["path"])
         restored = self.base / "restored"
-        recovery.run(root, restored, permissions=True)
+        reviewed_restore(root, restored, permissions=True)
         namespace = json_read(root / "ARCHIVE.json")["sources"][0]["namespace"]
         self.assertEqual((restored / namespace / "x").stat().st_mtime_ns, source.stat().st_mtime_ns)
 

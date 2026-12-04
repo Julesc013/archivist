@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 from archivist import artifacts, recovery
 from archivist.util import canonical, hash_file, json_read
 
@@ -106,7 +107,7 @@ class CopyCommitReaderTests(Fixture):
             with self.subTest(field=field), self.assertRaises(recovery.RecoveryError):
                 recovery.run(self.bundle, _pending_copy={**self.pending, field: "wrong"})
         with self.assertRaisesRegex(recovery.RecoveryError, "cannot restore"):
-            recovery.run(self.bundle, self.base / "restore", _pending_copy=self.pending)
+            reviewed_restore(self.bundle, self.base / "restore", _pending_copy=self.pending)
         self.assertFalse((self.base / "restore").exists())
 
     def test_complete_committed_set_recovers_with_standalone_reader(self):

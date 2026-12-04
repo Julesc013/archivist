@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from test_native_capture import NativeCaptureModel
 from archivist import batches, parity, recovery
 from archivist.progress import Progress
@@ -245,7 +245,7 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
                         native_count += obj["role"] == "native-streams"
                 self.assertGreater(native_count, 0)
                 output = self.base / ("portable-%d" % ordinal)
-                restored = recovery.run(copied, output, native_metadata="portable")
+                restored = reviewed_restore(copied, output, native_metadata="portable")
                 self.assertEqual(restored["state"], "RESTORED_VERIFIED")
                 self.assertTrue(
                     any(p.is_file() and p.read_bytes() == body for p in output.rglob("*"))

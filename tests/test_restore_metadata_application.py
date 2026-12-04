@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 from archivist import recovery
 
 
@@ -33,7 +34,7 @@ class RestoreMetadataApplicationTests(Fixture):
         root = Path(self.build()["path"])
         output = self.base / "restored"
         with self.coarse_utime():
-            result = recovery.run(root, output)
+            result = reviewed_restore(root, output)
         report = result["metadata_application"]
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         self.assertTrue(result["metadata_loss"])
@@ -58,7 +59,7 @@ class RestoreMetadataApplicationTests(Fixture):
             self.set_file("file-%02d" % number)
         root = Path(self.build()["path"])
         with self.coarse_utime():
-            result = recovery.run(root, self.base / "restored")
+            result = reviewed_restore(root, self.base / "restored")
         report = result["metadata_application"]
         self.assertEqual(len(report["examples"]), 20)
         self.assertGreater(report["examples_omitted"], 0)
@@ -77,7 +78,7 @@ class RestoreMetadataApplicationTests(Fixture):
             return original(path, 0o777, *args, **kwargs)
 
         with mock.patch.object(recovery.os, "chmod", ignores_requested_mode):
-            result = recovery.run(root, self.base / "with-permissions", permissions=True)
+            result = reviewed_restore(root, self.base / "with-permissions", permissions=True)
         report = result["metadata_application"]
         self.assertTrue(result["metadata_loss"])
         self.assertTrue(report["permissions_requested"])
@@ -90,7 +91,7 @@ class RestoreMetadataApplicationTests(Fixture):
         with mock.patch.object(
             recovery.os, "chmod", side_effect=AssertionError("permissions not requested")
         ):
-            plain = recovery.run(root, self.base / "bytes-only", permissions=False)
+            plain = reviewed_restore(root, self.base / "bytes-only", permissions=False)
         self.assertEqual(plain["metadata_application"]["modes_checked"], 0)
         self.assertEqual(plain["metadata_application"]["mode_mismatches"], 0)
 
@@ -100,7 +101,7 @@ class RestoreMetadataApplicationTests(Fixture):
         output = self.base / "restored"
         with mock.patch.object(recovery.os, "utime", side_effect=OSError("metadata write refused")):
             with self.assertRaisesRegex(OSError, "metadata write refused"):
-                recovery.run(root, output)
+                reviewed_restore(root, output)
         self.assertFalse(output.exists())
         self.assertTrue(list(self.base.glob(".restored.partial-*")))
 

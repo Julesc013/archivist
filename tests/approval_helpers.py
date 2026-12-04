@@ -22,3 +22,12 @@ def approved_call(app, action, arguments=None, progress=None):
         raise ValueError("Do not replace an approval under test; call Application directly")
     review = app.call(preparation, arguments)
     return app.call(action, {**arguments, "approval": review["approval"]}, progress)
+
+
+def reviewed_restore(root, output, *args, **kwargs):
+    from archivist import recovery
+
+    if "write_approval" in kwargs:
+        raise ValueError("Do not replace recovery approval under test; call recovery.run directly")
+    review = recovery.write_review(root, output)
+    return recovery.run(root, output, *args, write_approval=review["approval"], **kwargs)

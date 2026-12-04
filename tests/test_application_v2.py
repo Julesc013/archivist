@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from archivist import __version__, recovery
 from archivist.store import config_directory, default_workspace
 from archivist.util import hash_file
@@ -52,7 +52,7 @@ class ApplicationV2Tests(Fixture):
         self.assertFalse(result["payload_verified"])
         self.assertEqual(result["scope"], "CATALOGUE_SEARCH")
         self.assertTrue(result["package_ids"])
-        restored = recovery.run(built["path"], self.base / "restored", result["package_ids"])
+        restored = reviewed_restore(built["path"], self.base / "restored", result["package_ids"])
         self.assertEqual(restored["logical_bytes"], 5 * len(b"preserve"))
 
     def test_subtree_search_does_not_match_sibling_prefix(self):
@@ -201,7 +201,7 @@ class ApplicationV2Tests(Fixture):
         self.assertEqual(found["metadata_package_ids"], [])
         self.assertIn("missing", found["restore_scope"])
         output = self.base / "restored-subset"
-        recovery.run(replica, output, found["package_ids"])
+        reviewed_restore(replica, output, found["package_ids"])
         namespace = index["sources"][0]["namespace"]
         self.assertTrue((output / namespace / "Project/file.txt").is_file())
         self.assertFalse((output / namespace / "Project/empty").exists())
