@@ -132,7 +132,7 @@ A new main-branch `[release]` commit is intentional publication. Failed gates
 block it. Existing tags and assets are not replaced. Native file-backed LTFS
 qualification cannot close the physical cartridge/drive gate.
 
-## 2.3.x — maintenance of the current contract
+## 2.4.x — maintenance of the current contract
 
 Prioritize reproducible correctness, source-change detection, recovery, path and
 filename behavior, interruption/resume, performance regressions and operator
@@ -180,7 +180,7 @@ mistaken for a baseline archive.
 
 ## Evidence and version rules
 
-`source/__init__.py` owns product version `2.3.0` and its Python package version.
+`source/__init__.py` owns the current product version and its Python package version.
 Product SemVer, SQLite schema, archive formats and operation contracts are
 separate. Historical `20.0.0-eval.1` is input lineage, not a newer release in this
 repository. The original MIT notice, `.ap20` transfer format and existing valid

@@ -186,6 +186,15 @@ identity when `--expected-volume` is supplied, and refuses unexpected tails as
 complete success. The application then verifies transport framing and hashes.
 `transport-read` verifies the decoded ordinary archive contents separately.
 
+In 2.4.1 capture and inspection open the native tape descriptor read-only.
+Explicit capture controls can reserve the selected drive, lock its door and
+rewind when requested; they cannot issue payload writes or filemarks. Only an
+approved write session requests a writable descriptor, and a failed read-only
+open has no writable fallback. Reading still advances tape position, and status
+queries consume the driver's recovered-error count. The
+[platform compatibility guide](compatibility.md#media-scope) explains the Linux
+permission and hardware-protection boundaries.
+
 The bootstrap and image carry two independently executable Python 3.8+ helpers.
 Without the application or its database:
 

@@ -289,9 +289,15 @@ is requested.
 Native capture is a separate operation with explicit byte budget, expected
 serials, optional expected recorded volume ID and optional requested rewind.
 It reserves and reads the tape, preserving complete filemarks and incomplete
-tails in a new image. It never writes tape payloads. Its interface requires
-read/write device access for reservation and movement controls; this does not
-authorize a data write. A full transport check follows capture in the
+tails in a new image. It never writes tape payloads. From 2.4.1, capture opens
+the device read-only, including reservation and explicitly requested movement
+controls. Only an explicit write session opens a writable descriptor; inspection
+alone cannot reserve or move the tape. Payload and filemark boundaries
+independently require write intent, bound identity and owned active state. There
+is no writable fallback after a denied read-only open. Linux st's `CAP_SYS_RAWIO`
+requirement for SG_IO remains; this adapter's command allowlist is not an
+operating-system sandbox for arbitrary privileged passthrough code.
+A full transport check follows capture in the
 application; decoded archive verification remains the subsequent
 `transport-read`/`RESTORE.py` step. Standalone capture exits 2 for an incomplete
 image, 1 for an error, 0 for a completed capture or successful inspection.
