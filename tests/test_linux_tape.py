@@ -307,6 +307,8 @@ int main(void) {
     def test_positive_short_native_write_sets_uncertain_and_is_never_retried(self):
         session = object.__new__(linux_tape.LinuxTape)
         session.fd, session.active, session.uncertain = 123, True, False
+        session.writing, session.reserved, session.controls = True, True, True
+        session.bound = linux_tape._identity_fields(observation())
         with mock.patch("archivist.linux_tape.os.write", return_value=512) as operation:
             self.assertEqual(session.write_record(b"x" * 1024), 512)
         operation.assert_called_once()

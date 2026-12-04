@@ -231,6 +231,10 @@ class LinuxTape:
 
     def __init__(self, device, *, writing=False, controls=False, check_cancel=None):
         check(
+            type(writing) is bool and type(controls) is bool,
+            "Tape write and control authority must be explicit boolean choices",
+        )
+        check(
             abi_supported(),
             "Native tape ABI is unavailable on this host; Linux little-endian x86_64/aarch64 is required",
         )
@@ -256,13 +260,17 @@ class LinuxTape:
             == "%d:%d" % (os.major(node.st_rdev), os.minor(node.st_rdev)),
             "Device node and st sysfs attachment differ",
         )
+        # Linux st permits read/movement/session controls on O_RDONLY. Its
+        # st_open marks this descriptor write-protected, and st_write and
+        # filemark ioctls refuse writes. CAP_SYS_RAWIO is still required for
+        # this adapter's bounded SG_IO observations/reservations; it is not a
+        # sandbox against arbitrary privileged passthrough commands.
         flags = (
-            (os.O_RDWR if writing or controls else os.O_RDONLY)
-            | os.O_NONBLOCK
-            | getattr(os, "O_NOFOLLOW", 0)
+            (os.O_RDWR if writing else os.O_RDONLY) | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
         )
         self.fd = os.open(str(self.path), flags)
         self.writing, self.reserved, self.locked = writing, False, False
+        self.controls = writing or controls
         self.uncertain, self.active, self.position = False, False, 0
         self.bound = None
         try:
@@ -283,14 +291,23 @@ class LinuxTape:
             raise
 
     def _command(self, cdb, length=0):
-        if self.check_cancel and cdb[0] not in (0x17,):
-            self.check_cancel()
         # Only fixed-purpose inquiry/read and session-reservation commands exist.
+        check(
+            isinstance(cdb, (bytes, bytearray)) and 6 <= len(cdb) <= 16,
+            "Invalid bounded SCSI command",
+        )
         check(
             cdb[0] in (0x12, 0x05, 0x8C, 0xA2, 0x16, 0x17, 0x34),
             "SCSI opcode is outside the adapter allowlist",
         )
         check(6 <= len(cdb) <= 16 and 0 <= length <= 4096, "Unbounded SCSI command")
+        if cdb[0] in (0x16, 0x17):
+            check(
+                self.controls and self.bound is not None and length == 0,
+                "Tape reservation requires an explicitly controlled, identity-bound session",
+            )
+        if self.check_cancel and cdb[0] not in (0x17,):
+            self.check_cancel()
         command = ctypes.create_string_buffer(cdb, len(cdb))
         data = ctypes.create_string_buffer(max(1, length))
         sense = ctypes.create_string_buffer(96)
@@ -465,6 +482,7 @@ class LinuxTape:
         return observed
 
     def acquire(self):
+        check(self.controls, "Tape ownership requires explicit control or write authority")
         check(self.bound is not None, "Bind observed identities before acquiring device ownership")
         self._command(bytes([0x16, 0, 0, 0, 0, 0]))  # RESERVE(6), never preempt another owner
         self.reserved = True
@@ -481,6 +499,15 @@ class LinuxTape:
             check(
                 not self.uncertain,
                 "Uncertain tape position; no automatic mark/rewind/rewrite is allowed",
+            )
+        check(
+            self.controls and self.bound is not None and self.reserved,
+            "Tape movement requires an explicitly controlled, identity-bound owned session",
+        )
+        if operation == MTWEOF:
+            check(
+                self.writing and self.active,
+                "Tape filemarks require explicit active write authority",
             )
         self.fcntl.ioctl(self.fd, MTIOCTOP, struct.pack("@hi", operation, 1))
 
@@ -528,7 +555,11 @@ class LinuxTape:
 
     def prove_blank(self):
         check(
-            self.writing and self.reserved and not self.active and not self.uncertain,
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and not self.active
+            and not self.uncertain,
             "Blank-medium proof requires explicit owned write intent",
         )
         observed = self.recheck()
@@ -578,7 +609,11 @@ class LinuxTape:
 
     def begin_file(self):
         check(
-            self.writing and self.reserved and not self.active and not self.uncertain,
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and not self.active
+            and not self.uncertain,
             "Native write session is not ready",
         )
         observed = self.recheck()
@@ -590,7 +625,10 @@ class LinuxTape:
 
     def write_record(self, data):
         check(
-            self.active
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and self.active
             and not self.uncertain
             and 0 < len(data) <= RECORD_BYTES
             and len(data) % 512 == 0,
@@ -606,7 +644,14 @@ class LinuxTape:
             raise
 
     def filemark(self, length, sha):
-        check(self.active and not self.uncertain, "Cannot synchronize an uncertain tape file")
+        check(
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and self.active
+            and not self.uncertain,
+            "Filemark requires an explicitly authorized active tape write",
+        )
         try:
             self._motion(MTWEOF)
             status = self.status()
