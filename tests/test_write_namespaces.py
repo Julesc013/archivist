@@ -11,11 +11,13 @@ from archivist.util import Problem
 class WriteNamespaceTests(Fixture):
     def access(self):
         return write_access.review_targets(
-            [{
-                "path": str(self.base / "restored"),
-                "role": "restore",
-                "sibling_prefixes": [".restored.partial-"],
-            }]
+            [
+                {
+                    "path": str(self.base / "restored"),
+                    "role": "restore",
+                    "sibling_prefixes": [".restored.partial-"],
+                }
+            ]
         )
 
     def assert_denied(self, callback):
@@ -27,6 +29,7 @@ class WriteNamespaceTests(Fixture):
         def other_actor():
             path.rename(self.base / "original-owned-root")
             path.mkdir()
+
         external_change(other_actor)
 
     def test_partial_directory_replacement_is_denied_before_next_write(self):
@@ -53,15 +56,15 @@ class WriteNamespaceTests(Fixture):
 
     def test_broader_control_grant_cannot_bypass_a_replaced_partial_root(self):
         access = write_access.review_targets(
-            [{
-                "path": str(self.workspace / "restored"),
-                "role": "restore",
-                "sibling_prefixes": [".restored.partial-"],
-            }]
+            [
+                {
+                    "path": str(self.workspace / "restored"),
+                    "role": "restore",
+                    "sibling_prefixes": [".restored.partial-"],
+                }
+            ]
         )
-        control = write_access.review_targets(
-            [{"path": str(self.workspace), "role": "workspace"}]
-        )
+        control = write_access.review_targets([{"path": str(self.workspace), "role": "workspace"}])
         partial = self.workspace / ".restored.partial-owned"
         with write_access.authorized_scope(access, access["approval"], control=control):
             partial.mkdir()

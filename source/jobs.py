@@ -1690,6 +1690,7 @@ class JobObserver:
 
     def __init__(self, workspace=None, *, workspace_approval=None):
         from .compat import require_runtime
+
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()))
         require(

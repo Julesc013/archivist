@@ -8,6 +8,13 @@ not authenticity against an attacker who can replace that catalogue.
 """
 
 from __future__ import annotations
+import sys
+
+# Disable interpreter cache writes before loading the standalone reader's
+# dependencies. The portable entry point applies this before package imports.
+# ruff: noqa: E402
+sys.dont_write_bytecode = True
+
 import argparse
 import base64
 import contextlib
@@ -21,7 +28,6 @@ import shutil
 import sqlite3
 import stat
 import subprocess
-import sys
 import tarfile
 import tempfile
 import unicodedata

@@ -7,6 +7,12 @@ This module's presence is not physical hardware qualification.
 """
 
 from __future__ import annotations
+import sys
+
+# Standalone inspection must not create dependency bytecode before consent.
+# ruff: noqa: E402
+sys.dont_write_bytecode = True
+
 import argparse
 import ctypes
 import hashlib
@@ -16,7 +22,6 @@ import re
 import shutil
 import stat
 import struct
-import sys
 import tarfile
 from pathlib import Path
 

@@ -8,13 +8,18 @@ consistency with supplied records, not authorship or authenticity.
 """
 
 from __future__ import annotations
+import sys
+
+# Standalone inspection must not create dependency bytecode before consent.
+# ruff: noqa: E402
+sys.dont_write_bytecode = True
+
 import argparse
 import hashlib
 import json
 import os
 import re
 import stat
-import sys
 import tarfile
 import unicodedata
 from pathlib import Path
