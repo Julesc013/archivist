@@ -81,6 +81,7 @@ class TapeTransportTests(Fixture):
                 "-I",
                 str(image / "READ_TAPE.py"),
                 str(image),
+                "--yes",
                 "--output",
                 str(extracted),
             ],
@@ -95,7 +96,17 @@ class TapeTransportTests(Fixture):
             root = Path(group["output"])
             restored = self.base / ("portable-restored-" + str(number))
             process = subprocess.run(
-                [sys.executable, "-I", str(root / "RESTORE.py"), str(root), "--to", str(restored)],
+                [
+                    sys.executable,
+                    "-I",
+                    str(root / "RESTORE.py"),
+                    "--scratch",
+                    str(self.standalone_scratch()),
+                    "--yes",
+                    str(root),
+                    "--to",
+                    str(restored),
+                ],
                 capture_output=True,
                 check=False,
             )
@@ -234,7 +245,10 @@ class TapeTransportTests(Fixture):
             self.assertEqual(used, expected["required_bytes"])
             self.assertLessEqual(used, expected["capacity"])
             output = self.base / ("restore-" + expected["id"])
-            readback = transport_reader.inspect_volume(volume["path"], output=output)
+            extraction = transport_reader.write_review(volume["path"], output)
+            readback = transport_reader.inspect_volume(
+                volume["path"], output=output, write_approval=extraction["approval"]
+            )
             for group in readback["groups"]:
                 checked = recovery.run(group["output"])
                 self.assertEqual(checked["state"], "CONTENTS_VERIFIED")
@@ -255,6 +269,7 @@ class TapeTransportTests(Fixture):
                 "-I",
                 str(image / "READ_TAPE.py"),
                 str(image),
+                "--yes",
                 "--output",
                 str(output),
             ],
@@ -267,7 +282,15 @@ class TapeTransportTests(Fixture):
         for group in report["groups"]:
             path = Path(group["output"])
             checked = subprocess.run(
-                [sys.executable, "-I", str(path / "RESTORE.py"), str(path)],
+                [
+                    sys.executable,
+                    "-I",
+                    str(path / "RESTORE.py"),
+                    "--scratch",
+                    str(self.standalone_scratch()),
+                    "--yes",
+                    str(path),
+                ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=False,
@@ -339,7 +362,7 @@ class TapeTransportTests(Fixture):
         built, media = self.prepare()
         media_file = self.base / "media.json"
         media_file.write_text(json.dumps(media), encoding="utf-8")
-        arguments = ["--workspace", str(self.workspace), "--quiet", "--json"]
+        arguments = ["--yes", "--workspace", str(self.workspace), "--quiet", "--json"]
         with contextlib.redirect_stdout(io.StringIO()):
             review = cli.execute(
                 arguments
@@ -379,8 +402,10 @@ class TapeTransportTests(Fixture):
         script = """
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
-from archivist import tape_transport
+from archivist import recovery, tape_transport
+from archivist.application import Application
 from archivist.store import Store
+Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])['approval'])
 original = tape_transport.FileTape.filemark
 def exit_after_group(self, length, sha):
     result = original(self, length, sha)
@@ -388,7 +413,7 @@ def exit_after_group(self, length, sha):
         os._exit(81)
     return result
 tape_transport.FileTape.filemark = exit_after_group
-with Store(sys.argv[2]) as store:
+with recovery.scratch_scope(sys.argv[2]), Store(sys.argv[2]) as store:
     bundles, media = json.loads(sys.argv[3]), json.loads(sys.argv[4])
     review = tape_transport.preflight(store, bundles, media)
     tape_transport.write(store, bundles, media, review['approval'])

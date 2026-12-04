@@ -503,7 +503,9 @@ def exercise(image, base, row):
     work = base / "work"
     work.mkdir()
     workspace = work / "workspace"
-    app = Application(workspace)
+    app = Application(
+        workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+    )
     sources = [mounted / "source", work / "host-source"]
     contents, snapshots = {}, []
     row["stage"] = "mixed-source-scan-and-build"
@@ -521,7 +523,11 @@ def exercise(image, base, row):
         snapshots.append(scanned["snapshot_id"])
     passed(row, "mixed-source-scan", sources=2, files=6)
     plan, _ = build(app, snapshots, work / "staging", "none")
-    with Store(workspace, create=False) as store:
+    with Store(
+        workspace,
+        create=False,
+        workspace_approval=Application.review_workspace(workspace)["approval"],
+    ) as store:
         mapping = {
             item["snapshot_id"]: item["namespace"]
             for item in store.rows(
@@ -537,7 +543,11 @@ def exercise(image, base, row):
         build(app, [snapshots[0]], mounted / ("staging-" + codec), codec)
         row["codecs"][codec] = "PASS"
     passed(row, "staging-build-readback", codecs=row["codecs"])
-    destination = app.call("destination", {"path": str(mounted / "replicas"), "label": image.name})
+    destination_args = {"path": str(mounted / "replicas"), "label": image.name}
+    destination_review = app.call("preflight_destination", destination_args)
+    destination = app.call(
+        "destination", {**destination_args, "approval": destination_review["approval"]}
+    )
     row["stage"] = "copy-interruption-and-resume"
     copied = copy_with_interruption(app, work / "staging", destination, row)
     relative = copied.relative_to(mounted)
@@ -564,7 +574,9 @@ def exercise(image, base, row):
     passed(row, "read-only-remount")
     row["stage"] = "readonly-cleanroom-recovery"
     verify_readonly_metadata(image.mount, work, row)
-    readonly_restore_refusal(image.mount / relative, image.mount, row)
+    readonly_restore_refusal(
+        image.mount / relative, image.mount, row, scratch=work / "recovery-scratch"
+    )
     cleanroom_restore(
         image.mount / relative,
         work / "clean-restore",

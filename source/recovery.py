@@ -8,9 +8,17 @@ not authenticity against an attacker who can replace that catalogue.
 """
 
 from __future__ import annotations
+import sys
+
+# Disable interpreter cache writes before loading the standalone reader's
+# dependencies. The portable entry point applies this before package imports.
+# ruff: noqa: E402
+sys.dont_write_bytecode = True
+
 import argparse
 import base64
 import contextlib
+import contextvars
 import gzip
 import hashlib
 import json
@@ -20,7 +28,6 @@ import shutil
 import sqlite3
 import stat
 import subprocess
-import sys
 import tarfile
 import tempfile
 import unicodedata
@@ -40,6 +47,9 @@ APPLE_PROFILE = "apple-forks-v1"
 WINDOWS_PROFILE = "windows-ads-v1"
 NATIVE_PROFILES = (APPLE_PROFILE, WINDOWS_PROFILE)
 NATIVE_FEATURE = "native-streams-v1"
+# Descriptive helper interface, not an on-media required feature. Older sealed
+# readers retain their own command contract when a build is continued.
+WRITE_APPROVAL_CAPABILITY = "explicit-write-approval-v1"
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
 MAX_XATTR_BYTES = 64 * 1024
@@ -62,6 +72,129 @@ ROOT_CONTROL_FILES = frozenset(
 
 class RecoveryError(Exception):
     pass
+
+
+_scratch_root = contextvars.ContextVar("archivist_recovery_scratch", default=None)
+_native_write_check = contextvars.ContextVar("archivist_native_write_check", default=None)
+
+
+@contextlib.contextmanager
+def scratch_scope(path):
+    """Use explicitly assigned scratch; never discover writable system temp paths."""
+    root = no_links(Path(path))
+    check(root.is_dir(), "Approved scratch storage must be an existing directory")
+    facts = filesystem_facts(root)
+    check(facts.get("read_only") is not True, "Approved scratch storage is read-only")
+    check("ltfs" not in str(facts.get("driver", "")).lower(), "Scratch cannot use LTFS")
+    token = _scratch_root.set(str(root))
+    try:
+        yield root
+    finally:
+        _scratch_root.reset(token)
+
+
+def scratch_directory():
+    path = _scratch_root.get()
+    check(path is not None, "Scratch storage needs explicit assignment and approval")
+    return path
+
+
+@contextlib.contextmanager
+def temporary_file(prefix="archivist-scratch-"):
+    """Keep scratch linked so every writable descriptor has a reviewed path.
+
+    Python 3.8/3.9 TemporaryFile wraps an anonymous or already unlinked
+    descriptor, preventing the write guard from checking its identity. A named
+    file stays bound to approved scratch until it is closed, including on Windows.
+    """
+    stream = tempfile.NamedTemporaryFile(
+        mode="w+b", prefix=prefix, dir=scratch_directory(), delete=False
+    )
+    identity = None
+    primary = None
+    try:
+        opened = os.fstat(stream.fileno())
+        identity = (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
+        yield stream
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        # Try both cleanup steps and preserve the original operation failure.
+        # A cleanup failure on its own must still fail the operation.
+        cleanup_errors = []
+        try:
+            stream.close()
+        except BaseException as exc:
+            cleanup_errors.append(exc)
+        try:
+            path = no_links(Path(stream.name))
+            current = path.stat()
+            check(
+                identity == (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode)),
+                "Temporary scratch file changed before cleanup",
+            )
+            path.unlink()
+        except BaseException as exc:
+            cleanup_errors.append(exc)
+        if cleanup_errors:
+            if primary is None:
+                raise cleanup_errors[0]
+            primary.scratch_cleanup_errors = getattr(primary, "scratch_cleanup_errors", []) + [
+                str(error) for error in cleanup_errors
+            ]
+
+
+@contextlib.contextmanager
+def temporary_database(prefix="archivist-index-"):
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_directory()) as folder:
+        db = sqlite3.connect(str(Path(folder) / "index.sqlite"))
+        try:
+            # SQLite's anonymous temporary files otherwise follow process-wide
+            # environment paths that may refer to protected source media.
+            db.execute("PRAGMA temp_store=MEMORY")
+            db.execute("PRAGMA cache_size=-4096")
+            yield db
+        finally:
+            db.close()
+
+
+@contextlib.contextmanager
+def native_write_scope(callback):
+    token = _native_write_check.set(callback)
+    try:
+        yield
+    finally:
+        _native_write_check.reset(token)
+
+
+def write_review(root, output):
+    """Read-only approval binding for independently invoked restored output."""
+    archive = no_links(Path(root))
+    target = no_links(Path(output), missing=True)
+    check(not target.exists(), "Restore destination must not already exist")
+    check(target.parent.is_dir(), "Restore parent directory must exist")
+    check(
+        paths_disjoint(archive, target),
+        "Restore destination overlaps archive set",
+    )
+    facts = filesystem_facts(target.parent)
+    check(facts.get("read_only") is not True, "Restore destination volume is read-only")
+    stable = {
+        key: facts.get(key) for key in ("driver", "mount_id", "mount_path", "source", "volume_id")
+    }
+    value = {
+        "format": "ArchivistRecoveryWriteApproval/1",
+        "archive": str(archive),
+        "archive_identity": directory_identity(archive),
+        "output": str(target),
+        "parent_identity": directory_identity(target.parent),
+        "storage_identity": stable,
+        "role": "restore",
+        "owned_sibling_prefixes": ["." + target.name + ".partial-", ".archivist-storage-check-"],
+        "scope": "This restore and its owned partial/probe files only; no permanent media unlock",
+    }
+    return {**value, "approval": hashlib.sha256(canonical(value)).hexdigest()}
 
 
 def check(ok, message):
@@ -678,6 +811,9 @@ def _set_apple_attribute(descriptor, name, value):
     ]
     write.restype = ctypes.c_int
     data = ctypes.create_string_buffer(value)
+    guard = _native_write_check.get()
+    if guard is not None:
+        guard(descriptor)
     if write(descriptor, name.encode("utf-8"), data, len(value), 0, 0) != 0:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
@@ -1452,6 +1588,58 @@ def no_links(path, missing=False):
     return path
 
 
+def native_path_identity(path, cache=None):
+    """Read an existing object's native identity without assuming name case rules."""
+    path = Path(path)
+    if cache is not None and path in cache:
+        return cache[path]
+    try:
+        value = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        identity = None
+    else:
+        identity = (value.st_dev, value.st_ino, stat.S_IFMT(value.st_mode))
+    if cache is not None:
+        cache[path] = identity
+    return identity
+
+
+def native_path_ancestors(path, cache=None):
+    """Yield current existing ancestors, retaining mount and case aliases by ID."""
+    path = Path(path)
+    for current in (path, *path.parents):
+        identity = native_path_identity(current, cache)
+        if identity is not None:
+            yield current, identity
+
+
+def path_is_within(path, root):
+    """Read-only source containment; never use this to enlarge a write grant."""
+    path, root = Path(path).resolve(), Path(root).resolve()
+    if path == root or root in path.parents:
+        return True
+    cache = {}
+    identity = native_path_identity(root, cache)
+    return identity is not None and any(
+        observed == identity for _path, observed in native_path_ancestors(path, cache)
+    )
+
+
+def paths_disjoint(first, second):
+    """Reject lexical overlap and aliases to the same native ancestor object."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    if first == second or first in second.parents or second in first.parents:
+        return False
+    cache = {}
+    for root, candidate in ((first, second), (second, first)):
+        identity = native_path_identity(root, cache)
+        if identity is not None and any(
+            observed == identity for _path, observed in native_path_ancestors(candidate, cache)
+        ):
+            return False
+    return True
+
+
 def _mount_escape(value):
     """Decode only the four escapes emitted in Linux mountinfo path fields."""
     return re.sub(
@@ -1796,6 +1984,10 @@ def publish_new(source, destination):
     file or an empty directory. Use the OS's exclusive rename primitive instead.
     This does not protect against an attacker changing ancestor directories.
     """
+    guard = _native_write_check.get()
+    if guard is not None:
+        guard(source)
+        guard(destination)
     source, destination = Path(source), Path(destination)
     if os.name == "nt":
         os.rename(source, destination)  # Windows rename fails if destination exists.
@@ -2197,10 +2389,9 @@ class BoundedReader:
 
 @contextlib.contextmanager
 def decoded(path, codec, tar_bytes):
-    raw = path.open("rb")
-    stream = raw
-    proc = None
-    with tempfile.TemporaryFile() as errors:
+    with path.open("rb") as raw, temporary_file("archivist-decoder-") as errors:
+        stream = raw
+        proc = None
         try:
             if codec == "gzip":
                 stream = gzip.GzipFile(fileobj=raw, mode="rb")
@@ -2233,7 +2424,6 @@ def decoded(path, codec, tar_bytes):
             if proc and proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            raw.close()
 
 
 def catalogue_references(index):
@@ -3269,6 +3459,7 @@ def run(
     _pending_copy=None,
     _output_parent_identity=None,
     _max_file_bytes=None,
+    write_approval=None,
 ):
     check(
         _pending_copy is None or output is None,
@@ -3293,6 +3484,11 @@ def run(
         )
 
     if output:
+        consent = write_review(root, output)
+        check(
+            isinstance(write_approval, str) and write_approval == consent["approval"],
+            "Restore writes require the current explicit destination approval",
+        )
         check(not output.exists(), "Restore destination must not already exist")
         check(output.parent.is_dir(), "Restore parent directory must exist")
         parent_identity = destination_identity(output.parent)
@@ -3328,12 +3524,13 @@ def run(
     )
     if output:
         check(
-            root != output and output not in root.parents and root not in output.parents,
+            paths_disjoint(root, output),
             "Restore destination overlaps archive set",
         )
     partial = None
-    with tempfile.TemporaryDirectory(prefix="ap20-recovery-") as td:
+    with tempfile.TemporaryDirectory(prefix="ap20-recovery-", dir=scratch_directory()) as td:
         db = sqlite3.connect(str(Path(td) / "paths.sqlite"))
+        db.execute("PRAGMA temp_store=MEMORY")
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
             native_requirements = (
@@ -3561,6 +3758,17 @@ def main():
     )
     parser.add_argument("--package", action="append", help="Optional package ID; can be repeated")
     parser.add_argument(
+        "--scratch",
+        type=Path,
+        required=True,
+        help="Explicit existing local scratch directory; never the archive/source directory",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Approve the displayed exact scratch and restore destinations for this operation",
+    )
+    parser.add_argument(
         "--discard-xattrs",
         action="store_true",
         help="Explicitly restore file bytes while discarding recorded user xattrs; reported as metadata loss",
@@ -3578,19 +3786,56 @@ def main():
     )
     args = parser.parse_args()
     try:
-        print(
-            json.dumps(
-                run(
-                    args.archive_set,
-                    args.to,
-                    args.package,
-                    permissions=args.permissions,
-                    discard_xattrs=args.discard_xattrs,
-                    native_metadata=args.native_metadata,
-                ),
-                indent=2,
-            )
+        archive = no_links(args.archive_set)
+        scratch = no_links(args.scratch)
+        check(scratch.is_dir(), "Scratch must be an existing directory")
+        check(
+            paths_disjoint(archive, scratch),
+            "Scratch must be separate from the archive set",
         )
+        consent = write_review(archive, args.to) if args.to else None
+        if args.to:
+            target = no_links(args.to, missing=True)
+            check(
+                paths_disjoint(scratch, target),
+                "Scratch must be separate from restored output",
+            )
+        selected = {
+            "scratch": str(scratch),
+            "scratch_identity": directory_identity(scratch),
+            "restore": consent,
+            "archive_read_only": str(archive),
+            "os_read_only_changed": False,
+        }
+        print(json.dumps(selected, indent=2), file=sys.stderr)
+        if not args.yes:
+            check(
+                sys.stdin.isatty(),
+                "Explicit --yes is required for unattended scratch/output writes",
+            )
+            check(
+                input("Approve these write locations for this operation? [no]: ").strip() == "YES",
+                "Write approval declined; no output created",
+            )
+        check(
+            directory_identity(no_links(scratch)) == selected["scratch_identity"],
+            "Scratch identity changed after review",
+        )
+        with scratch_scope(scratch):
+            print(
+                json.dumps(
+                    run(
+                        archive,
+                        args.to,
+                        args.package,
+                        permissions=args.permissions,
+                        discard_xattrs=args.discard_xattrs,
+                        native_metadata=args.native_metadata,
+                        write_approval=consent["approval"] if consent else None,
+                    ),
+                    indent=2,
+                )
+            )
     except (OSError, ValueError, RecoveryError, tarfile.TarError) as exc:
         print("ERROR: " + str(exc), file=sys.stderr)
         raise SystemExit(1)

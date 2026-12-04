@@ -101,7 +101,10 @@ def qualify(everything, es):
             else:
                 raise RuntimeError("Isolated Everything instance did not index the fixture")
             checks.append("live named instance and explicit folder index")
-            app = Application(base / "workspace")
+            workspace = base / "workspace"
+            app = Application(
+                workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+            )
             scan = app.call(
                 "scan",
                 {
@@ -113,7 +116,10 @@ def qualify(everything, es):
                 },
             )
             assert scan["counts"]["eligible_files"] == len(contents), scan
-            with Store(app.workspace) as store:
+            with Store(
+                app.workspace,
+                workspace_approval=Application.review_workspace(app.workspace)["approval"],
+            ) as store:
                 observation = store.need("snapshots", scan["snapshot_id"])
                 provenance = json.loads(observation["provenance"])
                 assert provenance.get("live_ipc") is True, provenance
@@ -166,6 +172,8 @@ def qualify(everything, es):
             shutil.rmtree(source)
             shutil.rmtree(app.workspace)
             restored = base / "restored"
+            scratch = base / "recovery-scratch"
+            scratch.mkdir()
             result = subprocess.run(
                 [
                     sys.executable,
@@ -175,6 +183,9 @@ def qualify(everything, es):
                     built["path"],
                     "--to",
                     str(restored),
+                    "--yes",
+                    "--scratch",
+                    str(scratch),
                 ],
                 capture_output=True,
                 text=True,

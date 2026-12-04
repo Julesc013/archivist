@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import external_change
 from archivist import artifacts, recovery
 from archivist.util import Problem, json_read
 
@@ -36,7 +37,7 @@ class BuildDestinationIdentityTests(Fixture):
         )
         first = self.app.call("build", {**args, "approval": review["approval"]})
         second_review = self.app.call("preflight_build", args)
-        self.assertEqual(review["approval"], second_review["approval"])
+        self.assertNotEqual(review["approval"], second_review["approval"])
         second = self.app.call("build", {**args, "approval": second_review["approval"]})
         self.assertEqual(first["build_id"], second["build_id"])
         self.assertEqual(recovery.run(args["output"])["state"], "CONTENTS_VERIFIED")
@@ -52,8 +53,7 @@ class BuildDestinationIdentityTests(Fixture):
         def replace_after_readback(*positional, **keywords):
             result = original(*positional, **keywords)
             if not swapped:
-                output.rename(saved)
-                output.mkdir()
+                external_change(lambda: (output.rename(saved), output.mkdir()))
                 swapped.append(True)
             return result
 
@@ -114,8 +114,9 @@ class BuildDestinationIdentityTests(Fixture):
         def replace_output(*positional, **keywords):
             result = original(*positional, **keywords)
             if not replaced:
-                output.rename(output.with_name("detached-set"))
-                output.mkdir()
+                external_change(
+                    lambda: (output.rename(output.with_name("detached-set")), output.mkdir())
+                )
                 replaced.append(True)
             return result
 

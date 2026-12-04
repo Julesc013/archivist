@@ -253,9 +253,13 @@ def _prepare_publication(state, data):
 
 @contextlib.contextmanager
 def _session_db(session, create=False, read_only=False):
+    from . import write_access
+
     path = no_links(session / "session.sqlite", missing_ok=create)
-    db = sqlite3.connect(
-        str(path) if not read_only else path.as_uri() + "?mode=ro", uri=read_only, timeout=2
+    db = (
+        write_access.connect_immutable(path, timeout=2)
+        if read_only
+        else sqlite3.connect(str(path), timeout=2)
     )
     try:
         db.row_factory = sqlite3.Row
@@ -563,7 +567,9 @@ def _inspect(
 
 @contextlib.contextmanager
 def _paths(state, progress):
-    with tempfile.TemporaryDirectory(prefix="archivist-collection-paths-") as folder:
+    with tempfile.TemporaryDirectory(
+        prefix="archivist-collection-paths-", dir=recovery.scratch_directory()
+    ) as folder:
         db = sqlite3.connect(str(Path(folder) / "paths.sqlite"))
         try:
             configure_sqlite(db)

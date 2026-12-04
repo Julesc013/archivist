@@ -108,12 +108,68 @@ results and their exact environments are recorded in [validation](../validation/
 
 ## Media scope
 
-Ordinary disk directories are the baseline destination. The Linux mounted-LTFS
-adapter is experimental until the documented physical mount/finalization/remount
-procedure succeeds for the specific driver, drive and cartridge. Raw tape,
-filemark spanning, library robotics and encryption are design-only in 2.1.
+Ordinary disk directories are the baseline destination. Windows supports mounted
+source scanning, inventory, planning, ordinary archive workflows and portable
+transport images. Native Windows qualification uses Windows Server 2022; that
+evidence does not qualify desktop Windows 10/11 or every HBA/driver combination.
+The filesystem backend remains the default. Live Everything is an explicit
+Windows-only option and its index is not assumed current.
+
+Linux provides the experimental mounted-LTFS replica adapter and the experimental
+native sequential-tape adapter. Native tape requires a specifically selected
+mode-0 non-rewinding `/dev/nstN` device, supported little-endian x86-64/AArch64
+ABI, matching drive/cartridge identity and the observed driver/block/mode
+requirements in [spec 09](../specs/09-raw-tape-design.md). A SAS or Fibre Channel
+HBA does not establish those properties by itself. Windows/macOS native tape
+writing and capture are unavailable; no unsupported-host fallback opens a drive.
+File-backed transport creation and recovery are portable and do not require a
+tape device.
+
+From 2.4.1, native inspection and capture open the tape descriptor `O_RDONLY`,
+including an explicitly requested rewind or reservation session. Only explicit
+write sessions open `O_RDWR`. Capture never retries a denied read-only open with
+write access. Independent guards reject payload writes and filemarks unless the
+session has explicit write authority, a bound identity and current ownership.
+Inspection alone cannot reserve or move the tape. Capture still moves the tape
+while reading and may perform its explicitly requested rewind/door/session
+controls; `MTIOCGET` consumes the driver's recovered-error counter.
+
+This access-mode distinction follows Linux v6.18
+[`st_open`, `st_write` and `st_int_ioctl`](https://github.com/torvalds/linux/blob/v6.18/drivers/scsi/st.c):
+read-only opening enables the driver's write protection and filemark writes
+refuse it, while positioning/door operations do not require writable access.
+The same driver's SG_IO path requires `CAP_SYS_RAWIO`; the
+[SCSI command permission check](https://github.com/torvalds/linux/blob/v6.18/drivers/scsi/scsi_ioctl.c)
+permits its bounded reservation commands under that capability. This is not a
+sandbox against arbitrary privileged SCSI passthrough code. Hardware cartridge
+write protection supplies an additional independent protection for source tapes.
+
+Physical tape support remains unqualified until the documented
+mount/finalization/unload/reload/readback procedure succeeds for the specific
+host, driver, HBA, firmware, drive and cartridge. Disk images, the LTFS file
+backend, modeled tape calls and a native ordinary-file descriptor permission
+test establish different software properties. None is a physical tape test.
+Intra-artifact spanning, library robotics and encryption remain deferred.
 The first managed snapshot adapter is Linux x86-64 little-endian, kernel 5.7+,
 Btrfs with required native permissions; other snapshot APIs/architectures remain
 unsupported. The optional extended profile needs actual POSIX user-xattr support.
 PAR2 needs its external executable; neither extension is a baseline dependency.
 See [extensions](extensions.md) and [native qualification](qualification.md).
+
+## Planning on Windows and executing on Linux
+
+Keep the Windows workspace on an explicitly chosen local working disk. Source
+inventory and plans can be exported as checked evidence; imported history does
+not transfer execution approval or make Windows drive letters valid Linux source
+paths. Review current source locations and obtain fresh Linux observations/plans
+before building from a differently mounted source. An existing plan is not a
+portable path-remapping authorization.
+
+Completed sealed archive sets can be transferred intact to the Linux staging
+disk, independently verified and adopted into its workspace. Preserve every
+declared object, original sealed reader, catalogue and receipt. The Linux host
+then obtains a fresh review for its actual staging/destination/tape identity.
+The [archive fleet guide](archive-fleet.md) describes external adoption and
+byte-preserving migration; [sequential transport](sequential-transport.md)
+describes the separate native-tape path. No Windows source directory gains write
+authority merely because its inventory or archive is opened on the other host.

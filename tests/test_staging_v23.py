@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import build_service, staging
 from archivist.store import Store
 from archivist.util import Problem
@@ -13,7 +14,7 @@ from archivist.util import Problem
 class StagingPoolTests(Fixture):
     def completed_single_disk_pool(self):
         plan, pool, disks = self.plan_and_pool()
-        self.app.call("destination", {"path": disks[0]["path"], "label": "Single stage"})
+        approved_call(self.app, "destination", {"path": disks[0]["path"], "label": "Single stage"})
         pool = self.app.call(
             "staging_pool_save",
             {
@@ -106,7 +107,7 @@ class StagingPoolTests(Fixture):
             },
         )
         disks = [
-            self.app.call("destination", {"path": str(self.base / name), "label": name})
+            approved_call(self.app, "destination", {"path": str(self.base / name), "label": name})
             for name in ("disk-a", "disk-b")
         ]
         pool = self.app.call(
@@ -120,8 +121,10 @@ class StagingPoolTests(Fixture):
         )
         cap = quote["placements"][0]["used"] + 8192
         for disk in disks:
-            self.app.call(
-                "destination", {"path": disk["path"], "label": disk["label"], "capacity": cap}
+            approved_call(
+                self.app,
+                "destination",
+                {"path": disk["path"], "label": disk["label"], "capacity": cap},
             )
         return plan, pool, disks
 

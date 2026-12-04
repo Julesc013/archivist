@@ -32,7 +32,8 @@ class HistoryStreamTests(Fixture):
         target = Path(args["output"])
         expected = hashlib.sha256(target.read_bytes()).hexdigest()
         with self.windows_stat_model(target):
-            result = self.app.call("history_inspect", {"path": str(target)})
+            # Model the file API, not a live process switching its host OS.
+            result = history.inspect(target)
         self.assertEqual(result["sha256"], expected)
 
     def test_windows_history_read_keeps_descriptor_change_time_guard(self):

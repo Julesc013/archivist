@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 from archivist import recovery
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -76,7 +77,7 @@ class RestoreReleaseReviewTests(Fixture):
                 changed = True
 
         with self.assertRaisesRegex(recovery.RecoveryError, "destination parent changed"):
-            recovery.run(bundle, output, progress=replace_during_readback)
+            reviewed_restore(bundle, output, progress=replace_during_readback)
         self.assertTrue(changed, "Fixture must replace the parent during actual reader work")
         self.assertFalse(output.exists())
         self.assertFalse((previous / "restored").exists())

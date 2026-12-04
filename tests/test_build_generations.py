@@ -66,7 +66,7 @@ class BuildGenerationTests(Fixture):
 import os, sys
 from archivist.application import Application
 from archivist import build_history
-app = Application(sys.argv[1])
+app = Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.argv[1])["approval"])
 original = build_history.record
 def crash(store, root, index, catalogue_sha256):
     if len(index['packages']) > int(sys.argv[4]):

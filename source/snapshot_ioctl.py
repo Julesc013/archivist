@@ -206,6 +206,7 @@ def remove(record, progress=None, *, sync_only=False):
                 sys.executable,
                 "-I",
                 "-S",
+                "-B",
                 "-c",
                 WORKER,
                 canonical({"abi": ABI, "expected": expected}).decode("ascii"),
@@ -217,6 +218,7 @@ def remove(record, progress=None, *, sync_only=False):
             timeout=300,
             progress=progress,
             output_limit=65536,
+            write_targets=(directory,),
         )
         require(
             result.returncode == 0,

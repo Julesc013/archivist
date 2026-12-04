@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import capacity, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -115,7 +116,8 @@ class PlanningV2Tests(Fixture):
         self.assertEqual(allocation["unallocated"], [])
         required = allocation["media"][0]["used"]
         self.assertGreater(required, capacity.COPY_SET_ALLOWANCE_BYTES)
-        destination = self.app.call(
+        destination = approved_call(
+            self.app,
             "destination",
             {
                 "path": str(self.base / "disk"),
@@ -191,8 +193,8 @@ class PlanningV2Tests(Fixture):
         self.assertEqual(second["used"], 0)
 
         built = self.build(plan)
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "disk"), "label": "Selection"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "Selection"}
         )
         args = {
             "bundle": built["path"],
@@ -271,7 +273,8 @@ class PlanningV2Tests(Fixture):
         kit = allocated["measurement"]["recovery_kit"]
         self.assertGreater(kit["recovery_kit_bytes"], capacity.COPY_SET_ALLOWANCE_BYTES)
         self.assertEqual(allocated["media"][0]["recovery_kit_bytes"], kit["recovery_kit_bytes"])
-        destination = self.app.call(
+        destination = approved_call(
+            self.app,
             "destination",
             {
                 "path": str(self.base / "disk"),

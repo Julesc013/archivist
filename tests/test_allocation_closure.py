@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import capacity, planning
 from archivist.store import Store
 
@@ -47,7 +48,8 @@ class AllocationClosureTests(Fixture):
             self.assertEqual(medium["metadata_completeness"], "complete")
             self.assertEqual(medium["missing_metadata_package_ids"], [])
             self.assertEqual(medium["used"], medium["capacity"])
-            destination = self.app.call(
+            destination = approved_call(
+                self.app,
                 "destination",
                 {
                     "path": str(self.base / medium["id"]),
@@ -154,8 +156,8 @@ class AllocationClosureTests(Fixture):
         self.assertTrue(ids)
         index = json.loads((Path(built["path"]) / "ARCHIVE.json").read_text())
         self.assertEqual(index["directory_metadata_packages"], ids)
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "medium"), "label": "Empty tree"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "medium"), "label": "Empty tree"}
         )
         reviewed = self.app.call(
             "preflight_copy",

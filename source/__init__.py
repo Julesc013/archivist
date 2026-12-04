@@ -1,5 +1,5 @@
 """Archivist: explicit local archives and independent recovery."""
 
-__version__ = "2.4.0"
+__version__ = "2.4.1"
 __package_version__ = __version__.replace("-alpha.", "a")
 FORMAT_VERSION = 1

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from . import write_access
 from .util import CHUNK, Problem, canonical, no_links, now, rel_parts, require, uid
 
 
@@ -228,17 +229,25 @@ def _write_all(descriptor, data, progress=None):
     while pending:
         if progress:
             progress.check()
+        if write_access.active():
+            write_access.require_write(descriptor)
         written = os.write(descriptor, pending)
         require(written > 0, "COPY_WRITE", "Destination write made no progress")
         pending = pending[written:]
 
 
+def _open_write(directory, name, flags):
+    # CPython's open audit event omits dir_fd. Bind the already pinned directory
+    # explicitly so the application guard checks this exact relative path.
+    if write_access.active():
+        with write_access.descriptor_scope(directory):
+            return os.open(name, flags, 0o600, dir_fd=directory)
+    return os.open(name, flags, 0o600, dir_fd=directory)
+
+
 def _exclusive_bytes(directory, name, data):
-    descriptor = os.open(
-        name,
-        os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-        0o600,
-        dir_fd=directory,
+    descriptor = _open_write(
+        directory, name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     )
     try:
         _regular(descriptor)
@@ -554,9 +563,14 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                 }
             flags = os.O_RDONLY if read_only else os.O_RDWR | os.O_APPEND
             try:
-                descriptor = os.open(
-                    parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
-                )
+                if read_only:
+                    descriptor = os.open(
+                        parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+                    )
+                else:
+                    descriptor = _open_write(
+                        parent, parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK
+                    )
             except FileNotFoundError:
                 require(claim is None, "COPY_CLAIM", "Claimed object is missing", path=relative)
                 if read_only:
@@ -568,11 +582,10 @@ def _transfer(stream, target, expected, progress, context, *, read_only=False):
                         "written_bytes": 0,
                     }
                 _allow_mutation(root, relative)
-                descriptor = os.open(
+                descriptor = _open_write(
+                    parent,
                     parts[-1],
                     os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                    0o600,
-                    dir_fd=parent,
                 )
                 try:
                     created = _regular(descriptor)

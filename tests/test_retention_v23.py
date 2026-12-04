@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call
 from archivist import retention, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -23,7 +24,8 @@ class RetentionTests(Fixture):
         self.replica_ids = []
         self.replica_roots = []
         for n in range(copies):
-            destination = self.app.call(
+            destination = approved_call(
+                self.app,
                 "destination",
                 {"path": str(self.base / ("replica-disk-" + str(n))), "label": "Copy " + str(n)},
             )
@@ -304,10 +306,12 @@ class RetentionTests(Fixture):
             script = """
 import json, os, sys
 from pathlib import Path
-from archivist import retention
+from archivist import recovery, retention
+from archivist.application import Application
 from archivist.store import Store
 from archivist.progress import Progress
 from archivist.util import locked
+Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.argv[1])['approval'])
 retention.storage_capabilities.capacity_domain=lambda report:'model-volume:'+report['requested_path']
 original=Path.unlink
 quarantine=Path(sys.argv[3]).resolve()
@@ -318,7 +322,7 @@ def terminate(path, *args, **kwargs):
     return result
 Path.unlink=terminate
 arguments=json.loads(Path(sys.argv[2]).read_text())
-with locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store:
+with recovery.scratch_scope(Path(sys.argv[1])), locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store:
     reviewed=retention.preflight(store, **arguments)
     retention.run(store, progress=Progress(), approval=reviewed['approval'], **arguments)
 """

@@ -229,7 +229,7 @@ class TransportReaderTests(Fixture):
         shutil.rmtree(self.workspace)
         shutil.rmtree(self.source)
         process = subprocess.run(
-            [sys.executable, "-I", str(script), str(path), "--output", str(target)],
+            [sys.executable, "-I", str(script), str(path), "--output", str(target), "--yes"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
@@ -316,11 +316,12 @@ class TransportReaderTests(Fixture):
         path = self.base / "image"
         image(path)
         output = self.base / "output"
+        review = reader.write_review(path, output)
         output.mkdir()
         sentinel = output / "existing"
         sentinel.write_bytes(b"keep")
-        with self.assertRaises(FileExistsError):
-            reader.inspect_volume(path, output=output)
+        with self.assertRaisesRegex(reader.TransportError, "new directory"):
+            reader.inspect_volume(path, output=output, write_approval=review["approval"])
         self.assertEqual(sentinel.read_bytes(), b"keep")
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import storage_capabilities
 from archivist.store import Store
 from archivist.util import Problem
@@ -18,8 +19,10 @@ class MixedPoolAccountingTests(Fixture):
         self.file("data.txt", b"pool accounting fixture")
         built = self.build()
         targets = [
-            self.app.call(
-                "destination", {"path": str(self.base / ("target-%d" % n)), "label": str(n)}
+            approved_call(
+                self.app,
+                "destination",
+                {"path": str(self.base / ("target-%d" % n)), "label": str(n)},
             )
             for n in range(count)
         ]

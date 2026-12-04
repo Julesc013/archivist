@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import recovery
 from archivist.store import Store
 from archivist.util import Problem, hash_file
@@ -15,7 +16,8 @@ class ReplicaLifecycleTests(Fixture):
         self.file("project/data.txt", b"independent copy")
         built = self.build()
         media = self.base / "media-a"
-        destination = self.app.call(
+        destination = approved_call(
+            self.app,
             "destination",
             {
                 "path": str(media),
@@ -97,7 +99,8 @@ class ReplicaLifecycleTests(Fixture):
     def test_re_registration_cannot_relabel_an_existing_media_marker(self):
         _, destination, _ = self.copied()
         with self.assertRaises(Problem) as raised:
-            self.app.call(
+            approved_call(
+                self.app,
                 "destination",
                 {"path": destination["path"], "label": "Copy B", "media_id": "TAPE-B002"},
             )

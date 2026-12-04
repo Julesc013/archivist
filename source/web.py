@@ -3,13 +3,14 @@
 from __future__ import annotations
 import json
 import secrets
+import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
 from .jobs import Coordinator
-from .store import remember_workspace
+from .store import default_workspace
 from .util import Problem, canonical, require
 
 STATIC = Path(__file__).with_name("static")
@@ -25,8 +26,51 @@ ASSETS = {
 Tasks = Coordinator
 
 
-def make_server(app, port=8765):
+class PendingWorkspace:
+    """In-memory startup state: no workspace locks, database or job journal."""
+
+    def __init__(self, path):
+        self.workspace = Path(path) if path is not None else default_workspace()
+        self.lock = threading.RLock()
+        self.workspace_generation = secrets.token_urlsafe(24)
+        self.closed = False
+        self.app = None
+
+    def require_workspace(self, generation):
+        require(
+            generation == self.workspace_generation,
+            "WORKSPACE_CHANGED",
+            "The workspace changed. Reload this page before submitting work; nothing was retried.",
+        )
+
+    def bound_app(self, generation):
+        self.require_workspace(generation)
+        require(
+            False, "WORKSPACE_APPROVAL_REQUIRED", "Review and approve the control workspace first"
+        )
+
+    def list(self, *args, **kwargs):
+        self.bound_app(kwargs.get("workspace_generation", ""))
+
+    def submit(self, action, args, generation, **kwargs):
+        self.bound_app(generation)
+
+    def control(self, ident, action, generation):
+        self.bound_app(generation)
+
+    def cancel(self, ident, workspace_generation=None):
+        self.bound_app(workspace_generation)
+
+    def busy(self):
+        return False
+
+    def close(self):
+        self.closed = True
+
+
+def make_server(app=None, port=8765, *, workspace=None):
     token = secrets.token_urlsafe(32)
+    lifecycle_lock = threading.RLock()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Archivist"
@@ -109,6 +153,36 @@ def make_server(app, port=8765):
                     return
                 self.auth()
                 generation = self.headers.get("X-AP20-Workspace", "")
+                if path == "/api/session":
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                        return self.reply(
+                            {
+                                "workspace_approved": tasks.app is not None,
+                                "workspace": str(
+                                    tasks.app.workspace if tasks.app else tasks.workspace
+                                ),
+                                "workspace_generation": tasks.workspace_generation,
+                            }
+                        )
+                if path == "/api/workspace-review":
+                    q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                        require(
+                            not tasks.busy(),
+                            "BUSY",
+                            "Finish or cancel work before changing workspace",
+                        )
+                        candidate = q.get(
+                            "path", [str(tasks.app.workspace if tasks.app else tasks.workspace)]
+                        )[0]
+                        require(
+                            isinstance(candidate, str) and 0 < len(candidate) <= 4096,
+                            "WORKSPACE",
+                            "Choose a workspace directory",
+                        )
+                        return self.reply(Application.review_workspace(candidate))
                 if path == "/api/tasks":
                     return self.reply(tasks.list(workspace_generation=generation))
                 if path.startswith("/api/task/"):
@@ -129,6 +203,7 @@ def make_server(app, port=8765):
                 self.error_response(exc)
 
         def do_POST(self):
+            nonlocal tasks
             try:
                 self.auth(True)
                 require(
@@ -167,7 +242,7 @@ def make_server(app, port=8765):
                 if self.path == "/api/preferences":
                     return self.reply(tasks.bound_app(generation).call("set_preferences", body))
                 if self.path == "/api/workspace":
-                    with tasks.lock:
+                    with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
                         require(
                             not tasks.busy(),
@@ -175,18 +250,30 @@ def make_server(app, port=8765):
                             "Finish or cancel current work before changing workspace",
                         )
                         candidate = Path(body["path"])
-                        require(
-                            (candidate / "workspace.sqlite").is_file(),
-                            "WORKSPACE",
-                            "Choose an existing supported workspace",
-                        )
-                        replacement = Application(candidate)
-                        result = replacement.call("status")
+                        pending = tasks.app is None
+                        if not pending:
+                            require(
+                                (candidate / "workspace.sqlite").is_file(),
+                                "WORKSPACE",
+                                "Choose an existing supported workspace",
+                            )
                         next_generation = secrets.token_urlsafe(24)
+                        replacement = Application(
+                            candidate, workspace_approval=body.get("approval")
+                        )
+                        result = replacement.call("status")
                         result["workspace_generation"] = next_generation
-                        # Publish only after every fallible preparation step succeeds.
-                        tasks.switch_app(replacement, lambda: remember_workspace(candidate))
-                        tasks.workspace_generation = next_generation
+                        # Preparing the next coordinator may fail. Keep the old
+                        # binding until all preparation has completed successfully.
+                        if pending:
+                            replacement_tasks = Tasks(replacement)
+                            replacement_tasks.workspace_generation = next_generation
+                            tasks.close()
+                            tasks = replacement_tasks
+                            self.server.tasks = tasks
+                        else:
+                            tasks.switch_app(replacement)
+                            tasks.workspace_generation = next_generation
                     return self.reply(result)
                 if self.path == "/api/stop":
                     with tasks.lock:
@@ -221,7 +308,7 @@ def make_server(app, port=8765):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     try:
-        tasks = Tasks(app)
+        tasks = Tasks(app) if app is not None else PendingWorkspace(workspace)
     except BaseException:
         server.server_close()
         raise
@@ -231,12 +318,12 @@ def make_server(app, port=8765):
     return server
 
 
-def serve(app, port=8765, open_browser=True):
+def serve(app=None, port=8765, open_browser=True, *, workspace=None):
     # Never silently attach to an older application or a different workspace.
     server = None
     for candidate in [port] if port == 0 else range(port, port + 10):
         try:
-            server = make_server(app, candidate)
+            server = make_server(app, candidate, workspace=workspace)
             break
         except OSError:
             if port == 0:
@@ -245,9 +332,14 @@ def serve(app, port=8765, open_browser=True):
     url = f"http://127.0.0.1:{server.server_port}/"
     print(
         "Archivist\nWorkspace: "
-        + str(app.workspace)
+        + str(app.workspace if app is not None else server.tasks.workspace)
         + "\nGUI: "
         + url
+        + (
+            "\nReview and approve the control workspace in the browser before it is opened."
+            if app is None
+            else ""
+        )
         + "\nKeep this process open. Ctrl+C stops it; the GUI also has File → Quit.",
         flush=True,
     )

@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 from .progress import Progress
-from . import operations
+from . import operations, workspace_access
 from .store import Store, default_workspace
 from .util import (
     Problem,
@@ -256,6 +256,10 @@ class Journal:
         return value
 
     def publish_observation(self, owner, rows, closed=False):
+        with workspace_access.scope(self.workspace):
+            self._publish_observation(owner, rows, closed)
+
+    def _publish_observation(self, owner, rows, closed):
         path = self.observation_path()
         if path.exists():
             # A foreign/unrecognised file is retained. A failed observation
@@ -360,11 +364,23 @@ class Journal:
 
     @contextlib.contextmanager
     def connection(self, impatient=False):
-        with Store(self.workspace, create=False, busy_timeout=30 if impatient else 10000) as store:
-            yield store
+        # Worker and monitor threads do not inherit Application.call's scope.
+        # Keep the complete journal operation, including connection cleanup,
+        # inside the separately approved control directory's current identity.
+        with workspace_access.scope(self.workspace):
+            with Store(
+                self.workspace, create=False, busy_timeout=30 if impatient else 10000
+            ) as store:
+                yield store
 
     @contextlib.contextmanager
     def control_lock(self):
+        with workspace_access.scope(self.workspace):
+            with self._control_lock():
+                yield
+
+    @contextlib.contextmanager
+    def _control_lock(self):
         deadline = time.monotonic() + 2
         while True:
             holder = locked(self.workspace / ".job-controls.lock")
@@ -394,6 +410,10 @@ class Journal:
         return self.inbox_path(ident).with_suffix(".binding.json")
 
     def publish_binding(self, row):
+        with workspace_access.scope(self.workspace):
+            self._publish_binding(row)
+
+    def _publish_binding(self, row):
         value = {
             key: row[key]
             for key in (
@@ -1143,7 +1163,8 @@ class Coordinator:
         self.owner = uid("coordinator")
         self.journal = Journal(app.workspace)
         self._ownership = locked(app.workspace / ".jobs.lock")
-        self._ownership.__enter__()
+        with workspace_access.scope(app.workspace):
+            self._ownership.__enter__()
         try:
             self.journal.recover()
         except BaseException:
@@ -1599,7 +1620,8 @@ class Coordinator:
             self.app = app
             return
         ownership = locked(app.workspace / ".jobs.lock")
-        ownership.__enter__()
+        with workspace_access.scope(app.workspace):
+            ownership.__enter__()
         journal = Journal(app.workspace)
         try:
             journal.recover()
@@ -1633,6 +1655,10 @@ class Coordinator:
             except sqlite3.OperationalError as exc:
                 if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
                     raise
+            except (Problem, OSError) as exc:
+                # Losing control storage must stop the local workers without
+                # writing a heartbeat or reacquiring authority for its replacement.
+                self.monitor_error = _error(exc)
             for ident in known:
                 try:
                     journal.control(ident, "CANCEL")
@@ -1650,14 +1676,19 @@ class Coordinator:
                 journal.publish_observation(self.owner, [], closed=True)
             except Exception as exc:
                 self.monitor_error = _error(exc)
-            self._ownership.__exit__(None, None, None)
-            self._released = True
+            try:
+                # Unlock/close only release the already owned descriptor and
+                # must still run when control authority has been revoked. The
+                # lock helper checks its binding without mutating the pathname.
+                self._ownership.__exit__(None, None, None)
+            finally:
+                self._released = True
 
 
 class JobObserver:
-    """Read-only CLI observer that does not wait for workspace initialization."""
+    """Status observer without initialization locks; SQLite needs control authority."""
 
-    def __init__(self, workspace=None):
+    def __init__(self, workspace=None, *, workspace_approval=None):
         from .compat import require_runtime
 
         require_runtime()
@@ -1667,6 +1698,9 @@ class JobObserver:
             "WORKSPACE_MISSING",
             "Workspace not found",
         )
+        if workspace_approval is not None:
+            workspace_access.approve(self.workspace, workspace_approval)
+        workspace_access.authority(self.workspace)
         self.journal = Journal(self.workspace)
 
     def call(self, action, arguments):

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from test_core import Fixture
-from archivist.application import Application
+from approval_helpers import reviewed_app
 from archivist.jobs import Coordinator, Journal, dispatch
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -61,7 +61,7 @@ class JobStatusTests(Fixture):
             return {"controlled": True}
 
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-            app = Application(self.base / "rollback-workspace")
+            app = reviewed_app(self.base / "rollback-workspace")
             app._write = worker
             coordinator = Coordinator(app)
             contender = None
@@ -610,7 +610,7 @@ class JobStatusTests(Fixture):
                 entered, release = threading.Event(), threading.Event()
                 adopted = []
                 with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-                    app = Application(self.base / (operation + "-acceptance"))
+                    app = reviewed_app(self.base / (operation + "-acceptance"))
 
                     def payload(store, action, args, progress):
                         store.db.execute("BEGIN EXCLUSIVE")
@@ -719,7 +719,7 @@ class JobStatusTests(Fixture):
     def test_pending_admission_pins_workspace_without_holding_status_lock(self):
         entered, release = threading.Event(), threading.Event()
         coordinator = Coordinator(self.app)
-        replacement = Application(self.base / "replacement")
+        replacement = reviewed_app(self.base / "replacement")
         original = coordinator.journal.enqueue
         result = {}
 

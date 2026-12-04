@@ -9,7 +9,9 @@ import tarfile
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import analytics, catalogue, recovery, review
+from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, digest, no_links, now
@@ -133,6 +135,35 @@ class AnalyticsTests(Fixture):
             self.assertEqual(again["recorded"], 0)
             self.assertGreater(again["already_recorded"], 0)
             self.assertEqual(analytics.estimates(store, plan["id"])["history_samples"], count)
+
+    def test_calibration_survives_durable_progress_between_reads_and_measurement_write(self):
+        _, built = self.compressed_build()
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM measurements")
+            store.commit()
+        journal = Journal(self.workspace)
+        arguments = {"bundle": built["path"]}
+        row = journal.enqueue(self.app, "calibrate", arguments)
+        attempt = journal.claim(row["id"], "calibration-progress-fixture")
+        checkpoints = []
+
+        def checkpoint(state):
+            checkpoints.append(state["phase"])
+            journal.checkpoint(row["id"], attempt, state)
+
+        progress = Progress(checkpoint)
+        result = self.app.call("calibrate", arguments, progress)
+        progress.finish()
+        journal.finish(row["id"], attempt, "COMPLETE", progress.state(), result, None)
+        self.assertIn("Check TAR trailer", checkpoints)
+        self.assertGreater(result["recorded"], 0)
+        self.assertTrue(result["payload_verified"])
+        self.assertEqual(journal.show(row["id"])["state"], "COMPLETE")
+        with Store(self.workspace) as store:
+            self.assertEqual(
+                store.db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0],
+                result["recorded"],
+            )
 
     def test_calibration_rejects_corrupt_payload_and_keeps_history_unchanged(self):
         plan, built = self.compressed_build()
@@ -355,7 +386,9 @@ class ReviewAndSearchTests(Fixture):
         result = self.app.call("plan_review", {"plan_id": plan["id"]})
         self.assertTrue(any(row["estimate"]["basis"] == "CALIBRATED" for row in result["packages"]))
         output = self.base / "app-review.json"
-        exported = self.app.call("export_review", {"plan_id": plan["id"], "output": str(output)})
+        exported = approved_call(
+            self.app, "export_review", {"plan_id": plan["id"], "output": str(output)}
+        )
         self.assertEqual(Path(exported["path"]), no_links(output))
 
     def test_review_export_rejects_source_workspace_and_bundle_overlap(self):

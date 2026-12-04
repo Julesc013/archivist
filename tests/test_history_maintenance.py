@@ -9,6 +9,7 @@ import sys
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
+from approval_helpers import external_change
 from archivist import history_maintenance as history
 from archivist import jobs, recovery
 from archivist.progress import Progress
@@ -125,9 +126,7 @@ class HistoryMaintenanceTests(Fixture):
                 "UPDATE jobs SET control_generation=control_generation+1 WHERE id=?", (ident,)
             )
             store.commit()
-        self.assert_problem(
-            "APPROVAL_STALE", "history_compact", {**args, "approval": review["approval"]}
-        )
+        self.assert_problem("APPROVAL", "history_compact", {**args, "approval": review["approval"]})
         self.assertFalse(Path(args["output"]).exists())
         self.assertEqual(self.counts(ident)["events"], 12)
 
@@ -194,7 +193,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from archivist.application import Application
 from archivist import history_maintenance as h
-app=Application(sys.argv[2])
+app=Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])["approval"])
 args={'job_ids':[sys.argv[3]],'keep_steps':3,'output':sys.argv[4]}
 original=h._publish
 def crash(*a):
@@ -390,7 +389,9 @@ app.call('history_compact',dict(args,approval=review['approval']))
 
         def changing(*values):
             yield from original(*values)
-            Path(args["output"]).write_bytes(b"not a valid history export\n")
+            external_change(
+                lambda: Path(args["output"]).write_bytes(b"not a valid history export\n")
+            )
 
         with patch.object(history, "_records_from_file", changing):
             self.assert_problem("HISTORY_CHANGED", "history_inspect", {"path": args["output"]})

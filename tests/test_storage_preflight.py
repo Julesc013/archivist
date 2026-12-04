@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call, reviewed_restore
 from archivist import artifacts, recovery, storage_probe
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -102,7 +103,8 @@ class StoragePreflightTests(Fixture):
     def copy_args(self):
         self.file("data.bin", b"a" * 200000)
         built = self.build()
-        medium = self.app.call(
+        medium = approved_call(
+            self.app,
             "destination",
             {"path": str(self.base / "disk"), "label": "disk", "max_file": 10_000_000},
         )
@@ -135,7 +137,7 @@ class StoragePreflightTests(Fixture):
         output = self.base / "restored"
         with self.facts(max_file_bytes=100000):
             with self.assertRaisesRegex(recovery.RecoveryError, "per-file limit"):
-                recovery.run(root, output)
+                reviewed_restore(root, output)
         self.assertFalse(output.exists())
         self.assertEqual(list(self.base.glob(".restored.partial-*")), [])
 
@@ -144,14 +146,14 @@ class StoragePreflightTests(Fixture):
         root = Path(self.build()["path"])
         with self.facts(max_file_bytes=100000):
             with self.assertRaisesRegex(recovery.RecoveryError, "per-file limit"):
-                recovery.run(root, self.base / "restored", _max_file_bytes=1_000_000)
+                reviewed_restore(root, self.base / "restored", _max_file_bytes=1_000_000)
 
     def test_standalone_restore_refuses_readonly_before_partial(self):
         self.file("x")
         root = Path(self.build()["path"])
         with self.facts(read_only=True):
             with self.assertRaisesRegex(recovery.RecoveryError, "read-only"):
-                recovery.run(root, self.base / "restored")
+                reviewed_restore(root, self.base / "restored")
         self.assertEqual(list(self.base.glob(".restored.partial-*")), [])
 
     def test_standalone_probe_refuses_unsupported_publication_before_payload_read(self):
@@ -161,7 +163,7 @@ class StoragePreflightTests(Fixture):
             recovery, "publish_new", side_effect=recovery.RecoveryError("No exclusive publication")
         ), mock.patch.object(recovery, "verify_package") as verify:
             with self.assertRaisesRegex(recovery.RecoveryError, "exclusive publication"):
-                recovery.run(root, self.base / "restored")
+                reviewed_restore(root, self.base / "restored")
         verify.assert_not_called()
         self.assertFalse((self.base / "restored").exists())
         self.assertEqual(list(self.base.glob(".restored.partial-*")), [])

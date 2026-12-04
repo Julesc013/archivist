@@ -11,7 +11,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist.application import Application, diagnose_runtime
+from archivist.application import diagnose_runtime
+from approval_helpers import reviewed_app
 from archivist.util import Problem
 
 
@@ -48,7 +49,7 @@ class DiagnosticsTests(unittest.TestCase):
                     next(x for x in report["checks"] if x["id"] == "sqlite")["state"], "unsupported"
                 )
                 with self.assertRaises(Problem):
-                    Application(workspace)
+                    reviewed_app(workspace)
             self.assertFalse(workspace.exists())
 
     def test_doctor_reports_offline_or_malformed_remembered_workspace(self):

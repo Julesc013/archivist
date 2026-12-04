@@ -61,9 +61,14 @@ def _tools():
     return result["tools"]
 
 
-def _query(argv, progress=None, timeout=30):
+def _query(argv, progress=None, timeout=30, *, write_targets=()):
     result = run_tool(
-        argv, timeout=timeout, progress=progress, env={"LC_ALL": "C"}, output_limit=65536
+        argv,
+        timeout=timeout,
+        progress=progress,
+        env={"LC_ALL": "C"},
+        output_limit=65536,
+        write_targets=write_targets,
     )
     require(
         result.returncode == 0,
@@ -419,6 +424,7 @@ def create(store, source, output, progress, approval):
             [tools["btrfs"], "subvolume", "snapshot", "-r", "--", review["source"], str(root)],
             progress,
             timeout=300,
+            write_targets=(root,),
         )
         _, _, snapshot = _owned(store, record, tools, progress)
         require(snapshot is not None, "SNAPSHOT_MISSING", "Snapshot command produced no subvolume")

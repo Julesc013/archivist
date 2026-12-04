@@ -8,7 +8,7 @@ import time
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist.application import Application
+from approval_helpers import reviewed_app
 from archivist.jobs import Coordinator, JobObserver, Journal
 from archivist.progress import Progress
 from archivist.util import atomic_json, json_read
@@ -56,7 +56,7 @@ class JobLivenessTests(Fixture):
             return {"done": True}
 
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-            app = Application(self.base / "rollback-workspace")
+            app = reviewed_app(self.base / "rollback-workspace")
             app._write = worker
             coordinator = Coordinator(app)
             try:
@@ -69,6 +69,7 @@ class JobLivenessTests(Fixture):
                     [
                         sys.executable,
                         str(ROOT / "archivist.py"),
+                        "--yes",
                         "--workspace",
                         str(app.workspace),
                         "--json",

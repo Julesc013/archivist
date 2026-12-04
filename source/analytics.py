@@ -95,6 +95,11 @@ def _record(
     recorded = reused = ignored = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
+        # Reserve the writer before reading a snapshot. Payload verification
+        # reports durable progress through another connection; a deferred read
+        # transaction cannot upgrade after that connection commits. This empty
+        # update changes no rows and retains the existing savepoint semantics.
+        store.db.execute("UPDATE measurements SET id=id WHERE 0")
         for ref in refs:
             progress.check()
             receipt, _, _ = recovery.validate_receipt(
@@ -376,10 +381,11 @@ def duplicates(
         "SELECT COUNT(*) FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
         (plan_id,),
     ).fetchone()[0]
-    db = sqlite3.connect("")
+    scratch = recovery.temporary_database("archivist-duplicates-")
+    db = scratch.__enter__()
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA cache_size=-4096")
-    db.execute("PRAGMA temp_store=FILE")
+    db.execute("PRAGMA temp_store=MEMORY")
     db.execute("CREATE TABLE content(sha TEXT,size INTEGER,package TEXT,path TEXT)")
     db.set_progress_handler(lambda: int(p.cancelled.is_set()), 10000)
     hashed = 0
@@ -511,4 +517,4 @@ def duplicates(
         p.check()
         raise
     finally:
-        db.close()
+        scratch.__exit__(None, None, None)

@@ -64,8 +64,17 @@ a separate new recovery destination/session.
 ```sh
 python archivist.py restore /archive --output /recovered --native-metadata portable
 python archivist.py collection-restore /archive-one /archive-two --output /collection --native-metadata native
-python RESTORE.py /archive --to /recovered --native-metadata portable
+python RESTORE.py /archive --to /recovered --native-metadata portable \
+  --scratch /local/recovery-scratch --yes
 ```
+
+Application commands first require approval for the chosen control workspace
+and then the selected restore operation. Readers shipped with 2.4.1 additionally
+require an existing explicit scratch directory, separate from archive and output;
+`--yes` approves its temporary writes and the reviewed output for that invocation.
+Omit `--yes` for interactive confirmation. Older archives retain their sealed
+reader's original interface: consult its `--help` and recorded instructions rather
+than replacing the helper. See the [operator guide](operator.md#recover-check-scope-before-extraction).
 
 Native Apple application requires APFS or an HFS-family mounted driver. Use portable
 export on other mounts so automatic AppleDouble emulation does not introduce

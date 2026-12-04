@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call, reviewed_app
 from archivist import schema
 from archivist.application import Application
 from archivist.store import Store
@@ -32,8 +33,10 @@ class WorkspaceFourTests(Fixture):
 
     def test_schema_three_upgrade_preserves_verified_backup_and_original_evidence(self):
         root, identity = self.old_workspace()
-        Application(root)
-        with Store(root) as store:
+        reviewed_app(root)
+        with Store(
+            root, workspace_approval=Application.review_workspace(root)["approval"]
+        ) as store:
             self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(
                 store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
@@ -59,7 +62,7 @@ class WorkspaceFourTests(Fixture):
         self.assertEqual((receipt["from_schema"], receipt["to_schema"]), (3, 4))
         self.assertEqual(receipt["sha256"], hash_file(backup))
         before = backup.read_bytes()
-        Application(root)
+        reviewed_app(root)
         self.assertEqual(backup.read_bytes(), before)
 
     def test_interrupted_upgrade_rolls_back_and_reuses_original_backup(self):
@@ -71,24 +74,24 @@ class WorkspaceFourTests(Fixture):
 
         with mock.patch.object(schema, "statements", fail):
             with self.assertRaisesRegex(RuntimeError, "fleet migration"):
-                Application(root)
+                reviewed_app(root)
         with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(schema.logical_digest(db), identity)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
         backup = root / "migrations/workspace-v3.sqlite"
         before = hash_file(backup)
-        Application(root)
+        reviewed_app(root)
         self.assertEqual(hash_file(backup), before)
 
     def test_corrupt_schema_three_backup_is_retained_and_upgrade_refused(self):
         root, identity = self.old_workspace()
         with mock.patch.object(schema, "statements", side_effect=RuntimeError("stop")):
             with self.assertRaises(RuntimeError):
-                Application(root)
+                reviewed_app(root)
         backup = root / "migrations/workspace-v3.sqlite"
         backup.write_bytes(b"foreign bytes deliberately retained")
         with self.assertRaises((Problem, sqlite3.DatabaseError)):
-            Application(root)
+            reviewed_app(root)
         self.assertEqual(backup.read_bytes(), b"foreign bytes deliberately retained")
         with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(schema.logical_digest(db), identity)
@@ -108,9 +111,11 @@ class WorkspaceFourTests(Fixture):
             archive.writestr("FORMAT.json", canonical(descriptor))
             archive.write(database, "workspace.sqlite")
         imported = self.base / "old-import"
-        self.app.call("import", {"input": str(bundle), "output": str(imported)})
-        Application(imported)
-        with Store(imported) as store:
+        approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
+        reviewed_app(imported)
+        with Store(
+            imported, workspace_approval=Application.review_workspace(imported)["approval"]
+        ) as store:
             self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(store.one("SELECT id FROM operations")["id"], "operation-historical")
         self.assertTrue((imported / "migrations/workspace-v3.sqlite").exists())
@@ -118,10 +123,13 @@ class WorkspaceFourTests(Fixture):
     def test_export_import_revokes_batch_and_lifecycle_authority_but_preserves_evidence(self):
         self.file("data", b"data")
         plan = self.plan()
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "disk"), "label": "Disk"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "Disk"}
         )
-        with Store(self.workspace) as store:
+        with Store(
+            self.workspace,
+            workspace_approval=Application.review_workspace(self.workspace)["approval"],
+        ) as store:
             store.db.execute(
                 "INSERT INTO archive_catalogues VALUES ('cat',?,'external-build','external-plan',?,'external-root','{}','VERIFIED','then','then','{}')",
                 ("a" * 64, "b" * 64),
@@ -160,11 +168,13 @@ class WorkspaceFourTests(Fixture):
             )
             store.commit()
         bundle = self.base / "fleet.ap20"
-        exported = self.app.call("export", {"output": str(bundle)})
+        exported = approved_call(self.app, "export", {"output": str(bundle)})
         self.assertEqual(exported["format"], "AP20Workspace/4")
         imported = self.base / "fleet-import"
-        self.app.call("import", {"input": str(bundle), "output": str(imported)})
-        with Store(imported) as store:
+        approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
+        with Store(
+            imported, workspace_approval=Application.review_workspace(imported)["approval"]
+        ) as store:
             batch = store.one("SELECT * FROM archive_batches")
             self.assertEqual((batch["state"], batch["local_authority"]), ("INTERRUPTED", 0))
             self.assertEqual(

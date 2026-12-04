@@ -7,6 +7,7 @@ import tracemalloc
 from unittest import mock
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call, reviewed_restore
 from archivist import selections
 from archivist.progress import Progress
 from archivist.store import Store
@@ -86,6 +87,7 @@ class SelectionReceiptTests(Fixture):
             [
                 sys.executable,
                 str(ROOT / "archivist.py"),
+                "--yes",
                 "--workspace",
                 str(self.workspace),
                 "--json",
@@ -191,7 +193,6 @@ class SelectionExecutionTests(Fixture):
 
     def test_direct_build_copy_and_independent_reader_preserve_exact_scope(self):
         from pathlib import Path
-        from archivist import recovery
 
         plan, receipt, _ = self.source_selection()
         (self.base / "second-source").rename(self.base / "offline-source")
@@ -205,8 +206,8 @@ class SelectionExecutionTests(Fixture):
         built = self.app.call("build", {**args, "approval": review["approval"]})
         self.assertEqual(built["state"], "PARTIAL_PLAN")
         self.assertEqual(len(built["verified_package_ids"]), receipt["package_count"])
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
         )
         copy_args = {
             "bundle": built["path"],
@@ -218,7 +219,7 @@ class SelectionExecutionTests(Fixture):
         self.assertEqual(copied["state"], "COPY_READBACK")
         self.assertEqual(copied["selection"], receipt)
         restored = self.base / "restored"
-        result = recovery.run(copy_review["target"], restored)
+        result = reviewed_restore(copy_review["target"], restored)
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         contents = sorted(path.read_bytes() for path in Path(restored).rglob("*") if path.is_file())
         self.assertEqual(contents, [b"source one", b"source one, second package"])
@@ -307,8 +308,8 @@ class SelectionExecutionTests(Fixture):
 
     def test_staging_and_both_allocators_keep_selected_metadata_closure(self):
         plan, receipt, _ = self.source_selection()
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "staging-disk"), "label": "Stage"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "staging-disk"), "label": "Stage"}
         )
         pool = self.app.call(
             "staging_pool_save",
@@ -337,8 +338,8 @@ class SelectionExecutionTests(Fixture):
         plan, receipt, _ = self.source_selection()
         revised = self.app.call("revert", {"plan_id": plan["id"], "target_plan_id": plan["id"]})
         built = self.build(revised, output=str(self.base / "other-plan-build"))
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}
         )
         self.assert_problem(
             "SELECTION_PLAN",

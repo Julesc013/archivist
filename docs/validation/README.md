@@ -1,17 +1,24 @@
-# Archivist 2.4 qualification
+# Archivist 2.4.1 qualification
 
-For a published **v2.4.0**, the authoritative records are the
-[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json),
-[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/qualification-evidence.zip),
-[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.0/archivist-2.4.0-tutorial.zip)
+The current patch adds explicit workspace/media write authority. Its
+[development ledger](2.4.1-development.md) preserves interim failed and passing
+checks and identifies pending qualification; a version number is not evidence
+of a successful release run.
+
+For a published **v2.4.1**, the authoritative records are its
+[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json),
+[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.1/qualification-evidence.zip),
+[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.1/archivist-2.4.1-tutorial.zip)
 and `SHA256SUMS`. They bind the exact source commit, successful workflow,
 observed environments and distribution/tutorial digests. A configured gate,
 local test group or earlier candidate cannot qualify changed source.
 
-The [2.4 requirement-to-evidence map](2.4-acceptance.md) connects every N24 item
-to implementation, principal regressions and deferred scope. The
-[development ledger](2.4-development.md) retains failed checkpoints and their
-corrections. Historical published evidence is preserved separately in
+The [write-authority contract](../specs/22-write-authority.md) and
+[N241 acceptance items](../../TODO.md#241-write-authority-acceptance) define the
+patch. The [2.4 requirement-to-evidence map](2.4-acceptance.md) retains every N24
+item and deferred scope. The historical [2.4 development ledger](2.4-development.md)
+retains its original checkpoints; [published v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+qualifies its own source. Earlier published evidence is preserved separately in
 [v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md), [v2.1.0](v2.1.0.md) and
 [v2.0.0](v2.0.0.md). Those reports qualify their own sources.
 
@@ -21,8 +28,8 @@ corrections. Historical published evidence is preserved separately in
 |---|---|
 | Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon. Each report retains every case, failure and explicit skip. |
 | Browser engines | Real Chromium, Firefox, WebKit and Chromium dialog fallback; every required named workflow check and its structured completion facts. |
-| Operator workflows | Settings/Jobs/source comparison, multi-staging, collection continuation, native metadata policies, mixed media, transport, retention refusal, reconnect, diagnostics, uncertain acknowledgements, stable active polling, external/offline catalogue, partial/resumed batch migration and verified history maintenance. |
-| Screenshots/tutorial | All 32 actual PNGs for each browser path with clean source provenance and hashes; the offline Chromium tutorial is sealed into its own artifact and bound to its input report. |
+| Operator workflows | Workspace startup/review without writes, path-edit invalidation and explicit confirmation; Settings/Jobs/source comparison, multi-staging, collection continuation, native metadata policies, mixed media, transport, retention refusal, reconnect, diagnostics, uncertain acknowledgements, stable active polling, external/offline catalogue, partial/resumed batch migration and verified history maintenance. |
+| Screenshots/tutorial | All 33 actual PNGs for each browser path with clean source provenance and hashes; the offline Chromium tutorial is sealed into its own artifact and bound to its input report. |
 | Required Linux filesystems | FAT32, exFAT, NTFS through the actual driver, ext4, XFS and Btrfs on owned images; three codecs, source/staging/copy/restore, interruption/resume, read-only remount/refusal and independent recovery. |
 | Native Apple/Windows filesystems | Actual APFS case/encryption variants and HFS+/HFSX case/journal variants on Apple silicon and Intel; separate shared-container/quota evidence; NTFS/exFAT/FAT32 on Windows Server 2022. Selected native stream/metadata behavior has independent native oracles. |
 | Additional Linux cells | Separate ext2/ext3/F2FS/JFS and read-only original-HFS report with actual driver, clean source and cleanup binding. Available cells must pass; UNAVAILABLE remains an explicit gap, never a successful native result. |
@@ -43,7 +50,7 @@ From an extracted successful Chromium artifact:
 
 ```sh
 python scripts/build_tutorial.py --input /path/to/browser-chromium/native \
-  --output /path/to/new/archivist-2.4.0-tutorial.zip --source-commit EXACT_COMMIT
+  --output /path/to/new/archivist-2.4.1-tutorial.zip --source-commit EXACT_COMMIT
 ```
 
 The output must be new. Missing or changed screenshots, dirty/different source

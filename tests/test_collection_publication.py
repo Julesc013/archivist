@@ -152,7 +152,7 @@ def crash(source, destination):
     if Path(destination).resolve() == Path(sys.argv[3]).resolve():
         os._exit(53)
 recovery.publish_new = crash
-app = Application(Path(sys.argv[1]))
+app = Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
 """
             process = subprocess.run(

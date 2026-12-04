@@ -34,6 +34,10 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
     updated = []
     store.db.execute("SAVEPOINT artifact_locations")
     try:
+        # Acquire writer intent before the first package read. A concurrent
+        # journal commit must not invalidate a deferred snapshot before INSERT.
+        # This changes no rows and keeps nested savepoint rollback unchanged.
+        store.db.execute("UPDATE artifact_locations SET id=id WHERE 0")
         for ref in refs:
             if ref["package_id"] not in verified:
                 continue

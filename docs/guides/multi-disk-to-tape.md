@@ -8,16 +8,33 @@ with a small representative set and complete a restore before the large run.
 
 | Role | Purpose | Requirement |
 |---|---|---|
-| Source disks | Read original file trees | Mounted and readable by the host; explicit exclusions reviewed |
-| Evidence workspace | SQLite inventory, plans, history and preferences | Reliable local disk, separate from source roots; keep an exported copy |
-| Staging disk | Retain all completed encoded packages and recovery kit | Enough total space and individual-file capacity; verified write primitives |
-| Replica destination | Independently verified copy of selected packages | Registered root and medium marker; fresh capacity and identity checks |
-| Restore destination | Demonstrate that the archive is usable | New directory under an existing parent, compatible names and expanded space |
+| Source disks | Read original file trees | No application write authority; readable host mount and reviewed exclusions |
+| Evidence workspace | SQLite inventory, plans, history, preferences and application scratch | Explicit session write approval on reliable local storage, separate from source/archive roots |
+| Staging disk | Retain all completed encoded packages and recovery kit | Per-build approval, enough total space and individual-file capacity, verified write primitives |
+| Replica destination | Independently verified copy of selected packages | Approved registration of the root/medium marker, then a fresh copy approval with capacity and identity checks |
+| Recovery scratch | Standalone verification/extraction indexes | Existing explicitly approved local directory separate from archive and output; never a tape mount |
+| Restore destination | Demonstrate that the archive is usable | Separately approved new directory under an existing parent, compatible names and expanded space |
 
 Separate directories can share a disk, but that is not an independent second
 copy. Staging is retained storage, not a rolling buffer: plan for all packages,
 manifests, receipts, recovery files and optional parity remaining together.
 Never erase original data simply because a build finished.
+
+Unassigned locations have no application write authority. Permission is specific
+to the reviewed role, paths, identities and operation; it is not a permanent
+unlock of a whole disk. The workspace grant permits control evidence and scratch
+there, not source edits or a later media copy. Exporting a workspace or report
+also requires a separate new output review. A source remains protected even
+when temporarily disconnected. The [operator guide](operator.md) and
+[write-authority contract](../specs/22-write-authority.md) describe the boundary.
+
+Archivist cannot provide a universal hardware lock for disks or tapes. It does
+not change device read-only flags or mount modes, and another program or the OS
+can still write a writable source. Host access-time and journal updates can
+occur during reads. If the original medium must remain untouched at that level,
+prepare a read-only mount or independent write blocker before scanning, and use
+the cartridge's write protection for read/capture operations. Approving an
+Archivist output does not remove those protections.
 
 ## Inspect the real mounted paths
 
@@ -35,6 +52,11 @@ its driver where the OS exposes them, reports free/total bytes and known file
 limits, and says when a path is absent. An observation of the nearest existing
 ancestor is not proof that a disconnected disk is attached. It does not identify
 an HDD, SSD or tape merely from a folder name, nor inspect all attached devices.
+Passing `--role staging` selects the inspection contract; it does not approve
+any writes. The GUI command above starts with no control workspace open. Select
+**Review workspace permission**, verify the local evidence path and observed
+identity, then **Approve control workspace**. A changed path invalidates the
+review. No database or job journal is created before confirmation.
 
 | Filesystem | Ordinary source files | Staging/replica considerations | Metadata boundary |
 |---|---|---|---|
@@ -70,10 +92,26 @@ files, exclusions and errors are separate evidence. Review them before accepting
 exclusions. Hashing reads the complete source once and strengthens later source
 change checks; every build independently hashes the bytes actually archived.
 
+Each CLI invocation first asks permission to open the selected writable control
+workspace. Source files remain read-only. For reviewed unattended use, insert
+`--yes` before `scan`, `plan` or another command. This approves that invocation's
+current workspace and operation reviews; it does not disable checks or remember
+a grant for the next invocation. Missing noninteractive approval refuses before
+workspace creation.
+
 Ordinary live reads are checked per file, not frozen across all disks. Stop
 applications that modify the chosen data, or use an explicitly supported snapshot
 when consistency requires it. Reconnecting a source at a different path or with
 changed identity needs explicit binding/rescanning, not automatic adoption.
+
+A Windows laptop can collect observations and plan ordinary mounted files;
+Everything is optional and its coverage is reported. Keep its workspace on a
+deliberately selected local disk. A checked workspace export can carry evidence
+to the Linux tower, but imported drive letters, source bindings and approvals do
+not become valid Linux attachments. Take fresh Linux observations or explicitly
+rebind sources and review the resulting plan before building there. A completed
+sealed archive can instead be transferred intact and verified on Linux before
+copying it to tape. See [planning across hosts](compatibility.md#planning-on-windows-and-executing-on-linux).
 
 Automatic codec selection is a name-based heuristic. **Sample** reads bounded
 start/middle/end windows, reports known header hints and measures actual gzip/zstd
@@ -92,6 +130,9 @@ its recorded path remains protected against accidental output reuse.
 
 The review shows retained staging requirements, mount facts and file limits.
 After approval, Archivist performs a small owned write exercise before encoding.
+The review itself never creates that probe. Its write permission covers the
+chosen staging tree and the operation's named working files, not other paths on
+the staging disk.
 It checks actual no-replace behavior rather than trusting a filesystem name.
 Passing does not prove power-loss durability. The staging identity is checked
 again at execution and publication; losing a disk does not authorize another
@@ -168,8 +209,14 @@ LTO-7 Type M/M8 media is not a 9 TB upgrade usable in an LTO-7 drive.
 This guide's tape path is **Linux with an already mounted LTFS filesystem** and
 explicit experimental opt-in. The separate [sequential transport guide](sequential-transport.md)
 describes reviewed raw-tape operations and their experimental qualification boundary.
-An external Dell SAS drive needs a supported host
-bus adapter, cable, driver and vendor-supported LTFS stack. A Windows build can
+Your SAS or Fibre Channel drive needs a compatible host bus adapter, cable,
+firmware, driver and, for mounted LTFS, a supported LTFS stack. An HBA's presence
+does not qualify that combination. Linux native tape uses an explicitly selected
+`st` character device such as `/dev/nst0`; it is not a mounted directory and must
+use the separate native transport commands. Read/capture sessions open the
+device read-only and do not acquire data/filemark write permission. Capture
+still moves the tape and therefore requires its own reviewed operation.
+Native tape support is not implemented for Windows or macOS. A Windows build can
 be staged and verified before transferring the staged set to a Linux tape host;
 do not choose ordinary `disk` to bypass an unsupported tape adapter.
 
@@ -178,6 +225,9 @@ identifier. Then follow the [physical qualification worksheet](ltfs-qualificatio
 with expendable test data and your actual setup. Archivist never automatically
 formats, erases, partitions, loads or unloads a cartridge. Those are separate
 operator actions with hardware-specific instructions.
+For native writing, designate the expendable blank cartridge and the exact
+observed device manually, approve that operation and complete its readback.
+Software CI and tape models do not qualify a physical HBA/drive/media setup.
 
 Immediate copy readback confirms the bytes returned by the current filesystem.
 Finalize and cleanly unmount using the installed LTFS tool, reload/remount, and
@@ -228,12 +278,19 @@ Copy preflight always checks current identities, capacity and artifacts again.
 ### Verify an independent recovery
 
 From a copied archive-set directory, with source disks and the evidence database
-unavailable:
+unavailable, select an existing ordinary local scratch directory and a new
+restore destination. For a helper shipped with 2.4.1, approve them explicitly:
 
 ```sh
-python3 RESTORE.py .
-python3 RESTORE.py . --to /path/to/new-restored-directory
+python3 RESTORE.py . --scratch /local/recovery-scratch --yes
+python3 RESTORE.py . --to /restore/new-output --scratch /local/recovery-scratch --yes
 ```
+
+Scratch must be disjoint from both the copied archive and restored output: it
+cannot contain them or be contained by them. Verification writes its temporary
+indexes only under this explicitly selected scratch location; the archive stays
+read-only. Omit `--yes` to inspect the review interactively and type `YES` only
+for the intended paths. On Windows use `py -3` and the actual Windows paths.
 
 Compare restored file bytes and needed metadata with the originals for the pilot
 set. Check `metadata_application`: timestamp precision and ordinary permission
@@ -243,5 +300,7 @@ explicitly accepting xattr loss. Preserve the copy/verification receipts, media 
 workspace on another device. The archive itself contains the standalone reader,
 catalogue, manifests and checksums; it does not depend on the original workspace.
 Existing archives retain their original sealed reader when the application is
-upgraded. PAR2 aids explicit repair of some damage; it is not another independent
+upgraded. Older readers may not accept these new scratch/approval flags: follow
+their own `--help` and recorded instructions instead of editing or replacing a
+sealed helper. PAR2 aids explicit repair of some damage; it is not another independent
 copy or a guarantee of cartridge lifespan.

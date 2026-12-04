@@ -19,6 +19,7 @@ class JobExitTests(Fixture):
             [
                 sys.executable,
                 str(ROOT / "archivist.py"),
+                "--yes",
                 "--workspace",
                 str(self.workspace),
                 "--quiet",
@@ -108,6 +109,7 @@ class JobExitTests(Fixture):
                     with self.assertRaises(SystemExit) as stopped:
                         cli.main(
                             [
+                                "--yes",
                                 "--workspace",
                                 str(self.workspace),
                                 "--quiet",

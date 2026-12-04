@@ -34,6 +34,22 @@ class FilesystemQualificationTests(unittest.TestCase):
         record = {"stdout": stdout, "stderr": stderr, "returncode": returncode}
         return mock.Mock(**record, record=mock.Mock(return_value=record))
 
+    def test_standalone_restore_selects_separate_existing_scratch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive, output = root / "bundle", root / "restored"
+            with mock.patch.object(fixture, "command") as command:
+                fixture.restore_command(archive, output)
+            arguments = command.call_args.args[0]
+            scratch = Path(arguments[arguments.index("--scratch") + 1])
+            self.assertIn("--yes", arguments)
+            self.assertTrue(scratch.is_dir())
+            self.assertEqual(scratch, root / "recovery-scratch")
+            for protected in (archive, output):
+                self.assertNotEqual(scratch, protected)
+                self.assertNotIn(scratch, protected.parents)
+                self.assertNotIn(protected, scratch.parents)
+
     def test_native_restore_retains_observed_metadata_loss(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -87,31 +103,46 @@ class FilesystemQualificationTests(unittest.TestCase):
     def test_readonly_restore_requires_preflight_refusal_without_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            mounted, scratch = root / "mounted", root / "scratch"
+            mounted.mkdir()
             result = self._command_result(
                 returncode=1, stderr="ERROR: Restore destination volume is read-only\n"
             )
             row = {}
-            with mock.patch.object(fixture, "restore_command", return_value=result):
-                fixture.readonly_restore_refusal(root / "bundle", root, row)
+            with mock.patch.object(fixture, "restore_command", return_value=result) as command:
+                fixture.readonly_restore_refusal(mounted / "bundle", mounted, row, scratch=scratch)
+            command.assert_called_once_with(
+                mounted / "bundle",
+                mounted / "read-only-restore-refused",
+                permissions=True,
+                allow_failure=True,
+                scratch=scratch,
+            )
             self.assertEqual(row["checks"][0]["name"], "read-only-restore-refusal")
             self.assertFalse(row["checks"][0]["output_created"])
 
             def changed_entries(*args, **kwargs):
-                (root / ".unexpected-partial").mkdir()
+                (mounted / ".unexpected-partial").mkdir()
                 return result
 
             with mock.patch.object(fixture, "restore_command", side_effect=changed_entries):
                 with self.assertRaises(Problem) as error:
-                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+                    fixture.readonly_restore_refusal(
+                        mounted / "bundle", mounted, {}, scratch=scratch
+                    )
             self.assertIn("created or changed", str(error.exception))
 
     def test_readonly_restore_unrelated_failure_is_not_qualification(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            mounted, scratch = root / "mounted", root / "scratch"
+            mounted.mkdir()
             result = self._command_result(returncode=1, stderr="ERROR: archive is missing\n")
             with mock.patch.object(fixture, "restore_command", return_value=result):
                 with self.assertRaises(Problem) as error:
-                    fixture.readonly_restore_refusal(root / "bundle", root, {})
+                    fixture.readonly_restore_refusal(
+                        mounted / "bundle", mounted, {}, scratch=scratch
+                    )
             self.assertIn("preflight boundary", str(error.exception))
 
     def test_formatter_target_refuses_directory_wrong_size_and_symlink(self):

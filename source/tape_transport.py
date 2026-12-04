@@ -5,6 +5,7 @@ transport is a separate adapter; this module never guesses a device from a path.
 """
 
 from __future__ import annotations
+from . import recovery
 import contextlib
 import hashlib
 import io
@@ -14,7 +15,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from . import destinations, linux_tape, recovery, storage_capabilities, transport_reader
+from . import destinations, linux_tape, storage_capabilities, transport_reader
 from .progress import Progress
 from .util import canonical, digest, disjoint, fsync_dir, no_links, require, root_identity
 
@@ -229,7 +230,9 @@ def group_recipe(bundle, package_ids, progress, validated=None):
         refs = [ref for ref in index["packages"] if ref["package_id"] in package_ids]
         require(len(refs) == len(package_ids), "TAPE_GROUP", "Unknown selected group package")
     selected = destinations.selected_index(index, refs, kit)
-    with tempfile.TemporaryDirectory(prefix="archivist-transport-kit-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="archivist-transport-kit-", dir=recovery.scratch_directory()
+    ) as temporary:
         controls = destinations.prepare_exclusive_kit(root, selected, refs, kit, Path(temporary))
         objects = {
             name: {"source": item["source"], "bytes": item["size"], "sha256": item["sha256"]}
@@ -317,9 +320,16 @@ def _bootstrap_objects():
         "Archivist sequential transport volume. Each tape file is ordinary PAX TAR.\n"
         "Keep tape-file boundaries intact when reading a native tape.\n"
         "READ_NATIVE_TAPE.py captures an explicitly selected Linux st tape; use --help.\n"
+        "Capture requires reviewed output, drive/media identity and tape motion.\n"
+        "Use --yes only to approve that specific capture, or confirm interactively.\n"
         "A file-backed image can be checked/extracted without Archivist:\n"
-        "  python3 READ_TAPE.py IMAGE --output NEW_DIRECTORY\n"
+        "  python3 READ_TAPE.py IMAGE --output NEW_DIRECTORY --yes\n"
+        "Replace the placeholders with selected paths. --yes explicitly approves\n"
+        "that new extraction output; omit it for interactive confirmation.\n"
         "Run each recovered group's sealed RESTORE.py against that group afterward.\n"
+        "Follow that included helper's --help and README: current readers require\n"
+        "explicit existing scratch separate from archive/output and --yes or\n"
+        "interactive consent. Older sealed readers retain their original interface.\n"
         "Unknown/missing tails remain incomplete. Never append from a stale position.\n"
         "Hashes establish consistency, not authorship. Native readback and media\n"
         "reload qualification must be recorded separately.\n"
@@ -796,8 +806,13 @@ def read(store, image, output, approval, expected_volume=None, progress=None):
         "Transport image or restore destination changed; review again",
         required=review["approval"],
     )
+    output_review = transport_reader.write_review(image, output, review["volume_id"])
     result = transport_reader.inspect_volume(
-        image, review["volume_id"], output, progress.recovery_callback()
+        image,
+        review["volume_id"],
+        output,
+        progress.recovery_callback(),
+        write_approval=output_review["approval"],
     )
     verified = []
     for group in result["groups"]:

@@ -1,6 +1,6 @@
 # Archivist 2 contracts
 
-These contracts define the **2.3.0 implementation**, retaining valid earlier
+These contracts define the **2.4 series implementation**, retaining valid earlier
 archive/recovery contracts. Spec 09 separates implemented complete-group transport
 from deferred spanning/robotics; spec 10 remains an unimplemented design. A requirement is not evidence of
 passing qualification: consult [validation](../validation/README.md) and the
@@ -25,6 +25,12 @@ passing qualification: consult [validation](../validation/README.md) and the
 | [15 Media capabilities](15-media-capabilities.md) | Distinct cartridge, recording, drive and transport capability; unknowns and native capacity |
 | [16 Staging and artifact locations](16-staging-and-artifact-locations.md) | Shared capacity, immutable reservations, multi-set allocation and retention boundary |
 | [17 Explicit staging retention](17-staging-retirement.md) | Owned quarantine/undo, stated replica policy, dependent-job refusal and interruption-safe reclaim |
+| [18 Native metadata streams](18-native-metadata-streams.md) | Explicit Apple forks/Windows ADS capture and native/portable/discard independent recovery |
+| [19 Package selections](19-package-selections.md) | Immutable bounded selections, identity/digest binding and consistent review/execution membership |
+| [20 Archive fleet](20-archive-fleet.md) | External/offline catalogues, immutable replication batches, per-target readback and byte-preserving migration |
+| [20 LTFS lifecycle](20-ltfs-lifecycle.md) | Explicit index finalization, observed detachment/remount and current retention evidence |
+| [21 Progress-history maintenance](21-history-maintenance.md) | Bounded verified private export before transactional progress compaction |
+| [22 Explicit write authority](22-write-authority.md) | Read-only startup, scoped workspace/media consent, exact target identity, explicit scratch and independent-reader/platform limits |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a
 documented exception. Stable public contracts follow semantic-version rules;

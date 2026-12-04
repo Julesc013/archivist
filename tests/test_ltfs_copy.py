@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from test_ltfs_publication import CancelAfterChunk
 from archivist import destinations, ltfs_publication, recovery
 from archivist.store import Store
@@ -46,7 +47,8 @@ class LTFSServiceTests(Fixture):
     def register(self, name, kind="ltfs", capacity=None):
         path = self.base / name
         path.mkdir(exist_ok=True)
-        return self.app.call(
+        return approved_call(
+            self.app,
             "destination",
             {
                 "path": str(path),
@@ -126,6 +128,9 @@ class LTFSServiceTests(Fixture):
                 "-I",
                 "-S",
                 str(target / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(target),
                 "--to",
                 str(output),
@@ -250,6 +255,9 @@ class LTFSServiceTests(Fixture):
                 "-I",
                 "-S",
                 str(target / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(target),
                 "--to",
                 str(output),

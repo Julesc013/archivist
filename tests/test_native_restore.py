@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 import test_native_metadata
 from archivist import recovery
 from archivist.util import Problem
@@ -85,7 +86,7 @@ class NativeRestoreTests(Fixture):
             ]
         )
         output = self.base / "restored"
-        result = recovery.run(root, output, native_metadata="portable")
+        result = reviewed_restore(root, output, native_metadata="portable")
         row = next(recovery.manifest_rows(root / "members.jsonl.gz"))
         directory, record = recovery.native_export_record(row)
         folder = output / directory
@@ -102,7 +103,7 @@ class NativeRestoreTests(Fixture):
     def test_apple_portable_export_retains_attributes_and_omission_ledger(self):
         root = self.native_bundle(recovery.APPLE_PROFILE)
         output = self.base / "apple-export"
-        recovery.run(root, output, native_metadata="portable")
+        reviewed_restore(root, output, native_metadata="portable")
         row = next(recovery.manifest_rows(root / "members.jsonl.gz"))
         directory, _ = recovery.native_export_record(row)
         record = json.loads((output / directory / "metadata.json").read_text())
@@ -114,21 +115,21 @@ class NativeRestoreTests(Fixture):
         profile = recovery.WINDOWS_PROFILE if sys.platform != "win32" else recovery.APPLE_PROFILE
         root = self.native_bundle(profile)
         with self.assertRaisesRegex(recovery.RecoveryError, "native .* APIs"):
-            recovery.run(root, self.base / "out")
+            reviewed_restore(root, self.base / "out")
         self.assertFalse((self.base / "out").exists())
         self.assertFalse(list(self.base.glob(".out.partial-*")))
 
     def test_explicit_discard_reports_loss_and_still_verifies_native_archive(self):
         root = self.native_bundle()
         output = self.base / "discarded"
-        result = recovery.run(root, output, native_metadata="discard")
+        result = reviewed_restore(root, output, native_metadata="discard")
         self.assertTrue(result["metadata_loss"])
         self.assertEqual(result["native_metadata_representation"], "DISCARDED")
         self.assertEqual(result["results"][0]["native_metadata"]["state"], "DISCARDED")
         self.assertFalse((output / recovery.NATIVE_EXPORT_ROOT).exists())
         (root / "native-streams.bin").write_bytes(b"corrupt!")
         with self.assertRaisesRegex(recovery.RecoveryError, "Native stream object checksum"):
-            recovery.run(root, self.base / "corrupt-discard", native_metadata="discard")
+            reviewed_restore(root, self.base / "corrupt-discard", native_metadata="discard")
         self.assertFalse((self.base / "corrupt-discard").exists())
 
     def test_unknown_policy_is_not_treated_as_discard(self):
@@ -136,7 +137,7 @@ class NativeRestoreTests(Fixture):
         with self.assertRaisesRegex(
             recovery.RecoveryError, "Unknown native metadata recovery policy"
         ):
-            recovery.run(root, self.base / "out", native_metadata="guess")
+            reviewed_restore(root, self.base / "out", native_metadata="guess")
         self.assertFalse((self.base / "out").exists())
 
     def test_portable_write_corruption_is_detected_by_independent_readback(self):
@@ -158,7 +159,7 @@ class NativeRestoreTests(Fixture):
             with self.assertRaisesRegex(
                 recovery.RecoveryError, "Portable native stream readback differs"
             ):
-                recovery.run(root, self.base / "out", native_metadata="portable")
+                reviewed_restore(root, self.base / "out", native_metadata="portable")
         self.assertTrue(corrupted)
         self.assertFalse((self.base / "out").exists())
         self.assertTrue(list(self.base.glob(".out.partial-*")))
@@ -174,7 +175,7 @@ class NativeRestoreTests(Fixture):
                     raise RuntimeError("cancel export")
 
         with self.assertRaisesRegex(RuntimeError, "cancel export"):
-            recovery.run(root, self.base / "out", progress=progress, native_metadata="portable")
+            reviewed_restore(root, self.base / "out", progress=progress, native_metadata="portable")
         self.assertEqual(
             events[:2], [(0, 3 * recovery.CHUNK + 1), (recovery.CHUNK, 3 * recovery.CHUNK + 1)]
         )
@@ -183,7 +184,7 @@ class NativeRestoreTests(Fixture):
     def test_native_stream_limits_are_part_of_early_target_review(self):
         root = self.native_bundle(bodies=[("large", b"R" * 10000)])
         with self.assertRaisesRegex(recovery.RecoveryError, "per-file limit"):
-            recovery.run(
+            reviewed_restore(
                 root, self.base / "limited", native_metadata="portable", _max_file_bytes=9999
             )
         self.assertFalse(list(self.base.glob(".limited.partial-*")))
@@ -193,13 +194,13 @@ class NativeRestoreTests(Fixture):
             return_value=shutil._ntuple_diskusage(20 * 1024 * 1024, 0, 16 * 1024 * 1024 + 100),
         ):
             with self.assertRaisesRegex(recovery.RecoveryError, "Insufficient restore space"):
-                recovery.run(root, self.base / "full", native_metadata="portable")
+                reviewed_restore(root, self.base / "full", native_metadata="portable")
         self.assertFalse(list(self.base.glob(".full.partial-*")))
 
     def test_portable_reuse_refuses_changed_or_foreign_objects(self):
         root = self.native_bundle()
         output = self.base / "out"
-        recovery.run(root, output, native_metadata="portable")
+        reviewed_restore(root, output, native_metadata="portable")
         row = next(recovery.manifest_rows(root / "members.jsonl.gz"))
         directory, record = recovery.native_export_record(row)
         folder = output / directory
@@ -223,6 +224,9 @@ class NativeRestoreTests(Fixture):
                 "-I",
                 "-S",
                 str(root / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(root),
                 "--to",
                 str(output),

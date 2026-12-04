@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
+from approval_helpers import reviewed_restore
 from archivist import artifacts, recovery
 from archivist.application import Application
 from archivist.progress import Progress
@@ -96,14 +97,17 @@ class HttpTests(Fixture):
         self.assertEqual(self.request("/api/read?action=status")[0], 200)
 
     def other_workspace(self):
-        app = Application(self.base / "other-workspace")
+        path = self.base / "other-workspace"
+        app = Application(path, workspace_approval=Application.review_workspace(path)["approval"])
         app.call("status")
         return app
 
     def switch_workspace(self, app):
-        # Keep the real HTTP/SQLite path; do not alter the operator's launch history.
-        with mock.patch("archivist.web.remember_workspace"):
-            return self.request("/api/workspace", {"path": str(app.workspace)})
+        # The HTTP caller explicitly approves this exact control-workspace binding.
+        review = Application.review_workspace(app.workspace)
+        return self.request(
+            "/api/workspace", {"path": str(app.workspace), "approval": review["approval"]}
+        )
 
     def test_missing_workspace_binding_refuses_reads_and_writes(self):
         for path, body in (
@@ -384,7 +388,7 @@ class FailureBoundaryTests(Fixture):
         (self.source / "Empty" / "Nested").mkdir(parents=True)
         b = self.build()
         out = self.base / "restore"
-        r = recovery.run(b["path"], out)
+        r = reviewed_restore(b["path"], out)
         ns = json_read(Path(b["path"]) / "ARCHIVE.json")["sources"][0]["namespace"]
         self.assertTrue((out / ns / "Empty" / "Nested").is_dir())
         self.assertEqual(r["logical_bytes"], 0)
@@ -476,7 +480,7 @@ class FailureBoundaryTests(Fixture):
         root = self.hostile_bundle("../outside")
         out = self.base / "restore"
         with self.assertRaises(recovery.RecoveryError):
-            recovery.run(root, out)
+            reviewed_restore(root, out)
         self.assertFalse(out.exists())
         self.assertFalse((self.base / "outside").exists())
 
@@ -484,7 +488,7 @@ class FailureBoundaryTests(Fixture):
         root = self.hostile_bundle("link", tar_type=tarfile.SYMTYPE)
         out = self.base / "restore"
         with self.assertRaises(recovery.RecoveryError):
-            recovery.run(root, out)
+            reviewed_restore(root, out)
         self.assertFalse(out.exists())
 
     def test_declared_decode_limit_enforced(self):
@@ -575,6 +579,7 @@ class CliWorkflowTests(Fixture):
                 [
                     sys.executable,
                     str(ROOT / "archivist.py"),
+                    "--yes",
                     "--workspace",
                     str(self.workspace),
                     "--quiet",

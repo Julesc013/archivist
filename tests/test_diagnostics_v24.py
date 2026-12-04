@@ -9,6 +9,7 @@ import sys
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call
 from archivist import diagnostics, jobs, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -200,25 +201,27 @@ class DiagnosticExportTests(DiagnosticFixture):
         self.file("document", b"bytes")
         built = self.build()
         output = self.base / "support.json"
-        receipt = self.app.call("export_diagnostics", {"output": str(output)})
+        receipt = approved_call(self.app, "export_diagnostics", {"output": str(output)})
         self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(), receipt["sha256"])
         self.assertEqual(json.loads(output.read_text())["format"], diagnostics.FORMAT)
         self.assertFalse(receipt["paths_included"])
-        self.assert_problem("DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(output)})
+        self.assert_approved_problem(
+            "WRITE_TARGET_EXISTS", "export_diagnostics", {"output": str(output)}
+        )
         for path in (
             self.workspace / "support.json",
             self.source / "support.json",
             Path(built["path"]) / "support.json",
         ):
             with self.subTest(path=path):
-                self.assert_problem(
-                    "DIAGNOSTICS_OVERLAP", "export_diagnostics", {"output": str(path)}
+                self.assert_approved_problem(
+                    "WRITE_TARGET_OVERLAP", "export_diagnostics", {"output": str(path)}
                 )
                 self.assertFalse(path.exists())
         self.source.rename(self.base / "offline-source")
         self.source.mkdir()
-        self.assert_problem(
-            "DIAGNOSTICS_OVERLAP",
+        self.assert_approved_problem(
+            "WRITE_TARGET_OVERLAP",
             "export_diagnostics",
             {"output": str(self.source / "support.json")},
         )
@@ -232,7 +235,7 @@ class DiagnosticExportTests(DiagnosticFixture):
             return publish(partial, target)
 
         with patch.object(diagnostics.recovery, "publish_new", conflict):
-            self.assert_problem(
+            self.assert_approved_problem(
                 "DIAGNOSTICS_PUBLICATION", "export_diagnostics", {"output": str(output)}
             )
         self.assertEqual(output.read_bytes(), b"foreign output")
@@ -241,18 +244,13 @@ class DiagnosticExportTests(DiagnosticFixture):
     def test_changed_parent_is_refused_before_report_file_creation(self):
         parent = self.base / "support-medium"
         parent.mkdir()
-        original = diagnostics.report
-
-        def replace(*args, **kwargs):
-            value = original(*args, **kwargs)
-            parent.rename(self.base / "old-support-medium")
-            parent.mkdir()
-            return value
-
-        with patch.object(diagnostics, "report", replace):
-            self.assert_problem(
-                "DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(parent / "support.json")}
-            )
+        arguments = {"output": str(parent / "support.json")}
+        review = self.app.call("preflight_export_diagnostics", arguments)
+        parent.rename(self.base / "old-support-medium")
+        parent.mkdir()
+        self.assert_problem(
+            "APPROVAL", "export_diagnostics", {**arguments, "approval": review["approval"]}
+        )
         self.assertEqual(list(parent.iterdir()), [])
         self.assertEqual(list((self.base / "old-support-medium").iterdir()), [])
 
@@ -261,7 +259,7 @@ class DiagnosticExportTests(DiagnosticFixture):
         progress = Progress()
         progress.cancelled.set()
         with self.assertRaises(Problem) as raised:
-            self.app.call("export_diagnostics", {"output": str(output)}, progress)
+            approved_call(self.app, "export_diagnostics", {"output": str(output)}, progress)
         self.assertEqual(raised.exception.code, "CANCELLED")
         self.assertFalse(output.exists())
 
@@ -271,6 +269,7 @@ class DiagnosticExportTests(DiagnosticFixture):
         base = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(self.workspace),
             "--json",
@@ -290,22 +289,32 @@ class DiagnosticExportTests(DiagnosticFixture):
             base + ["--output", str(output)], capture_output=True, text=True, timeout=30
         )
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("DIAGNOSTICS_OUTPUT", refused.stderr)
+        self.assertIn("WRITE_TARGET_EXISTS", refused.stderr)
 
-    def test_queue_freezes_output_path_and_never_requires_approval(self):
+    def test_queue_freezes_output_path_after_current_explicit_approval(self):
         contracts = self.app.call("operations")
         descriptors = {row["name"]: row for row in contracts["operations"]}
         self.assertTrue(descriptors["diagnostics_report"]["read_only"])
         self.assertFalse(descriptors["diagnostics_report"]["queueable"])
         self.assertTrue(descriptors["export_diagnostics"]["queueable"])
-        self.assertFalse(descriptors["export_diagnostics"]["approval_required"])
+        self.assertTrue(descriptors["export_diagnostics"]["approval_required"])
         self.assertFalse(descriptors["export_diagnostics"]["automatic_replay_after_interruption"])
         original = Path.cwd()
         try:
             os.chdir(self.base)
+            arguments = {"output": "support.json"}
+            self.assert_problem(
+                "APPROVAL_REQUIRED",
+                "job_submit",
+                {"action": "export_diagnostics", "arguments": arguments},
+            )
+            review = self.app.call("preflight_export_diagnostics", arguments)
             row = self.app.call(
                 "job_submit",
-                {"action": "export_diagnostics", "arguments": {"output": "support.json"}},
+                {
+                    "action": "export_diagnostics",
+                    "arguments": {**arguments, "approval": review["approval"]},
+                },
             )
         finally:
             os.chdir(original)

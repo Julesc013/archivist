@@ -8,9 +8,9 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from test_native_capture import NativeCaptureModel
 from archivist import batches, parity, recovery
-from archivist.application import Application
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, digest, hash_file
@@ -20,7 +20,9 @@ class BatchTests(Fixture):
     def targets(self, count=2, app=None):
         app = app or self.app
         return [
-            app.call("destination", {"path": str(self.base / ("target-%d" % i)), "label": str(i)})
+            approved_call(
+                app, "destination", {"path": str(self.base / ("target-%d" % i)), "label": str(i)}
+            )
             for i in range(count)
         ]
 
@@ -48,6 +50,7 @@ class BatchTests(Fixture):
             [
                 sys.executable,
                 str(ROOT / "archivist.py"),
+                "--yes",
                 "--workspace",
                 str(self.workspace),
                 "--quiet",
@@ -173,7 +176,7 @@ def die(*args, **kw):
     original(*args, **kw)
     os._exit(91)
 batches.destinations.copy = die
-Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
+Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.argv[1])["approval"]).call('batch_copy', json.load(open(sys.argv[2])))
 """
         crash = subprocess.run(
             [sys.executable, "-c", program, str(self.workspace), str(payload)],
@@ -212,9 +215,10 @@ Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
                         preservation=profile, output=str(self.base / ("native-%d" % ordinal))
                     )
                 source = Path(built["path"])
-                app = Application(self.base / ("external-%d" % ordinal))
+                app = reviewed_app(self.base / ("external-%d" % ordinal))
                 adopted = app.call("catalogue_adopt", {"bundle": str(source)})
-                target = app.call(
+                target = approved_call(
+                    app,
                     "destination",
                     {"path": str(self.base / ("native-target-%d" % ordinal)), "label": profile},
                 )
@@ -241,7 +245,7 @@ Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
                         native_count += obj["role"] == "native-streams"
                 self.assertGreater(native_count, 0)
                 output = self.base / ("portable-%d" % ordinal)
-                restored = recovery.run(copied, output, native_metadata="portable")
+                restored = reviewed_restore(copied, output, native_metadata="portable")
                 self.assertEqual(restored["state"], "RESTORED_VERIFIED")
                 self.assertTrue(
                     any(p.is_file() and p.read_bytes() == body for p in output.rglob("*"))
@@ -438,10 +442,10 @@ Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
         _, _, plan = self.fixture_plan(1)
         result = self.run_batch(plan)
         archive = self.base / "batch.ap20"
-        self.app.call("export", {"output": str(archive)})
+        approved_call(self.app, "export", {"output": str(archive)})
         output = self.base / "imported"
-        self.app.call("import", {"input": str(archive), "output": str(output)})
-        imported = Application(output)
+        approved_call(self.app, "import", {"input": str(archive), "output": str(output)})
+        imported = reviewed_app(output)
         shown = imported.call("batch", {"batch_id": result["id"]})
         self.assertEqual(shown["local_authority"], 0)
         self.assertTrue(shown["items"][0]["result"]["lineage_id"])

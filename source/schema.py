@@ -223,9 +223,11 @@ def logical_digest(db):
 
 
 def _check_backup(path, expected, version=1):
+    from . import write_access
+
     path = no_links(path)
     require(path.is_file(), "MIGRATION_BACKUP", "Migration backup is unavailable")
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    db = write_access.connect_immutable(path)
     try:
         require(
             db.execute("PRAGMA application_id").fetchone()[0] == APP_ID

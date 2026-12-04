@@ -3,6 +3,7 @@
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_restore
 import test_native_metadata
 import test_native_collection
 from archivist import recovery
@@ -39,7 +40,7 @@ class NativeProbeTests(Fixture):
             recovery, "_native_member", side_effect=failure
         ), mock.patch.object(recovery, "verify_package") as verify:
             with self.assertRaises(OSError) as caught:
-                recovery.run(root, self.base / "output", native_metadata="native")
+                reviewed_restore(root, self.base / "output", native_metadata="native")
         self.assertIs(caught.exception, failure)
         verify.assert_not_called()
         self.assertFalse((self.base / "output").exists())

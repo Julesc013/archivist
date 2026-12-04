@@ -15,6 +15,7 @@ from unittest import mock
 import unittest
 
 from test_core import Fixture
+from approval_helpers import approved_call, reviewed_restore
 from archivist import artifacts, capacity, parity, preservation, recovery, tooling
 from archivist.progress import Progress
 from archivist.store import Store
@@ -104,7 +105,18 @@ class UserXattrTests(ExtendedFixture):
         shutil.rmtree(self.workspace)
         out = self.base / "standalone"
         process = subprocess.run(
-            [sys.executable, "-I", "-S", str(bundle / "RESTORE.py"), str(bundle), "--to", str(out)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(bundle / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(bundle),
+                "--to",
+                str(out),
+            ],
             capture_output=True,
             text=True,
             timeout=30,
@@ -146,8 +158,8 @@ class UserXattrTests(ExtendedFixture):
             os, "setxattr", side_effect=OSError("filesystem does not support xattrs")
         ):
             with self.assertRaisesRegex(recovery.RecoveryError, "Cannot restore user xattrs"):
-                recovery.run(bundle, self.base / "failed")
-            result = recovery.run(bundle, self.base / "bytes-only", discard_xattrs=True)
+                reviewed_restore(bundle, self.base / "failed")
+            result = reviewed_restore(bundle, self.base / "bytes-only", discard_xattrs=True)
         self.assertTrue(result["metadata_loss"])
         self.assertTrue(
             all(item["user_xattrs"]["state"] == "DISCARDED" for item in result["results"])
@@ -213,7 +225,7 @@ class UserXattrTests(ExtendedFixture):
                         store, plan["id"], output, Progress(), review["approval"], **options
                     )
                 recovered = self.base / ("combined-restored-" + codec)
-                result = recovery.run(output, recovered)
+                result = reviewed_restore(output, recovered)
                 self.assertEqual(result["parity_state"], "VERIFIED")
                 self.assertEqual(
                     os.getxattr(next(recovered.rglob("data.bin")), "user.binary"), value
@@ -248,8 +260,8 @@ class ParityTests(ExtendedFixture):
         self.assertEqual(
             sum(item["sidecar_bytes"] for item in allocation["package_footprints"]), sidecar_bytes
         )
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "disk"), "label": "Parity copy"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "Parity copy"}
         )
         args = {"bundle": str(bundle), "destination": destination["id"]}
         review = self.app.call("preflight_copy", args)
@@ -314,6 +326,9 @@ class ParityTests(ExtendedFixture):
                 "-I",
                 "-S",
                 str(scratch / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
                 str(scratch),
                 "--to",
                 str(output),
@@ -331,7 +346,7 @@ class ParityTests(ExtendedFixture):
         bundle = Path(self.extended_build(parity_percent=5)["path"])
         reference, receipt = self.receipt(bundle)
         (bundle / receipt["sidecars"][0]["path"]).unlink()
-        result = recovery.run(bundle, self.base / "restored")
+        result = reviewed_restore(bundle, self.base / "restored")
         self.assertEqual(result["parity_state"], "DEGRADED")
         self.assertEqual(
             next((self.base / "restored").rglob("payload.bin")).read_bytes(), b"payload" * 200

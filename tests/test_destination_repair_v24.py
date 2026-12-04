@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import external_change
+from approval_helpers import approved_call
 from archivist import destinations, recovery, volumes
 from archivist.store import Store
 
@@ -15,8 +17,10 @@ class DestinationRepairTests(Fixture):
     def setUp(self):
         super().setUp()
         self.path = self.base / "legacy-empty-tape"
-        self.dest = self.app.call(
-            "destination", {"path": str(self.path), "label": "Legacy tape", "media_id": "TAPE-TEST"}
+        self.dest = approved_call(
+            self.app,
+            "destination",
+            {"path": str(self.path), "label": "Legacy tape", "media_id": "TAPE-TEST"},
         )
         self.args = {"destination": self.dest["id"], "kind": "ltfs", "experimental": True}
 
@@ -103,7 +107,7 @@ class DestinationRepairTests(Fixture):
                 )
                 store.commit()
             self.assert_problem(
-                "APPROVAL_STALE",
+                "APPROVAL",
                 "destination_repair",
                 {**self.args, "approval": review["approval"]},
             )
@@ -140,7 +144,7 @@ class DestinationRepairTests(Fixture):
         attach = volumes.attach
 
         def arrival(*args):
-            (self.path / "concurrent-arrival").write_bytes(b"retain")
+            external_change(lambda: (self.path / "concurrent-arrival").write_bytes(b"retain"))
             return attach(*args)
 
         with self.ltfs():

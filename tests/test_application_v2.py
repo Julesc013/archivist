@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist.application import Application
+from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from archivist import __version__, recovery
 from archivist.store import config_directory, default_workspace
 from archivist.util import hash_file
@@ -43,7 +43,7 @@ class ApplicationV2Tests(Fixture):
         built = self.build()
         shutil.rmtree(self.source)
         shutil.rmtree(self.workspace)
-        offline = Application(self.base / "new-workspace")
+        offline = reviewed_app(self.base / "new-workspace")
         result = offline.call(
             "recovery_find", {"bundle": built["path"], "query": ".TXT", "limit": 2, "offset": 2}
         )
@@ -52,7 +52,10 @@ class ApplicationV2Tests(Fixture):
         self.assertFalse(result["payload_verified"])
         self.assertEqual(result["scope"], "CATALOGUE_SEARCH")
         self.assertTrue(result["package_ids"])
-        restored = recovery.run(built["path"], self.base / "restored", result["package_ids"])
+        with recovery.scratch_scope(self.standalone_scratch()):
+            restored = reviewed_restore(
+                built["path"], self.base / "restored", result["package_ids"]
+            )
         self.assertEqual(restored["logical_bytes"], 5 * len(b"preserve"))
 
     def test_subtree_search_does_not_match_sibling_prefix(self):
@@ -129,6 +132,7 @@ class ApplicationV2Tests(Fixture):
         args = [
             sys.executable,
             str(ROOT / "archivist.py"),
+            "--yes",
             "--workspace",
             str(self.workspace),
             "--quiet",
@@ -176,8 +180,8 @@ class ApplicationV2Tests(Fixture):
         )
         media = self.base / "media"
         media.mkdir()
-        destination = self.app.call(
-            "destination", {"path": str(media), "kind": "disk", "label": "Fixture"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(media), "kind": "disk", "label": "Fixture"}
         )
         arguments = {"bundle": bundle, "destination": destination["id"], "packages": [payload]}
         review = self.app.call("preflight_copy", arguments)
@@ -200,7 +204,7 @@ class ApplicationV2Tests(Fixture):
         self.assertEqual(found["metadata_package_ids"], [])
         self.assertIn("missing", found["restore_scope"])
         output = self.base / "restored-subset"
-        recovery.run(replica, output, found["package_ids"])
+        reviewed_restore(replica, output, found["package_ids"])
         namespace = index["sources"][0]["namespace"]
         self.assertTrue((output / namespace / "Project/file.txt").is_file())
         self.assertFalse((output / namespace / "Project/empty").exists())

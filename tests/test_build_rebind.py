@@ -228,7 +228,7 @@ sys.path.insert(0, sys.argv[1])
 from archivist import build_rebind
 from archivist.application import Application
 build_rebind._update_record = lambda *a, **k: os._exit(74)
-Application(sys.argv[2]).call('rebind_build', json.loads(sys.argv[3]))
+Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])["approval"]).call('rebind_build', json.loads(sys.argv[3]))
 """
         child = subprocess.run(
             [sys.executable, "-c", program, str(ROOT), str(self.workspace), json.dumps(args)],
@@ -372,7 +372,15 @@ Application(sys.argv[2]).call('rebind_build', json.loads(sys.argv[3]))
 
         with Store(self.workspace) as store, mock.patch.object(recovery, "verify_package", cancel):
             with self.assertRaises(Problem) as caught:
-                build_rebind.run(store, result["build_id"], str(root), progress, review["approval"])
+                self.app.call(
+                    "rebind_build",
+                    {
+                        "build_id": result["build_id"],
+                        "path": str(root),
+                        "approval": review["approval"],
+                    },
+                    progress,
+                )
             self.assertEqual(caught.exception.code, "CANCELLED")
             self.assertFalse(build_rebind.journal_path(store, result["build_id"]).exists())
         self.assertEqual(self.contents(root), before)

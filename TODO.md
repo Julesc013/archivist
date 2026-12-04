@@ -1,12 +1,12 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. **2.4.0** adds recovery assurance,
-explicit native metadata, archive fleet workflows and bounded maintenance to
-2.3's multi-disk and durable-job foundation. [ROADMAP.md](ROADMAP.md) defines
-scope; the [2.4 acceptance map](docs/validation/2.4-acceptance.md) connects the
-N24 requirements to code, tests and deferred boundaries. For a published v2.4.0,
-the [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
-identifies its exact authoritative commit, workflow and completed gates. The
+This is the canonical current backlog. **2.4.1** adds explicit control-workspace
+and per-operation write permission to 2.4's recovery, native metadata, archive
+fleet and maintenance workflows. [ROADMAP.md](ROADMAP.md) defines scope; the
+[2.4 acceptance map](docs/validation/2.4-acceptance.md) retains the N24 requirements
+and the [patch ledger](docs/validation/2.4.1-development.md) records this safety
+update. Published [v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+qualifies its own exact commit and cannot qualify the patch. The
 [validation record](docs/validation/README.md) retains evidence and environment
 details; test counts are read from the reports instead of duplicated here.
 
@@ -15,6 +15,27 @@ not imply every native or hardware combination passed. **Gate** requires retaine
 execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
+
+## 2.4.1 write-authority acceptance
+
+The [accepted patch plan](docs/plans/2.4/write-protection-2.4.1.md) and
+[write-authority contract](docs/specs/22-write-authority.md) define this work.
+Implemented safeguards are distinct from observed native qualification. The
+patch ledger retains interim failures and passing checks without promoting them
+to exact-source release evidence.
+
+| ID | Priority | Implementation state | Acceptance requirement |
+|---|---|---|---|
+| N241-001 | P0 | Implemented; final native/UI gates required | No control workspace, lock or job-journal writes before explicit workspace approval; path edits/identity replacement invalidate stale reviews; CLI, GUI and direct API agree. |
+| N241-002 | P0 | Implemented; final native gates required | Every application operation has temporary exact-path/role/object/storage-bound write authority; source/archive roots override grants; wrong kinds, links, unapproved siblings and stale descriptors refuse before mutation. Newly created roots are pinned and later calls require current review. |
+| N241-003 | P0 | Implemented; final independent-reader gates required | Registration and all external exports/imports are reviewed; scratch is explicitly selected; immutable SQLite inspection creates no source sidecars and rejects observable live journals; current standalone restore/transport/capture helpers require output consent. |
+| N241-004 | P0 | Implemented software guards; physical hardware NOT_PERFORMED | Linux inspection/capture uses read-only descriptors with no writable fallback; payload/filemark writes require a write session. Named SAS/FC HBA, drive, driver and cartridge qualification remains separate. |
+| N241-005 | P0 gate | Required before publication | Exact 2.4.1 native OS/Python matrix, four browser paths with workspace workflow and 33 images, extensions, filesystems, scaling, distributions and release-evidence rehearsal all pass. No earlier-version report closes this gate. |
+
+The application cannot establish universal OS/hardware read-only protection.
+Independent source mounts/write blockers and cartridge write protection remain
+operator responsibilities when physical media must remain unchanged. Additional
+native host/driver/hardware claims require their own evidence.
 
 ## 2.4 implementation and qualification
 
@@ -29,7 +50,7 @@ exact-source release qualification. Historical 2.3 results do not close new gate
 | ID | Priority | Implementation state | Acceptance requirement |
 |---|---|---|---|
 | N24-001 | P0 | Implemented; exact-source native gate required | Ordinary and standalone restore reread destination bytes before success/publication; mutation/truncation/identity/cancel controls pass. Read back before restrictive final modes or through retained readable handles; mode-000 files/directories remain restorable. |
-| N24-002 | P1 | Implemented | Every approval-requiring direct/queued/GUI action uses the same current reviewed-approval contract; transport retry never gains uncertain native-write replay. No new prompts are implied for ordinary scans/settings. |
+| N24-002 | P1 | Implemented; tightened by N241-001/002 | Every approval-requiring direct/queued/GUI action uses the same current reviewed-approval contract; transport retry never gains uncertain native-write replay. Ordinary scans/settings use the separately approved control workspace and gain no source-media write authority. |
 | N24-003 | P1 | Implemented | Foreground job failure/cancel/wait has explicit documented exit/result semantics; enqueue-only acceptance stays distinguishable. |
 | N24-004 | P1 | Implemented | Workspace/scratch/staging/restore/replica roles checked before side effects; safe wrong-kind empty-registration repair. |
 | N24-005 | P1 | Implemented; native pool evidence required | Collection readiness budgets expanded output and session state; APFS/ZFS/shared pool quotas/reservations cannot be double-counted. |
@@ -173,7 +194,7 @@ bounded features. Unqualified hardware and conditional extensions remain open.
 
 Native fixes and simulated regressions do not close a native gate on their own.
 The current validation record records rerun outcomes. Physical LTFS qualification
-is excluded from the 2.2 production-support claim rather than marked complete.
+is excluded from the current production-support claim rather than marked complete.
 A workflow file, skipped test or future test plan is not evidence of a successful run.
 
 ## Consolidated 2.1 implementation and designs
@@ -211,7 +232,8 @@ must satisfy the release gate even when an earlier candidate passed.
   It rejects absent,
   stale or incomplete extension evidence, mismatched distribution bytes and a
   missing current changelog entry before assembling assets.
-- Require all 2.3 browser workflow outcomes and actual clean-source screenshot
+- Require every current browser workflow, including first-workspace approval,
+  and all 33 actual clean-source screenshot
   hashes on Chromium, its dialog fallback, Firefox and WebKit. Build the offline
   tutorial from that run and bind its bytes and input report in the receipt.
 - Review final release notes and support statements against those reports.
@@ -231,7 +253,7 @@ These are additional scope or maintenance, not deferred versions of completed
 plan before an implementation claim.
 
 - Reproduce and repair reported correctness, cancellation, platform or UI faults
-  in 2.3.x; rerun the affected native and independent-recovery gates.
+  in 2.4.x; rerun the affected native and independent-recovery gates.
 - Extend checked boundary types only where they clarify an actual interface.
 - Qualify additional snapshot adapters (VSS/APFS/LVM/ZFS) separately, including
   privilege, ownership, nested storage and consistency semantics.

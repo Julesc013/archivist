@@ -505,7 +505,7 @@ function diagnosticsDialog(jobIds = []) {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen diagnostics.');
         if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
         const args = Object.assign(options(), { output: output.input.value.trim() });
-        closeDialog(); await work('export_diagnostics', args, result => {
+        await reviewAndRun('export_diagnostics', args, result => {
             dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
         });
     });
@@ -853,7 +853,11 @@ function durabilityEvidence(record, reviewing = false) {
 }
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
-    if (action === 'build') {
+    if (action === 'destination') {
+        panels.append(spaceReview('Destination registration', review.path, null, null, 'Creates only the selected directory and its identity marker. Registration does not grant permission for later archive writes.'));
+    } else if (['export_review', 'export_diagnostics', 'export_inventory', 'export', 'import'].includes(action)) {
+        panels.append(spaceReview(action === 'import' ? 'Imported control workspace' : 'Export output', review.output || review.path, null, null, action === 'import' ? 'Creates a new unbound control workspace from the selected evidence. Imported records grant no media write permission.' : 'Writes the reviewed additional output. Source payloads are not changed.'));
+    } else if (action === 'build') {
         panels.append(spaceReview('Staging · retained archive set', review.output, review.estimated_required_bytes, review.free_bytes, 'All remaining selected packages and metadata are retained together. Staging is not just the largest package; completed artifacts are kept for later copies.'));
         panels.append(spaceReview('Final destination · separate copy', '', null, null, 'No destination write is part of this build. Choose a destination after building; copy preflight checks its identity, capacity, reserve and required metadata.'));
     } else if (action === 'history_compact') {
@@ -934,18 +938,50 @@ function reviewSpaces(action, review) {
     if (action === 'restore' || action === 'collection_restore') { const native = nativeMetadataReview(review); if (native) panels.append(native); }
     return panels;
 }
+function writeTargetsReview(review, workspace = false) {
+    const panel = el('section', undefined, 'space-review');
+    panel.append(el('h3', workspace ? 'Control workspace write permission' : 'Write permission for this operation'));
+    panel.append(el('p', workspace ? 'The selected control workspace may store its database, locks, temporary working files and job evidence for this session. Archive media remain read-only unless a separate operation is approved.' : 'Application write access starts denied. Confirmation authorizes only the manually selected targets and roles below for this operation. It does not permanently unlock a disk.', 'review-note'));
+    const targets = review.write_targets;
+    if (!Array.isArray(targets)) {
+        panel.append(el('p', 'The service did not return the required write-target review. Request a fresh review before executing.', 'error'));
+        return panel;
+    }
+    if (!targets.length) panel.append(el('p', 'No additional media write target is requested. The approved control workspace retains operation evidence.', 'muted'));
+    for (const target of targets) {
+        const entry = el('section'), facts = el('dl', undefined, 'review-facts');
+        entry.append(el('h4', String(target.role || 'Unspecified role').replace(/_/g, ' ')), el('p', target.path || 'Missing path', 'path'));
+        for (const [label, value] of [['Writable scope', target.scope], ['Existing identity anchor', target.anchor], ['Observed filesystem', target.read_only === true ? 'Read-only; this operation cannot write' : target.read_only === false ? 'Writable at operating-system level; application approval still required' : 'Read-only state unknown; no operating-system lock is claimed']]) if (value !== undefined && value !== null) facts.append(el('dt', label), el('dd', typeof value === 'object' ? JSON.stringify(value) : value));
+        entry.append(facts);
+        if (target.storage_identity || target.identity) entry.append(exactRecord({ identity: target.identity, storage_identity: target.storage_identity }, 'Bound storage identity'));
+        panel.append(entry);
+    }
+    panel.append(el('p', 'These are application permissions. Use operating-system read-only mounts or hardware write protection when those protections are required; Archivist does not clear them.', 'muted'));
+    return panel;
+}
+async function reviewWorkspace(path) {
+    const version = workspaceVersion;
+    const review = await request('/api/workspace-review?path=' + encodeURIComponent(path));
+    if (version !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
+    if (!Array.isArray(review.write_targets) || !review.approval) throw new Error('The service did not return a complete workspace permission review.');
+    dialog('Review control workspace', [writeTargetsReview(review, true), exactRecord(review, 'Exact workspace review')], 'Approve control workspace', async () => {
+        if (version !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
+        await activateWorkspace(path, review.approval); closeDialog(); notice('Control workspace opened. Media writes require separate approval.');
+    });
+}
 async function reviewAndRun(action, args, completed) {
     const workspace = workspaceVersion; closeDialog(); const opened = dialogVersion, ticket = beginRead('operation-review');
     const r = await work('preflight_' + action, args);
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
+    if (!Array.isArray(r.write_targets) || !r.approval) throw new Error('The service did not return a complete write-target review. No operation was approved.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ destination: 'destination registration', export_review: 'plan review export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
-    dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
+    dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, writeTargetsReview(r), reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
         closeDialog();
         try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result); if (completed) await completed(result); }); }
@@ -1341,7 +1377,7 @@ $('export-review').onclick = safe(() => {
     dialog('Export bounded plan review', [output.label, format.label, el('p', `Exports at most ${args.limit} packages from offset ${args.offset}, plus bounded source and media selections. Omitted counts are explicit. The current review is regenerated when exported; this is not an execution approval. Choose a new file outside sources, the workspace and archive set.`, 'muted')], 'Export review', async () => {
         if (workspace !== workspaceVersion || S.plan !== args.plan_id) throw new Error('Plan or workspace changed; reopen export.');
         if (!output.input.value.trim()) throw new Error('Enter a new report filename.');
-        closeDialog(); await work('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
+        await reviewAndRun('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
     });
 });
 function allocationCount(group, name = 'packages') {
@@ -2107,7 +2143,7 @@ async function archiveView() {
     if (!S.destinations.length) dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty'));
     for (const d of S.destinations) {
         const row = el('div', undefined, 'destination-row');
-        row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d)));
+        row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound · writes require fresh approval' : 'unbound · read-only'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d)));
         if (d.enabled && d.kind === 'disk') {
             const details = el('details'); details.append(el('summary', 'Registration maintenance'), el('p', 'For an empty LTFS mount previously registered as a disk. Populated, referenced or changed destinations cannot use this correction.', 'muted'), button('Correct empty LTFS registration…', () => destinationRepairDialog(d)));
             row.append(details);
@@ -2128,11 +2164,11 @@ function destinationRepairDialog(destination) {
 }
 function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
-    dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Creates a small identity marker and records the optional barcode or disk ID. It never formats, erases or operates a tape drive or robot.', 'muted')], 'Register', async () => {
+    dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         const args = { path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked };
         for (const key of ['capacity', 'max_file', 'reserve']) if (args[key] !== null && (!Number.isSafeInteger(args[key]) || args[key] < 0)) throw new Error('Capacity, file size and reserve must be nonnegative exact byte amounts.');
-        closeDialog(); await work('destination', args, typeof completed === 'function' ? completed : null);
+        await reviewAndRun('destination', args, typeof completed === 'function' ? completed : null);
     });
 }
 $('new-destination').onclick = destDialog;
@@ -2402,7 +2438,7 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
     return;
 } if (action === 'open') {
     const path = field('Existing workspace directory');
-    dialog('Open workspace', [path.label, el('p', 'Choose a workspace supported by this release. Use the V12/V13 import command for those older evidence formats.', 'muted')], 'Open', async () => { await activateWorkspace(path.input.value); closeDialog(); notice('Workspace opened.'); });
+    dialog('Open workspace', [path.label, el('p', 'Choose a workspace supported by this release. Use the V12/V13 import command for those older evidence formats.', 'muted')], 'Review workspace', async () => { await reviewWorkspace(path.input.value); });
     return;
 } if (action === 'efu') {
     const input = field('Everything export path (.efu / .csv)'), root = field('Original Windows root', 'D:\\'), label = field('Source label', 'Imported drive');
@@ -2414,13 +2450,13 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
     return;
 } if (action === 'import') {
     const input = field('Input .ap20 evidence file'), output = field('New workspace directory');
-    dialog('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted')], 'Import', async () => { const args = { input: input.input.value, output: output.input.value }; closeDialog(); await work('import', args, r => { dialog('Workspace imported', el('p', r.workspace), 'Open imported workspace', async () => { await activateWorkspace(r.workspace); closeDialog(); }); }); });
+    dialog('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted')], 'Import', async () => { const args = { input: input.input.value, output: output.input.value }; await reviewAndRun('import', args, r => { dialog('Workspace imported', el('p', r.workspace), 'Review imported workspace', async () => { await reviewWorkspace(r.workspace); }); }); });
     return;
 } if (action === 'export' || action === 'scan-export') {
     if (action === 'scan-export' && !S.scan)
         throw new Error('Select a recorded scan.');
     const output = field('New output filename', `${base}/exports/${action === 'export' ? 'workspace-' + Date.now() + '.ap20' : S.scan + '.jsonl.gz'}`);
-    dialog(action === 'export' ? 'Export workspace evidence' : 'Export full scan listing', [output.label, el('p', 'The complete working evidence remains in SQLite. This is a deliberate additional export, not a payload backup.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; closeDialog(); await work(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
+    dialog(action === 'export' ? 'Export workspace evidence' : 'Export full scan listing', [output.label, el('p', 'The complete working evidence remains in SQLite. This is a deliberate additional export, not a payload backup.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
@@ -2428,7 +2464,8 @@ function renderEnvironment() {
     $('environment-summary').textContent = r ? `PAX TAR and gzip ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
-async function activateWorkspace(path) {
+async function activateWorkspace(path, approval) {
+    if (typeof approval !== 'string' || !approval) throw new Error('Review and approve the control workspace before opening it.');
     if (serviceStopped) throw new Error('Reload to confirm the active workspace before switching.');
     if (workspaceSwitching) throw new Error('A workspace switch is already in progress.');
     if (pendingSubmissions) throw new Error('Finish or cancel current work before changing workspace.');
@@ -2447,13 +2484,13 @@ async function activateWorkspace(path) {
             throw new Error(message);
         }
         try {
-            const opened = await request('/api/workspace', { path });
+            const opened = await request('/api/workspace', { path, approval });
             if (!opened || typeof opened.workspace_generation !== 'string' || !opened.workspace_generation || opened.workspace_generation.length > 128) throw new Error('The service did not return a workspace binding.');
             workspaceGeneration = opened.workspace_generation;
         }
         catch (error) {
             // These server rejections occur before its workspace assignment.
-            if (error.status && ['BUSY', 'WORKSPACE'].includes(error.code)) throw error;
+            if (error.status && ['BUSY', 'WORKSPACE', 'WORKSPACE_APPROVAL_REQUIRED', 'APPROVAL_REQUIRED', 'APPROVAL', 'WRITE_APPROVAL', 'WRITE_SCOPE_CHANGED'].includes(error.code)) throw error;
             const message = 'Workspace switch could not be confirmed. Reload before submitting more work; the server may have changed workspace. ' + error.message;
             stopUncertainWorkspace(message);
             throw new Error(message);
@@ -2618,7 +2655,50 @@ async function polling() {
         schedulePolling(S.active || waitingTasks.size ? 750 : 2500);
     }
 }
+function showWorkspaceApproval(session) {
+    $('compatibility').hidden = true;
+    $('app-shell').hidden = true;
+    $('workspace-onboarding').hidden = false;
+    const path = $('workspace-approval-path'), report = $('workspace-approval-report'), state = $('workspace-approval-state');
+    const inspect = $('workspace-approval-review'), accept = $('workspace-approval-accept');
+    path.value = session.workspace || ''; let reviewed = null;
+    const handle = fn => async () => { try { await fn(); } catch (error) { if (!path.disabled) state.textContent = error.message; notice(error.message, true); } };
+    const invalidate = () => { reviewed = null; accept.disabled = true; clear(report); state.textContent = 'No workspace has been opened. Choose its location, then review permission.'; };
+    invalidate(); path.addEventListener('input', invalidate);
+    inspect.onclick = handle(async () => {
+        const selected = path.value.trim(); if (!selected) throw new Error('Choose a control workspace directory.');
+        inspect.disabled = true; accept.disabled = true; reviewed = null;
+        try {
+            const review = await request('/api/workspace-review?path=' + encodeURIComponent(selected));
+            if (path.value.trim() !== selected) return;
+            if (!Array.isArray(review.write_targets) || !review.approval) throw new Error('The service did not return a complete workspace permission review.');
+            reviewed = { path: selected, approval: review.approval };
+            clear(report).append(writeTargetsReview(review, true), exactRecord(review, 'Exact workspace review'));
+            accept.disabled = false; state.textContent = 'Review the exact control workspace below. No files have been created.';
+        } catch (error) { state.textContent = error.message; throw error; }
+        finally { inspect.disabled = false; }
+    });
+    accept.onclick = handle(async () => {
+        if (!reviewed || reviewed.path !== path.value.trim()) throw new Error('Review the selected workspace before approving it.');
+        const chosen = reviewed; reviewed = null; accept.disabled = inspect.disabled = true; path.disabled = true;
+        try {
+            const opened = await request('/api/workspace', chosen);
+            if (!opened || typeof opened.workspace_generation !== 'string' || !opened.workspace_generation) throw new Error('The service did not confirm the workspace binding. Reload before continuing.');
+            workspaceGeneration = opened.workspace_generation;
+            $('workspace-onboarding').hidden = true;
+            await start();
+        } catch (error) {
+            state.textContent = 'Workspace opening could not be confirmed. Reload before continuing; no request was repeated. ' + error.message;
+            // A lost response may have initialized the workspace. Only reload
+            // discovers the current binding; do not automatically resubmit.
+            throw error;
+        }
+    });
+    path.focus();
+}
 async function start() {
+    const session = await request('/api/session');
+    if (!session.workspace_approved) { showWorkspaceApproval(session); return; }
     const [doctor] = await Promise.all([read('doctor'), refresh()]); S.doctor = doctor; renderEnvironment();
     const pref = S.status.preferences; appearance(pref.appearance || 'system', false);
     S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;

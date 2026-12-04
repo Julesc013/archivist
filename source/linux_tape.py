@@ -7,6 +7,12 @@ This module's presence is not physical hardware qualification.
 """
 
 from __future__ import annotations
+import sys
+
+# Standalone inspection must not create dependency bytecode before consent.
+# ruff: noqa: E402
+sys.dont_write_bytecode = True
+
 import argparse
 import ctypes
 import hashlib
@@ -16,7 +22,6 @@ import re
 import shutil
 import stat
 import struct
-import sys
 import tarfile
 from pathlib import Path
 
@@ -231,6 +236,10 @@ class LinuxTape:
 
     def __init__(self, device, *, writing=False, controls=False, check_cancel=None):
         check(
+            type(writing) is bool and type(controls) is bool,
+            "Tape write and control authority must be explicit boolean choices",
+        )
+        check(
             abi_supported(),
             "Native tape ABI is unavailable on this host; Linux little-endian x86_64/aarch64 is required",
         )
@@ -256,13 +265,17 @@ class LinuxTape:
             == "%d:%d" % (os.major(node.st_rdev), os.minor(node.st_rdev)),
             "Device node and st sysfs attachment differ",
         )
+        # Linux st permits read/movement/session controls on O_RDONLY. Its
+        # st_open marks this descriptor write-protected, and st_write and
+        # filemark ioctls refuse writes. CAP_SYS_RAWIO is still required for
+        # this adapter's bounded SG_IO observations/reservations; it is not a
+        # sandbox against arbitrary privileged passthrough commands.
         flags = (
-            (os.O_RDWR if writing or controls else os.O_RDONLY)
-            | os.O_NONBLOCK
-            | getattr(os, "O_NOFOLLOW", 0)
+            (os.O_RDWR if writing else os.O_RDONLY) | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
         )
         self.fd = os.open(str(self.path), flags)
         self.writing, self.reserved, self.locked = writing, False, False
+        self.controls = writing or controls
         self.uncertain, self.active, self.position = False, False, 0
         self.bound = None
         try:
@@ -283,14 +296,23 @@ class LinuxTape:
             raise
 
     def _command(self, cdb, length=0):
-        if self.check_cancel and cdb[0] not in (0x17,):
-            self.check_cancel()
         # Only fixed-purpose inquiry/read and session-reservation commands exist.
+        check(
+            isinstance(cdb, (bytes, bytearray)) and 6 <= len(cdb) <= 16,
+            "Invalid bounded SCSI command",
+        )
         check(
             cdb[0] in (0x12, 0x05, 0x8C, 0xA2, 0x16, 0x17, 0x34),
             "SCSI opcode is outside the adapter allowlist",
         )
         check(6 <= len(cdb) <= 16 and 0 <= length <= 4096, "Unbounded SCSI command")
+        if cdb[0] in (0x16, 0x17):
+            check(
+                self.controls and self.bound is not None and length == 0,
+                "Tape reservation requires an explicitly controlled, identity-bound session",
+            )
+        if self.check_cancel and cdb[0] not in (0x17,):
+            self.check_cancel()
         command = ctypes.create_string_buffer(cdb, len(cdb))
         data = ctypes.create_string_buffer(max(1, length))
         sense = ctypes.create_string_buffer(96)
@@ -465,6 +487,7 @@ class LinuxTape:
         return observed
 
     def acquire(self):
+        check(self.controls, "Tape ownership requires explicit control or write authority")
         check(self.bound is not None, "Bind observed identities before acquiring device ownership")
         self._command(bytes([0x16, 0, 0, 0, 0, 0]))  # RESERVE(6), never preempt another owner
         self.reserved = True
@@ -481,6 +504,15 @@ class LinuxTape:
             check(
                 not self.uncertain,
                 "Uncertain tape position; no automatic mark/rewind/rewrite is allowed",
+            )
+        check(
+            self.controls and self.bound is not None and self.reserved,
+            "Tape movement requires an explicitly controlled, identity-bound owned session",
+        )
+        if operation == MTWEOF:
+            check(
+                self.writing and self.active,
+                "Tape filemarks require explicit active write authority",
             )
         self.fcntl.ioctl(self.fd, MTIOCTOP, struct.pack("@hi", operation, 1))
 
@@ -528,7 +560,11 @@ class LinuxTape:
 
     def prove_blank(self):
         check(
-            self.writing and self.reserved and not self.active and not self.uncertain,
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and not self.active
+            and not self.uncertain,
             "Blank-medium proof requires explicit owned write intent",
         )
         observed = self.recheck()
@@ -578,7 +614,11 @@ class LinuxTape:
 
     def begin_file(self):
         check(
-            self.writing and self.reserved and not self.active and not self.uncertain,
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and not self.active
+            and not self.uncertain,
             "Native write session is not ready",
         )
         observed = self.recheck()
@@ -590,7 +630,10 @@ class LinuxTape:
 
     def write_record(self, data):
         check(
-            self.active
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and self.active
             and not self.uncertain
             and 0 < len(data) <= RECORD_BYTES
             and len(data) % 512 == 0,
@@ -606,7 +649,14 @@ class LinuxTape:
             raise
 
     def filemark(self, length, sha):
-        check(self.active and not self.uncertain, "Cannot synchronize an uncertain tape file")
+        check(
+            self.writing
+            and self.bound is not None
+            and self.reserved
+            and self.active
+            and not self.uncertain,
+            "Filemark requires an explicitly authorized active tape write",
+        )
         try:
             self._motion(MTWEOF)
             status = self.status()
@@ -694,20 +744,70 @@ def capture_space_required(max_bytes):
     return max_bytes + maximum_files * 1024 + 65536
 
 
-def _new_output(path, required_bytes=None):
+def _output_review(path, required_bytes=None):
     target = Path(os.path.abspath(str(path)))
     for parent in [*reversed(target.parents), target]:
         try:
             value = parent.lstat()
         except FileNotFoundError:
             continue
-        check(not stat.S_ISLNK(value.st_mode), "Symlink in native recovery output path")
+        check(
+            not stat.S_ISLNK(value.st_mode)
+            and not (getattr(value, "st_file_attributes", 0) & 0x400),
+            "Symlink or reparse point in native recovery output path",
+        )
+    check(not target.exists(), "Recovery image output must be a new directory")
     check(target.parent.is_dir(), "Recovery image parent must exist")
+    parent = target.parent.stat()
+    read_only = None
+    if hasattr(os, "statvfs"):
+        read_only = bool(os.statvfs(target.parent).f_flag & getattr(os, "ST_RDONLY", 1))
+    check(read_only is not True, "Recovery image volume is read-only")
     if required_bytes is not None:
         check(
             shutil.disk_usage(target.parent).free >= required_bytes,
             "Capture data and bounded sidecars exceed observed destination free space",
         )
+    return {
+        "path": str(target),
+        "role": "native-tape-capture",
+        "anchor": str(target.parent),
+        "identity": {
+            "device": str(parent.st_dev),
+            "inode": str(parent.st_ino),
+            "platform": sys.platform,
+        },
+        "storage_identity": {"device": str(parent.st_dev)},
+        "read_only": read_only,
+        "scope": "This capture and its image files only; no permanent media unlock",
+    }
+
+
+def write_review(session, output, max_bytes, expected_volume=None):
+    """Bind a new output and byte limit to the already observed tape identity."""
+    required = capture_space_required(max_bytes)
+    target = _output_review(output, required)
+    check(isinstance(session.bound, dict), "Bind observed tape identities before capture review")
+    value = {
+        "format": "ArchivistNativeCaptureWriteApproval/1",
+        "source_identity": session.bound,
+        "expected_volume": expected_volume,
+        "max_bytes": max_bytes,
+        "required_bytes": required,
+        "default_access": "read-only",
+        "tape_data_write_requested": False,
+        "write_targets": [target],
+    }
+    return {**value, "approval": hashlib.sha256(_canonical(value)).hexdigest()}
+
+
+def _new_output(review):
+    selected = review["write_targets"][0]
+    check(
+        _output_review(selected["path"], review["required_bytes"]) == selected,
+        "Recovery image destination changed before creation; review and approve again",
+    )
+    target = Path(selected["path"])
     target.mkdir(mode=0o700)
     (target / "tape").mkdir(mode=0o700)
     return target
@@ -763,14 +863,22 @@ def _bootstrap(path):
     return value
 
 
-def capture(session, output, max_bytes, expected_volume=None, progress=None):
+def capture(
+    session, output, max_bytes, expected_volume=None, progress=None, *, write_approval=None
+):
     """Preserve native file boundaries in a NEW image, including uncertain tails.
 
     No original application or workspace is needed. The independent transport
     reader checks the captured image after this bounded, non-mutating tape read.
     """
-    required_bytes = capture_space_required(max_bytes)
-    target = _new_output(output, required_bytes)
+    check(write_approval is not None, "Capture output requires explicit write approval")
+    review = write_review(session, output, max_bytes, expected_volume)
+    check(
+        write_approval == review["approval"],
+        "Tape identity or capture output changed; review and approve again",
+    )
+    session.recheck()
+    target = _new_output(review)
     volume, expected_files, total, position = None, None, 0, 0
     while expected_files is None or position < expected_files:
         session.recheck()
@@ -883,6 +991,9 @@ def main(argv=None):
     parser.add_argument("--expected-volume")
     parser.add_argument("--max-bytes", type=int)
     parser.add_argument(
+        "--yes", action="store_true", help="Approve this capture output and selected tape movement"
+    )
+    parser.add_argument(
         "--rewind",
         action="store_true",
         help="Explicitly rewind the selected read-only medium before capture",
@@ -894,16 +1005,54 @@ def main(argv=None):
                 args.expected_drive_serial and args.expected_medium_serial and args.max_bytes,
                 "Capture requires both observed serials and a byte limit",
             )
+            with LinuxTape(args.device) as session:
+                session.bind(
+                    args.expected_drive_serial,
+                    args.expected_medium_serial,
+                    require_bot=not args.rewind,
+                )
+                review = write_review(session, args.output, args.max_bytes, args.expected_volume)
+            print(
+                json.dumps(
+                    {**review, "rewind_requested": args.rewind, "position_changes": True},
+                    sort_keys=True,
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            if not args.yes:
+                check(
+                    sys.stdin.isatty(),
+                    "Capture output requires explicit approval; review and repeat with --yes",
+                )
+                check(
+                    input("Type YES to approve this capture output and tape movement: ").strip()
+                    == "YES",
+                    "Capture output and tape movement were not approved",
+                )
             with LinuxTape(args.device, controls=True) as session:
                 session.bind(
                     args.expected_drive_serial,
                     args.expected_medium_serial,
                     require_bot=not args.rewind,
                 )
+                check(
+                    write_review(session, args.output, args.max_bytes, args.expected_volume)[
+                        "approval"
+                    ]
+                    == review["approval"],
+                    "Tape attachment or capture output changed; review and approve again",
+                )
                 session.acquire()
                 if args.rewind:
                     session.rewind()
-                result = capture(session, args.output, args.max_bytes, args.expected_volume)
+                result = capture(
+                    session,
+                    args.output,
+                    args.max_bytes,
+                    args.expected_volume,
+                    write_approval=review["approval"],
+                )
         else:
             result = inspect(args.device)
         print(json.dumps(result, sort_keys=True, indent=2))

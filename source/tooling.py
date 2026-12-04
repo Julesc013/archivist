@@ -46,6 +46,7 @@ def run_tool(
     env: Optional[Mapping[str, str]] = None,
     cwd=None,
     pass_fds: Sequence[int] = (),
+    write_targets=(),
 ) -> ToolResult:
     """Run explicit arguments and retain at most output_limit bytes in total.
 
@@ -57,6 +58,9 @@ def run_tool(
     used here must not delegate work to detached background processes.
     pass_fds is an explicit POSIX-only allowlist used by owned native adapters;
     no other descriptors are inherited.
+    write_targets names paths or descriptors that this child will mutate. An
+    active application scope rechecks them immediately before launch; this is
+    destination validation, not an operating-system sandbox for the child.
     """
     require(
         not isinstance(argv, (str, bytes))
@@ -86,11 +90,22 @@ def run_tool(
     )
     if progress:
         progress.check()
+    require(
+        isinstance(write_targets, (tuple, list)) and len(write_targets) <= 32,
+        "TOOL_WRITE_TARGETS",
+        "Native writes require a bounded explicit target list",
+    )
     environment = os.environ.copy()
     if env:
         environment.update(env)
     started = time.monotonic()
     try:
+        if write_targets:
+            from . import write_access
+
+            if write_access.active():
+                for target in write_targets:
+                    write_access.require_write(target)
         process = subprocess.Popen(
             list(argv),
             stdin=subprocess.DEVNULL,

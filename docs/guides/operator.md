@@ -1,10 +1,67 @@
 # Operator workflow
 
 Start with [README.md](../../README.md) for installation and a complete small CLI
-example. Keep five roles separate: source data, working evidence, build staging,
-registered replica destination and new restore output. Do not place an output
+example. Keep the storage roles separate: source data, working evidence, build
+staging, registered replica destination, recovery scratch and new restore output.
+Do not place an output
 inside any registered source, including an offline source omitted from a partial
 build.
+
+## Approve the control workspace before its first write
+
+Choose a local workspace outside source and archive roots. The workspace is a
+writable control location: inventories, plans, preferences, locks, job journals
+and temporary verification indexes belong there. Scanning and planning need this
+workspace permission even though they only read source files. It does not grant
+permission to write to the scanned disks or to a future staging destination.
+
+`doctor`, `inspect-storage` and an unapproved GUI start do not create a workspace.
+Start the browser with an explicit candidate path:
+
+```sh
+python3 archivist.py --workspace /local/evidence gui
+```
+
+The first screen requires **Review workspace permission**, followed by **Approve
+control workspace**. Review is read-only. Editing the path invalidates the review;
+confirm the displayed path and current storage identity again. Only confirmation
+opens or creates the chosen control workspace and its journal. A later process
+requires another approval; no disk-wide permission is remembered.
+
+The CLI displays the workspace review and requires `YES` at its interactive
+prompt. For a deliberately unattended command, place `--workspace PATH --yes`
+before the command. `--yes` approves that invocation's current workspace and
+operation reviews, so check every requested path before using it. It does not
+bypass changed identities, overlap checks, read-only mounts or other preflight
+refusals. An unattended command without approval refuses before opening the
+workspace for writes.
+
+## Assign each write destination deliberately
+
+Every application write starts with no authority outside the approved control
+workspace. Choose the role and exact path for staging, destination registration,
+copy, restore, export, import, snapshot or retention work. Review and approve the
+operation before its temporary write scope exists. Registering a destination is
+itself a write because it creates ownership evidence; registration does not
+preapprove later copies. A reviewed source or archive input remains read-only.
+Known source paths remain protected when their disks are offline.
+
+The review binds permission to the operation, selected paths and observed storage
+identities. A later change requires a new review. Execution restricts writes to
+those targets and the operation's named working/probe files; it does not grant
+the rest of the disk writable status. Inspecting a path, labeling it, or finding
+free space never grants write permission. See the
+[write-authority contract](../specs/22-write-authority.md) for the enforcement
+boundary and refused operations.
+
+This is an application permission boundary. Archivist does not change the OS
+read-only flag, remount a source, or lock every attached disk against other
+programs. Even a read can cause the host filesystem to update access-time or
+journal metadata on a writable source mount. When original media must remain
+physically unchanged, arrange the appropriate OS read-only mount or independent
+hardware write protection before reading it. Keep cartridge write protection
+enabled for tape read/capture work where the hardware supports it. The software
+checks complement that protection; they do not establish it.
 
 ## Sources: establish what was observed
 
@@ -95,7 +152,8 @@ Do not remove a journal or edit seals to force a resume. Exact-capacity retries
 credit only checked, owned existing bytes; orphan fragments still consume space.
 
 Register the chosen destination with `dest PATH --label LABEL`. A registration
-is not a tape-format operation. Use mounted LTFS only with its explicit
+review identifies the ownership marker and chosen destination before permission
+to create them is granted. It is not a tape-format operation. Use mounted LTFS only with its explicit
 experimental option and the [qualification worksheet](ltfs-qualification.md).
 Copy verifies the sealed source kit, writes without replacement and reads the
 replica back. A replica receipt permits idempotent catalogue reconciliation after
@@ -126,21 +184,58 @@ Restore always requires a new output path. It does not merge into existing data.
 Use `--permissions` only when restoring ordinary recorded mode bits is intended
 and supported by the target platform. The baseline does not restore xattrs; the
 optional user-attribute profile does, or requires explicit `--discard-xattrs`
-acceptance with reported metadata loss. Neither profile restores ACLs, ADS,
-link relationships or filesystem images.
+acceptance with reported metadata loss. Neither of those profiles restores ACLs,
+ADS, link relationships or filesystem images. Separate
+[native metadata profiles](native-metadata.md) preserve selected Apple forks or
+Windows ADS; their native, portable and discard restore policies remain explicit.
 
-On another machine, keep the set together and invoke:
+On another machine, keep the set together. Select an existing writable scratch
+directory on ordinary local storage, separate from both the archive set and new
+restore output. Neither location may be an ancestor or descendant of scratch.
+Verification also needs permission to write temporary indexes there; it never
+uses the source/archive directory or an implicitly discovered system temp path.
+For helpers shipped with 2.4.1, these unattended examples explicitly approve the
+chosen locations:
 
 ```sh
-python3 RESTORE.py .
-python3 RESTORE.py . --to /path/to/new/restored-output
+python3 RESTORE.py . --scratch /local/recovery-scratch --yes
+python3 RESTORE.py . --to /restore/new-output --scratch /local/recovery-scratch --yes
 ```
+
+Omit `--yes` for an interactive review that requires `YES`. A restore additionally
+binds approval to its new output, containing storage and owned partial files.
+Scratch permission does not authorize writing the archive. Application-led
+verification uses the already approved control workspace as scratch. Older
+archive sets retain their original sealed helper and interface: inspect that
+helper's `--help`, follow its recorded recovery instructions, and never replace
+it merely to add newer flags.
 
 Python 3.8+ with its standard-library modules suffices for none/gzip. zstd payloads
 also need the external decoder. The helper does not need the original application
 workspace, source disks or installed Archivist package. Retain trusted digests
 separately: coherent replacement of a set and all its hashes defeats a checksum's
 authenticity, even though accidental corruption remains detectable.
+
+## Select a platform for each role
+
+Windows is suitable for ordinary mounted-file scanning, planning, disk archive
+creation, verification and recovery. Everything is an optional Windows scanner;
+filesystem scanning is the portable default. A Windows laptop's inventory can
+inform a Linux host's plan, but Windows drive letters and old observations do not
+authorize execution against newly attached Linux paths. Reobserve/rebind the
+actual sources and review the Linux destinations. Complete sealed archive sets
+can be moved intact and independently verified on the other host.
+
+The experimental native tape path is Linux with a supported `st` character
+device, and the mounted LTFS adapter also has an explicit Linux qualification
+boundary. A SAS or Fibre Channel HBA alone does not prove the drive, cable,
+firmware, kernel driver and media combination works. Use the
+[compatibility guide](compatibility.md#media-scope),
+[sequential tape workflow](sequential-transport.md#experimental-native-linux-tape)
+and physical qualification worksheet for the actual tower. Native Windows tape
+and macOS tape are not implemented. CI evidence and modeled tape tests do not
+substitute for a sacrificial-cartridge test and independent recovery on that
+hardware.
 
 ## Local browser lifecycle
 

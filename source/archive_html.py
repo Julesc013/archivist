@@ -57,11 +57,23 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
         out.write(
             "<h2>Verify and recover</h2><p>Current Archivist readers support Python 3.8 or newer; a preserved older reader keeps its documented requirement. Run these commands from this folder. Install the zstd command when .tar.zst payloads are present.</p>"
         )
+        if recovery.WRITE_APPROVAL_CAPABILITY in index.get("helper_capabilities", []):
+            out.write(
+                "<pre><code>python RESTORE.py . --scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
+                "python RESTORE.py . --to NEW_DIRECTORY "
+                "--scratch EXISTING_SCRATCH_DIRECTORY --yes</code></pre>"
+                "<p>Replace the placeholders with your chosen paths. Scratch must already exist "
+                "on ordinary local storage and be separate from both this archive and restored "
+                "output: neither may contain the other. Verification also writes temporary "
+                "indexes there. --yes approves the selected locations for this invocation; "
+                "omit it for interactive review requiring YES.</p>"
+            )
+        else:
+            out.write(
+                "<pre><code>python RESTORE.py .\npython RESTORE.py . --to NEW_DIRECTORY</code></pre>"
+            )
         out.write(
-            "<pre><code>python RESTORE.py .\npython RESTORE.py . --to NEW_DIRECTORY</code></pre>"
-        )
-        out.write(
-            "<p>The output directory must be new. Keep ARCHIVE.json, SHA256SUMS, RESTORE.py, package receipts, manifests and payloads together. A payload package and its source directory-metadata packages form the full metadata-preserving recovery selection.</p>"
+            "<p>The output directory must be new. Use the included helper's --help and retain its sealed bytes. Keep ARCHIVE.json, SHA256SUMS, RESTORE.py, package receipts, manifests and payloads together. A payload package and its source directory-metadata packages form the full metadata-preserving recovery selection.</p>"
         )
         out.write(
             "<p>Successful verification checks the selected bytes against the supplied checksums. Checksums do not authenticate an archive whose catalogue and checksums were replaced together. Immediate readback does not establish offline tape readability.</p>"
@@ -102,7 +114,7 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
             )
             out.write("<td><code>" + esc(receipt["artifact_sha256"]) + "</code></td></tr>")
         out.write(
-            "</tbody></table><h2>Preservation boundary</h2><p>Ordinary files, recorded paths, empty directories, modification times and ordinary modes. ACLs, alternate data streams, EFS, link relationships, sparse allocation and complete filesystem images are outside the supported profiles.</p>"
+            "</tbody></table><h2>Preservation boundary</h2><p>The baseline preserves ordinary files, recorded paths, empty directories, modification times and ordinary modes. Native forks or named streams require their declared preservation profile. ACLs, ownership, EFS keys, link relationships, sparse allocation and complete filesystem images remain outside these profiles.</p>"
         )
         out.write(
             "<p>Preservation profiles: <code>" + esc(", ".join(sorted(profiles))) + "</code>.</p>"
@@ -112,6 +124,14 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
                 "<p>Selected packages preserve bounded user.* extended attributes in PAX headers and manifests. "
                 "Restoration requires a filesystem with compatible xattr support, or an explicit "
                 "--discard-xattrs decision that reports metadata loss. Excluded namespaces are recorded.</p>"
+            )
+        if profiles.intersection(recovery.NATIVE_PROFILES):
+            out.write(
+                "<p>Selected native profiles preserve Apple forks or Windows named data streams "
+                "in native-streams.bin and their checked manifests. The default --native-metadata "
+                "native requires matching OS/filesystem APIs. Choose portable for ordinary "
+                "binary/JSON sidecars on another host, or discard to explicitly report metadata "
+                "loss. Ordinary TAR extraction alone does not recover these native objects.</p>"
             )
         if parity:
             out.write(

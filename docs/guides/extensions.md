@@ -79,8 +79,15 @@ publishing its final directory. To intentionally recover file bytes while
 accepting attribute loss:
 
 ```sh
-python3 RESTORE.py . --to /path/to/new-output --discard-xattrs
+python3 RESTORE.py . --to /restore/new-output --discard-xattrs \
+  --scratch /local/recovery-scratch --yes
 ```
+
+For readers shipped with 2.4.1, scratch must be an existing local directory
+separate from the archive and restored output. `--yes` approves those exact
+locations for this operation; omit it for interactive review. Older sealed
+readers retain their own command interface and should be used according to
+their `--help` and recorded instructions, without replacing their bytes.
 
 The result reports `metadata_loss: true`. This flag does not authorize unsafe
 paths, overwrite or incomplete payload checks. `--permissions` remains a separate
@@ -126,8 +133,11 @@ par2 repair -- recovery.par2
 Then verify the entire repaired archive set against its original sealed evidence:
 
 ```sh
-python3 /path/to/repair-copy/RESTORE.py /path/to/repair-copy
+python3 /path/to/repair-copy/RESTORE.py /path/to/repair-copy \
+  --scratch /local/recovery-scratch --yes
 ```
+
+The same scratch/approval and older-reader rules above apply to this verification.
 
 Do not edit the receipt or checksum files to make repaired bytes appear valid.
 A PAR2 success alone does not replace the ordinary reader's encoded hashes,
