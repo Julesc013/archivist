@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import destinations, recovery, volumes
 from archivist.store import Store
 
@@ -15,8 +16,10 @@ class DestinationRepairTests(Fixture):
     def setUp(self):
         super().setUp()
         self.path = self.base / "legacy-empty-tape"
-        self.dest = self.app.call(
-            "destination", {"path": str(self.path), "label": "Legacy tape", "media_id": "TAPE-TEST"}
+        self.dest = approved_call(
+            self.app,
+            "destination",
+            {"path": str(self.path), "label": "Legacy tape", "media_id": "TAPE-TEST"},
         )
         self.args = {"destination": self.dest["id"], "kind": "ltfs", "experimental": True}
 

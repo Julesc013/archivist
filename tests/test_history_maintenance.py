@@ -194,7 +194,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from archivist.application import Application
 from archivist import history_maintenance as h
-app=Application(sys.argv[2])
+app=Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])["approval"])
 args={'job_ids':[sys.argv[3]],'keep_steps':3,'output':sys.argv[4]}
 original=h._publish
 def crash(*a):

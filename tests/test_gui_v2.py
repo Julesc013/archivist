@@ -12,10 +12,10 @@ from unittest import mock
 from pathlib import Path
 
 from test_core import Fixture
+from approval_helpers import reviewed_app
 from archivist.progress import Progress
 from archivist.web import Tasks, make_server
 from archivist.util import Problem
-from archivist.application import Application
 
 
 class ProgressLifecycleTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class ProgressLifecycleTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="archivist-jobs-test-")
         self.addCleanup(temp.cleanup)
         app.workspace = Path(temp.name) / "workspace"
-        Application(app.workspace)
+        reviewed_app(app.workspace)
         return Tasks(app)
 
     def test_failed_observer_is_disabled_without_changing_work_or_cancellation(self):

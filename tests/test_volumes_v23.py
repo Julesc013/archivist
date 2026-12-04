@@ -5,15 +5,17 @@ import shutil
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call, reviewed_app
 from archivist import destinations, volumes
-from archivist.application import Application
 from archivist.store import Store
 from archivist.util import Problem, locked
 
 
 class VolumeAttachmentTests(Fixture):
     def register(self, path, label="Disk", **options):
-        return self.app.call("destination", {"path": str(path), "label": label, **options})
+        return approved_call(
+            self.app, "destination", {"path": str(path), "label": label, **options}
+        )
 
     def test_two_media_rotate_through_one_endpoint_without_overwriting_identity(self):
         endpoint = self.base / "mount"
@@ -59,7 +61,9 @@ class VolumeAttachmentTests(Fixture):
         row = self.register(path)
         copy = self.base / "clone"
         shutil.copytree(path, copy)
-        self.assert_problem("DEST_CLONE", "destination", {"path": str(copy), "label": "clone"})
+        self.assert_approved_problem(
+            "DEST_CLONE", "destination", {"path": str(copy), "label": "clone"}
+        )
         self.assertEqual(len(self.app.call("volumes")), 1)
         self.assertEqual(self.app.call("destinations")[0]["id"], row["id"])
 
@@ -73,9 +77,11 @@ class VolumeAttachmentTests(Fixture):
         record = json.loads(marker.read_text())
         record["label"] = "changed sealed marker"
         marker.write_text(json.dumps(record))
-        self.assert_problem("DEST_CHANGED", "destination", {"path": str(path), "label": "Changed"})
+        self.assert_approved_problem(
+            "DEST_CHANGED", "destination", {"path": str(path), "label": "Changed"}
+        )
 
     def test_reading_current_workspace_does_not_need_active_payload_writer_lock(self):
         with locked(self.workspace / ".writer.lock"):
-            other = Application(self.workspace)
+            other = reviewed_app(self.workspace)
             self.assertEqual(other.call("volumes"), [])

@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call, reviewed_app
 from archivist import compat, schema
-from archivist.application import Application
 from archivist.store import Store
 from archivist.util import APP_ID, Problem, canonical, hash_file
 
@@ -42,7 +42,7 @@ class WorkspaceMigrationTests(Fixture):
 
     def test_development_schema_two_upgrade_keeps_generation_and_exact_replica_event(self):
         root, expected = self.schema_two_workspace()
-        app = Application(root)
+        app = reviewed_app(root)
         with Store(root) as store:
             self.assertEqual(
                 store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
@@ -70,11 +70,11 @@ class WorkspaceMigrationTests(Fixture):
 
         with mock.patch.object(schema, "statements", interrupt):
             with self.assertRaisesRegex(RuntimeError, "history migration"):
-                Application(root)
+                reviewed_app(root)
         with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(schema.logical_digest(db), expected)
         before = hash_file(root / "migrations/workspace-v2.sqlite")
-        Application(root)
+        reviewed_app(root)
         self.assertEqual(before, hash_file(root / "migrations/workspace-v2.sqlite"))
 
     def old_workspace(self):
@@ -108,7 +108,7 @@ class WorkspaceMigrationTests(Fixture):
 
     def test_upgrade_keeps_old_evidence_and_verified_standalone_backup(self):
         root, expected = self.old_workspace()
-        app = Application(root)
+        app = reviewed_app(root)
         self.assertEqual(app.call("preferences")["appearance"], "dark")
         with Store(root) as store:
             self.assertEqual(
@@ -130,7 +130,7 @@ class WorkspaceMigrationTests(Fixture):
         receipt = json.loads((root / "migrations/workspace-v1.json").read_text())
         self.assertEqual(receipt["sha256"], hash_file(backup))
         before = backup.read_bytes()
-        Application(root)
+        reviewed_app(root)
         self.assertEqual(before, backup.read_bytes())
 
     def test_direct_store_requires_coordinated_migration(self):
@@ -149,30 +149,30 @@ class WorkspaceMigrationTests(Fixture):
 
         with mock.patch.object(schema, "statements", fail):
             with self.assertRaisesRegex(RuntimeError, "injected"):
-                Application(root)
+                reviewed_app(root)
         with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(schema.logical_digest(db), expected)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
         before = hash_file(root / "migrations/workspace-v1.sqlite")
-        Application(root)
+        reviewed_app(root)
         self.assertEqual(hash_file(root / "migrations/workspace-v1.sqlite"), before)
 
     def test_changed_backup_is_never_replaced_on_retry(self):
         root, _ = self.old_workspace()
         with mock.patch.object(schema, "statements", side_effect=RuntimeError("stop")):
             with self.assertRaises(RuntimeError):
-                Application(root)
+                reviewed_app(root)
         backup = root / "migrations/workspace-v1.sqlite"
         backup.write_bytes(b"corrupt backup deliberately retained")
         with self.assertRaises((Problem, sqlite3.DatabaseError)):
-            Application(root)
+            reviewed_app(root)
         self.assertEqual(backup.read_bytes(), b"corrupt backup deliberately retained")
         with closing(sqlite3.connect(root / "workspace.sqlite")) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
 
     def test_export_import_preserves_evidence_but_revokes_jobs_and_attachments(self):
         root, _ = self.old_workspace()
-        app = Application(root)
+        app = reviewed_app(root)
         with Store(root) as store:
             store.db.execute(
                 "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated) "
@@ -180,9 +180,9 @@ class WorkspaceMigrationTests(Fixture):
             )
             store.commit()
         bundle = self.base / "evidence.ap20"
-        app.call("export", {"output": str(bundle)})
+        approved_call(app, "export", {"output": str(bundle)})
         target = self.base / "imported"
-        app.call("import", {"input": str(bundle), "output": str(target)})
+        approved_call(app, "import", {"input": str(bundle), "output": str(target)})
         with Store(target) as store:
             self.assertEqual(store.one("SELECT state FROM jobs")["state"], "INTERRUPTED")
             self.assertEqual(store.one("SELECT enabled FROM destinations")["enabled"], 0)

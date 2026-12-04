@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call
 import test_artifact_locations_v23 as locations_fixture
 from archivist import selections
 from archivist.progress import Progress
@@ -63,8 +64,8 @@ class FrozenAllocationTests(Fixture):
         self.assertTrue(group["copy_ready"])
         self.assertEqual(group["allocation_binding"]["source_bundle"], built["path"])
         self.assertEqual(group["selection"]["plan_fingerprint"], plan["fingerprint"])
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "copy"), "label": "Copy"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "copy"), "label": "Copy"}
         )
         args = {
             "bundle": built["path"],

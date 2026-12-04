@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist.application import Application
+from approval_helpers import approved_call, reviewed_app
 from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute
@@ -45,7 +45,7 @@ class JobTests(Fixture):
         self.file("kept.txt", b"durable")
         job = self.enqueue_scan()
         self.assertEqual(job["state"], "QUEUED")
-        reopened = Application(self.workspace)
+        reopened = reviewed_app(self.workspace)
         coordinator = Coordinator(reopened)
         try:
             done = self.wait(reopened, job["id"])
@@ -54,7 +54,7 @@ class JobTests(Fixture):
             self.assertTrue(done["progress"]["finished"])
         finally:
             coordinator.close()
-        self.assertEqual(Application(self.workspace).call("job", {"job_id": job["id"]}), done)
+        self.assertEqual(reviewed_app(self.workspace).call("job", {"job_id": job["id"]}), done)
 
     def test_idempotent_enqueue_and_conflicting_intent(self):
         first = self.enqueue_scan("browser-request-1")
@@ -274,7 +274,7 @@ class JobTests(Fixture):
         coordinator = Coordinator(self.app)
         try:
             with self.assertRaises(Problem) as error:
-                Coordinator(Application(self.workspace))
+                Coordinator(reviewed_app(self.workspace))
             self.assertEqual(error.exception.code, "BUSY")
         finally:
             coordinator.close()
@@ -287,7 +287,7 @@ class JobTests(Fixture):
         self.file("rollback.txt", b"safe rollback journal" * 100)
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
             self.assertEqual(workspace_journal_mode(), "delete")
-            app = Application(self.base / "rollback-workspace")
+            app = reviewed_app(self.base / "rollback-workspace")
             journal = Journal(app.workspace)
             scan_job = journal.enqueue(
                 app, "scan", {"root": str(self.source), "backend": "filesystem"}
@@ -331,7 +331,7 @@ import sys, time
 from pathlib import Path
 from archivist.application import Application
 from archivist.jobs import Coordinator
-app=Application(Path(sys.argv[1]))
+app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 def payload(store, action, args, progress):
     progress.phase('Controlled writer fixture')
     print('RUNNING', flush=True)
@@ -360,7 +360,7 @@ finally:
             lines = [process.stdout.readline().strip(), process.stdout.readline().strip()]
             self.assertIn("RUNNING", lines)
             ident = next(line for line in lines if line.startswith("task-"))
-            independent_client = Application(self.workspace)
+            independent_client = reviewed_app(self.workspace)
             self.assertTrue(
                 independent_client.call("job_cancel", {"job_id": ident})["cancel_requested"]
             )
@@ -382,7 +382,7 @@ from pathlib import Path
 sqlite3.sqlite_version_info=(3,40,1)
 from archivist.application import Application
 from archivist.jobs import Coordinator
-app=Application(Path(sys.argv[1]))
+app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 def payload(store, action, args, progress):
     store.db.execute('BEGIN EXCLUSIVE')
     print('EXCLUSIVE', flush=True)
@@ -441,7 +441,7 @@ finally:
             _, error = process.communicate(timeout=5)
             self.assertEqual(process.returncode, 0, error)
             with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-                app = Application(workspace)
+                app = reviewed_app(workspace)
                 row = app.call("job", {"job_id": ident})
                 self.assertEqual(row["state"], "CANCELLED")
                 self.assertEqual(row["error"]["code"], "CANCELLED")
@@ -453,7 +453,7 @@ finally:
 
     def test_inbox_survives_uncommitted_sql_and_stale_generation_cannot_cancel_retry(self):
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-            app = Application(self.base / "inbox-workspace")
+            app = reviewed_app(self.base / "inbox-workspace")
             journal = Journal(app.workspace)
             row = journal.enqueue(app, "scan", {"root": str(self.source), "backend": "filesystem"})
             journal.claim(row["id"], "terminated-fixture")
@@ -480,9 +480,9 @@ finally:
         row = self.enqueue_scan()
         exported = self.base / "jobs.ap20"
         imported = self.base / "imported-jobs"
-        self.app.call("export", {"output": str(exported)})
-        self.app.call("import", {"input": str(exported), "output": str(imported)})
-        app = Application(imported)
+        approved_call(self.app, "export", {"output": str(exported)})
+        approved_call(self.app, "import", {"input": str(exported), "output": str(imported)})
+        app = reviewed_app(imported)
         saved = app.call("job", {"job_id": row["id"]})
         self.assertFalse(saved["local_authority"])
         with self.assertRaises(Problem) as error:
@@ -517,7 +517,7 @@ with locked(workspace/'.jobs.lock'):
             self.assertEqual(process.stdout.readline().strip(), "claimed")
             process.kill()
             process.communicate(timeout=5)
-            coordinator = Coordinator(Application(self.workspace))
+            coordinator = Coordinator(reviewed_app(self.workspace))
             try:
                 row = self.wait(self.app, job["id"], ("INTERRUPTED",))
                 self.assertEqual(row["attempts"][0]["state"], "INTERRUPTED")
@@ -551,7 +551,7 @@ with locked(workspace/'.jobs.lock'):
         try:
             ident = coordinator.submit("scan", {})
             self.assertTrue(started.wait(2))
-            Application(self.workspace).call("job_pause", {"job_id": ident})
+            reviewed_app(self.workspace).call("job_pause", {"job_id": ident})
             row = self.wait(self.app, ident, ("PAUSED",))
             self.assertEqual(row["error"]["code"], "PAUSED")
             self.assertTrue(row["progress"]["finished"])
@@ -678,7 +678,7 @@ with locked(workspace/'.jobs.lock'):
 
     def test_explicit_interrupted_cancel_survives_sql_lock_and_retains_prior_stop_request(self):
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
-            app = Application(self.base / "interrupted-control-workspace")
+            app = reviewed_app(self.base / "interrupted-control-workspace")
             journal = Journal(app.workspace)
             row = journal.enqueue(app, "scan", {"root": str(self.source)})
             journal.claim(row["id"], "terminated-fixture")
@@ -716,7 +716,7 @@ with locked(workspace/'.jobs.lock'):
             self.assertEqual(sum(event["kind"] == "CANCELLED" for event in events), 1)
 
     def test_failed_workspace_switch_does_not_publish_binding_or_steal_owner(self):
-        other = Application(self.base / "other-workspace")
+        other = reviewed_app(self.base / "other-workspace")
         first, second = Coordinator(self.app), Coordinator(other)
         try:
             publish = mock.Mock()
@@ -725,7 +725,7 @@ with locked(workspace/'.jobs.lock'):
             publish.assert_not_called()
             self.assertIs(first.app, self.app)
             with first.lock:
-                first.switch_app(Application(self.workspace), publish)
+                first.switch_app(reviewed_app(self.workspace), publish)
             publish.assert_called_once()
         finally:
             first.close()

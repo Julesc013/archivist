@@ -48,7 +48,7 @@ def interrupted(source, destination, expected):
             os._exit(73)
     return original(source, destination, expected)
 kit_publication.replace_file = interrupted
-Application(sys.argv[2]).call('build', json.loads(sys.argv[3]))
+Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])["approval"]).call('build', json.loads(sys.argv[3]))
 """
         result = subprocess.run(
             [

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call
 from archivist import retention, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -23,7 +24,8 @@ class RetentionTests(Fixture):
         self.replica_ids = []
         self.replica_roots = []
         for n in range(copies):
-            destination = self.app.call(
+            destination = approved_call(
+                self.app,
                 "destination",
                 {"path": str(self.base / ("replica-disk-" + str(n))), "label": "Copy " + str(n)},
             )

@@ -15,6 +15,7 @@ from unittest import mock
 import unittest
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import artifacts, capacity, parity, preservation, recovery, tooling
 from archivist.progress import Progress
 from archivist.store import Store
@@ -248,8 +249,8 @@ class ParityTests(ExtendedFixture):
         self.assertEqual(
             sum(item["sidecar_bytes"] for item in allocation["package_footprints"]), sidecar_bytes
         )
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "disk"), "label": "Parity copy"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "Parity copy"}
         )
         args = {"bundle": str(bundle), "destination": destination["id"]}
         review = self.app.call("preflight_copy", args)

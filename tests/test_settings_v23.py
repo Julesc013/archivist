@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_app
 from archivist import acquisition, application
-from archivist.application import Application
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -16,7 +16,7 @@ class PreferenceAtomicityTests(Fixture):
         self.assert_problem(
             "VIEW", "set_preferences", {"appearance": "dark", "view": "invalid-view"}
         )
-        reopened = Application(self.workspace)
+        reopened = reviewed_app(self.workspace)
         self.assertEqual(reopened.call("preferences"), {"appearance": "light", "view": "sources"})
         self.assertTrue(any(row["state"] == "FAILED" for row in reopened.call("history")))
 
@@ -31,7 +31,7 @@ class PreferenceAtomicityTests(Fixture):
         result = self.app.call(
             "set_preferences", {"appearance": "dark", "view": "plan", "selected_plan": None}
         )
-        self.assertEqual(result, Application(self.workspace).call("preferences"))
+        self.assertEqual(result, reviewed_app(self.workspace).call("preferences"))
         self.assertEqual(result["appearance"], "dark")
         self.assertEqual(result["view"], "plan")
 
@@ -69,13 +69,13 @@ class OperationalSettingsTests(Fixture):
                 "expected_revision": original["revision"],
             },
         )
-        actual = Application(self.workspace).call("settings")
+        actual = reviewed_app(self.workspace).call("settings")
         self.assertEqual(actual, original)
         self.assertFalse(actual["values"]["defaults.scan.hash_files"])
 
     def test_stale_revision_cannot_overwrite_settings_from_another_client(self):
         self.save({"defaults.scan.hash_files": True}, revision=0)
-        other = Application(self.workspace)
+        other = reviewed_app(self.workspace)
         with self.assertRaises(Problem) as caught:
             other.call(
                 "settings_update",

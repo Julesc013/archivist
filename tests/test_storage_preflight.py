@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import artifacts, recovery, storage_probe
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -102,7 +103,8 @@ class StoragePreflightTests(Fixture):
     def copy_args(self):
         self.file("data.bin", b"a" * 200000)
         built = self.build()
-        medium = self.app.call(
+        medium = approved_call(
+            self.app,
             "destination",
             {"path": str(self.base / "disk"), "label": "disk", "max_file": 10_000_000},
         )

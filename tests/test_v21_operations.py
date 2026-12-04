@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import cli, destinations
 from archivist.application import diagnose_runtime
 from archivist.util import Problem, root_identity
@@ -17,8 +18,10 @@ from archivist.web import Tasks
 class V21OperationsTests(Fixture):
     def test_explicit_media_identity_remains_visible_while_medium_is_offline(self):
         path = self.base / "disk"
-        registered = self.app.call(
-            "destination", {"path": str(path), "label": "Offsite", "media_id": "OFFSITE-001"}
+        registered = approved_call(
+            self.app,
+            "destination",
+            {"path": str(path), "label": "Offsite", "media_id": "OFFSITE-001"},
         )
         path.rename(self.base / "unplugged")
         with mock.patch.object(
@@ -54,7 +57,9 @@ class V21OperationsTests(Fixture):
         self.scan()
         self.source.rename(self.base / "unplugged-source")
         with self.assertRaises(Problem) as caught:
-            self.app.call("destination", {"path": str(self.source), "label": "Unsafe reuse"})
+            approved_call(
+                self.app, "destination", {"path": str(self.source), "label": "Unsafe reuse"}
+            )
         self.assertEqual(caught.exception.code, "DEST_SOURCE")
         self.assertFalse(self.source.exists())
 
@@ -62,7 +67,7 @@ class V21OperationsTests(Fixture):
         self.file("important.bin", b"preserve")
         built = self.build()
         medium_path = self.base / "disk"
-        medium = self.app.call("destination", {"path": str(medium_path), "label": "Disk"})
+        medium = approved_call(self.app, "destination", {"path": str(medium_path), "label": "Disk"})
         self.app.call("scan", {"root": str(medium_path), "backend": "filesystem"})
         with self.assertRaises(Problem) as caught:
             self.app.call("preflight_copy", {"bundle": built["path"], "destination": medium["id"]})
@@ -153,7 +158,8 @@ class V21OperationsTests(Fixture):
         path = self.base / "ltfs-fixture"
         path.mkdir()
         with mock.patch.object(destinations, "mount_identity", side_effect=identified):
-            medium = self.app.call(
+            medium = approved_call(
+                self.app,
                 "destination",
                 {"path": str(path), "label": "Fixture", "kind": "ltfs", "experimental": True},
             )

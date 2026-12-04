@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist.application import Application
+from approval_helpers import approved_call, reviewed_app
 from archivist import __version__, recovery
 from archivist.store import config_directory, default_workspace
 from archivist.util import hash_file
@@ -43,7 +43,7 @@ class ApplicationV2Tests(Fixture):
         built = self.build()
         shutil.rmtree(self.source)
         shutil.rmtree(self.workspace)
-        offline = Application(self.base / "new-workspace")
+        offline = reviewed_app(self.base / "new-workspace")
         result = offline.call(
             "recovery_find", {"bundle": built["path"], "query": ".TXT", "limit": 2, "offset": 2}
         )
@@ -176,8 +176,8 @@ class ApplicationV2Tests(Fixture):
         )
         media = self.base / "media"
         media.mkdir()
-        destination = self.app.call(
-            "destination", {"path": str(media), "kind": "disk", "label": "Fixture"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(media), "kind": "disk", "label": "Fixture"}
         )
         arguments = {"bundle": bundle, "destination": destination["id"], "packages": [payload]}
         review = self.app.call("preflight_copy", arguments)

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import recovery
 from archivist.util import Problem
 
@@ -20,7 +21,8 @@ class CopyResumeV2Tests(Fixture):
         needed = allocation["media"][0]["used"]
         media = self.base / "medium"
         media.mkdir()
-        destination = self.app.call(
+        destination = approved_call(
+            self.app,
             "destination",
             {"path": str(media), "kind": "disk", "label": "Exact budget", "capacity": needed},
         )

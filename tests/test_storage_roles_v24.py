@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import reviewed_app
 from archivist import recovery, storage_capabilities
-from archivist.application import Application
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -20,7 +20,7 @@ class StorageRoleTests(Fixture):
         target = self.base / "new-workspace"
         with self.native_model(driver="fuse.ltfs"):
             with self.assertRaises(Problem) as caught:
-                Application(target)
+                reviewed_app(target)
         self.assertEqual(caught.exception.code, "WORKSPACE_LTFS")
         self.assertFalse(target.exists())
 
@@ -55,7 +55,7 @@ class StorageRoleTests(Fixture):
             return facts
 
         with mock.patch.object(recovery, "filesystem_facts", side_effect=observed):
-            self.assert_problem(
+            self.assert_approved_problem(
                 "DEST_LTFS_KIND", "destination", {"path": str(target), "label": "Tape"}
             )
         self.assertEqual(list(target.iterdir()), [])

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import ltfs_lifecycle as lifecycle, replicas
 from archivist.store import Store
 from archivist.util import Problem
@@ -21,7 +22,9 @@ class LTFSStateTests(Fixture):
         self.file("Project/file.txt", b"readback before index finalization")
         self.built = self.build(self.plan())
         self.medium = self.base / "replica-medium"
-        dest = self.app.call("destination", {"path": str(self.medium), "label": "Lifecycle model"})
+        dest = approved_call(
+            self.app, "destination", {"path": str(self.medium), "label": "Lifecycle model"}
+        )
         args = {"bundle": self.built["path"], "destination": dest["id"]}
         review = self.app.call("preflight_copy", args)
         self.copied = self.app.call("copy", {**args, "approval": review["approval"]})

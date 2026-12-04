@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import recovery
 
 
@@ -54,8 +55,8 @@ class ArtifactLocationTests(Fixture):
         self.assertEqual(len(medium["copy_groups"]), 2)
         self.assertEqual({g["bundle"] for g in medium["copy_groups"]}, set(map(str, roots)))
         self.assertEqual(medium["used"], sum(g["required_bytes"] for g in medium["copy_groups"]))
-        destination = self.app.call(
-            "destination", {"path": str(self.base / "final-disk"), "label": "Final"}
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "final-disk"), "label": "Final"}
         )
         for group in medium["copy_groups"]:
             args = {

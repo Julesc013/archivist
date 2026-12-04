@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist.application import Application
+from approval_helpers import reviewed_app
 from archivist import recovery, collection_restore
 from archivist.progress import Progress
 from archivist.jobs import Coordinator
@@ -175,7 +175,7 @@ class CollectionRestoreTests(Fixture):
         self.prepare_sets()
         self.source.rename(self.base / "offline-source")
         self.second.rename(self.base / "offline-second")
-        new_app = Application(self.base / "clean-workspace")
+        new_app = reviewed_app(self.base / "clean-workspace")
         result, review = self.run_restore(app=new_app)
         self.assertTrue(review["can_complete"])
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
@@ -298,7 +298,7 @@ def crash(*args, **kwargs):
         os._exit(51)
     return result
 recovery.verify_package=crash
-app=Application(Path(sys.argv[1]))
+app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
 """
         crashed = subprocess.run(
@@ -339,7 +339,7 @@ def crash(path, value):
     if Path(path).name == 'SESSION.json':
         os._exit(52)
 collection_restore.atomic_json=crash
-app=Application(Path(sys.argv[1]))
+app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
 """
         result = subprocess.run(
@@ -378,7 +378,7 @@ def crash(source, destination):
     if Path(destination).resolve() == expected:
         os._exit(53)
 recovery.publish_new=crash
-app=Application(Path(sys.argv[1]))
+app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspace(Path(sys.argv[1]))["approval"])
 app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
 """
         result = subprocess.run(

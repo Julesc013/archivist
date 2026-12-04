@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist.application import Application
+from approval_helpers import approved_call, reviewed_app
 from archivist import __version__, artifacts, inventory, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -32,10 +32,15 @@ class Fixture(unittest.TestCase):
         self.source = self.base / "source"
         self.source.mkdir()
         self.workspace = self.base / "workspace"
-        self.app = Application(self.workspace)
+        self.app = reviewed_app(self.workspace)
+        self._recovery_scratch = recovery.scratch_scope(self.workspace)
+        self._recovery_scratch.__enter__()
 
     def tearDown(self):
-        self.tmp.cleanup()
+        try:
+            self._recovery_scratch.__exit__(None, None, None)
+        finally:
+            self.tmp.cleanup()
 
     def file(self, name, data=b"hello"):
         p = self.source / name
@@ -63,6 +68,12 @@ class Fixture(unittest.TestCase):
             self.app.call(action, args)
         self.assertEqual(cm.exception.code, code)
         return cm.exception
+
+    def assert_approved_problem(self, code, action, args):
+        with self.assertRaises(Problem) as caught:
+            approved_call(self.app, action, args)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
 
     def efu(self, rows, headers=None):
         path = self.base / "input.efu"
@@ -656,7 +667,9 @@ class DestinationEvidenceTests(Fixture):
     def test_disk_copy_readback_and_retry(self):
         self.file("x", b"a" * 1000)
         b = self.build()
-        d = self.app.call("destination", {"path": str(self.base / "disk"), "label": "copy"})
+        d = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "copy"}
+        )
         args = {"bundle": b["path"], "destination": d["id"]}
         review = self.app.call("preflight_copy", args)
         result = self.app.call("copy", {**args, "approval": review["approval"]})
@@ -669,7 +682,7 @@ class DestinationEvidenceTests(Fixture):
         self.file("x")
         b = self.build()
         root = self.base / "disk"
-        d = self.app.call("destination", {"path": str(root), "label": "disk"})
+        d = approved_call(self.app, "destination", {"path": str(root), "label": "disk"})
         (root / ".ap20-destination.json").write_text("{}")
         self.assert_problem(
             "DEST_CHANGED", "preflight_copy", {"bundle": b["path"], "destination": d["id"]}
@@ -678,15 +691,17 @@ class DestinationEvidenceTests(Fixture):
     def test_max_destination_file_limit(self):
         self.file("x", b"a" * 1000)
         b = self.build()
-        d = self.app.call(
-            "destination", {"path": str(self.base / "disk"), "label": "tiny", "max_file": 100}
+        d = approved_call(
+            self.app,
+            "destination",
+            {"path": str(self.base / "disk"), "label": "tiny", "max_file": 100},
         )
         self.assert_problem(
             "DEST_FILE_LIMIT", "preflight_copy", {"bundle": b["path"], "destination": d["id"]}
         )
 
     def test_destination_overlap_refused(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "DEST_SOURCE", "destination", {"path": str(self.source / "disk"), "label": "bad"}
         ) if self.scan() else None
         self.assertFalse((self.source / "disk").exists())
@@ -695,7 +710,8 @@ class DestinationEvidenceTests(Fixture):
         d = self.base / "nottape"
         d.mkdir()
         with self.assertRaises(Problem):
-            self.app.call(
+            approved_call(
+                self.app,
                 "destination",
                 {"path": str(d), "label": "fake", "kind": "ltfs", "experimental": True},
             )
@@ -704,15 +720,15 @@ class DestinationEvidenceTests(Fixture):
     def test_portable_bundle_preserves_plan_and_requires_rebinding(self):
         self.file("x")
         p = self.plan()
-        self.app.call("destination", {"path": str(self.base / "disk"), "label": "disk"})
+        approved_call(self.app, "destination", {"path": str(self.base / "disk"), "label": "disk"})
         bundle = self.base / "scan.ap20"
-        self.app.call("export", {"output": str(bundle)})
+        approved_call(self.app, "export", {"output": str(bundle)})
         dest = self.base / "imported"
-        self.app.call("import", {"input": str(bundle), "output": str(dest)})
-        other = Application(dest)
+        approved_call(self.app, "import", {"input": str(bundle), "output": str(dest)})
+        other = reviewed_app(dest)
         self.assertEqual(other.call("plans")[0]["fingerprint"], p["fingerprint"])
         self.assertEqual(other.call("destinations")[0]["enabled"], 0)
-        self.assert_problem("EXPORT_EXISTS", "export", {"output": str(bundle)})
+        self.assert_approved_problem("EXPORT_EXISTS", "export", {"output": str(bundle)})
         with self.assertRaises(Problem) as cm:
             other.call(
                 "preflight_build", {"plan_id": p["id"], "output": str(self.base / "newbuild")}
@@ -731,8 +747,8 @@ class DestinationEvidenceTests(Fixture):
         self.file("x")
         s = self.scan()
         path = self.base / "list.jsonl.gz"
-        r = self.app.call(
-            "export_inventory", {"snapshot_id": s["snapshot_id"], "output": str(path)}
+        r = approved_call(
+            self.app, "export_inventory", {"snapshot_id": s["snapshot_id"], "output": str(path)}
         )
         with gzip.open(path, "rt") as stream:
             rows = [json.loads(x) for x in stream]
@@ -745,7 +761,7 @@ class DestinationEvidenceTests(Fixture):
         with zipfile.ZipFile(z, "w") as out:
             out.writestr("../escape", "evil")
             out.writestr("FORMAT.json", "{}")
-        self.assert_problem(
+        self.assert_approved_problem(
             "BUNDLE_MEMBERS", "import", {"input": str(z), "output": str(self.base / "badout")}
         )
         self.assertFalse((self.base / "escape").exists())
@@ -755,7 +771,7 @@ class DestinationEvidenceTests(Fixture):
         self.file("x")
         self.plan()
         good = self.base / "good.ap20"
-        self.app.call("export", {"output": str(good)})
+        approved_call(self.app, "export", {"output": str(good)})
         bad = self.base / "bad.ap20"
         with zipfile.ZipFile(good) as inp, zipfile.ZipFile(bad, "w") as out:
             for name in inp.namelist():
@@ -763,7 +779,7 @@ class DestinationEvidenceTests(Fixture):
                 if name == "workspace.sqlite":
                     b = bytes([b[0] ^ 1]) + b[1:]
                 out.writestr(name, b)
-        self.assert_problem(
+        self.assert_approved_problem(
             "BUNDLE_HASH", "import", {"input": str(bad), "output": str(self.base / "new")}
         )
 

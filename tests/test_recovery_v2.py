@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import destinations, recovery
 from archivist.store import Store
 from archivist.util import Problem, atomic_json, canonical, hash_file, json_read
@@ -97,7 +98,7 @@ class RecoveryV2Tests(Fixture):
         args = {"path": str(self.base / "disk"), "label": "Test disk"}
         if max_file is not None:
             args["max_file"] = max_file
-        dest = self.app.call("destination", args)
+        dest = approved_call(self.app, "destination", args)
         return {"bundle": str(bundle), "destination": dest["id"]}
 
     def test_legacy_v1_without_html_still_restores_independently(self):

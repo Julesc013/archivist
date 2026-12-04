@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from test_core import Fixture, ROOT
+from approval_helpers import reviewed_app
 from archivist import archive_catalogues, recovery
-from archivist.application import Application
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, hash_file
@@ -25,7 +25,7 @@ class ArchiveCatalogueTests(Fixture):
             if path.is_file()
         }
         self.workspace.rename(self.base / "unavailable-original-workspace")
-        return root, original, Application(self.base / "fresh-workspace")
+        return root, original, reviewed_app(self.base / "fresh-workspace")
 
     def test_fresh_workspace_adoption_is_read_only_and_does_not_fabricate_local_plans(self):
         root, before, app = self.external_set()

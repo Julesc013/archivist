@@ -9,6 +9,7 @@ import tarfile
 from unittest import mock
 
 from test_core import Fixture
+from approval_helpers import approved_call
 from archivist import analytics, catalogue, recovery, review
 from archivist.progress import Progress
 from archivist.store import Store
@@ -355,7 +356,9 @@ class ReviewAndSearchTests(Fixture):
         result = self.app.call("plan_review", {"plan_id": plan["id"]})
         self.assertTrue(any(row["estimate"]["basis"] == "CALIBRATED" for row in result["packages"]))
         output = self.base / "app-review.json"
-        exported = self.app.call("export_review", {"plan_id": plan["id"], "output": str(output)})
+        exported = approved_call(
+            self.app, "export_review", {"plan_id": plan["id"], "output": str(output)}
+        )
         self.assertEqual(Path(exported["path"]), no_links(output))
 
     def test_review_export_rejects_source_workspace_and_bundle_overlap(self):

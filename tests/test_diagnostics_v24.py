@@ -9,6 +9,7 @@ import sys
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
+from approval_helpers import approved_call
 from archivist import diagnostics, jobs, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -200,24 +201,26 @@ class DiagnosticExportTests(DiagnosticFixture):
         self.file("document", b"bytes")
         built = self.build()
         output = self.base / "support.json"
-        receipt = self.app.call("export_diagnostics", {"output": str(output)})
+        receipt = approved_call(self.app, "export_diagnostics", {"output": str(output)})
         self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(), receipt["sha256"])
         self.assertEqual(json.loads(output.read_text())["format"], diagnostics.FORMAT)
         self.assertFalse(receipt["paths_included"])
-        self.assert_problem("DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(output)})
+        self.assert_approved_problem(
+            "DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(output)}
+        )
         for path in (
             self.workspace / "support.json",
             self.source / "support.json",
             Path(built["path"]) / "support.json",
         ):
             with self.subTest(path=path):
-                self.assert_problem(
+                self.assert_approved_problem(
                     "DIAGNOSTICS_OVERLAP", "export_diagnostics", {"output": str(path)}
                 )
                 self.assertFalse(path.exists())
         self.source.rename(self.base / "offline-source")
         self.source.mkdir()
-        self.assert_problem(
+        self.assert_approved_problem(
             "DIAGNOSTICS_OVERLAP",
             "export_diagnostics",
             {"output": str(self.source / "support.json")},
@@ -232,7 +235,7 @@ class DiagnosticExportTests(DiagnosticFixture):
             return publish(partial, target)
 
         with patch.object(diagnostics.recovery, "publish_new", conflict):
-            self.assert_problem(
+            self.assert_approved_problem(
                 "DIAGNOSTICS_PUBLICATION", "export_diagnostics", {"output": str(output)}
             )
         self.assertEqual(output.read_bytes(), b"foreign output")
@@ -250,7 +253,7 @@ class DiagnosticExportTests(DiagnosticFixture):
             return value
 
         with patch.object(diagnostics, "report", replace):
-            self.assert_problem(
+            self.assert_approved_problem(
                 "DIAGNOSTICS_OUTPUT", "export_diagnostics", {"output": str(parent / "support.json")}
             )
         self.assertEqual(list(parent.iterdir()), [])
@@ -261,7 +264,7 @@ class DiagnosticExportTests(DiagnosticFixture):
         progress = Progress()
         progress.cancelled.set()
         with self.assertRaises(Problem) as raised:
-            self.app.call("export_diagnostics", {"output": str(output)}, progress)
+            approved_call(self.app, "export_diagnostics", {"output": str(output)}, progress)
         self.assertEqual(raised.exception.code, "CANCELLED")
         self.assertFalse(output.exists())
 

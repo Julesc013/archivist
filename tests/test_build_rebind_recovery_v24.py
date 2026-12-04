@@ -132,7 +132,7 @@ import archivist
 from archivist.application import Application
 from archivist import build_rebind
 build_rebind._update_record = lambda *a, **k: os._exit(74)
-Application(sys.argv[2]).call('rebase_rebind', json.loads(sys.argv[3]))
+Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.argv[2])["approval"]).call('rebase_rebind', json.loads(sys.argv[3]))
 """
         args = {"build_id": result["build_id"], "path": str(root), "approval": review["approval"]}
         child = subprocess.run(
