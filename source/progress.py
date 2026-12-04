@@ -18,11 +18,14 @@ class Progress:
         self.paused = threading.Event()
         self.control_poll = None
         self.job_id = None
+        self.operation_id = None
+        self.batch = None
         self.lock = threading.RLock()
         self.started = time.monotonic()
         self.finished = None
         self.phase_started = self.started
         self.changed = self.started
+        self.checked = None
         self.name, self.unit, self.done, self.total, self.path = "Ready", "items", 0, None, ""
         self.samples = deque(maxlen=100)
         self.events = deque(maxlen=200)
@@ -31,6 +34,8 @@ class Progress:
         self.package = None
 
     def check(self):
+        with self.lock:
+            self.checked = time.monotonic()
         if self.control_poll is not None:
             request = self.control_poll()
             if request == "CANCEL":
@@ -78,11 +83,11 @@ class Progress:
         finally:
             connection.set_progress_handler(None, 0)
 
-    def set_overall(self, done, total=None, unit="packages"):
+    def set_overall(self, done, total=None, unit="packages", force=True):
         """Publish known job-level counts separately from active-step counters."""
         with self.lock:
             self.overall = {"done": done, "total": total, "unit": unit}
-        self.emit(True)
+        self.emit(force)
 
     def set_package(self, package_id, index=None, total=None):
         """Identify the current package; index is one-based when known."""
@@ -92,6 +97,17 @@ class Progress:
                 if package_id is not None
                 else None
             )
+        self.emit(True)
+
+    def set_batch(self, batch_id, target_index, total, completed, destination_id):
+        with self.lock:
+            self.batch = {
+                "id": batch_id,
+                "target_index": target_index,
+                "total": total,
+                "completed": completed,
+                "destination_id": destination_id,
+            }
         self.emit(True)
 
     def recovery_callback(self):
@@ -121,7 +137,7 @@ class Progress:
 
         return update
 
-    def phase(self, name, total=None, unit="items"):
+    def phase(self, name, total=None, unit="items", force=True):
         with self.lock:
             self.name, self.done, self.total, self.unit = name, 0, total, unit
             self.path = ""
@@ -129,7 +145,7 @@ class Progress:
             self.samples.clear()
             self.samples.append((self.changed, 0))
         self.event("INFO", "PHASE", phase=name, total=total, unit=unit)
-        self.emit(True)
+        self.emit(force)
 
     def update(self, done, path=""):
         self.check()
@@ -148,7 +164,7 @@ class Progress:
         with self.lock:
             self.events.append({"time": now(), "level": level, "code": code, **fields})
 
-    def state(self):
+    def state(self, include_events=True):
         with self.lock:
             t = self.finished if self.finished is not None else time.monotonic()
             rate = None
@@ -163,7 +179,7 @@ class Progress:
                 if self.finished is None and self.total is not None and rate and stale < 10
                 else None
             )
-            return {
+            state = {
                 "phase": self.name,
                 "unit": self.unit,
                 "done": self.done,
@@ -178,9 +194,20 @@ class Progress:
                 "pause_requested": self.paused.is_set(),
                 "finished": self.finished is not None,
                 "overall": dict(self.overall) if self.overall is not None else None,
+                "batch": dict(self.batch) if self.batch is not None else None,
                 "package": dict(self.package) if self.package is not None else None,
-                "events": list(self.events),
+                "events": list(self.events) if include_events else [],
+                "liveness": {
+                    "worker_checkpoint_age_seconds": (
+                        round(max(0, t - self.checked), 2) if self.checked is not None else None
+                    ),
+                    "counter_age_seconds": round(max(0, stale), 2),
+                    "worker_finished": self.finished is not None,
+                },
             }
+            if not include_events:
+                state["events_omitted"] = True
+            return state
 
     def emit(self, force=False):
         t = time.monotonic()
@@ -252,8 +279,16 @@ class ConsoleProgress:
         eta = f"{state['eta_seconds']:.0f}s" if state["eta_seconds"] is not None else "?"
         # JSON escaping prevents control sequences in paths from forging console output.
         path = json.dumps(state["path"], ensure_ascii=True)[1:-1]
+        batch = state.get("batch")
+        target = ""
+        if batch is not None:
+            destination = json.dumps(batch["destination_id"], ensure_ascii=True)
+            target = (
+                f" [target {batch['target_index']}/{batch['total']}; "
+                f"verified {batch['completed']}/{batch['total']}; destination {destination}]"
+            )
         print(
-            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:7.1f}s {state['phase'][:14]:14} {bar} {amount:28} ETA {eta:>7} {path}",
+            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:7.1f}s {state['phase'][:14]:14} {bar} {amount:28} ETA {eta:>7} {path}{target}",
             file=sys.stderr,
             flush=True,
         )

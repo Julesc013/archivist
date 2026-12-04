@@ -2,7 +2,7 @@
 
 Archive payload formats are independent from this local execution database.
 Migration runs only while Application holds the workspace initialization and
-writer locks. A verified version-one backup remains available after upgrade.
+writer locks. A verified original-schema backup remains available after upgrade.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import sqlite3
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -118,7 +118,88 @@ CREATE TABLE replica_verification_events (
 CREATE INDEX replica_verification_lookup ON replica_verification_events(replica_id,created,operation_id);
 """
 
-EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA
+FLEET_SCHEMA = """
+CREATE TABLE archive_catalogues (
+ id TEXT PRIMARY KEY,
+ catalogue_sha256 TEXT NOT NULL UNIQUE CHECK(length(catalogue_sha256)=64),
+ build_id TEXT NOT NULL,
+ plan_id TEXT NOT NULL,
+ plan_fingerprint TEXT NOT NULL,
+ root TEXT NOT NULL,
+ root_identity TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('VERIFIED','HISTORICAL')),
+ created TEXT NOT NULL,
+ verified TEXT NOT NULL,
+ detail TEXT NOT NULL
+);
+CREATE INDEX archive_catalogue_plan ON archive_catalogues(plan_id,plan_fingerprint);
+CREATE TABLE archive_batches (
+ id TEXT PRIMARY KEY,
+ created TEXT NOT NULL,
+ label TEXT NOT NULL,
+ manifest_sha256 TEXT NOT NULL UNIQUE CHECK(length(manifest_sha256)=64),
+ manifest TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('PENDING','RUNNING','COMPLETE','PARTIAL','WAITING','INTERRUPTED','CANCELLED','FAILED')),
+ updated TEXT NOT NULL,
+ local_authority INTEGER NOT NULL DEFAULT 1 CHECK(local_authority IN (0,1)),
+ detail TEXT NOT NULL
+);
+CREATE TABLE archive_batch_items (
+ batch_id TEXT NOT NULL REFERENCES archive_batches(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal>=0),
+ source_build_id TEXT NOT NULL,
+ source_catalogue_sha256 TEXT NOT NULL CHECK(length(source_catalogue_sha256)=64),
+ destination_id TEXT NOT NULL REFERENCES destinations(id),
+ state TEXT NOT NULL CHECK(state IN ('PENDING','RUNNING','COMPLETE','WAITING','INTERRUPTED','CANCELLED','FAILED')),
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ updated TEXT NOT NULL,
+ result TEXT,
+ error TEXT,
+ PRIMARY KEY(batch_id,ordinal)
+);
+CREATE INDEX batch_source_dependency ON archive_batch_items(source_build_id,state,batch_id);
+CREATE INDEX batch_target_dependency ON archive_batch_items(destination_id,state,batch_id);
+CREATE TABLE archive_lineage (
+ id TEXT PRIMARY KEY,
+ source_catalogue_id TEXT REFERENCES archive_catalogues(id),
+ replica_id TEXT NOT NULL REFERENCES replicas(id),
+ batch_id TEXT REFERENCES archive_batches(id),
+ operation_id TEXT REFERENCES operations(id),
+ operation TEXT NOT NULL CHECK(operation IN ('REPLICATION','TRANSFORMATION')),
+ created TEXT NOT NULL,
+ detail TEXT NOT NULL,
+ UNIQUE(replica_id,operation)
+);
+CREATE INDEX archive_lineage_source ON archive_lineage(source_catalogue_id,created);
+CREATE TABLE replica_lifecycle (
+ replica_id TEXT PRIMARY KEY REFERENCES replicas(id),
+ finalized_operation_id TEXT REFERENCES operations(id),
+ detached_operation_id TEXT REFERENCES operations(id),
+ verified_operation_id TEXT REFERENCES operations(id),
+ updated TEXT NOT NULL
+);
+CREATE TABLE frozen_selections (
+ id TEXT PRIMARY KEY,
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ plan_fingerprint TEXT NOT NULL,
+ package_digest TEXT NOT NULL CHECK(length(package_digest)=64),
+ package_count INTEGER NOT NULL CHECK(package_count>0),
+ created TEXT NOT NULL,
+ receipt TEXT NOT NULL,
+ UNIQUE(id,plan_id),
+ UNIQUE(plan_id,plan_fingerprint,package_digest)
+);
+CREATE TABLE frozen_selection_members (
+ selection_id TEXT NOT NULL,
+ plan_id TEXT NOT NULL,
+ package_id TEXT NOT NULL,
+ PRIMARY KEY(selection_id,package_id),
+ FOREIGN KEY(selection_id,plan_id) REFERENCES frozen_selections(id,plan_id),
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+);
+"""
+
+EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA + FLEET_SCHEMA
 
 
 def statements(script):
@@ -317,9 +398,28 @@ def migrate_v2(db, root):
     backup_v1(db, root, version=2)
     db.execute("BEGIN IMMEDIATE")
     try:
-        for statement in statements(HISTORY_SCHEMA):
+        for statement in statements(HISTORY_SCHEMA + FLEET_SCHEMA):
             db.execute(statement)
         seed_history(db)
+        require(
+            db.execute("PRAGMA foreign_key_check").fetchone() is None,
+            "MIGRATION_REFERENCES",
+            "Upgrade produced inconsistent references",
+        )
+        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def migrate_v3(db, root):
+    """Add fleet evidence after a verified unchanged schema-three backup."""
+    backup_v1(db, root, version=3)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for statement in statements(FLEET_SCHEMA):
+            db.execute(statement)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",

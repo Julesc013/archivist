@@ -829,7 +829,9 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     progress = progress or Progress()
     progress.check()
     require(
-        preservation is None or preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE),
+        preservation is None
+        or preservation
+        in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE) + recovery.NATIVE_PROFILES,
         "PRESERVATION",
         "Unknown preservation profile",
     )
@@ -904,8 +906,11 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
                 receipt_path.stat().st_size,
                 sidecar_bytes=sum(sidecar_sizes),
                 largest_sidecar_bytes=max(sidecar_sizes, default=0),
+                native_stream_bytes=receipt.get("native_streams", {}).get("bytes", 0),
             )
-            package["stored_object_count"] = 3 + len(sidecar_sizes)
+            package["stored_object_count"] = (
+                3 + len(sidecar_sizes) + int("native_streams" in receipt)
+            )
         measurement = {
             "basis": "measured"
             if len(receipts) == len(packages)
@@ -927,21 +932,42 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     measurement["unbuilt_parity"] = (
         "Unbuilt estimates exclude optional PAR2 sidecars; build preflight budgets requested parity, and completed builds use actual sidecar lengths"
     )
+    native_review = None
+    if selected_profile in recovery.NATIVE_PROFILES:
+        from . import preservation as preservation_profiles
+
+        unbuilt = [package for package in packages if package["id"] not in receipts]
+        if unbuilt:
+            native_review = preservation_profiles.estimate_for_plan(
+                store, plan_id, unbuilt, progress, profile=selected_profile
+            )
+            measurement["native_metadata_review"] = native_review
     for package in packages:
         footprint = receipts.get(package["id"])
         if footprint is None:
             base = capacity.estimated_footprint(package)
             bound = tar_estimate_bound(package, selected_profile)
+            native_bytes = (
+                native_review["stream_bytes_by_package"][package["id"]] if native_review else 0
+            )
             footprint = capacity.package_footprint(
                 bound["conservative_tar_bytes"],
                 base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"],
                 base["receipt_bytes"],
                 basis="estimated",
+                native_stream_bytes=native_bytes,
             )
             footprint.update(bound)
+            if native_review:
+                footprint["native_stream_bytes_known"] = True
+                footprint["native_stream_size_basis"] = (
+                    "Current source metadata-only observation; rechecked before build"
+                )
             footprint["preservation"] = selected_profile
         package["footprint"] = footprint
-        package.setdefault("stored_object_count", 3)
+        package.setdefault(
+            "stored_object_count", 3 + int(selected_profile in recovery.NATIVE_PROFILES)
+        )
         package["allocation_bytes"] = footprint["package_bytes"]
         package["largest_file_bytes"] = max(
             footprint[key]
@@ -950,18 +976,24 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
                 "manifest_bytes",
                 "receipt_bytes",
                 "largest_sidecar_bytes",
+                "native_stream_bytes",
             )
         )
     return packages, measurement
 
 
-def allocate_plan(store, plan_id, media, *, bundle=None, preservation=None, progress=None):
+def allocate_plan(
+    store, plan_id, media, *, bundle=None, preservation=None, progress=None, package_ids=None
+):
     from .analytics import estimates
 
     progress = progress or Progress()
     packages, measurement = allocation_packages(
         store, plan_id, bundle, progress, preservation=preservation
     )
+    from .selections import filter_packages
+
+    packages = filter_packages(packages, package_ids)
     kit = measurement.get("recovery_kit", {})
     dependencies, metadata_ids = capacity.package_metadata_dependencies(packages)
     result = allocate(

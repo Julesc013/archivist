@@ -10,9 +10,46 @@ import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
-from . import media_profiles, storage_capabilities
+from . import media_profiles, operations, preservation, recovery, storage_capabilities
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, json_read, require, sizes
+
+
+class JobOutcome(Problem):
+    """A requested foreground job stopped without successful completion."""
+
+    def __init__(self, row):
+        state = row.get("state")
+        self.exit_status, code = {
+            "FAILED": (2, "JOB_FAILED"),
+            "INTERRUPTED": (2, "JOB_FAILED"),
+            "WAITING": (3, "JOB_WAITING"),
+            "PAUSED": (3, "JOB_PAUSED"),
+            "CANCELLED": (130, "JOB_CANCELLED"),
+        }.get(state, (3, "JOB_INCOMPLETE"))
+        super().__init__(
+            code,
+            "Requested job did not complete",
+            job_id=row["id"],
+            state=state,
+            outcome=row.get("error"),
+            exit_status=self.exit_status,
+        )
+
+
+class BatchOutcome(Problem):
+    """A foreground batch retained useful copies but still needs an operator."""
+
+    exit_status = 3
+
+    def __init__(self, result):
+        super().__init__(
+            "BATCH_WAITING",
+            "Requested replication batch is incomplete; inspect its per-target state",
+            batch_id=result["id"],
+            state=result["state"],
+            exit_status=self.exit_status,
+        )
 
 
 def parser():
@@ -23,6 +60,30 @@ def parser():
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
+    s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
+    s.add_argument("name", nargs="?", help="Optional application operation name")
+    history = sub.add_parser(
+        "history", help="Review and export old progress detail before explicit compaction"
+    )
+    history_commands = history.add_subparsers(dest="history_command", required=True)
+    for operation in ("review", "compact"):
+        s = history_commands.add_parser(operation)
+        s.add_argument(
+            "--job",
+            dest="job_ids",
+            action="append",
+            help="Completed/cancelled job ID; repeat up to 50 times",
+        )
+        s.add_argument("--keep-steps", type=int, default=100)
+        s.add_argument(
+            "--output",
+            required=operation == "compact",
+            help="New private JSONL export outside all working/source/archive roots",
+        )
+        if operation == "compact":
+            s.add_argument("--yes", action="store_true")
+    s = history_commands.add_parser("inspect", help="Read and verify a saved progress export")
+    s.add_argument("path")
     settings = sub.add_parser("settings", help="Inspect or atomically change workspace defaults")
     setting_commands = settings.add_subparsers(dest="settings_command", required=True)
     setting_commands.add_parser("show", help="Show effective values, origins and revision")
@@ -116,6 +177,14 @@ def parser():
     s.add_argument("--offset", type=int, default=0)
     s.add_argument("--query")
     s.add_argument("--kind", choices=["data", "directories"])
+    s = sub.add_parser(
+        "package-selection", help="Freeze exact package scope without client page expansion"
+    )
+    s.add_argument("plan_id")
+    s.add_argument("--snapshot", dest="snapshot_ids", action="append")
+    s.add_argument("--package", dest="package_ids", action="append")
+    s.add_argument("--query")
+    s.add_argument("--kind", choices=["data", "directories"])
     s = sub.add_parser("members")
     s.add_argument("plan_id")
     s.add_argument("package_id")
@@ -127,16 +196,66 @@ def parser():
         "--changes", required=True, help="JSON file with codec_changes, merge and/or move"
     )
     s = sub.add_parser("allocate", help="Read-only first-fit allocation")
+    s.add_argument(
+        "--freeze-selections",
+        action="store_true",
+        help="Retain exact group membership in the workspace and return compact copy handoffs",
+    )
     s.add_argument("plan_id")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument(
         "--media", required=True, help="JSON file listing id, capacity, reserve, occupied, max_file"
     )
     s.add_argument("--bundle", help="Use this checked build for measured encoded sizes")
     s.add_argument(
         "--preservation",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
         help="Estimate this profile; default uses the selected build profile or logical-files-v1",
     )
+    s = sub.add_parser("batch", help="Plan and resume exact multi-target archive replication")
+    batch_commands = s.add_subparsers(dest="batch_command", required=True)
+    command = batch_commands.add_parser("plan")
+    command.add_argument(
+        "--copies",
+        required=True,
+        help="JSON list of bundle/catalogue, destination and optional package selections",
+    )
+    command.add_argument("--label", default="Archive replication")
+    command.add_argument("--purpose", choices=["duplicate", "migrate"], default="duplicate")
+    for name in ("review", "copy"):
+        command = batch_commands.add_parser(name)
+        identity = command.add_mutually_exclusive_group(required=True)
+        identity.add_argument("--manifest", help="JSON manifest or batch plan output")
+        identity.add_argument("--batch-id", help="Continue a recorded immutable batch")
+        if name == "copy":
+            command.add_argument("--yes", action="store_true")
+    for name in ("list", "show", "history", "cancel"):
+        command = batch_commands.add_parser(name)
+        if name != "list":
+            command.add_argument("batch_id")
+        if name in ("list", "history"):
+            command.add_argument("--limit", type=int, default=100)
+            command.add_argument("--offset", type=int, default=0)
+    s = sub.add_parser(
+        "catalogue", help="Adopt and inspect independently verified external archives"
+    )
+    catalogue_commands = s.add_subparsers(dest="catalogue_command", required=True)
+    command = catalogue_commands.add_parser(
+        "adopt", help="Fully read back before recording external archive evidence"
+    )
+    command.add_argument("bundle")
+    command.add_argument("--label", default="")
+    command = catalogue_commands.add_parser("list")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    command = catalogue_commands.add_parser("show")
+    command.add_argument("catalogue_id")
+    command = catalogue_commands.add_parser(
+        "packages", help="Page cached package/object metadata without accessing media"
+    )
+    command.add_argument("catalogue_id")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
     s = sub.add_parser("artifact-locations", help="List previously verified package locations")
     s.add_argument("--plan-id")
     s.add_argument("--limit", type=int, default=100)
@@ -149,9 +268,15 @@ def parser():
     s = sub.add_parser(
         "allocate-collection", help="Fit measured packages from all available staging sets"
     )
+    s.add_argument(
+        "--freeze-selections",
+        action="store_true",
+        help="Retain exact staged-group membership for compact copy handoffs",
+    )
     s.add_argument("plan_id")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--media", required=True)
-    s.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+    s.add_argument("--preservation", choices=preservation.PROFILES)
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
@@ -181,11 +306,12 @@ def parser():
     )
     s.add_argument("plan_id")
     s.add_argument("--output", required=True)
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--accept-exclusions", action="store_true")
     s.add_argument(
         "--preservation",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s.add_argument(
         "--parity-percent",
@@ -204,8 +330,16 @@ def parser():
     s.add_argument(
         "--media-id", help="Cartridge barcode or disk label, recorded in the medium marker"
     )
+    s = sub.add_parser(
+        "dest-repair", help="Review correction of an empty disk-kind registration on mounted LTFS"
+    )
+    s.add_argument("--destination", required=True)
+    s.add_argument("--kind", choices=["ltfs"], default="ltfs")
+    s.add_argument("--experimental", action="store_true")
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("copy", help="Copy to a registered destination and read back")
     s.add_argument("bundle")
+    s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--destination", required=True)
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--yes", action="store_true")
@@ -222,6 +356,7 @@ def parser():
         action="store_true",
         help="Explicitly accept loss of recorded user xattrs on this restore",
     )
+    s.add_argument("--native-metadata", choices=recovery.NATIVE_POLICIES)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "collection-restore",
@@ -233,6 +368,7 @@ def parser():
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--permissions", action="store_true", default=None)
     s.add_argument("--discard-xattrs", action="store_true", default=None)
+    s.add_argument("--native-metadata", choices=recovery.NATIVE_POLICIES, default=None)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(
         "verify-replica", help="Record a new readback event, including reconnected media"
@@ -246,6 +382,17 @@ def parser():
         "--note", default="", help="Operator context; not inferred proof of a physical reload"
     )
     s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "finalize-replica", help="Read back an LTFS replica and explicitly sync its index"
+    )
+    s.add_argument("replica_id")
+    s.add_argument("--path")
+    s.add_argument("--adapter", choices=["ltfs-sync-xattr-v1"], default="ltfs-sync-xattr-v1")
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "replica-detached", help="Record that the finalized LTFS filesystem is no longer mounted"
+    )
+    s.add_argument("replica_id")
     s = sub.add_parser(
         "volume-history", help="List attachments of a physical medium across mount changes"
     )
@@ -276,7 +423,7 @@ def parser():
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s = sub.add_parser(
         "estimates", help="Show measured-history forecasts and conservative planning bounds"
@@ -287,7 +434,7 @@ def parser():
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
-        choices=["logical-files-v1", "posix-user-xattrs-v1"],
+        choices=preservation.PROFILES,
     )
     s = sub.add_parser(
         "duplicates", help="Report recorded content duplicates without changing archive membership"
@@ -404,6 +551,24 @@ def parser():
     s.add_argument("--operation", default="write")
     s.add_argument("--recording-format", default="ltfs")
     sub.add_parser("doctor", help="Report runtime and actual tool availability")
+    s = sub.add_parser("diagnostics", help="Inspect or export a bounded, redacted support report")
+    s.add_argument(
+        "--job",
+        dest="job_ids",
+        action="append",
+        help="Select a durable job ID; repeat up to 50 times",
+    )
+    s.add_argument(
+        "--limit", type=int, default=20, help="Recent jobs (1–50), plus bounded active jobs"
+    )
+    s.add_argument(
+        "--include-paths",
+        action="store_true",
+        help="Explicitly disclose bounded recorded filesystem paths; arguments and tokens stay excluded",
+    )
+    s.add_argument(
+        "--output", help="Export JSON into a new file outside workspace/source/archive roots"
+    )
     s = sub.add_parser(
         "inspect-storage",
         help="Read-only filesystem and capacity inspection; does not create a workspace",
@@ -411,7 +576,7 @@ def parser():
     s.add_argument("path")
     s.add_argument(
         "--role",
-        choices=["source", "staging", "destination", "restore", "workspace"],
+        choices=sorted(storage_capabilities.ROLES),
         default="source",
     )
     sub.add_parser("media-profiles", help="Show nominal native tape capacities; no device access")
@@ -421,6 +586,12 @@ def parser():
     s.add_argument("build_id")
     s = sub.add_parser(
         "build-rebind", help="Verify and explicitly reconnect a moved or remounted staging set"
+    )
+    s.add_argument("build_id")
+    s.add_argument("--path", required=True)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser(
+        "build-rebind-recover", help="Review and recover a pending reconnect after another remount"
     )
     s.add_argument("build_id")
     s.add_argument("--path", required=True)
@@ -452,7 +623,10 @@ def parser():
         command.add_argument("pool_id")
         command.add_argument("plan_id")
         command.add_argument("--packages", nargs="+")
-        command.add_argument("--preservation", choices=["logical-files-v1", "posix-user-xattrs-v1"])
+        command.add_argument(
+            "--selection", help="JSON file containing a frozen package-selection receipt"
+        )
+        command.add_argument("--preservation", choices=preservation.PROFILES)
         command.add_argument("--parity-percent", type=int)
         if name == "build":
             command.add_argument("--accept-exclusions", action="store_true")
@@ -653,22 +827,21 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
-    app = Application(global_args.workspace)
+    if command == "jobs" and args["job_command"] in ("show", "follow", "events"):
+        from .jobs import JobObserver
+
+        app = JobObserver(global_args.workspace)
+    else:
+        app = Application(global_args.workspace)
     if command == "jobs":
         observed_command = args["job_command"]
+        completion_required = observed_command == "follow" or (
+            observed_command == "submit" and args.get("run", False)
+        )
         result = execute_jobs(app, args, global_args)
         print_result(result, global_args.json)
-        if (
-            observed_command == "follow"
-            and isinstance(result, dict)
-            and result.get("state") in ("FAILED", "INTERRUPTED")
-        ):
-            raise Problem(
-                "JOB_FAILED",
-                "Job did not complete",
-                job_id=result["id"],
-                outcome=result.get("error"),
-            )
+        if completion_required and isinstance(result, dict) and result.get("state") != "COMPLETE":
+            raise JobOutcome(result)
         return result
     if command == "shell":
         return shell(app, global_args.quiet)
@@ -730,6 +903,15 @@ def execute(argv):
         args["policy"] = {
             key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
         }
+    elif command == "package-selection":
+        args["criteria"] = {
+            key: value
+            for key, value in (
+                (name, args.pop(name)) for name in ("snapshot_ids", "package_ids", "query", "kind")
+            )
+            if value is not None
+        }
+        command = "package_selection"
     elif command == "list":
         command = args.pop("kind")
     elif command == "edit":
@@ -740,6 +922,9 @@ def execute(argv):
         command = "revise"
     elif command in ("allocate", "allocate-collection"):
         args["media"] = json_read(Path(args["media"]))
+        if args.pop("freeze_selections", False):
+            args["collection"] = command == "allocate-collection"
+            command = "freeze_allocation"
     elif command == "review":
         if args.get("media"):
             args["media"] = json_read(Path(args["media"]))
@@ -749,8 +934,49 @@ def execute(argv):
             args.pop("output")
             args.pop("format")
             command = "plan_review"
+    elif command == "diagnostics":
+        if args.get("output"):
+            command = "export_diagnostics"
+        else:
+            args.pop("output")
+            command = "diagnostics_report"
     if command in ("transport-plan", "transport-write"):
         args["media"] = json_read(Path(args["media"]))
+    if command == "batch":
+        operation = args.pop("batch_command")
+        if operation == "plan":
+            args["copies"] = json_read(Path(args["copies"]))
+        elif operation in ("review", "copy"):
+            if args.get("manifest"):
+                supplied = json_read(Path(args["manifest"]), limit=1024 * 1024)
+                args["manifest"] = (
+                    supplied.get("manifest", supplied) if isinstance(supplied, dict) else supplied
+                )
+                args.pop("batch_id", None)
+            else:
+                args.pop("manifest", None)
+        command = {
+            "plan": "batch_plan",
+            "review": "preflight_batch_copy",
+            "copy": "batch_copy",
+            "list": "batches",
+            "show": "batch",
+            "history": "batch_history",
+            "cancel": "batch_cancel",
+        }[operation]
+    if command == "catalogue":
+        command = {
+            "adopt": "catalogue_adopt",
+            "list": "catalogues",
+            "show": "catalogue",
+            "packages": "catalogue_packages",
+        }[args.pop("catalogue_command")]
+    if command == "history":
+        command = {
+            "review": "history_review",
+            "compact": "history_compact",
+            "inspect": "history_inspect",
+        }[args.pop("history_command")]
     if command == "staging":
         operation = args.pop("staging_command")
         if operation == "save":
@@ -780,7 +1006,9 @@ def execute(argv):
         "register-artifacts": "register_artifacts",
         "allocate-collection": "collection_allocate",
         "build-rebind": "rebind_build",
+        "build-rebind-recover": "rebase_rebind",
         "dest": "destination",
+        "dest-repair": "destination_repair",
         "import-efu": "import_efu",
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",
@@ -788,6 +1016,8 @@ def execute(argv):
         "scan-diff": "scan_diff",
         "find": "recovery_find",
         "verify-replica": "replica_verify",
+        "finalize-replica": "replica_finalize",
+        "replica-detached": "replica_detached",
         "replica-history": "replica_history",
         "volume-history": "volume_history",
         "health": "drive_health",
@@ -795,26 +1025,16 @@ def execute(argv):
         "snapshot-list": "filesystem_snapshots",
         "snapshot-remove": "snapshot_remove",
     }.get(command, command)
+    if args.get("selection"):
+        args["selection"] = json_read(Path(args["selection"]), limit=64 * 1024)
+    else:
+        args.pop("selection", None)
     yes = args.pop("yes", False)
     args = app.resolve_arguments(command, args)
     with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
-        if command in (
-            "build",
-            "staging_build",
-            "staging_retire",
-            "rebind_build",
-            "copy",
-            "transport_write",
-            "transport_read",
-            "tape_write",
-            "tape_capture",
-            "restore",
-            "collection_restore",
-            "replica_verify",
-            "snapshot_create",
-            "snapshot_remove",
-        ):
-            review = app.call("preflight_" + command, args, progress)
+        preparation = operations.approval_action(command)
+        if preparation:
+            review = app.call(preparation, args, progress)
             if not yes:
                 print_result(review)
                 require(
@@ -830,12 +1050,14 @@ def execute(argv):
             args["approval"] = review["approval"]
         result = app.call(command, args, progress)
     print_result(result, global_args.json)
+    if command == "batch_copy" and result.get("execution_state") == "WAITING":
+        raise BatchOutcome(result)
     return result
 
 
 def execute_jobs(app, args, options):
     """Transport only: queue intent, reconciliation and controls live in jobs."""
-    from .jobs import APPROVED, ACTIVE
+    from .jobs import ACTIVE
 
     command = args.pop("job_command")
     if command == "submit":
@@ -844,12 +1066,13 @@ def execute_jobs(app, args, options):
         require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be a JSON object")
         if hasattr(app, "resolve_arguments"):
             arguments = app.resolve_arguments(action, arguments)
-        if action in APPROVED:
+        preparation = operations.approval_action(action)
+        if preparation:
             # This review uses effective values. Enqueue preserves those explicit
             # values even if the user changes workspace defaults immediately after.
             approval_args = dict(arguments)
             approval_args.pop("approval", None)
-            review = app.call("preflight_" + action, approval_args)
+            review = app.call(preparation, approval_args)
             if not args["yes"]:
                 print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
                 require(
@@ -979,4 +1202,4 @@ def main(argv=None):
             else {"code": type(exc).__name__, "message": str(exc)}
         )
         print(json.dumps({"error": data}, ensure_ascii=True), file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(exc.exit_status if isinstance(exc, (JobOutcome, BatchOutcome)) else 2)

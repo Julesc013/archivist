@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "reviewed_commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "excluded": [
+    "evidence/manifest.json"
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 656,
+      "sha256": "fa985796bd2659cdfcc11a10cb58136cf7416403753b5a5b4dd48c862b6b5170"
+    },
+    {
+      "path": "archivist-2.4-review-and-plan.md",
+      "bytes": 47358,
+      "sha256": "849ce6cdedf0a20688cb9dba6dd3ced3e968cffd11f69a63aa02220324ccdaed"
+    },
+    {
+      "path": "backend-storage-recovery-audit.md",
+      "bytes": 19469,
+      "sha256": "be644a2fd5dfeea9ae96d1abbe2e0a09c2a8faafd89094c4624e54083188283d"
+    },
+    {
+      "path": "evidence/README.md",
+      "bytes": 6918,
+      "sha256": "785104fa83d11035b3cb6e73fb9cf549ded87e8f33155c08706165659863df08"
+    },
+    {
+      "path": "evidence/adaptation-provenance.json",
+      "bytes": 4419,
+      "sha256": "d2051b05ca2ba8467d52a99369ff58eeb3a6a7ce8c8d6b6e678f779e2abd4861"
+    },
+    {
+      "path": "evidence/baseline/cli-reproduction.json",
+      "bytes": 1875,
+      "sha256": "987b5cef19dacfddd8d55a45e370abc4e0d0c5ac870e3fe9f8d96b8e94b3490d"
+    },
+    {
+      "path": "evidence/baseline/follower-liveness-reproduction.json",
+      "bytes": 480,
+      "sha256": "29d0579b4ba1fdfdeeff728b8a5c7512041a4f6966c6485d4d968d52f7687bb6"
+    },
+    {
+      "path": "evidence/baseline/hash-progress-reproduction.json",
+      "bytes": 1453,
+      "sha256": "b2a8b0efdd70fd433d36f1b7635b44a0dcd92318294ebbfcb70c294a12e33283"
+    },
+    {
+      "path": "evidence/baseline/jobs-focus-reproduction.json",
+      "bytes": 569,
+      "sha256": "2a374a110203124f1877edb75774babde2fa310e084c93d3a4d5ace661a46d83"
+    },
+    {
+      "path": "evidence/baseline/progress-lock-reproduction.json",
+      "bytes": 788,
+      "sha256": "b3334e1e9db58d0417a690065dae4e3092b8b9b440410f9bf7ce78da4b5aba13"
+    },
+    {
+      "path": "evidence/baseline/reproduce_storage_recovery.json",
+      "bytes": 3125,
+      "sha256": "605e73854ce28ae3c61588fcfdaf809deb6b4d9558ad21ee56d9b75b82c554ae"
+    },
+    {
+      "path": "evidence/recheck/cli-reproduction.json",
+      "bytes": 1875,
+      "sha256": "e7deb2f0a5273d0b38cd1cebc625896c10e4e87187c4693194726b0f097f9208"
+    },
+    {
+      "path": "evidence/recheck/execution-record.json",
+      "bytes": 2607,
+      "sha256": "557e32a91a21ce68b672ccf7110fe3102180a44f1762969edc8792348425924c"
+    },
+    {
+      "path": "evidence/recheck/follower-liveness-reproduction.json",
+      "bytes": 480,
+      "sha256": "29d0579b4ba1fdfdeeff728b8a5c7512041a4f6966c6485d4d968d52f7687bb6"
+    },
+    {
+      "path": "evidence/recheck/hash-progress-reproduction.json",
+      "bytes": 1453,
+      "sha256": "b2a8b0efdd70fd433d36f1b7635b44a0dcd92318294ebbfcb70c294a12e33283"
+    },
+    {
+      "path": "evidence/recheck/jobs-focus-reproduction.json",
+      "bytes": 569,
+      "sha256": "2a374a110203124f1877edb75774babde2fa310e084c93d3a4d5ace661a46d83"
+    },
+    {
+      "path": "evidence/recheck/progress-lock-reproduction.json",
+      "bytes": 787,
+      "sha256": "6a22c1d56bf4daecc02e49d32fc46e0571f3ce4f73d016581f09402da9b8da1a"
+    },
+    {
+      "path": "evidence/recheck/reproduce_storage_recovery.json",
+      "bytes": 3125,
+      "sha256": "312fe68d97b2668497a26017576f2752dce642fa5e76921f3747cff4f8ce526a"
+    },
+    {
+      "path": "evidence/reproduce_cli.py",
+      "bytes": 1387,
+      "sha256": "9fdd4024cb8c4f84e4f7fcf44a48ca76a98b45cabd4b591d95ac057d47466eb8"
+    },
+    {
+      "path": "evidence/reproduce_follower_liveness.py",
+      "bytes": 1466,
+      "sha256": "f9ded0ff4b9f10388b81e8087d7998edc279ac295c016c3c575b054873c97f5f"
+    },
+    {
+      "path": "evidence/reproduce_jobs_dom.cjs",
+      "bytes": 1759,
+      "sha256": "f6a050594e3547022b5f2a2f8cee740f2858b888b2539decbdf111e91fd4e0e1"
+    },
+    {
+      "path": "evidence/reproduce_progress_lock.py",
+      "bytes": 2493,
+      "sha256": "e7b762561a99aa20277006dca16eeb70a34dc0bc625dd81bda4ee4ccd3b9d57b"
+    },
+    {
+      "path": "evidence/reproduce_scan_progress.py",
+      "bytes": 1688,
+      "sha256": "036472a18903a41c6e20641e416b1fd29b5491fb189fe5853b1e85e0ed4e8d44"
+    },
+    {
+      "path": "evidence/reproduce_storage_recovery.py",
+      "bytes": 10098,
+      "sha256": "bac86f6edba2d8c8c826f4c2a150ea5f96e3b0f581f5bc76971adf041d4da35d"
+    },
+    {
+      "path": "evidence/source-inventory.json",
+      "bytes": 11017,
+      "sha256": "aae89e24b7ebbc4ecedb7710797af0d081de19410de63e218e9c3d9182150949"
+    },
+    {
+      "path": "filesystem-research.md",
+      "bytes": 27459,
+      "sha256": "8b986a36de7e69350cfa13ac5d947efd1ae9aa05499b59d0816535e2d672aff9"
+    },
+    {
+      "path": "ux-progress-performance-audit.md",
+      "bytes": 30911,
+      "sha256": "c1710aa6764c50473d80e2987effad3128ed9602e6873b12a7b2c6b1aaa44616"
+    }
+  ]
+}

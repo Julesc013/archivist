@@ -1,5 +1,6 @@
 """Release preparation rejects failed/stale evidence and changed qualified bytes."""
 
+import copy
 import hashlib
 import json
 import tempfile
@@ -11,6 +12,124 @@ from unittest import mock
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
 from test_tutorial_builder import synthetic_tutorial_images
+
+
+def synthetic_additional_filesystems(commit, core):
+    """Schema fixtures only: these records never claim an actual native run."""
+    report = {
+        "format": "ArchivistAdditionalFilesystems/1",
+        "source_commit": commit,
+        "source_head_sha": commit,
+        "source_tree_sha": "c" * 40,
+        "source_dirty": False,
+        "source_unchanged_during_run": True,
+        "product_version": __version__,
+        "required_core_formats_unchanged": ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
+        "physical_media_qualification": "NOT_PERFORMED",
+        "native_aix_solaris_qualification": "NOT_PERFORMED",
+        "state": "PASS",
+        "success": True,
+        "qualified_formats": list(prepare_release.ADDITIONAL_FILESYSTEMS),
+        "unavailable_formats": [],
+        "failed_formats": [],
+        "cells": [],
+    }
+    template = next(row for row in core["filesystems"] if row["format"] == "ext4")
+    for name in prepare_release.ADDITIONAL_FILESYSTEMS:
+        item = copy.deepcopy(template)
+        driver = "ext4" if name == "ext3" else name
+        roles = (
+            ["source"]
+            if name == "hfs"
+            else ["source", "staging", "destination", "restore", "archive_source"]
+        )
+        item.update(
+            format=name,
+            driver=driver,
+            on_disk_format=name,
+            roles=roles,
+            format_observation={"returncode": 0},
+        )
+        item["initial_inspection"]["filesystem"]["driver"] = driver
+        if name == "hfs":
+            item.pop("readonly_inspection")
+            item.pop("codecs")
+            item["initial_inspection"]["read_only"] = True
+            item["formatter_state"] = {"created_exclusively": True, "cleanup_complete": True}
+            item["checks"] = [
+                {"name": check, "status": "PASS"}
+                for check in sorted(prepare_release.HFS_SOURCE_CHECKS)
+            ]
+            by_name = {check["name"]: check for check in item["checks"]}
+            by_name["read-only-source-observed"].update(
+                baseline="logical-files-v1",
+                native_resource_forks="NOT_QUALIFIED",
+                output_roles="NOT_QUALIFIED",
+            )
+            by_name["host-staging-and-copy-readback"]["state"] = "COPY_READBACK"
+        else:
+            by_name = {check["name"]: check for check in item["checks"]}
+            by_name["native-restore-output"]["destination_filesystem"]["driver"] = driver
+        by_name["independent-cleanroom-restore"].update(
+            isolated_python=True,
+            sources_at_recorded_paths=False,
+            workspace_exists=False,
+            restored_tree={"files": 3, "directories": 2},
+            command={"returncode": 0},
+        )
+        report["cells"].append(
+            {
+                "format": name,
+                "state": "PASS",
+                "availability": {"state": "AVAILABLE", "driver": driver},
+                "qualification": {
+                    "format": "ArchivistFilesystemQualification/1",
+                    "source_commit": commit,
+                    "product_version": __version__,
+                    "state": "PASS",
+                    "success": True,
+                    "cleanup_complete": True,
+                    "cleanup_errors": [],
+                    "physical_media_qualification": "NOT_PERFORMED",
+                    "requested_formats": [name],
+                    "uid": 1000,
+                    "effective_uid": 1000,
+                    "checks": [
+                        {
+                            "name": "mounted-sources-one-staging-set",
+                            "status": "PASS",
+                            "source_count": 1,
+                            "namespaces": {name: "synthetic-namespace"},
+                        }
+                    ],
+                    "filesystems": [item],
+                },
+            }
+        )
+    return report
+
+
+def unavailable_additional_cells(report, names):
+    for cell in report["cells"]:
+        if cell["format"] in names:
+            name = cell["format"]
+            cell.clear()
+            cell.update(
+                format=name,
+                state="UNAVAILABLE",
+                availability={
+                    "state": "UNAVAILABLE",
+                    "reason": "Synthetic unavailable driver fixture",
+                },
+            )
+    report["qualified_formats"] = [
+        cell["format"] for cell in report["cells"] if cell["state"] == "PASS"
+    ]
+    report["unavailable_formats"] = [
+        cell["format"] for cell in report["cells"] if cell["state"] == "UNAVAILABLE"
+    ]
+    report["state"] = "PARTIAL" if report["qualified_formats"] else "NOT_QUALIFIED"
+    report["success"] = False
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -67,6 +186,39 @@ class ReleasePreparationTests(unittest.TestCase):
                     "atomic_rejection": True,
                     "stale_revision_refused": True,
                     "filesystem_default": True,
+                    "scoped_reset": True,
+                    "per_plan_overrides_preserve_defaults": True,
+                },
+                "live_jobs_workflow": {
+                    "status": "PASS",
+                    "same_card": True,
+                    "same_focused_control": True,
+                    "selection_retained": True,
+                    "disclosure_open": True,
+                    "narrow_keyboard_navigation": True,
+                    "reduced_motion_preference": True,
+                    "synthetic_history_rows": 150,
+                    "poll_cycles": 100,
+                    "active_count": 1,
+                    "actual_active_job": "synthetic-paused-job",
+                    "active_job": "synthetic-paused-job",
+                    "scroll_change": 0,
+                },
+                "request_recovery_workflow": {
+                    "status": "PASS",
+                    "lost_acknowledgement_after_durable_acceptance": True,
+                    "same_job_id": True,
+                    "headers_deadline_and_reconnect": True,
+                    "body_deadline_and_reconnect": True,
+                    "submission_count": 1,
+                },
+                "diagnostics_workflow": {
+                    "status": "PASS",
+                    "default_paths_omitted": True,
+                    "private_intent_excluded": True,
+                    "shared_backend_export": True,
+                    "selected_job_id": "synthetic-paused-job",
+                    "sha256": "d" * 64,
                 },
                 "durable_jobs_workflow": {
                     "status": "PASS",
@@ -201,10 +353,52 @@ class ReleasePreparationTests(unittest.TestCase):
                 "media_copy_handoff": {
                     "status": "PASS",
                     "measured_selection": True,
+                    "stored_selection": True,
+                    "compact_request": True,
+                    "selection_count": 2,
+                    "selection_digest": "a" * 64,
                     "package_ids": ["P000001", "P000002"],
                     "expected_plan_id": "synthetic-plan",
                     "preserved_source_path": True,
                     "copy_state": "COPY_READBACK",
+                },
+                "native_metadata_workflow": {
+                    "status": "PASS",
+                    "backend_profiles": True,
+                    "restore_policy_bound": True,
+                    "continuation_preserves_policy": True,
+                    "ordinary_fixture_no_native_stream_claim": True,
+                    "native_stream_fidelity_qualified": False,
+                },
+                "ltfs_lifecycle_workflow": {
+                    "status": "PASS",
+                    "explicit_steps_visible": True,
+                    "native_observation_refused_incompatible_registration": True,
+                    "finalization_not_submitted": True,
+                    "archive_and_marker_unchanged": True,
+                    "native_ltfs_success_qualified": False,
+                    "physical_tape_qualified": False,
+                },
+                "archive_fleet_workflow": {
+                    "status": "PASS",
+                    "catalogued_packages": 2,
+                    "offline_package_lookup": True,
+                    "immutable_selection": True,
+                    "target_count": 2,
+                    "partial_state": "PARTIAL",
+                    "resumed_state": "COMPLETE",
+                    "successful_replica_reused": True,
+                    "source_retained": True,
+                    "physical_disconnect_tested": False,
+                },
+                "history_maintenance_workflow": {
+                    "status": "PASS",
+                    "review_before_export": True,
+                    "removed_progress_records": 18,
+                    "export_sha256": "f" * 64,
+                    "independent_export_readback": True,
+                    "authoritative_job_evidence_retained": True,
+                    "database_file_shrink_claimed": False,
                 },
                 "count": len(names),
                 "checks": [{"check": name, "result": "PASS"} for name in names],
@@ -319,6 +513,21 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
                 "checks": ["native fixture check " + str(i) for i in range(9)]
                 + [prepare_release.LTFS_RESUME_CHECK],
+                "index_finalization": {
+                    "state": "REPLICA_INDEX_FINALIZED",
+                    "adapter": "ltfs-sync-xattr-v1",
+                    "observed": {"volume_uuid": "model-volume", "index_generation": 2},
+                },
+                "detachment_observation": {
+                    "state": "REPLICA_DETACHED_OBSERVED",
+                    "finalized_operation_id": "model-finalization",
+                },
+                "post_remount_readback": {
+                    "level": "POST_REMOUNT_READBACK",
+                    "post_remount_candidate": True,
+                    "finalized_operation_id": "model-finalization",
+                    "observed": {"volume_uuid": "model-volume", "index_generation": 3},
+                },
                 "cancellation_resume": {
                     "state": "PASS",
                     "artifact": "packages/synthetic.tar",
@@ -412,6 +621,116 @@ class ReleasePreparationTests(unittest.TestCase):
             },
         )
         write(
+            "extension-filesystems/additional-filesystems.json",
+            synthetic_additional_filesystems(
+                commit, json.loads((inputs / "extension-filesystems/filesystems.json").read_text())
+            ),
+        )
+        for host, formats in prepare_release.REQUIRED_NATIVE_FILESYSTEMS.items():
+            cells = []
+            for name in sorted(formats):
+                driver = (
+                    "apfs"
+                    if name.startswith("apfs")
+                    else "hfs"
+                    if host.startswith("macos")
+                    else name
+                )
+                cells.append(
+                    {
+                        "format": name,
+                        "state": "PASS",
+                        "cleanup_complete": True,
+                        "format_command": {"returncode": 0},
+                        "encryption_command": {"returncode": 0},
+                        "native_encryption": {"FileVault": True},
+                        "shared_pool": {
+                            "state": "PASS",
+                            "create_command": {"returncode": 0},
+                            "distinct_volumes": True,
+                            "shared_capacity_domain": True,
+                            "quota_bytes": 128000000,
+                            "reserve_bytes": 64000000,
+                            "first": {
+                                "filesystem": {"volume_id": "model-volume-1"},
+                                "allocation_pool": {"id": "model-container"},
+                            },
+                            "second": {
+                                "filesystem": {"volume_id": "model-volume-2"},
+                                "allocation_pool": {
+                                    "id": "model-container",
+                                    "constraints": {
+                                        "volume_quota_bytes": 128000000,
+                                        "volume_reserve_bytes": 64000000,
+                                    },
+                                },
+                                "free_bytes": 120000000,
+                            },
+                        },
+                        "native_metadata": {
+                            "state": "PASS",
+                            "profile": "apple-forks-v1"
+                            if host.startswith("macos")
+                            else "windows-ads-v1",
+                            "destination_policy": "native"
+                            if host.startswith("macos") or name == "ntfs"
+                            else "portable",
+                            "source_paths_removed": True,
+                            "workspace_removed": True,
+                            "sealed_helper_sha256": "a" * 64,
+                            "readonly_source_inspection": {"read_only": True},
+                            "checks": [
+                                {
+                                    "name": item,
+                                    "status": "PASS",
+                                    "isolated_python": True,
+                                    "command": {"returncode": 0},
+                                    "result": {"state": "RESTORED_VERIFIED"},
+                                    "oracle": {
+                                        "native_streams": 2,
+                                        "ordinary_files": 2,
+                                        "policy": "native"
+                                        if item == "read-only-remount-native-helper"
+                                        or host.startswith("macos")
+                                        or name == "ntfs"
+                                        else "portable",
+                                    },
+                                }
+                                for item in (
+                                    "native-source-capture",
+                                    "disk-copy-readback",
+                                    "interrupted-copy-resume",
+                                    "restore",
+                                    "collection_restore",
+                                    "native-metadata-independent-helper",
+                                    "read-only-remount-native-helper",
+                                )
+                            ],
+                        },
+                        "initial_inspection": {
+                            "filesystem": {"driver": driver},
+                            "case_sensitive": "case" in name or name.startswith("hfsx"),
+                            "allocation_pool": {"state": "OBSERVED"},
+                        },
+                        "readonly_inspection": {"read_only": True},
+                        "codecs": {"none": "PASS", "gzip": "PASS", "zstd": "NOT_AVAILABLE"},
+                        "checks": [
+                            filesystem_check(name, check)
+                            for check in sorted(prepare_release.REQUIRED_FILESYSTEM_CHECKS)
+                        ],
+                    }
+                )
+            write(
+                "extension-native-filesystems-" + host + "/native-filesystems.json",
+                {
+                    "format": "ArchivistNativeFilesystemQualification/1",
+                    "state": "PASS",
+                    "success": True,
+                    "physical_media_qualification": "NOT_PERFORMED",
+                    "filesystems": cells,
+                },
+            )
+        write(
             "extension-scaling/scaling.json",
             {
                 "state": "PASS",
@@ -468,6 +787,72 @@ class ReleasePreparationTests(unittest.TestCase):
                         },
                     }
                 ],
+            },
+        )
+        topology_runs = []
+        for name, files, directories, byte_count in (
+            ("filesystem-wide", 20000, 20001, 2560000),
+            ("filesystem-deep", 512, 517, 65536),
+            ("filesystem-hashed", 16, 5, 64 * 1024 * 1024),
+        ):
+            for repetition in (1, 2, 3):
+                topology_runs.append(
+                    {
+                        "status": "COMPLETE",
+                        "fixture": {
+                            "base_name": name,
+                            "repetition": repetition,
+                            "mode": "filesystem",
+                            "groups": 4,
+                            "depth": 128,
+                            "hash_files": name == "filesystem-hashed",
+                            "expected_files": files,
+                            "expected_directories": directories,
+                            "expected_bytes": byte_count,
+                        },
+                        "measurement": {
+                            "counts": {
+                                "files": files,
+                                "directories": directories,
+                                "logical_bytes": byte_count,
+                            },
+                            "recorded_members": files + directories,
+                            "invariants": {
+                                key: True
+                                for key in (
+                                    "counts_match_fixture",
+                                    "membership_covers_each_file_and_directory",
+                                    "exact_once_reported",
+                                    "requested_hashes_match_independent_fixture",
+                                    "acquisition_complete",
+                                    "plan_ready",
+                                )
+                            },
+                            "progress": {"callbacks": 5},
+                            "acquisition_seconds": 1.0,
+                            "plan_seconds": 1.0,
+                            "memory": {"after_queries": {"peak_rss_bytes": 50 * 1024 * 1024}},
+                            "traversal": {
+                                "frontier_memory_budget": 1024 * 1024,
+                                "frontier_peak_entries": 20000 if name == "filesystem-wide" else 4,
+                                "frontier_spilled": int(name == "filesystem-wide"),
+                            },
+                        },
+                    }
+                )
+        write(
+            "extension-scaling/scan-topology.json",
+            {
+                "state": "PASS",
+                "filesystem_only": True,
+                "million_only": False,
+                "repetitions": 3,
+                "implementation_frozen": True,
+                "source_unchanged_during_run": True,
+                "working_tree_still_matches_tested_snapshot": True,
+                "temporary_root_exists_after_cleanup": False,
+                "tested_source_sha256": {"model": "a" * 64},
+                "runs": topology_runs,
             },
         )
         (root / "CHANGELOG.md").write_text("## [" + __version__ + "]\nFixture release.\n")
@@ -566,6 +951,49 @@ class ReleasePreparationTests(unittest.TestCase):
                 ("settings_workflow", "atomic_rejection", False),
                 ("settings_workflow", "stale_revision_refused", 1),
                 ("settings_workflow", "filesystem_default", False),
+                ("settings_workflow", "scoped_reset", False),
+                ("settings_workflow", "per_plan_overrides_preserve_defaults", False),
+                ("live_jobs_workflow", "same_focused_control", False),
+                ("live_jobs_workflow", "selection_retained", False),
+                ("live_jobs_workflow", "poll_cycles", 99),
+                ("live_jobs_workflow", "synthetic_history_rows", 100),
+                ("live_jobs_workflow", "active_count", 0),
+                ("live_jobs_workflow", "active_job", "another-job"),
+                ("live_jobs_workflow", "scroll_change", 2),
+                ("live_jobs_workflow", "scroll_change", True),
+                ("live_jobs_workflow", "narrow_keyboard_navigation", False),
+                ("request_recovery_workflow", "submission_count", 2),
+                ("request_recovery_workflow", "body_deadline_and_reconnect", False),
+                ("request_recovery_workflow", "headers_deadline_and_reconnect", False),
+                ("diagnostics_workflow", "default_paths_omitted", False),
+                ("diagnostics_workflow", "selected_job_id", "another-job"),
+                ("diagnostics_workflow", "sha256", "not-a-digest"),
+                ("native_metadata_workflow", "restore_policy_bound", False),
+                ("native_metadata_workflow", "continuation_preserves_policy", False),
+                ("native_metadata_workflow", "native_stream_fidelity_qualified", True),
+                ("ltfs_lifecycle_workflow", "finalization_not_submitted", False),
+                ("ltfs_lifecycle_workflow", "archive_and_marker_unchanged", False),
+                ("ltfs_lifecycle_workflow", "native_ltfs_success_qualified", True),
+                ("archive_fleet_workflow", "offline_package_lookup", False),
+                ("archive_fleet_workflow", "immutable_selection", False),
+                ("archive_fleet_workflow", "successful_replica_reused", False),
+                ("archive_fleet_workflow", "source_retained", 1),
+                ("archive_fleet_workflow", "physical_disconnect_tested", True),
+                ("archive_fleet_workflow", "target_count", 1),
+                ("archive_fleet_workflow", "target_count", 2.0),
+                ("archive_fleet_workflow", "catalogued_packages", True),
+                ("archive_fleet_workflow", "catalogued_packages", 1),
+                ("archive_fleet_workflow", "partial_state", "COMPLETE"),
+                ("archive_fleet_workflow", "resumed_state", "PARTIAL"),
+                ("history_maintenance_workflow", "review_before_export", False),
+                ("history_maintenance_workflow", "independent_export_readback", False),
+                ("history_maintenance_workflow", "authoritative_job_evidence_retained", False),
+                ("history_maintenance_workflow", "database_file_shrink_claimed", True),
+                ("history_maintenance_workflow", "removed_progress_records", True),
+                ("history_maintenance_workflow", "removed_progress_records", 0),
+                ("history_maintenance_workflow", "removed_progress_records", 100001),
+                ("history_maintenance_workflow", "export_sha256", "not-a-digest"),
+                ("history_maintenance_workflow", "export_sha256", "F" * 64),
                 ("durable_jobs_workflow", "attempts", 1),
                 ("durable_jobs_workflow", "job_id", ""),
                 ("source_observation_workflow", "immutable_baseline", False),
@@ -734,6 +1162,10 @@ class ReleasePreparationTests(unittest.TestCase):
             ("multi_source_staging", "final_packages", ["P000001"]),
             ("media_copy_handoff", "package_ids", ["P000001"]),
             ("media_copy_handoff", "preserved_source_path", False),
+            ("media_copy_handoff", "stored_selection", False),
+            ("media_copy_handoff", "compact_request", False),
+            ("media_copy_handoff", "selection_count", 1),
+            ("media_copy_handoff", "selection_digest", "invalid"),
             ("staging_reconnect", "catalogue_unchanged", False),
             ("staging_reconnect", "packages_verified", 0),
             ("staging_reconnect", "review_read_only", False),
@@ -796,6 +1228,154 @@ class ReleasePreparationTests(unittest.TestCase):
                     )
                 self.assertFalse((root / "out").exists())
 
+    def test_additional_filesystem_report_is_required_and_unique(self):
+        for change in ("missing", "duplicate"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                report = inputs / "extension-filesystems/additional-filesystems.json"
+                if change == "missing":
+                    report.unlink()
+                else:
+                    repeated = report.parent / "old/additional-filesystems.json"
+                    repeated.parent.mkdir()
+                    repeated.write_bytes(report.read_bytes())
+                with self.assertRaisesRegex(ValueError, "exactly one additional-filesystems"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_additional_filesystem_gaps_are_preserved_without_passing_claims(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            path = inputs / "extension-filesystems/additional-filesystems.json"
+            report = json.loads(path.read_text())
+            unavailable_additional_cells(report, {"hfs"})
+            partial = prepare_release.additional_filesystem_evidence(report, commit)
+            self.assertEqual(partial["state"], "PARTIAL")
+            self.assertEqual(partial["unavailable_formats"], ["hfs"])
+            unavailable_additional_cells(report, set(prepare_release.ADDITIONAL_FILESYSTEMS))
+            path.write_text(json.dumps(report))
+            with mock.patch.object(prepare_release, "ROOT", root):
+                receipt = prepare_release.prepare(
+                    inputs, root / "out", commit, "https://example.invalid/run"
+                )
+            summary = receipt["extension_qualifications"]["additional-filesystems"]
+            self.assertEqual(summary["state"], "NOT_QUALIFIED")
+            self.assertEqual(summary["qualified_formats"], [])
+            self.assertEqual(
+                summary["unavailable_formats"], list(prepare_release.ADDITIONAL_FILESYSTEMS)
+            )
+            self.assertTrue(
+                all(cell["state"] == "UNAVAILABLE" and cell["reason"] for cell in summary["cells"])
+            )
+            self.assertEqual(summary["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            with zipfile.ZipFile(root / "out/qualification-evidence.zip") as archive:
+                self.assertEqual(archive.read(summary["evidence"]), path.read_bytes())
+
+    def test_additional_native_pass_cannot_hide_changed_source_failure_or_missing_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, commit = self.fixture(Path(temporary))
+            original = json.loads(
+                (inputs / "extension-filesystems/additional-filesystems.json").read_text()
+            )
+            for fields, value in (
+                (("source_dirty",), True),
+                (("source_head_sha",), "b" * 40),
+                (("source_tree_sha",), "unknown"),
+                (("source_unchanged_during_run",), False),
+                (("source_error",), {"message": "Git unavailable"}),
+                (("native_aix_solaris_qualification",), "PASS"),
+                (("physical_media_qualification",), "PASS"),
+                (("required_core_formats_unchanged",), ["ext4"]),
+                (("qualified_formats",), ["ext2"]),
+                (("failed_formats",), ["jfs"]),
+                (("state",), "PARTIAL"),
+                (("success",), 1),
+                (("cells", 0, "state"), "FAIL"),
+                (("cells", 0, "availability", "state"), "UNAVAILABLE"),
+                (("cells", 0, "qualification", "source_commit"), "b" * 40),
+                (("cells", 0, "qualification", "product_version"), "0.0.1"),
+                (("cells", 0, "qualification", "state"), "FAIL"),
+                (("cells", 0, "qualification", "cleanup_complete"), False),
+                (("cells", 0, "qualification", "cleanup_errors"), ["owned image remains mounted"]),
+                (("cells", 0, "qualification", "retained_fixture"), "/retained"),
+                (("cells", 0, "qualification", "uid"), True),
+                (("cells", 0, "qualification", "effective_uid"), 0),
+                (("cells", 0, "qualification", "requested_formats"), ["ext4"]),
+                (("cells", 0, "qualification", "filesystems", 0, "checks"), []),
+                (("cells", 0, "qualification", "filesystems", 0, "roles"), ["source"]),
+                (
+                    ("cells", 0, "qualification", "filesystems", 0, "tool_provenance", "sha256"),
+                    "bad",
+                ),
+                (("cells", 1, "qualification", "filesystems", 0, "on_disk_format"), "ext4"),
+                (("cells", 1, "qualification", "filesystems", 0, "driver"), "ext3"),
+                (
+                    ("cells", 4, "qualification", "filesystems", 0, "roles"),
+                    ["source", "destination"],
+                ),
+                (
+                    (
+                        "cells",
+                        4,
+                        "qualification",
+                        "filesystems",
+                        0,
+                        "initial_inspection",
+                        "read_only",
+                    ),
+                    False,
+                ),
+                (("cells", 4, "qualification", "filesystems", 0, "codecs"), {"gzip": "PASS"}),
+                (
+                    (
+                        "cells",
+                        4,
+                        "qualification",
+                        "filesystems",
+                        0,
+                        "formatter_state",
+                        "cleanup_complete",
+                    ),
+                    False,
+                ),
+            ):
+                with self.subTest(fields=fields):
+                    report = copy.deepcopy(original)
+                    target = report
+                    for field in fields[:-1]:
+                        target = target[field]
+                    target[fields[-1]] = value
+                    with self.assertRaises(ValueError):
+                        prepare_release.additional_filesystem_evidence(report, commit)
+
+    def test_additional_unavailable_cannot_conceal_a_native_attempt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, commit = self.fixture(Path(temporary))
+            original = json.loads(
+                (inputs / "extension-filesystems/additional-filesystems.json").read_text()
+            )
+            for change in ("attempt", "error", "reason", "summary"):
+                with self.subTest(change=change):
+                    report = copy.deepcopy(original)
+                    qualification = report["cells"][-1]["qualification"]
+                    unavailable_additional_cells(report, {"hfs"})
+                    cell = report["cells"][-1]
+                    if change == "attempt":
+                        qualification["cleanup_complete"] = False
+                        cell["qualification"] = qualification
+                    elif change == "error":
+                        cell["error"] = {"message": "native readback failed"}
+                    elif change == "reason":
+                        cell["availability"]["reason"] = ""
+                    else:
+                        report["state"], report["success"] = "PASS", True
+                    with self.assertRaises(ValueError):
+                        prepare_release.additional_filesystem_evidence(report, commit)
+
     def test_native_summary_must_reconcile_with_completed_test_records(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -822,6 +1402,7 @@ class ReleasePreparationTests(unittest.TestCase):
             "extension-btrfs/btrfs.json",
             "extension-ltfs/ltfs.json",
             "extension-filesystems/filesystems.json",
+            "extension-filesystems/additional-filesystems.json",
             "extension-scaling/scaling.json",
         )
         for report in reports:
@@ -1041,7 +1622,19 @@ class ReleasePreparationTests(unittest.TestCase):
             self.assertEqual(receipt["physical_tape_qualification"], "NOT_PERFORMED")
             self.assertEqual(
                 set(receipt["extension_qualifications"]),
-                {"everything", "btrfs", "ltfs", "filesystems", "scaling"},
+                {
+                    "everything",
+                    "btrfs",
+                    "ltfs",
+                    "filesystems",
+                    "additional-filesystems",
+                    "scaling",
+                    "scan-topology",
+                }
+                | {
+                    "native-filesystems-" + host
+                    for host in prepare_release.REQUIRED_NATIVE_FILESYSTEMS
+                },
             )
             out = root / "out"
             self.assertEqual(len(list(out.iterdir())), 8)

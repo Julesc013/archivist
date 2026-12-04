@@ -9,6 +9,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import json
+import math
 import re
 import secrets
 import shutil
@@ -17,7 +18,8 @@ import threading
 import time
 from pathlib import Path
 from .progress import Progress
-from .store import Store
+from . import operations
+from .store import Store, default_workspace
 from .util import (
     Problem,
     atomic_json,
@@ -31,24 +33,12 @@ from .util import (
     uid,
 )
 
-READ_ACTIONS = frozenset(("jobs", "job", "job_events", "job_reconcile"))
+READ_ACTIONS = frozenset(("jobs", "job", "job_lookup", "job_events", "job_reconcile"))
 CONTROL_ACTIONS = frozenset(("job_submit", "job_cancel", "job_pause", "job_resume"))
 ACTIVE = ("QUEUED", "RUNNING")
 STOPPED = ("COMPLETE", "FAILED", "CANCELLED", "PAUSED", "WAITING", "INTERRUPTED")
-APPROVED = frozenset(
-    (
-        "build",
-        "staging_build",
-        "staging_retire",
-        "copy",
-        "restore",
-        "collection_restore",
-        "rebind_build",
-        "replica_verify",
-        "snapshot_create",
-        "snapshot_remove",
-    )
-)
+# Compatibility alias for callers; one policy supplies all client paths.
+APPROVED = frozenset(operations.APPROVALS)
 WAIT_CODES = {
     "STAGING_SPACE": "Free staging space, then retry with the same reviewed identities.",
     "DEST_SPACE": "Free destination space or select a new reviewed destination.",
@@ -66,16 +56,24 @@ PATH_ARGUMENTS = {
     "bind": ("root",),
     "destination": ("path",),
     "register_artifacts": ("bundle",),
+    "catalogue_adopt": ("bundle",),
     "build": ("output",),
     "rebind_build": ("path",),
+    "rebase_rebind": ("path",),
     "copy": ("bundle",),
     "verify": ("bundle",),
     "replica_verify": ("path",),
+    "replica_finalize": ("path",),
     "restore": ("bundle", "output"),
     "collection_restore": ("output", "session"),
     "recovery_find": ("bundle",),
     "plan_review": ("bundle",),
     "export_review": ("bundle", "output"),
+    "export_diagnostics": ("output",),
+    "history_review": ("output",),
+    "history_compact": ("output",),
+    "history_inspect": ("path",),
+    "freeze_allocation": ("bundle",),
     "allocate": ("bundle",),
     "duplicates": ("bundle",),
     "calibrate": ("bundle",),
@@ -128,6 +126,16 @@ def _freeze_paths(action, arguments):
         for item in arguments["media"]:
             if "path" in item:
                 item["path"] = freeze(item["path"], "media.path")
+    if operation == "batch_plan" and "copies" in arguments:
+        require(
+            isinstance(arguments["copies"], list)
+            and all(isinstance(item, dict) for item in arguments["copies"]),
+            "ARGUMENTS",
+            "Batch copies must be a list of objects",
+        )
+        for item in arguments["copies"]:
+            if "bundle" in item:
+                item["bundle"] = freeze(item["bundle"], "copies.bundle")
     if operation == "scan" and arguments.get("es"):
         executable = arguments["es"]
         require(isinstance(executable, str), "JOB_PATH", "ES executable must be a string")
@@ -181,15 +189,174 @@ def _queueable(action):
     # Import only at the application boundary to keep schema and Store acyclic.
     from .application import HEAVY_READ_ACTIONS, READ_ACTIONS as reads, WRITE_ACTIONS
 
-    return action not in CONTROL_ACTIONS and (
-        action in WRITE_ACTIONS | HEAVY_READ_ACTIONS
-        or (action in reads and action.startswith("preflight_"))
-    )
+    return operations.queueable(action, reads, WRITE_ACTIONS, HEAVY_READ_ACTIONS, CONTROL_ACTIONS)
 
 
 class Journal:
     def __init__(self, workspace):
         self.workspace = workspace
+
+    def observation_path(self):
+        return no_links(self.workspace / "job-live.json", missing_ok=True)
+
+    def live_observation(self):
+        """Optional bounded liveness evidence, never execution/terminal authority."""
+        path = self.observation_path()
+        if not path.exists():
+            return None
+        value = json_read(path, limit=256 * 1024)
+        require(
+            isinstance(value, dict)
+            and value.get("format") == "ArchivistLiveJobs/1"
+            and isinstance(value.get("owner"), str)
+            and re.fullmatch(r"coordinator-[0-9a-f]{16}", value["owner"]) is not None
+            and type(value.get("observed_unix_seconds")) in (int, float)
+            and -1e12 <= value["observed_unix_seconds"] <= 1e12
+            and math.isfinite(value["observed_unix_seconds"])
+            and type(value.get("closed")) is bool
+            and isinstance(value.get("jobs"), list)
+            and len(value["jobs"]) <= 16,
+            "JOB_OBSERVATION",
+            "Invalid optional live-job observation",
+        )
+        seen = set()
+        for row in value["jobs"]:
+            require(
+                isinstance(row, dict)
+                and isinstance(row.get("id"), str)
+                and re.fullmatch(r"task-[0-9a-f]{16}", row["id"]) is not None
+                and row["id"] not in seen
+                and row.get("state") in ACTIVE
+                and isinstance(row.get("intent_digest"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", row["intent_digest"]) is not None
+                and type(row.get("control_generation")) is int
+                and row["control_generation"] > 0
+                and type(row.get("attempt_count")) is int
+                and row["attempt_count"] >= 0
+                and isinstance(row.get("progress"), dict),
+                "JOB_OBSERVATION",
+                "Invalid live-job entry; observations cannot establish completion",
+            )
+            progress = row["progress"]
+            require(
+                all(
+                    type(progress.get(key)) in (int, float) and 0 <= progress[key] <= 1e24
+                    for key in ("done", "elapsed_seconds", "phase_seconds", "idle_seconds")
+                )
+                and type(progress.get("finished")) is bool
+                and isinstance(progress.get("liveness"), dict)
+                and isinstance(progress.get("path"), str)
+                and len(progress["path"]) <= 2048
+                and progress.get("events") == []
+                and progress.get("events_omitted") is True,
+                "JOB_OBSERVATION",
+                "Invalid bounded progress observation",
+            )
+            seen.add(row["id"])
+        return value
+
+    def publish_observation(self, owner, rows, closed=False):
+        path = self.observation_path()
+        if path.exists():
+            # A foreign/unrecognised file is retained. A failed observation
+            # publisher cannot change the payload/job result.
+            self.live_observation()
+        value = {
+            "format": "ArchivistLiveJobs/1",
+            "owner": owner,
+            "observed_unix_seconds": time.time(),
+            "closed": closed,
+            "jobs": rows,
+        }
+        require(
+            len(canonical(value)) <= 256 * 1024,
+            "JOB_OBSERVATION",
+            "Live-job observation exceeds its bound",
+        )
+        atomic_json(path, value)
+
+    @staticmethod
+    def observed_progress(row, observation):
+        if not observation or observation["closed"] or row["state"] not in ACTIVE:
+            return
+        match = next((value for value in observation["jobs"] if value["id"] == row["id"]), None)
+        if not match or any(
+            match.get(key) != row.get(key)
+            for key in (
+                "intent_digest",
+                "control_generation",
+                "attempt_count",
+                "state",
+            )
+        ):
+            return
+        age = time.time() - observation["observed_unix_seconds"]
+        progress = json.loads(_json(match["progress"]))
+        fresh = 0 <= age <= 3
+        if fresh and not progress.get("finished"):
+            # Only time advances between bounded observations. Counters never
+            # advance by extrapolation. Large/backwards wall-clock changes make
+            # the relation unknown instead of inventing elapsed/ETA values.
+            for key in ("elapsed_seconds", "phase_seconds", "idle_seconds"):
+                if type(progress.get(key)) in (int, float):
+                    progress[key] = round(progress[key] + age, 2)
+            liveness = dict(progress.get("liveness") or {})
+            for key in ("worker_checkpoint_age_seconds", "counter_age_seconds"):
+                if type(liveness.get(key)) in (int, float):
+                    liveness[key] = round(liveness[key] + age, 2)
+            progress["liveness"] = liveness
+        progress.setdefault("liveness", {}).update(
+            coordinator_heartbeat_age_seconds=round(age, 2) if age >= 0 else None,
+            observation_stale=not fresh,
+            clock_relation="bounded_wall_interval" if fresh else "unknown_or_stale",
+        )
+        if not fresh or progress.get("idle_seconds", 0) >= 10:
+            progress["eta_seconds"] = None
+        row["progress"] = progress
+        row["progress_source"] = "COORDINATOR_OBSERVATION"
+
+    def overlay_observation(self, row):
+        try:
+            self.observed_progress(row, self.live_observation())
+        except (OSError, Problem, ValueError, TypeError) as exc:
+            row["observation_error"] = _error(exc)
+
+    def observed_job(self, ident):
+        observation = self.live_observation()
+        require(
+            observation is not None and not observation["closed"],
+            "JOB_STATUS_BUSY",
+            "The journal is busy and no current coordinator observation is available",
+        )
+        row = next((dict(value) for value in observation["jobs"] if value["id"] == ident), None)
+        require(row is not None, "JOB_STATUS_BUSY", "No current observation for this job")
+        binding = self.control_binding(ident)
+        require(
+            all(
+                row.get(key) == binding.get(key)
+                for key in (
+                    "id",
+                    "intent_digest",
+                    "control_generation",
+                    "attempt_count",
+                    "state",
+                )
+            ),
+            "JOB_STATUS_BUSY",
+            "Live observation no longer matches the job binding",
+        )
+        self.observed_progress(row, observation)
+        row.update(
+            durable_status_stale=True,
+            details_incomplete=True,
+            arguments_omitted=True,
+            result=None,
+            error=None,
+            attempts=[],
+            steps=[],
+        )
+        self.overlay_control(row)
+        return row
 
     @contextlib.contextmanager
     def connection(self, impatient=False):
@@ -242,7 +409,7 @@ class Journal:
         path = no_links(self.binding_path(row["id"]), missing_ok=True)
         atomic_json(path, value)
 
-    def control_binding(self, ident):
+    def read_binding(self, ident):
         path = no_links(self.binding_path(ident), missing_ok=True)
         cached = None
         if path.exists():
@@ -262,6 +429,10 @@ class Journal:
                 "Invalid control binding",
             )
             cached = row
+        return cached
+
+    def control_binding(self, ident):
+        cached = self.read_binding(ident)
         try:
             with self.connection(impatient=True) as store:
                 row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
@@ -421,8 +592,19 @@ class Journal:
                 row.pop(key, None)
         return row
 
-    def show(self, ident):
-        with self.connection() as store:
+    @staticmethod
+    def compact(row):
+        value = dict(row)
+        for key in ("arguments", "settings_origins", "result", "attempts", "steps"):
+            value.pop(key, None)
+        progress = dict(value.get("progress") or {})
+        progress["events"] = []
+        progress["events_omitted"] = True
+        value["progress"] = progress
+        return value
+
+    def show(self, ident, impatient=False):
+        with self.connection(impatient=impatient) as store:
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             require(row is not None, "JOB", "Unknown job", job_id=ident)
             row = self.decode(row)
@@ -442,21 +624,48 @@ class Journal:
                 )
                 row["steps_truncated"] = len(steps) > 100
                 row["steps"] = steps[:100]
+            if row["state"] in ACTIVE:
+                self.overlay_observation(row)
             return row
 
-    def list(self, limit=100, offset=0):
-        _page(limit, offset)
+    def lookup(self, idempotency_key):
+        require(
+            isinstance(idempotency_key, str) and 1 <= len(idempotency_key) <= 128,
+            "IDEMPOTENCY_KEY",
+            "Idempotency key must contain 1 to 128 characters",
+        )
         with self.connection() as store:
-            rows = [
-                self.decode(row, detail=False)
-                for row in store.rows(
-                    "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
+            row = store.one("SELECT id FROM jobs WHERE idempotency_key=?", (idempotency_key,))
+        # Absence observes only current committed acceptance, never proves a
+        # timed-out submission cannot still commit. This does not authorize replay.
+        return {"job": self.show(row["id"]) if row else None}
+
+    def list(self, limit=100, offset=0, compact=False, include_active=False, impatient=False):
+        _page(limit, offset)
+        require(
+            type(compact) is bool and type(include_active) is bool,
+            "ARGUMENTS",
+            "Job list flags must be booleans",
+        )
+        with self.connection(impatient=impatient) as store:
+            rows = store.rows(
+                "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            )
+            if include_active:
+                present = {row["id"] for row in rows}
+                rows.extend(
+                    row
+                    for row in store.rows(
+                        "SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING') "
+                        "ORDER BY created DESC,id DESC LIMIT 16"
+                    )
+                    if row["id"] not in present
                 )
-            ]
+            rows = [self.decode(row, detail=False) for row in rows]
             for row in rows:
                 self.overlay_control(row)
-            return rows
+            return [self.compact(row) for row in rows] if compact else rows
 
     def overlay_control(self, row):
         if row["state"] in ACTIVE:
@@ -469,9 +678,9 @@ class Journal:
                     cancel_requested=request == "CANCEL", pause_requested=request == "PAUSE"
                 )
 
-    def events(self, ident, after=0, limit=100):
+    def events(self, ident, after=0, limit=100, impatient=False):
         _page(limit, after)
-        with self.connection() as store:
+        with self.connection(impatient=impatient) as store:
             require(
                 store.one("SELECT id FROM jobs WHERE id=?", (ident,)) is not None,
                 "JOB",
@@ -508,6 +717,7 @@ class Journal:
             resolved = {"arguments": arguments, "settings_revision": None, "origins": {}}
         frozen = json.loads(_json(resolved["arguments"]))
         frozen = _freeze_paths(action, frozen)
+        operations.require_approval(action, frozen)
         require(len(canonical(frozen)) <= 1024 * 1024, "REQUEST_SIZE", "Job arguments exceed 1 MiB")
         fingerprint = digest({"action": action, "arguments": frozen})
         ident, timestamp = uid("task"), now()
@@ -545,13 +755,23 @@ class Journal:
                 ),
             )
             self.event(store, ident, "QUEUED", {"intent_digest": fingerprint})
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-        row = self.show(ident)
         with self.control_lock():
-            # A coordinator may already have claimed it; publish current binding.
-            with self.connection() as store:
-                self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
-        return row
+            # A worker may already hold SQLite. Its claim/retry/finish publishes
+            # a newer binding under this same short lock; never overwrite it or
+            # reread SQL merely to acknowledge the committed acceptance.
+            binding = self.read_binding(ident)
+            if binding is None:
+                self.publish_binding(row)
+            else:
+                require(
+                    binding["intent_digest"] == row["intent_digest"]
+                    and binding["control_generation"] >= row["control_generation"],
+                    "JOB_CONTROL_CORRUPT",
+                    "Existing control binding does not match the accepted intent",
+                )
+        return self.decode(row)
 
     def claim(self, ident, owner):
         with self.control_lock(), self.connection(impatient=True) as store:
@@ -588,8 +808,9 @@ class Journal:
                 (attempt, ident, ordinal, owner, timestamp),
             )
             self.event(store, ident, "RUNNING", {"ordinal": ordinal, "owner": owner}, attempt)
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+            self.publish_binding(row)
             return attempt
 
     def recover(self):
@@ -803,8 +1024,9 @@ class Journal:
                 ("ENDED" if state == "COMPLETE" else state, now(), attempt),
             )
             self.event(store, ident, state, {"error": error}, attempt)
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+            self.publish_binding(row)
 
     def reconcile(self, app, ident):
         row = self.show(ident)
@@ -826,7 +1048,15 @@ class Journal:
                 "Imported evidence has no local execution authority. Review "
                 "and submit a new local job; recorded approvals cannot be reused."
             )
-        if row["action"] in APPROVED and report["may_retry"]:
+        if operations.device_reconciliation_required(row["action"]):
+            report["may_retry"] = False
+            report["guidance"] = (
+                "Device position/custody needs explicit adapter reconciliation. "
+                "Inspect retained evidence and the selected device, then submit a newly reviewed "
+                "operation. This job cannot authorize append, rewind, capture or rewrite."
+            )
+        preparation = operations.approval_action(row["action"])
+        if preparation and report["may_retry"]:
             args = dict(row["arguments"])
             approval = args.pop("approval", None)
             try:
@@ -835,7 +1065,7 @@ class Journal:
                 # all work sharing its action/build. No caller-supplied identity
                 # is accepted and the original attempt evidence remains intact.
                 progress.job_id = row["id"]
-                review = app.call("preflight_" + row["action"], args, progress=progress)
+                review = app.call(preparation, args, progress=progress)
                 report["review"] = review
                 report["approval_matches"] = approval == review.get("approval")
                 if not report["approval_matches"]:
@@ -847,14 +1077,6 @@ class Journal:
             except Exception as exc:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
-        # Device movement and writes are never replayed through a generic job retry.
-        if row["action"].startswith(("tape_", "raw_", "robot_")):
-            report["may_retry"] = False
-            report["guidance"] = (
-                "Device position/custody needs explicit adapter reconciliation. "
-                "Inspect retained evidence and the selected device, then submit a newly reviewed "
-                "operation. This job cannot authorize append, rewind, capture or rewrite."
-            )
         with self.connection() as store:
             self.event(store, ident, "RECONCILED", report)
             store.db.commit()
@@ -883,9 +1105,10 @@ class Journal:
                 (now(), _json(Progress().state()), ident),
             )
             self.event(store, ident, "REQUEUED", {"previous_attempts": report["attempt_count"]})
+            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
-            self.publish_binding(store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
-        return self.show(ident)
+            self.publish_binding(row)
+        return self.decode(row)
 
 
 def dispatch(app, action, args):
@@ -894,6 +1117,8 @@ def dispatch(app, action, args):
         return journal.list(**args)
     if action == "job":
         return journal.show(args["job_id"])
+    if action == "job_lookup":
+        return journal.lookup(args.get("idempotency_key"))
     if action == "job_events":
         return journal.events(args["job_id"], args.get("after", 0), args.get("limit", 100))
     if action == "job_submit":
@@ -928,6 +1153,11 @@ class Coordinator:
             max_workers=1, thread_name_prefix="archivist-worker"
         )
         self.items = {}
+        self._rows = {}
+        self._bound_requests = 0
+        self._shutdown_lock = threading.Lock()
+        self._last_observation = 0.0
+        self._observation_lock = threading.Lock()
         self.closed = False
         self._released = False
         self.workspace_generation = secrets.token_urlsafe(24)
@@ -947,73 +1177,246 @@ class Coordinator:
             self.require_workspace(generation)
             return self.app
 
-    def submit(self, action, args, workspace_generation=None, idempotency_key=None):
+    @contextlib.contextmanager
+    def _binding(self, generation=None, mutation=False):
+        """Pin the workspace without holding the coordinator lock over I/O."""
         with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            require(not self.closed, "CLOSED", "The local service is stopping")
-            row = self.journal.enqueue(self.app, action, args, idempotency_key)
-            if row["state"] == "QUEUED":
-                self._schedule(row)
+            if generation is not None:
+                self.require_workspace(generation)
+            if mutation:
+                require(not self.closed, "CLOSED", "The local service is stopping")
+                self._bound_requests += 1
+            app, journal = self.app, self.journal
+        try:
+            yield app, journal
+        finally:
+            if mutation:
+                with self.lock:
+                    self._bound_requests -= 1
+
+    def _remember(self, row):
+        previous = self._rows.get(row["id"])
+        if (
+            previous
+            and previous["intent_digest"] == row["intent_digest"]
+            and previous["control_generation"] > row["control_generation"]
+        ):
+            # A delayed worker/control observation cannot replace a retry
+            # generation already read from the authoritative journal.
+            return
+        self._rows[row["id"]] = self.journal.compact(row)
+        if len(self._rows) > 116:
+            for ident in sorted(self._rows, key=lambda key: self._rows[key]["created"]):
+                if len(self._rows) <= 116:
+                    break
+                if self._rows[ident]["state"] not in ACTIVE:
+                    del self._rows[ident]
+
+    def submit(self, action, args, workspace_generation=None, idempotency_key=None):
+        with self._binding(workspace_generation, mutation=True) as (app, journal):
+            row = journal.enqueue(app, action, args, idempotency_key)
+            with self.lock:
+                if row["state"] == "QUEUED" and not self.closed:
+                    self._schedule(row)
+                else:
+                    self._remember(row)
             return row["id"]
 
     def _schedule(self, row):
         old = self.items.get(row["id"])
         if old and not old["future"].done():
             return
-        record = {"id": row["id"], "progress": Progress(), "app": self.app}
+        if old and old["row"]["intent_digest"] == row["intent_digest"]:
+            previous = old["row"]
+            if previous["control_generation"] > row["control_generation"] or (
+                previous["control_generation"] == row["control_generation"]
+                and previous["state"] != "QUEUED"
+            ):
+                # A committed enqueue snapshot can arrive after its adopted
+                # worker finishes. A refused claim that now observes QUEUED
+                # retry work is still schedulable once that Future has ended.
+                return
+        record = {"id": row["id"], "progress": Progress(), "app": self.app, "row": row}
         self.items[row["id"]] = record
+        self._remember(row)
         try:
             record["future"] = self.executor.submit(self.run, record, row["arguments"])
         except BaseException:
             del self.items[row["id"]]
             raise
+        self._prune_items()
+
+    def _prune_items(self):
         for key in list(self.items):
             if len(self.items) <= 100:
                 break
-            if self.items[key]["future"].done():
+            record = self.items[key]
+            if record["future"].done() and record["row"]["state"] not in ACTIVE:
                 del self.items[key]
+
+    def _poll_controls(self, journal, records):
+        for record in records:
+            if record["future"].done():
+                continue
+            try:
+                with self.lock:
+                    bound = record.get("control_row") is not None
+                    row = dict(record.get("control_row") or record["row"])
+                # Queued work has no control_row until claim. Its original
+                # immutable intent/generation still binds an accepted inbox.
+                request = journal.inbox_request(journal.inbox(row))
+                if not request:
+                    continue
+                progress = record["progress"]
+                with self.lock:
+                    if (
+                        journal is not self.journal
+                        or self.items.get(record["id"]) is not record
+                        or record["row"]["control_generation"] != row["control_generation"]
+                    ):
+                        continue
+                    stopped = record["future"].cancel()
+                    if not stopped and not bound:
+                        # The worker may have started and claimed a newer
+                        # explicitly resumed generation before publishing its
+                        # control_row. Its own bound poller checks that claim;
+                        # this old queued snapshot cannot cancel running work.
+                        continue
+                    (progress.cancelled if request == "CANCEL" else progress.paused).set()
+                    record["row"].update(
+                        control=request,
+                        cancel_requested=request == "CANCEL",
+                        pause_requested=request == "PAUSE",
+                    )
+                    if stopped:
+                        progress.finish()
+                        # A successfully cancelled pending Future never claimed
+                        # this generation. Its exact durable inbox authorizes a
+                        # stopped cache entry even while SQLite is unavailable.
+                        record["row"].update(
+                            state="CANCELLED" if request == "CANCEL" else "PAUSED",
+                            progress=progress.state(),
+                        )
+                        self._prune_items()
+                    self._remember(record["row"])
+            except Exception as exc:
+                self.monitor_error = _error(exc)
 
     def _watch(self):
         while True:
             with self.lock:
                 if self.closed:
                     return
-                try:
-                    with self.journal.connection(impatient=True) as store:
+                journal = self.journal
+                records = list(self.items.values())
+            self._poll_controls(journal, records)
+            try:
+                with journal.connection(impatient=True) as store:
+                    rows = store.rows(
+                        "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
+                    )
+                    controlled = [
+                        row["id"] for row in rows if journal.inbox_request(journal.inbox(row))
+                    ]
+                    if controlled:
+                        # Pending futures may already have stopped from their
+                        # durable inbox while SQL was locked. Import the exact
+                        # current generation before adopting queue rows again.
+                        store.db.execute("BEGIN IMMEDIATE")
+                        for ident in controlled:
+                            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                            journal.apply_inbox(store, row)
+                        store.db.commit()
                         rows = store.rows(
                             "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
                         )
+                with self.lock:
+                    if self.closed:
+                        return
+                    if journal is not self.journal:
+                        continue
                     for row in rows:
-                        self._schedule(self.journal.decode(row))
-                    for ident, record in list(self.items.items()):
-                        if record["future"].done():
-                            continue
-                        control_row = record.get("control_row")
-                        request = (
-                            self.journal.inbox_request(self.journal.inbox(control_row))
-                            if control_row
-                            else None
-                        )
-                        if request:
-                            if request == "CANCEL":
-                                record["progress"].cancelled.set()
-                            else:
-                                record["progress"].paused.set()
-                            if record["future"].cancel():
-                                record["progress"].finish()
+                        self._schedule(journal.decode(row))
+            except Exception as exc:
+                # SQL may be busy while an owned payload runs. This does not
+                # suppress its independent stop inbox or live status response.
+                self.monitor_error = _error(exc)
+            if time.monotonic() - self._last_observation >= 0.5:
+                try:
+                    self._publish_observation()
                 except Exception as exc:
-                    # No claims or replay after journal failure. Existing workers
-                    # keep their payload protocol and durable terminal journaling.
                     self.monitor_error = _error(exc)
             self._wake.wait(0.25)
             self._wake.clear()
+
+    def _publish_observation(self):
+        with self._observation_lock:
+            with self.lock:
+                if self.closed or not any(
+                    record["row"]["state"] in ACTIVE for record in self.items.values()
+                ):
+                    # An idle heartbeat has no work to observe. In particular,
+                    # do not make workspace switching intermittently BUSY.
+                    self._last_observation = time.monotonic()
+                    return
+                journal = self.journal
+                # Capture row fields while guarded. A worker may journal its
+                # terminal outcome as soon as this lock is released; a stale
+                # ACTIVE observation still has no completion authority.
+                records = [
+                    (
+                        {
+                            key: record["row"].get(key)
+                            for key in (
+                                "id",
+                                "action",
+                                "state",
+                                "intent_digest",
+                                "control_generation",
+                                "attempt_count",
+                                "created",
+                                "started",
+                                "control",
+                            )
+                        },
+                        record["progress"],
+                    )
+                    for record in self.items.values()
+                    if record["row"]["state"] in ACTIVE
+                ]
+                # Capture and pin this active workspace atomically. A terminal
+                # transition may finish while the optional frame is flushed;
+                # releasing ownership waits until that captured write returns.
+                self._bound_requests += 1
+            try:
+                snapshots = []
+                for snapshot, observer in records:
+                    progress = observer.state(include_events=False)
+                    if len(progress.get("path", "")) > 2048:
+                        progress["path"] = progress["path"][:2048]
+                        progress["path_truncated"] = True
+                    snapshot["progress"] = progress
+                    snapshots.append(snapshot)
+                journal.publish_observation(self.owner, snapshots)
+                self._last_observation = time.monotonic()
+            finally:
+                with self.lock:
+                    self._bound_requests -= 1
 
     def run(self, record, args):
         journal = Journal(record["app"].workspace)
         attempt = journal.claim(record["id"], self.owner)
         if attempt is None:
             record["progress"].finish()
+            # Cancellation or authority revocation can win after the monitor
+            # adopts a QUEUED row. Observe its durable outcome instead of
+            # leaving that old queue snapshot active forever. A concurrent
+            # explicit retry may already have advanced the generation; keep
+            # the observed row, never infer CANCELLED merely from refusal.
+            row = journal.show(record["id"])
+            with self.lock:
+                record["row"] = row
+                self._remember(row)
             return
         p = record["progress"]
         # Retention must exclude only this exact durable attempt when checking
@@ -1024,9 +1427,18 @@ class Coordinator:
         result, error, terminal = None, None, "COMPLETE"
         try:
             row = journal.show(record["id"])
+            with self.lock:
+                record["row"] = row
+                self._remember(row)
             p.control_poll = journal.poller(row, row["control_generation"])
             record["control_row"] = row
             p.check()
+            try:
+                # Publish the first bounded observation before an operation can
+                # hold the database; later heartbeats belong to the monitor.
+                self._publish_observation()
+            except Exception as exc:
+                self.monitor_error = _error(exc)
             result = record["app"].call(row["action"], args, p)
             if isinstance(result, dict) and result.get("execution_state") == "WAITING":
                 terminal = "WAITING"
@@ -1039,53 +1451,144 @@ class Coordinator:
             p.finish()
         # If terminal journaling fails, leave the durable RUNNING attempt for
         # startup reconciliation, never manufacture a successful task response.
-        journal.finish(record["id"], attempt, terminal, p.state(), result, error)
+        try:
+            journal.finish(record["id"], attempt, terminal, p.state(), result, error)
+        except BaseException as exc:
+            record["terminal_journal_error"] = _error(exc)
+            raise
+        with self.lock:
+            # This cache changes to a stopped state only after durable finish.
+            record["row"].update(state=terminal, progress=p.state(), result=result, error=error)
+            self._remember(record["row"])
 
     def list(self, details=None, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
-            if details:
-                rows = [self.journal.show(details)]
-            else:
-                rows = self.journal.list()
-            for row in rows:
-                active = self.items.get(row["id"])
-                if active and row["state"] == "RUNNING":
-                    row["progress"] = active["progress"].state()
+        with self._binding(workspace_generation) as (_, journal):
+            stale = False
+            try:
+                rows = (
+                    [journal.show(details, impatient=True)]
+                    if details
+                    else journal.list(compact=True, include_active=True, impatient=True)
+                )
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+                stale = True
+                with self.lock:
+                    records = list(self.items.values())
+                self._poll_controls(journal, records)
+                with self.lock:
+                    rows = (
+                        [dict(self._rows[details])]
+                        if details in self._rows
+                        else ([dict(row) for row in self._rows.values()] if not details else [])
+                    )
+                require(
+                    rows,
+                    "JOB_STATUS_BUSY",
+                    "The durable journal is busy and no cached status is available",
+                )
+            with self.lock:
+                require(
+                    journal is self.journal,
+                    "WORKSPACE_CHANGED",
+                    "Workspace changed during status read",
+                )
+                if workspace_generation is not None:
+                    self.require_workspace(workspace_generation)
+                for row in rows:
+                    self._remember(row)
+                active = dict(self.items)
+                present = {row["id"] for row in rows}
+                # A successful journal read already includes every durable
+                # active job (the queue admits at most 16). Cached QUEUED
+                # records may have been cancelled while waiting for a worker;
+                # appending them would resurrect work and unbound this page.
+                # Keep memory observations only when the journal is busy,
+                # including finished workers whose terminal write failed.
+                if stale and not details:
+                    rows.extend(
+                        dict(record["row"])
+                        for ident, record in active.items()
+                        if ident not in present and record["row"]["state"] in ACTIVE
+                    )
+                require(
+                    details or len(rows) <= 116,
+                    "JOB_STATUS_BUSY",
+                    "The journal is busy and current queue controls could not be reconciled",
+                )
+            binding = ("intent_digest", "control_generation")
+            for index, row in enumerate(rows):
+                record = active.get(row["id"])
+                with self.lock:
+                    worker_row = dict(record["row"]) if record else None
+                    if record and (
+                        self.items.get(row["id"]) is not record
+                        or any(worker_row[key] != row[key] for key in binding)
+                    ):
+                        record = None
+                    if stale and record:
+                        row.update(journal.compact(worker_row))
+                row["progress_source"] = "CACHED_DURABLE" if stale else "DURABLE_JOURNAL"
+                if record and row["state"] == "RUNNING":
+                    # Progress capture does not hold the coordinator lock over
+                    # a worker's observer callback. Recheck its binding after
+                    # capture so a newly claimed retry cannot mix generations.
+                    progress = record["progress"].state(include_events=bool(details))
+                    with self.lock:
+                        if self.items.get(row["id"]) is record and all(
+                            record["row"][key] == worker_row[key] for key in binding
+                        ):
+                            row["progress"] = progress
+                            row["progress_source"] = "WORKER_MEMORY"
+                            if record.get("terminal_journal_error"):
+                                row["terminal_outcome_recorded"] = False
+                                row["status_error"] = record["terminal_journal_error"]
+                row["durable_status_stale"] = stale
+                row["coordinator_responded_at"] = now()
+                if stale and details:
+                    row["details_incomplete"] = True
+                rows[index] = row if details else journal.compact(row)
             return rows
 
     def cancel(self, ident, workspace_generation=None):
         return self.control(ident, "cancel", workspace_generation)
 
     def control(self, ident, action, workspace_generation=None):
-        with self.lock:
-            if workspace_generation is not None:
-                self.require_workspace(workspace_generation)
+        with self._binding(workspace_generation, mutation=True) as (app, journal):
             require(
                 action in ("cancel", "pause", "resume", "reconcile"),
                 "JOB_CONTROL",
                 "Unknown job control",
             )
-            result = dispatch(self.app, "job_" + action, {"job_id": ident})
-            record = self.items.get(ident)
+            result = dispatch(app, "job_" + action, {"job_id": ident})
+            with self.lock:
+                record = self.items.get(ident)
             if record and action in ("cancel", "pause"):
-                if result["state"] in ACTIVE or result.get(action + "_requested"):
-                    if action == "cancel":
-                        record["progress"].cancelled.set()
-                    else:
-                        record["progress"].paused.set()
-                    if record["future"].cancel():
-                        record["progress"].finish()
+                # A delayed acknowledgement can describe a generation already
+                # explicitly resumed by another client. Only the current bound
+                # inbox may change this worker's flags or cached state.
+                self._poll_controls(journal, [record])
             self._wake.set()
             return result
 
     def busy(self):
-        with self.journal.connection() as store:
-            return (
-                store.one("SELECT id FROM jobs WHERE state IN ('QUEUED','RUNNING') LIMIT 1")
-                is not None
-            )
+        with self.lock:
+            if self._bound_requests or any(
+                not record["future"].done() for record in self.items.values()
+            ):
+                return True
+            journal = self.journal
+        try:
+            with journal.connection(impatient=True) as store:
+                return (
+                    store.one("SELECT id FROM jobs WHERE state IN ('QUEUED','RUNNING') LIMIT 1")
+                    is not None
+                )
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                return True
+            raise
 
     def switch_app(self, app, before_publish=None):
         """Caller holds lock and has completed all fallible UI preparation."""
@@ -1108,19 +1611,85 @@ class Coordinator:
         previous = self._ownership
         self.app, self.journal, self._ownership = app, journal, ownership
         self.items.clear()
+        self._rows.clear()
         previous.__exit__(None, None, None)
         self._wake.set()
 
     def close(self):
-        with self.lock:
-            if self._released:
-                return
-            self.closed = True
-            for row in self.journal.list():
-                if row["state"] in ACTIVE:
-                    self.cancel(row["id"])
+        with self._shutdown_lock:
+            with self.lock:
+                if self._released:
+                    return
+                self.closed = True
+                journal = self.journal
+                records = list(self.items.values())
+                known = {row["id"] for row in self._rows.values() if row["state"] in ACTIVE}
+            try:
+                known.update(
+                    row["id"]
+                    for row in journal.list(include_active=True, impatient=True)
+                    if row["state"] in ACTIVE
+                )
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+            for ident in known:
+                try:
+                    journal.control(ident, "CANCEL")
+                except Exception as exc:
+                    self.monitor_error = _error(exc)
+            for record in records:
+                if not record["future"].done():
+                    record["progress"].cancelled.set()
+                    if record["future"].cancel():
+                        record["progress"].finish()
             self._wake.set()
-        self._monitor.join()
-        self.executor.shutdown(wait=True)
-        self._ownership.__exit__(None, None, None)
-        self._released = True
+            self._monitor.join()
+            self.executor.shutdown(wait=True)
+            try:
+                journal.publish_observation(self.owner, [], closed=True)
+            except Exception as exc:
+                self.monitor_error = _error(exc)
+            self._ownership.__exit__(None, None, None)
+            self._released = True
+
+
+class JobObserver:
+    """Read-only CLI observer that does not wait for workspace initialization."""
+
+    def __init__(self, workspace=None):
+        from .compat import require_runtime
+
+        require_runtime()
+        self.workspace = no_links(Path(workspace or default_workspace()))
+        require(
+            (self.workspace / "workspace.sqlite").is_file(),
+            "WORKSPACE_MISSING",
+            "Workspace not found",
+        )
+        self.journal = Journal(self.workspace)
+
+    def call(self, action, arguments):
+        ident = arguments["job_id"]
+        try:
+            if action == "job":
+                return self.journal.show(ident, impatient=True)
+            if action == "job_events":
+                return self.journal.events(
+                    ident, arguments.get("after", 0), arguments.get("limit", 100), impatient=True
+                )
+            raise Problem("ACTION", "Unsupported read-only job observation")
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            if action == "job":
+                return self.journal.observed_job(ident)
+            # Preserve the cursor while SQL is unavailable; do not claim that
+            # no later event exists, and do not consume or discard any history.
+            return {
+                "job_id": ident,
+                "events": [],
+                "next_cursor": arguments.get("after", 0),
+                "has_more": False,
+                "durable_status_stale": True,
+            }

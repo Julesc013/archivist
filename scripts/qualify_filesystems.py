@@ -10,6 +10,7 @@ Results describe kernel/filesystem/software behavior, never physical hardware.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import hashlib
 import json
@@ -33,6 +34,8 @@ from archivist.util import Problem, hash_file, no_links, now, require
 
 IMAGE_BYTES = 512 * 1024 * 1024
 FORMATS = ("fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs")
+ADDITIONAL_FORMATS = ("ext2", "ext3", "f2fs", "jfs", "hfs")
+SOURCE_ONLY_FORMATS = frozenset(("hfs",))
 FORMATTERS = {
     "fat32": ("mkfs.fat", ["-F", "32", "-n", "APFSFAT"]),
     "exfat": ("mkfs.exfat", ["-L", "APFSEX"]),
@@ -40,6 +43,11 @@ FORMATTERS = {
     "ext4": ("mkfs.ext4", ["-F", "-q", "-L", "APFSE4"]),
     "xfs": ("mkfs.xfs", ["-f", "-L", "APFSX"]),
     "btrfs": ("mkfs.btrfs", ["-f", "-L", "APFSB"]),
+    "ext2": ("mkfs.ext2", ["-F", "-q", "-L", "APFSE2"]),
+    "ext3": ("mkfs.ext3", ["-F", "-q", "-L", "APFSE3"]),
+    "f2fs": ("mkfs.f2fs", ["-f", "-t", "0", "-l", "APFSF2"]),
+    "jfs": ("mkfs.jfs", ["-q", "-L", "APFSJ"]),
+    "hfs": ("hformat", ["-l", "ARCHIVIST"]),
 }
 PACKAGES = {
     "fat32": "dosfstools",
@@ -48,6 +56,11 @@ PACKAGES = {
     "ext4": "e2fsprogs",
     "xfs": "xfsprogs",
     "btrfs": "btrfs-progs",
+    "ext2": "e2fsprogs",
+    "ext3": "e2fsprogs",
+    "f2fs": "f2fs-tools",
+    "jfs": "jfsutils",
+    "hfs": "hfsutils",
 }
 
 
@@ -98,6 +111,65 @@ def image_identity(path):
     return value.st_dev, value.st_ino
 
 
+@contextlib.contextmanager
+def formatter_state(name, record):
+    """The legacy formatter needs one owned state file; never reuse user state.
+
+    hfsutils has no option to choose its state path. Refuse an existing entry,
+    create exclusively, and remove only the same owned inode. The process HOME
+    is unchanged; only the legacy tool's temporary state is created there.
+    """
+    if name != "hfs":
+        yield
+        return
+    state = no_links(Path.home()) / ".hcwd"
+    descriptor = os.open(str(state), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        observed = os.fstat(stream.fileno())
+        identity = observed.st_dev, observed.st_ino
+    record["formatter_state"] = {"created_exclusively": True, "cleanup_complete": False}
+    primary = None
+    try:
+        yield
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        try:
+            observed = state.lstat()
+            require(
+                stat.S_ISREG(observed.st_mode)
+                and observed.st_nlink == 1
+                and observed.st_uid == os.getuid()
+                and (observed.st_dev, observed.st_ino) == identity,
+                "FIXTURE_FORMATTER_STATE",
+                "Legacy formatter state changed identity; retaining it instead of deleting",
+            )
+            state.unlink()
+            record["formatter_state"]["cleanup_complete"] = True
+        except Exception as cleanup:
+            record["formatter_state"]["cleanup_error"] = str(cleanup)
+            if primary is None:
+                raise
+            if isinstance(primary, Problem):
+                primary.detail["formatter_state_cleanup_error"] = str(cleanup)
+
+
+def observe_image_format(image, name, record):
+    result = command(["blkid", "-p", "-o", "export", str(image)], timeout=10)
+    fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    expected = {"fat32": "vfat"}.get(name, name)
+    require(
+        fields.get("TYPE") == expected,
+        "FIXTURE_FORMAT",
+        "Owned image format differs from the requested on-disk format",
+        expected=expected,
+        observed=fields.get("TYPE"),
+    )
+    record["on_disk_format"] = fields["TYPE"]
+    record["format_observation"] = result.record()
+
+
 def make_image(base, name, record):
     image = base / (name + ".image")
     descriptor = os.open(str(image), os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
@@ -107,10 +179,12 @@ def make_image(base, name, record):
     tool_name, arguments = FORMATTERS[name]
     tool = shutil.which(tool_name)
     require(tool is not None, "FIXTURE_TOOL", "Missing filesystem formatter", tool=tool_name)
-    result = command([tool, *arguments, str(image)], timeout=120)
+    with formatter_state(name, record):
+        result = command([tool, *arguments, str(image)], timeout=120)
     require(
         image_identity(image) == identity, "FIXTURE_IMAGE", "Image identity changed during format"
     )
+    observe_image_format(image, name, record)
     record["tool_provenance"] = {
         "path": tool,
         "sha256": hash_file(Path(tool)),
@@ -125,6 +199,12 @@ def make_image(base, name, record):
 
 
 def mount_type(name, report):
+    if name == "ext3":
+        # ext3 is an on-disk format handled by the current ext4 kernel driver.
+        return "ext4"
+    if name == "ext2":
+        with open("/proc/filesystems", "r", encoding="ascii") as stream:
+            return "ext2" if "ext2" in stream.read(65536).split() else "ext4"
     if name != "ntfs":
         return "vfat" if name == "fat32" else name
     # Prefer the kernel driver when this runner provides it. A fallback is named
@@ -146,23 +226,27 @@ def mount_image(image, identity, target, driver, record, *, readonly=False):
     require(image_identity(image) == identity, "FIXTURE_IMAGE", "Owned mount image changed")
     target.mkdir()
     options = ["loop", "ro" if readonly else "rw", "nosuid", "nodev"]
-    if driver in ("vfat", "exfat", "ntfs3", "ntfs-3g"):
+    synthetic_permissions = driver in ("vfat", "exfat", "ntfs3", "ntfs-3g", "hfs")
+    if synthetic_permissions:
         options.extend(["uid=" + str(os.getuid()), "gid=" + str(os.getgid()), "umask=0077"])
     if driver == "vfat":
         options.append("utf8=1")
+    if driver == "jfs":
+        options.append("iocharset=utf8")
     result = elevated(["mount", "-t", driver, "-o", ",".join(options), str(image), str(target)])
     require(mounted_at(target), "FIXTURE_MOUNT", "Owned image did not appear in mount namespace")
-    if not readonly and driver not in ("vfat", "exfat", "ntfs3", "ntfs-3g"):
+    if not readonly and not synthetic_permissions:
         elevated(["chown", str(os.getuid()) + ":" + str(os.getgid()), str(target)])
     record["readonly_mount_command" if readonly else "mount_command"] = result.record()
 
 
 def write_source(root, name):
     root.mkdir()
-    (root / "Project α").mkdir()
+    project = "Project" if name == "hfs" else "Project α"
+    (root / project).mkdir()
     (root / "Empty").mkdir()
     contents = {
-        "Project α/notes.txt": (name + "\nCafé 日本語\n").encode("utf-8"),
+        project + "/notes.txt": (name + "\nCafé 日本語\n").encode("utf-8"),
         "binary.bin": hashlib.sha256(name.encode()).digest() * (1024 * 40),
         "zero": b"",
     }
@@ -459,7 +543,7 @@ def fat_limit_check(app, work, mounted, record):
         source.rmdir()
 
 
-def qualify(parent):
+def qualify(parent, formats=FORMATS):
     report = {
         "format": "ArchivistFilesystemQualification/1",
         "created_utc": now(),
@@ -476,6 +560,7 @@ def qualify(parent):
         "cleanup_complete": False,
         "cleanup_errors": [],
         "physical_media_qualification": "NOT_PERFORMED",
+        "requested_formats": list(formats),
     }
     base, base_identity, mounts, images = None, None, [], {}
     try:
@@ -483,6 +568,13 @@ def qualify(parent):
             sys.platform.startswith("linux") and 0 < os.geteuid() == os.getuid(),
             "FIXTURE_PLATFORM",
             "Run on Linux as an ordinary user; only owned mount operations use sudo",
+        )
+        require(
+            formats
+            and len(set(formats)) == len(formats)
+            and all(name in FORMATTERS for name in formats),
+            "FIXTURE_FORMAT",
+            "Qualification requires distinct declared image formats",
         )
         require(
             shutil.which("zstd") is not None,
@@ -498,8 +590,15 @@ def qualify(parent):
         work.mkdir()
         app = Application(work / "workspace")
         snapshots, expected, original_sources, copies = [], {}, [], {}
-        for name in FORMATS:
-            row = {"format": name, "state": "FAIL", "checks": []}
+        for name in formats:
+            row = {
+                "format": name,
+                "state": "FAIL",
+                "checks": [],
+                "roles": ["source"]
+                if name in SOURCE_ONLY_FORMATS
+                else ["source", "staging", "destination", "restore", "archive_source"],
+            }
             report["filesystems"].append(row)
             image, identity = make_image(base, name, row)
             images[name] = (image, identity)
@@ -508,6 +607,15 @@ def qualify(parent):
             mounted = base / (name + "-mounted")
             mounts.append(mounted)
             mount_image(image, identity, mounted, driver, row)
+            source = mounted / "source"
+            expected[name] = write_source(source, name)
+            if name in SOURCE_ONLY_FORMATS:
+                # Writable mounting only seeds our empty image. All application
+                # source access occurs after an observed read-only remount.
+                elevated(["umount", str(mounted)])
+                require(not mounted_at(mounted), "FIXTURE_UNMOUNT", "Seed mount remains active")
+                mounted.rmdir()
+                mount_image(image, identity, mounted, driver, row, readonly=True)
             row["initial_inspection"] = storage_capabilities.inspect_path(mounted, "source")
             row["driver"] = row["initial_inspection"]["filesystem"]["driver"]
             expected_drivers = {"ntfs-3g": ("fuseblk", "fuse.ntfs-3g"), "vfat": ("vfat",)}.get(
@@ -526,8 +634,19 @@ def qualify(parent):
                 observed_driver=row["driver"],
                 formatter=FORMATTERS[name][0],
             )
-            source = mounted / "source"
-            expected[name] = write_source(source, name)
+            if name in SOURCE_ONLY_FORMATS:
+                require(
+                    row["initial_inspection"]["read_only"] is True,
+                    "FIXTURE_READONLY",
+                    "Source-only legacy image must be read-only before application access",
+                )
+                passed(
+                    row,
+                    "read-only-source-observed",
+                    baseline="logical-files-v1",
+                    native_resource_forks="NOT_QUALIFIED",
+                    output_roles="NOT_QUALIFIED",
+                )
             original_sources.append(source)
             scan = app.call(
                 "scan",
@@ -541,8 +660,9 @@ def qualify(parent):
             snapshots.append(scan["snapshot_id"])
             row["snapshot_id"] = scan["snapshot_id"]
             passed(row, "mixed-source-scan", eligible_files=3, scan=scan)
-            no_replace_check(mounted, row)
-        # All six filesystems are concurrently present in one immutable plan.
+            if name not in SOURCE_ONLY_FORMATS:
+                no_replace_check(mounted, row)
+        # The required core run still contains exactly the six original cells.
         mixed_plan, _ = build(app, snapshots, work / "staging", "none")
         with Store(work / "workspace", create=False) as store:
             source_rows = store.rows(
@@ -556,13 +676,38 @@ def qualify(parent):
         }
         passed(
             report,
-            "six-sources-one-staging-set",
+            "six-sources-one-staging-set"
+            if tuple(formats) == FORMATS
+            else "mounted-sources-one-staging-set",
             plan_id=mixed_plan["id"],
             source_count=len(snapshots),
             namespaces=namespaces,
         )
+        source_only_copy = None
+        if any(name in SOURCE_ONLY_FORMATS for name in formats):
+            destination = app.call(
+                "destination", {"path": str(work / "source-only-replicas"), "label": "Host disk"}
+            )
+            reviewed = app.call(
+                "preflight_copy",
+                {"bundle": str(work / "staging"), "destination": destination["id"]},
+            )
+            copied = app.call(
+                "copy",
+                {
+                    "bundle": str(work / "staging"),
+                    "destination": destination["id"],
+                    "approval": reviewed["approval"],
+                },
+            )
+            source_only_copy = Path(copied["path"])
+            for row in report["filesystems"]:
+                if row["format"] in SOURCE_ONLY_FORMATS:
+                    passed(row, "host-staging-and-copy-readback", state=copied["state"])
         for row in report["filesystems"]:
             name = row["format"]
+            if name in SOURCE_ONLY_FORMATS:
+                continue
             mounted = base / (name + "-mounted")
             built = []
             row["codecs"] = {}
@@ -606,6 +751,18 @@ def qualify(parent):
         )
         for row in report["filesystems"]:
             name = row["format"]
+            if name in SOURCE_ONLY_FORMATS:
+                cleanroom_restore(
+                    source_only_copy,
+                    work / ("restore-" + name),
+                    expected,
+                    namespaces,
+                    row,
+                    workspace=work / "workspace",
+                    sources=original_sources,
+                )
+                row["state"] = "PASS"
+                continue
             mounted = base / (name + "-readonly")
             mounts.append(mounted)
             image, identity = images[name]
@@ -653,6 +810,12 @@ def qualify(parent):
             else {"type": type(exc).__name__, "message": str(exc)}
         )
     finally:
+        for row in report["filesystems"]:
+            state = row.get("formatter_state")
+            if state and state["cleanup_complete"] is not True:
+                report["cleanup_errors"].append(
+                    state.get("cleanup_error", "Legacy formatter state cleanup was not completed")
+                )
         for mount in reversed(mounts):
             try:
                 if mounted_at(mount):
@@ -693,6 +856,7 @@ def qualify(parent):
                 report["cleanup_errors"].append(str(exc))
                 report["retained_fixture"] = str(base)
         if report["cleanup_errors"] or not report["cleanup_complete"]:
+            report["cleanup_complete"] = False
             report["state"], report["success"] = "FAIL", False
     return report
 

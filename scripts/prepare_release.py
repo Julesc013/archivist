@@ -83,6 +83,14 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
         "Retention review refuses same-filesystem replica independence without moving or deleting staging",
         "Narrow pool and collection controls preserve page width and modal focus return",
+        "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+        "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+        "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+        "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+        "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+        "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+        "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+        "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
     )
 )
 
@@ -91,6 +99,16 @@ LTFS_RESUME_CHECK = (
 )
 
 REQUIRED_FILESYSTEMS = frozenset(("fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"))
+ADDITIONAL_FILESYSTEMS = ("ext2", "ext3", "f2fs", "jfs", "hfs")
+HFS_SOURCE_CHECKS = frozenset(
+    (
+        "native-filesystem-observed",
+        "read-only-source-observed",
+        "mixed-source-scan",
+        "host-staging-and-copy-readback",
+        "independent-cleanroom-restore",
+    )
+)
 REQUIRED_FILESYSTEM_CHECKS = frozenset(
     (
         "native-filesystem-observed",
@@ -105,6 +123,187 @@ REQUIRED_FILESYSTEM_CHECKS = frozenset(
         "read-only-restore-refusal",
     )
 )
+REQUIRED_NATIVE_FILESYSTEMS = {
+    "macos-15-intel": frozenset(
+        (
+            "apfs",
+            "apfs-case",
+            "apfs-encrypted",
+            "apfs-case-encrypted",
+            "hfsplus",
+            "hfsplus-journaled",
+            "hfsx",
+            "hfsx-journaled",
+        )
+    ),
+    "macos-15": frozenset(
+        (
+            "apfs",
+            "apfs-case",
+            "apfs-encrypted",
+            "apfs-case-encrypted",
+            "hfsplus",
+            "hfsplus-journaled",
+            "hfsx",
+            "hfsx-journaled",
+        )
+    ),
+    "windows-2022": frozenset(("ntfs", "exfat", "fat32")),
+}
+
+
+def native_filesystem_evidence(row, host):
+    require(
+        row.get("format") == "ArchivistNativeFilesystemQualification/1"
+        and row.get("state") == "PASS"
+        and row.get("success") is True
+        and row.get("physical_media_qualification") == "NOT_PERFORMED",
+        "Native filesystem qualification is incomplete or claims physical media",
+    )
+    cells = row.get("filesystems")
+    required = REQUIRED_NATIVE_FILESYSTEMS[host]
+    require(
+        isinstance(cells, list)
+        and len(cells) == len(required)
+        and all(isinstance(cell, dict) for cell in cells)
+        and {cell.get("format") for cell in cells} == required,
+        "Native filesystem qualification has missing, duplicate or foreign cells",
+    )
+    for cell in cells:
+        name = cell["format"]
+        driver = "apfs" if name.startswith("apfs") else "hfs" if host.startswith("macos") else name
+        initial = cell.get("initial_inspection", {})
+        checks = cell.get("checks", [])
+        require(
+            isinstance(checks, list) and all(isinstance(check, dict) for check in checks),
+            "Native filesystem checks are malformed",
+        )
+        names = [check.get("name") for check in checks]
+        require(
+            cell.get("state") == "PASS"
+            and cell.get("cleanup_complete") is True
+            and not cell.get("cleanup_error")
+            and not cell.get("retained_fixture")
+            and cell.get("format_command", {}).get("returncode") == 0
+            and str(initial.get("filesystem", {}).get("driver")).lower() == driver
+            and cell.get("readonly_inspection", {}).get("read_only") is True
+            and len(names) == len(set(names))
+            and REQUIRED_FILESYSTEM_CHECKS <= set(names)
+            and all(check.get("status") == "PASS" for check in checks),
+            "Native filesystem cell lacks completed native workflow or cleanup evidence",
+        )
+        codecs = cell.get("codecs", {})
+        require(
+            codecs.get("none") == codecs.get("gzip") == "PASS"
+            and codecs.get("zstd") in ("PASS", "NOT_AVAILABLE"),
+            "Native filesystem baseline codec evidence is incomplete",
+        )
+        if host.startswith("macos"):
+            require(
+                initial.get("case_sensitive") is ("case" in name or name.startswith("hfsx")),
+                "Native Apple case behavior is missing or contradictory",
+            )
+        if name.startswith("apfs"):
+            require(
+                initial.get("allocation_pool", {}).get("state") == "OBSERVED",
+                "Native APFS container observation is missing",
+            )
+        if "encrypted" in name:
+            require(
+                cell.get("native_encryption", {}).get("FileVault") is True
+                and cell.get("encryption_command", {}).get("returncode") == 0,
+                "APFS fixture lacks actual volume encryption evidence",
+            )
+        metadata = cell.get("native_metadata", {})
+        native_policy = "native" if host.startswith("macos") or name == "ntfs" else "portable"
+        metadata_checks = metadata.get("checks", [])
+        required_metadata = {
+            "native-source-capture",
+            "disk-copy-readback",
+            "interrupted-copy-resume",
+            "restore",
+            "collection_restore",
+            "native-metadata-independent-helper",
+            "read-only-remount-native-helper",
+        }
+        require(
+            metadata.get("state") == "PASS"
+            and metadata.get("profile")
+            == ("apple-forks-v1" if host.startswith("macos") else "windows-ads-v1")
+            and metadata.get("destination_policy") == native_policy
+            and metadata.get("source_paths_removed") is True
+            and metadata.get("workspace_removed") is True
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(metadata.get("sealed_helper_sha256", ""))))
+            and metadata.get("readonly_source_inspection", {}).get("read_only") is True
+            and isinstance(metadata_checks, list)
+            and all(
+                isinstance(check, dict) and check.get("status") == "PASS"
+                for check in metadata_checks
+            )
+            and required_metadata <= {check.get("name") for check in metadata_checks}
+            and len(metadata_checks) == len({check.get("name") for check in metadata_checks}),
+            "Native metadata qualification is missing or incomplete",
+        )
+        for check in metadata_checks:
+            if check["name"] in (
+                "restore",
+                "collection_restore",
+                "native-metadata-independent-helper",
+                "read-only-remount-native-helper",
+            ):
+                expected_policy = (
+                    "native"
+                    if check["name"] == "read-only-remount-native-helper"
+                    else native_policy
+                )
+                oracle = check.get("oracle", {})
+                require(
+                    oracle.get("policy") == expected_policy
+                    and type(oracle.get("native_streams")) is int
+                    and oracle["native_streams"] > 0
+                    and type(oracle.get("ordinary_files")) is int
+                    and oracle["ordinary_files"] > 0,
+                    "Native metadata independent output oracle is incomplete",
+                )
+            if check["name"].endswith("helper"):
+                require(
+                    check.get("isolated_python") is True
+                    and check.get("command", {}).get("returncode") == 0
+                    and check.get("result", {}).get("state") == "RESTORED_VERIFIED",
+                    "Native metadata standalone helper evidence is incomplete",
+                )
+        if name == "apfs":
+            pool = cell.get("shared_pool", {})
+            first, second = pool.get("first", {}), pool.get("second", {})
+            constraints = second.get("allocation_pool", {}).get("constraints", {})
+            require(
+                pool.get("state") == "PASS"
+                and pool.get("create_command", {}).get("returncode") == 0
+                and pool.get("distinct_volumes") is True
+                and pool.get("shared_capacity_domain") is True
+                and first.get("filesystem", {}).get("volume_id")
+                != second.get("filesystem", {}).get("volume_id")
+                and first.get("allocation_pool", {}).get("id")
+                == second.get("allocation_pool", {}).get("id")
+                and bool(first.get("allocation_pool", {}).get("id"))
+                and type(pool.get("quota_bytes")) is int
+                and type(pool.get("reserve_bytes")) is int
+                and 0 < pool["reserve_bytes"] <= pool["quota_bytes"]
+                and constraints.get("volume_quota_bytes") == pool["quota_bytes"]
+                and constraints.get("volume_reserve_bytes") == pool["reserve_bytes"]
+                and type(second.get("free_bytes")) is int
+                and 0 < second["free_bytes"] <= pool["quota_bytes"],
+                "Native APFS shared-container quota/reserve evidence is incomplete",
+            )
+        restored = next(check for check in checks if check["name"] == "native-restore-output")
+        require(
+            restored.get("isolated_python") is True
+            and restored.get("restored_state") == "RESTORED_VERIFIED"
+            and restored.get("command", {}).get("returncode") == 0
+            and type(restored.get("metadata_loss")) is bool
+            and restored.get("metadata_application", {}).get("state") in ("VERIFIED", "DEGRADED"),
+            "Native filesystem restore verification or loss evidence is missing",
+        )
 
 
 def read(path):
@@ -268,6 +467,11 @@ def browser_evidence(row, engine, *, fallback=False):
     require(
         handoff.get("status") == "PASS"
         and handoff.get("measured_selection") is True
+        and handoff.get("stored_selection") is True
+        and handoff.get("compact_request") is True
+        and handoff.get("selection_count") == len(final)
+        and isinstance(handoff.get("selection_digest"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", handoff["selection_digest"]) is not None
         and handoff.get("preserved_source_path") is True
         and handoff.get("copy_state") == "COPY_READBACK"
         and isinstance(handoff.get("expected_plan_id"), str)
@@ -286,6 +490,55 @@ def browser_evidence(row, engine, *, fallback=False):
             "atomic_rejection": True,
             "stale_revision_refused": True,
             "filesystem_default": True,
+            "scoped_reset": True,
+            "per_plan_overrides_preserve_defaults": True,
+        },
+        "live_jobs_workflow": {
+            "same_card": True,
+            "same_focused_control": True,
+            "selection_retained": True,
+            "disclosure_open": True,
+            "narrow_keyboard_navigation": True,
+            "reduced_motion_preference": True,
+        },
+        "request_recovery_workflow": {
+            "lost_acknowledgement_after_durable_acceptance": True,
+            "same_job_id": True,
+            "headers_deadline_and_reconnect": True,
+            "body_deadline_and_reconnect": True,
+        },
+        "diagnostics_workflow": {
+            "default_paths_omitted": True,
+            "private_intent_excluded": True,
+            "shared_backend_export": True,
+        },
+        "native_metadata_workflow": {
+            "backend_profiles": True,
+            "restore_policy_bound": True,
+            "continuation_preserves_policy": True,
+            "ordinary_fixture_no_native_stream_claim": True,
+            "native_stream_fidelity_qualified": False,
+        },
+        "ltfs_lifecycle_workflow": {
+            "explicit_steps_visible": True,
+            "native_observation_refused_incompatible_registration": True,
+            "finalization_not_submitted": True,
+            "archive_and_marker_unchanged": True,
+            "native_ltfs_success_qualified": False,
+            "physical_tape_qualified": False,
+        },
+        "archive_fleet_workflow": {
+            "offline_package_lookup": True,
+            "immutable_selection": True,
+            "successful_replica_reused": True,
+            "source_retained": True,
+            "physical_disconnect_tested": False,
+        },
+        "history_maintenance_workflow": {
+            "review_before_export": True,
+            "independent_export_readback": True,
+            "authoritative_job_evidence_retained": True,
+            "database_file_shrink_claimed": False,
         },
         "durable_jobs_workflow": {
             "pause_acknowledged": True,
@@ -344,10 +597,15 @@ def browser_evidence(row, engine, *, fallback=False):
         )
     for key, field, expected in (
         ("durable_jobs_workflow", "attempts", 2),
+        ("live_jobs_workflow", "synthetic_history_rows", 150),
+        ("live_jobs_workflow", "poll_cycles", 100),
+        ("live_jobs_workflow", "active_count", 1),
+        ("request_recovery_workflow", "submission_count", 1),
         ("staging_pool_workflow", "members", 2),
         ("staging_pool_workflow", "actual_capacity_domains", 1),
         ("staging_pool_workflow", "separate_sets_built", 2),
         ("collection_restore_workflow", "sets", 2),
+        ("archive_fleet_workflow", "target_count", 2),
     ):
         require(
             type(row[key].get(field)) is int and row[key][field] == expected,
@@ -363,6 +621,8 @@ def browser_evidence(row, engine, *, fallback=False):
         )
     for key, fields in (
         ("durable_jobs_workflow", ("job_id",)),
+        ("live_jobs_workflow", ("actual_active_job", "active_job")),
+        ("diagnostics_workflow", ("selected_job_id", "sha256")),
         (
             "source_observation_workflow",
             ("source_id", "baseline_observation", "new_observation"),
@@ -372,6 +632,36 @@ def browser_evidence(row, engine, *, fallback=False):
             all(isinstance(row[key].get(field), str) and row[key][field] for field in fields),
             "Native browser " + key + " identities are missing",
         )
+    live = row["live_jobs_workflow"]
+    require(
+        live["actual_active_job"] == live["active_job"] == row["durable_jobs_workflow"]["job_id"]
+        and type(live.get("scroll_change")) in (int, float)
+        and 0 <= live["scroll_change"] <= 1,
+        "Native browser live_jobs_workflow identity or scroll evidence is incomplete",
+    )
+    diagnostic = row["diagnostics_workflow"]
+    require(
+        diagnostic["selected_job_id"] == live["actual_active_job"]
+        and len(diagnostic["sha256"]) == 64
+        and all(char in "0123456789abcdef" for char in diagnostic["sha256"]),
+        "Native browser diagnostics_workflow must bind its selected job and output digest",
+    )
+    fleet = row["archive_fleet_workflow"]
+    require(
+        type(fleet.get("catalogued_packages")) is int
+        and fleet["catalogued_packages"] == len(final)
+        and fleet.get("partial_state") == "PARTIAL"
+        and fleet.get("resumed_state") == "COMPLETE",
+        "Native browser archive_fleet_workflow must bind full package coverage and partial-to-complete continuation",
+    )
+    maintenance = row["history_maintenance_workflow"]
+    require(
+        type(maintenance.get("removed_progress_records")) is int
+        and 1 <= maintenance["removed_progress_records"] <= 100000
+        and isinstance(maintenance.get("export_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", maintenance["export_sha256"]) is not None,
+        "Native browser history_maintenance_workflow must bind a bounded nonempty compaction and verified export digest",
+    )
     observations = row["source_observation_workflow"]
     require(
         observations["baseline_observation"] != observations["new_observation"],
@@ -408,6 +698,354 @@ def browser_evidence(row, engine, *, fallback=False):
         len(names) == len(set(names)) and REQUIRED_BROWSER_CHECKS | {dialog} <= set(names),
         "Native browser check coverage is incomplete",
     )
+
+
+def scan_topology_evidence(row):
+    require(
+        row.get("state") == "PASS"
+        and row.get("filesystem_only") is True
+        and row.get("repetitions") == 3
+        and row.get("million_only") is False
+        and row.get("implementation_frozen") is True
+        and row.get("source_unchanged_during_run") is True
+        and row.get("working_tree_still_matches_tested_snapshot") is True
+        and row.get("temporary_root_exists_after_cleanup") is False
+        and bool(row.get("tested_source_sha256"))
+        and "setup_or_cleanup_error" not in row,
+        "Filesystem scaling source identity, repetitions or cleanup evidence is incomplete",
+    )
+    runs = row.get("runs", [])
+    expected = {
+        (name, repeat)
+        for name in ("filesystem-wide", "filesystem-deep", "filesystem-hashed")
+        for repeat in (1, 2, 3)
+    }
+    require(
+        isinstance(runs, list)
+        and len(runs) == len(expected)
+        and {
+            (run.get("fixture", {}).get("base_name"), run.get("fixture", {}).get("repetition"))
+            for run in runs
+        }
+        == expected,
+        "Filesystem scaling topology/repetition coverage is incomplete",
+    )
+    for run in runs:
+        fixture, measured = run.get("fixture", {}), run.get("measurement", {})
+        invariants, counts = measured.get("invariants", {}), measured.get("counts", {})
+        require(
+            run.get("status") == "COMPLETE"
+            and fixture.get("mode") == "filesystem"
+            and counts.get("files") == fixture.get("expected_files")
+            and type(counts.get("files")) is int
+            and counts["files"] > 0
+            and counts.get("directories") == fixture.get("expected_directories")
+            and counts.get("logical_bytes") == fixture.get("expected_bytes")
+            and measured.get("recorded_members") == counts["files"] + counts["directories"]
+            and {
+                "counts_match_fixture",
+                "membership_covers_each_file_and_directory",
+                "exact_once_reported",
+                "requested_hashes_match_independent_fixture",
+                "acquisition_complete",
+                "plan_ready",
+            }
+            <= set(invariants)
+            and all(value is True for value in invariants.values())
+            and measured.get("progress", {}).get("callbacks", 0) > 0,
+            "Filesystem scaling observed membership, hashes or progress is incomplete",
+        )
+        for key in ("acquisition_seconds", "plan_seconds"):
+            require(
+                type(measured.get(key)) in (float, int)
+                and math.isfinite(measured[key])
+                and 0 <= measured[key] <= 300,
+                "Filesystem scaling time exceeds the declared qualification envelope",
+            )
+        peak = measured.get("memory", {}).get("after_queries", {}).get("peak_rss_bytes")
+        require(
+            type(peak) is int and 0 < peak <= 256 * 1024 * 1024,
+            "Filesystem scaling worker RSS exceeds the 256 MiB qualification envelope",
+        )
+        frontier = measured.get("traversal", {})
+        require(
+            frontier.get("frontier_memory_budget") == 1024 * 1024,
+            "Filesystem scaling frontier budget is missing",
+        )
+        if fixture["base_name"] == "filesystem-wide":
+            require(
+                counts["files"] == 20000
+                and counts["directories"] == 20001
+                and frontier.get("frontier_peak_entries") == 20000
+                and frontier.get("frontier_spilled") == 1,
+                "Wide filesystem scaling did not exercise the spill boundary",
+            )
+        elif fixture["base_name"] == "filesystem-deep":
+            require(
+                fixture.get("depth") == 128 and fixture.get("groups") == 4,
+                "Deep filesystem scaling fixture differs",
+            )
+        else:
+            require(
+                fixture.get("hash_files") is True and counts["logical_bytes"] == 64 * 1024 * 1024,
+                "Hashed filesystem scaling did not read the required source bytes",
+            )
+
+
+def linux_filesystem_cell_evidence(item):
+    """Apply the same native codec, copy and recovery requirements to a mounted cell."""
+    expected_drivers = {
+        "fat32": {"vfat"},
+        "ntfs": {"ntfs3", "fuseblk", "fuse.ntfs-3g"},
+        "ext2": {"ext2", "ext4"},
+        "ext3": {"ext4"},
+    }.get(item["format"], {item["format"]})
+    native = item.get("initial_inspection", {}).get("filesystem", {})
+    tools = item.get("tool_provenance", {})
+    require(
+        item.get("driver") in expected_drivers
+        and native.get("driver") == item.get("driver")
+        and native.get("basis") == "/proc/self/mountinfo"
+        and isinstance(tools.get("sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", tools["sha256"])
+        and tools.get("format_command", {}).get("returncode") == 0
+        and tools.get("package_version", {}).get("returncode") == 0,
+        "Filesystem formatter or observed driver provenance is incomplete",
+    )
+    checks = item.get("checks", [])
+    require(
+        isinstance(checks, list)
+        and all(isinstance(check, dict) and isinstance(check.get("name"), str) for check in checks),
+        "Filesystem checks are malformed",
+    )
+    check_names = [check.get("name") for check in checks]
+    if item["format"] == "hfs":
+        by_name = {check["name"]: check for check in checks}
+        source = by_name.get("read-only-source-observed", {})
+        require(
+            item.get("state") == "PASS"
+            and len(check_names) == len(set(check_names))
+            and HFS_SOURCE_CHECKS == set(check_names)
+            and all(check.get("status") == "PASS" for check in checks)
+            and item.get("initial_inspection", {}).get("read_only") is True
+            and item.get("roles") == ["source"]
+            and source.get("baseline") == "logical-files-v1"
+            and source.get("native_resource_forks") == "NOT_QUALIFIED"
+            and source.get("output_roles") == "NOT_QUALIFIED"
+            and by_name.get("host-staging-and-copy-readback", {}).get("state") == "COPY_READBACK"
+            and item.get("formatter_state", {}).get("created_exclusively") is True
+            and item.get("formatter_state", {}).get("cleanup_complete") is True
+            and not item.get("codecs")
+            and "readonly_inspection" not in item,
+            "Original HFS qualification must preserve its read-only logical-source boundary",
+        )
+        return
+    required = REQUIRED_FILESYSTEM_CHECKS | (
+        {"fat-file-limit-preflight"} if item["format"] == "fat32" else set()
+    )
+    require(
+        item.get("state") == "PASS"
+        and isinstance(item.get("driver"), str)
+        and bool(item["driver"])
+        and len(check_names) == len(set(check_names))
+        and required <= set(check_names)
+        and all(check.get("status") == "PASS" for check in checks)
+        and item.get("readonly_inspection", {}).get("read_only") is True
+        and item.get("codecs") == {"none": "PASS", "gzip": "PASS", "zstd": "PASS"}
+        and bool(item.get("tool_provenance")),
+        "Filesystem "
+        + item["format"]
+        + " lacks completed codec, copy, remount or recovery evidence",
+    )
+    by_name = {check["name"]: check for check in checks}
+    restored = by_name["native-restore-output"]
+    metadata = restored.get("metadata_application", {})
+    counts = restored.get("restored_tree", {})
+    require(
+        restored.get("isolated_python") is True
+        and restored.get("permissions_requested") is True
+        and restored.get("restored_state") == "RESTORED_VERIFIED"
+        and restored.get("destination_filesystem", {}).get("driver") == item["driver"]
+        and type(counts.get("files")) is int
+        and counts["files"] > 0
+        and type(counts.get("directories")) is int
+        and counts["directories"] > 0
+        and metadata.get("permissions_requested") is True
+        and metadata.get("state") in ("VERIFIED", "DEGRADED")
+        and type(restored.get("metadata_loss")) is bool
+        and restored["metadata_loss"] == (metadata["state"] == "DEGRADED")
+        and restored.get("command", {}).get("returncode") == 0,
+        "Filesystem restore-output evidence is incomplete or hides metadata loss",
+    )
+    for checked, mismatches in (
+        ("timestamps_checked", "timestamp_mismatches"),
+        ("modes_checked", "mode_mismatches"),
+    ):
+        require(
+            type(metadata.get(checked)) is int
+            and metadata[checked] == counts["files"] + counts["directories"]
+            and type(metadata.get(mismatches)) is int
+            and 0 <= metadata[mismatches] <= metadata[checked],
+            "Filesystem restore metadata observations do not cover the restored tree",
+        )
+    require(
+        restored["metadata_loss"]
+        == bool(metadata["timestamp_mismatches"] or metadata["mode_mismatches"]),
+        "Filesystem restore metadata-loss counts contradict their summary",
+    )
+    refused = by_name["read-only-restore-refusal"]
+    require(
+        refused.get("isolated_python") is True
+        and refused.get("output_created") is False
+        and refused.get("directory_entries_unchanged") is True
+        and refused.get("command", {}).get("returncode") == 1
+        and refused.get("error_message") == "ERROR: Restore destination volume is read-only"
+        and refused["error_message"] in refused["command"].get("stderr", ""),
+        "Filesystem read-only restore refusal lacks the expected no-write evidence",
+    )
+
+
+def additional_filesystem_evidence(row, commit):
+    """Keep capability gaps explicit while refusing any attempted native failure."""
+    provenance(row, commit, "Additional filesystems")
+    require(
+        row.get("format") == "ArchivistAdditionalFilesystems/1"
+        and row.get("source_head_sha") == commit
+        and isinstance(row.get("source_tree_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", row["source_tree_sha"]) is not None
+        and row.get("source_dirty") is False
+        and row.get("source_unchanged_during_run") is True
+        and not row.get("source_error")
+        and row.get("physical_media_qualification") == "NOT_PERFORMED"
+        and row.get("native_aix_solaris_qualification") == "NOT_PERFORMED"
+        and row.get("required_core_formats_unchanged")
+        == ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
+        "Additional filesystems lack exact clean source or exceed their qualification boundary",
+    )
+    cells = row.get("cells")
+    require(
+        isinstance(cells, list)
+        and all(isinstance(cell, dict) for cell in cells)
+        and [cell.get("format") for cell in cells] == list(ADDITIONAL_FILESYSTEMS),
+        "Additional filesystems require each exact declared cell without duplicates",
+    )
+    qualified, unavailable, summary = [], [], []
+    for cell in cells:
+        name = cell["format"]
+        availability = cell.get("availability")
+        require(
+            isinstance(availability, dict) and not cell.get("error"),
+            "Additional filesystem " + name + " contains an attempted qualification failure",
+        )
+        if cell.get("state") == "UNAVAILABLE":
+            reason = availability.get("reason")
+            require(
+                availability.get("state") == "UNAVAILABLE"
+                and isinstance(reason, str)
+                and 1 <= len(reason.strip()) <= 2000
+                and "qualification" not in cell,
+                "Additional filesystem " + name + " has an invalid availability gap",
+            )
+            unavailable.append(name)
+            summary.append({"format": name, "state": "UNAVAILABLE", "reason": reason})
+            continue
+        require(
+            cell.get("state") == "PASS" and availability.get("state") == "AVAILABLE",
+            "Additional filesystem " + name + " did not complete available native qualification",
+        )
+        evidence = cell.get("qualification")
+        provenance(evidence, commit, "Additional filesystem " + name)
+        require(
+            evidence.get("format") == "ArchivistFilesystemQualification/1"
+            and evidence.get("state") == "PASS"
+            and evidence.get("success") is True
+            and evidence.get("cleanup_complete") is True
+            and evidence.get("cleanup_errors") == []
+            and not evidence.get("retained_fixture")
+            and not evidence.get("retain_fixture")
+            and not evidence.get("error")
+            and evidence.get("physical_media_qualification") == "NOT_PERFORMED"
+            and evidence.get("requested_formats") == [name]
+            and type(evidence.get("uid")) is int
+            and evidence["uid"] > 0
+            and type(evidence.get("effective_uid")) is int
+            and evidence["effective_uid"] == evidence["uid"],
+            "Additional filesystem "
+            + name
+            + " native work, cleanup or ordinary-user evidence is incomplete",
+        )
+        filesystems = evidence.get("filesystems")
+        require(
+            isinstance(filesystems, list)
+            and len(filesystems) == 1
+            and isinstance(filesystems[0], dict)
+            and filesystems[0].get("format") == name,
+            "Additional filesystem " + name + " report contains missing or foreign native cells",
+        )
+        item = filesystems[0]
+        expected_roles = (
+            ["source"]
+            if name == "hfs"
+            else ["source", "staging", "destination", "restore", "archive_source"]
+        )
+        checks = evidence.get("checks")
+        require(
+            isinstance(checks, list)
+            and len(checks) == 1
+            and isinstance(checks[0], dict)
+            and checks[0].get("name") == "mounted-sources-one-staging-set"
+            and checks[0].get("status") == "PASS"
+            and type(checks[0].get("source_count")) is int
+            and checks[0]["source_count"] == 1
+            and isinstance(checks[0].get("namespaces"), dict)
+            and set(checks[0]["namespaces"]) == {name}
+            and isinstance(checks[0]["namespaces"][name], str)
+            and bool(checks[0]["namespaces"][name])
+            and item.get("roles") == expected_roles
+            and item.get("on_disk_format") == name
+            and item.get("format_observation", {}).get("returncode") == 0,
+            "Additional filesystem "
+            + name
+            + " source, role or on-disk format binding is incomplete",
+        )
+        linux_filesystem_cell_evidence(item)
+        independent = next(
+            check for check in item["checks"] if check["name"] == "independent-cleanroom-restore"
+        )
+        require(
+            independent.get("isolated_python") is True
+            and independent.get("sources_at_recorded_paths") is False
+            and independent.get("workspace_exists") is False
+            and independent.get("command", {}).get("returncode") == 0
+            and all(
+                type(independent.get("restored_tree", {}).get(key)) is int
+                and independent["restored_tree"][key] > 0
+                for key in ("files", "directories")
+            ),
+            "Additional filesystem " + name + " independent recovery is incomplete",
+        )
+        qualified.append(name)
+        summary.append({"format": name, "state": "PASS", "roles": expected_roles})
+    state = "PASS" if not unavailable else "PARTIAL" if qualified else "NOT_QUALIFIED"
+    require(
+        row.get("state") == state
+        and row.get("success") is (state == "PASS")
+        and row.get("qualified_formats") == qualified
+        and row.get("unavailable_formats") == unavailable
+        and row.get("failed_formats") == [],
+        "Additional filesystem summary contradicts its completed and unavailable cells",
+    )
+    return {
+        "state": state,
+        "source_head_sha": row["source_head_sha"],
+        "source_tree_sha": row["source_tree_sha"],
+        "source_dirty": False,
+        "qualified_formats": qualified,
+        "unavailable_formats": unavailable,
+        "cells": summary,
+        "physical_media_qualification": "NOT_PERFORMED",
+        "native_aix_solaris_qualification": "NOT_PERFORMED",
+    }
 
 
 def extension_evidence(inputs, commit):
@@ -459,6 +1097,25 @@ def extension_evidence(inputs, commit):
                 "Btrfs native qualification or owned-fixture cleanup is incomplete",
             )
         elif name == "ltfs":
+            finalization = row.get("index_finalization", {})
+            detached = row.get("detachment_observation", {})
+            remounted = row.get("post_remount_readback", {})
+            require(
+                finalization.get("state") == "REPLICA_INDEX_FINALIZED"
+                and finalization.get("adapter") == "ltfs-sync-xattr-v1"
+                and detached.get("state") == "REPLICA_DETACHED_OBSERVED"
+                and remounted.get("level") == "POST_REMOUNT_READBACK"
+                and remounted.get("post_remount_candidate") is True
+                and remounted.get("finalized_operation_id")
+                == detached.get("finalized_operation_id")
+                and finalization.get("observed", {}).get("volume_uuid")
+                == remounted.get("observed", {}).get("volume_uuid")
+                and type(finalization.get("observed", {}).get("index_generation")) is int
+                and type(remounted.get("observed", {}).get("index_generation")) is int
+                and remounted["observed"]["index_generation"]
+                >= finalization["observed"]["index_generation"],
+                "LTFS index finalization, observed detachment or post-remount readback evidence is incomplete",
+            )
             require(
                 row.get("qualification") == "native-ltfs-file-backend"
                 and row.get("dummy_io") is False
@@ -548,92 +1205,7 @@ def extension_evidence(inputs, commit):
                 "Filesystem qualification requires each of the six declared native formats",
             )
             for item in filesystems:
-                expected_drivers = {
-                    "fat32": {"vfat"},
-                    "ntfs": {"ntfs3", "fuseblk", "fuse.ntfs-3g"},
-                }.get(item["format"], {item["format"]})
-                native = item.get("initial_inspection", {}).get("filesystem", {})
-                tools = item.get("tool_provenance", {})
-                require(
-                    item.get("driver") in expected_drivers
-                    and native.get("driver") == item.get("driver")
-                    and native.get("basis") == "/proc/self/mountinfo"
-                    and isinstance(tools.get("sha256"), str)
-                    and re.fullmatch(r"[0-9a-f]{64}", tools["sha256"])
-                    and tools.get("format_command", {}).get("returncode") == 0
-                    and tools.get("package_version", {}).get("returncode") == 0,
-                    "Filesystem formatter or observed driver provenance is incomplete",
-                )
-                checks = item.get("checks", [])
-                require(
-                    isinstance(checks, list) and all(isinstance(check, dict) for check in checks),
-                    "Filesystem checks are malformed",
-                )
-                check_names = [check.get("name") for check in checks]
-                required = REQUIRED_FILESYSTEM_CHECKS | (
-                    {"fat-file-limit-preflight"} if item["format"] == "fat32" else set()
-                )
-                require(
-                    item.get("state") == "PASS"
-                    and isinstance(item.get("driver"), str)
-                    and bool(item["driver"])
-                    and len(check_names) == len(set(check_names))
-                    and required <= set(check_names)
-                    and all(check.get("status") == "PASS" for check in checks)
-                    and item.get("readonly_inspection", {}).get("read_only") is True
-                    and item.get("codecs") == {"none": "PASS", "gzip": "PASS", "zstd": "PASS"}
-                    and bool(item.get("tool_provenance")),
-                    "Filesystem "
-                    + item["format"]
-                    + " lacks completed codec, copy, remount or recovery evidence",
-                )
-                by_name = {check["name"]: check for check in checks}
-                restored = by_name["native-restore-output"]
-                metadata = restored.get("metadata_application", {})
-                counts = restored.get("restored_tree", {})
-                require(
-                    restored.get("isolated_python") is True
-                    and restored.get("permissions_requested") is True
-                    and restored.get("restored_state") == "RESTORED_VERIFIED"
-                    and restored.get("destination_filesystem", {}).get("driver") == item["driver"]
-                    and type(counts.get("files")) is int
-                    and counts["files"] > 0
-                    and type(counts.get("directories")) is int
-                    and counts["directories"] > 0
-                    and metadata.get("permissions_requested") is True
-                    and metadata.get("state") in ("VERIFIED", "DEGRADED")
-                    and type(restored.get("metadata_loss")) is bool
-                    and restored["metadata_loss"] == (metadata["state"] == "DEGRADED")
-                    and restored.get("command", {}).get("returncode") == 0,
-                    "Filesystem restore-output evidence is incomplete or hides metadata loss",
-                )
-                for checked, mismatches in (
-                    ("timestamps_checked", "timestamp_mismatches"),
-                    ("modes_checked", "mode_mismatches"),
-                ):
-                    require(
-                        type(metadata.get(checked)) is int
-                        and metadata[checked] == counts["files"] + counts["directories"]
-                        and type(metadata.get(mismatches)) is int
-                        and 0 <= metadata[mismatches] <= metadata[checked],
-                        "Filesystem restore metadata observations do not cover the restored tree",
-                    )
-                require(
-                    restored["metadata_loss"]
-                    == bool(metadata["timestamp_mismatches"] or metadata["mode_mismatches"]),
-                    "Filesystem restore metadata-loss counts contradict their summary",
-                )
-                refused = by_name["read-only-restore-refusal"]
-                require(
-                    refused.get("isolated_python") is True
-                    and refused.get("output_created") is False
-                    and refused.get("directory_entries_unchanged") is True
-                    and refused.get("command", {}).get("returncode") == 1
-                    and refused.get("error_message")
-                    == "ERROR: Restore destination volume is read-only"
-                    and refused["error_message"] in refused["command"].get("stderr", ""),
-                    "Filesystem read-only restore refusal lacks the expected no-write evidence",
-                )
+                linux_filesystem_cell_evidence(item)
         else:
             runs = row.get("runs", [])
             require(
@@ -713,6 +1285,37 @@ def extension_evidence(inputs, commit):
             "evidence": paths[0].relative_to(inputs).as_posix(),
             "sha256": sha256(paths[0]),
             "checks": len(names) if minimum_checks else len(row["runs"]),
+        }
+    additional = list((inputs / "extension-filesystems").rglob("additional-filesystems.json"))
+    require(len(additional) == 1, "Expected exactly one additional-filesystems report")
+    result["additional-filesystems"] = {
+        **additional_filesystem_evidence(read(additional[0]), commit),
+        "evidence": additional[0].relative_to(inputs).as_posix(),
+        "sha256": sha256(additional[0]),
+    }
+    topology = list((inputs / "extension-scaling").rglob("scan-topology.json"))
+    require(len(topology) == 1, "Expected exactly one filesystem scan-topology report")
+    topology_row = read(topology[0])
+    provenance(topology_row, commit, "Filesystem scaling")
+    scan_topology_evidence(topology_row)
+    result["scan-topology"] = {
+        "state": "PASS",
+        "evidence": topology[0].relative_to(inputs).as_posix(),
+        "sha256": sha256(topology[0]),
+        "runs": len(topology_row["runs"]),
+    }
+    for host in REQUIRED_NATIVE_FILESYSTEMS:
+        name = "native-filesystems-" + host
+        paths = list((inputs / ("extension-" + name)).rglob("native-filesystems.json"))
+        require(len(paths) == 1, "Expected exactly one " + name + " extension report")
+        row = read(paths[0])
+        provenance(row, commit, name)
+        native_filesystem_evidence(row, host)
+        result[name] = {
+            "state": "PASS",
+            "evidence": paths[0].relative_to(inputs).as_posix(),
+            "sha256": sha256(paths[0]),
+            "cells": len(row["filesystems"]),
         }
     return result
 

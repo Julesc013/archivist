@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import uuid
@@ -21,6 +20,7 @@ from . import (
     volumes,
 )
 from .artifacts import recovery_progress
+from .tooling import run_tool
 from .util import (
     CHUNK,
     atomic_json,
@@ -224,16 +224,22 @@ def mount_identity(path, kind):
             "FINDMNT_MISSING",
             "findmnt is required to identify the mounted filesystem",
         )
-        p = subprocess.run(
+        p = run_tool(
             [exe, "--json", "--target", str(path), "--output", "TARGET,SOURCE,FSTYPE,OPTIONS"],
-            capture_output=True,
-            text=True,
             timeout=10,
-            check=False,
+            output_limit=65536,
         )
-        require(p.returncode == 0, "MOUNT_UNKNOWN", "Cannot identify the mounted filesystem")
+        require(
+            p.returncode == 0 and not p.truncated,
+            "MOUNT_UNKNOWN",
+            "Cannot identify the mounted filesystem within its evidence bound",
+        )
         rows = json.loads(p.stdout).get("filesystems", [])
-        require(rows, "MOUNT_UNKNOWN", "No mounted filesystem was reported")
+        require(
+            isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict),
+            "MOUNT_UNKNOWN",
+            "A unique mounted filesystem was not reported",
+        )
         m = rows[0]
         require(
             "ltfs" in str(m.get("fstype", "")).lower(),
@@ -307,7 +313,9 @@ def register(
     )
     path = no_links(Path(path), missing_ok=(kind == "disk"))
     destination_boundaries(store, path)
+    storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
     path.mkdir(parents=True, exist_ok=True)
+    storage_capabilities.require_role(path, "destination", ltfs=(kind == "ltfs"))
     identity = mount_identity(path, kind)
     marker = no_links(path / MARKER, missing_ok=True)
     if marker.exists():

@@ -1,12 +1,12 @@
 # 13 — Workspace evolution and durable local evidence
 
-Status: schema, migration and workflow consumers implemented for 2.3; exact-source
-qualification is recorded separately. Archive payload identifiers remain
+Status: schema-four migration and evidence transfer are implemented for 2.4;
+workflow qualification is recorded separately. Archive payload identifiers remain
 independent of workspace schemas.
 
-## Schema 3
+## Schema 4
 
-The local SQLite database uses `user_version=3`. Existing observations, plans,
+The local SQLite database uses `user_version=4`. Existing observations, plans,
 package memberships, build receipts and collection identity retain their IDs.
 New normalized records represent physical volumes, attachment history, artifact
 locations, staging pools/reservations and durable jobs/attempts/events/steps.
@@ -16,9 +16,18 @@ per build/package and indexed replica-verification/operation relationships. It
 does not copy the complete inventory into every generation. A failed later build
 cannot overwrite these anchors by replacing its attempt detail.
 
-The unpublished schema 2 used by earlier development checkpoints has its own
-verified `workspace-v2.sqlite` backup and transactional 2 → 3 upgrade. Schema 1
-upgrades directly to 3 through the existing verified backup protocol. Existing
+Schema 4 adds external archive catalogues, immutable replication manifests and
+per-item outcomes, lineage, local replica lifecycle pointers and immutable frozen
+selection memberships. External archive build/plan IDs are preserved as external
+identifiers; they do not acquire fabricated local source observations or plan
+rows. Batch source/state and destination/state indexes support dependency checks.
+Lifecycle pointers refer to real replica/operation records. Frozen selection
+members refer to the exact local plan/package pair and carry no write approval.
+
+Schema 3 has its own verified `workspace-v3.sqlite` backup and transactional
+3 → 4 upgrade. The unpublished schema 2 used by earlier development checkpoints
+retains its verified `workspace-v2.sqlite` backup and upgrades directly to 4.
+Schema 1 also upgrades directly to 4 through the existing verified backup protocol. Existing
 recorded catalogue digests and replica verification operations are migrated as
 historical evidence; migration never accesses a medium or claims new readback.
 
@@ -42,7 +51,7 @@ If a crash occurs after marker publication but before the catalogue transaction,
 the marker remains. A later registration validates and adopts that same ID into
 the transaction. It neither replaces the marker nor invents a different medium.
 
-Opening a schema-one or schema-two workspace through the shared Application boundary obtains
+Opening an older supported workspace through the shared Application boundary obtains
 both initialization and writer locks. Before DDL, create a SQLite backup, perform
 integrity/reference checks and compare a streamed logical digest to the original.
 Publish the backup without replacement and record its byte hash, logical hash,
@@ -60,10 +69,10 @@ explicit operator action; migration does not replace a populated workspace.
 ## Transfers
 
 `AP20Workspace/1` continues to identify schema-one evidence and remains readable.
-New schema-three exports declare `AP20Workspace/3` and `workspace_schema=3`; readers
+New schema-four exports declare `AP20Workspace/4` and `workspace_schema=4`; readers
 check agreement between descriptor and database. The archive payload formats,
 standalone recovery contract and `.ap20` extension do not change.
-Existing `AP20Workspace/2` evidence remains readable and explicitly upgrades when
+Existing `AP20Workspace/2` and `/3` evidence remains readable and upgrades when
 opened locally. The descriptor version must match its actual database schema.
 
 Import creates a new binding context. Sources become unbound, destinations and
@@ -72,6 +81,13 @@ reservations are released, artifact locations become historical, and pending
 jobs/attempts become interrupted. Imported evidence never authorizes automatic
 execution on the receiving machine. A later explicit submission requires fresh
 local identity and operation review.
+
+Schema-four imports additionally mark external catalogues historical, revoke all
+batch `local_authority`, interrupt pending/running batch items and clear
+`replica_lifecycle` pointers. Full historical operations, lineage, manifests and
+finished outcomes remain evidence. Immutable frozen memberships remain plan
+records and cannot authorize a destination write. Import never converts a prior
+LTFS finalization or readback pointer into current local reclaim qualification.
 
 ## SQLite runtime negotiation
 
@@ -95,3 +111,6 @@ hardware that dishonestly acknowledges flushes.
 and interrupted upgrade, backup integrity/reuse/corruption refusal, import
 authority revocation and exact runtime-version boundaries. Native platform
 qualification must additionally run against the exact final release commit.
+`tests/test_workspace_v24.py` adds the frozen schema-three upgrade, interruption,
+backup reuse/corruption refusal, schema-three evidence import and schema-four
+batch/lifecycle authority revocation while retaining historical evidence.

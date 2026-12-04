@@ -12,9 +12,17 @@ from archivist.util import Problem
 
 class StoragePreflightTests(Fixture):
     def facts(self, **changes):
-        value = recovery.filesystem_facts(self.base)
+        original = recovery.filesystem_facts
+        value = original(self.base)
         value.update(changes)
-        return mock.patch.object(recovery, "filesystem_facts", return_value=value)
+
+        # Model the output volume, not the separately mounted evidence workspace.
+        def observed(path):
+            if Path(path).resolve() == self.app.workspace.resolve():
+                return original(path)
+            return value
+
+        return mock.patch.object(recovery, "filesystem_facts", side_effect=observed)
 
     def test_build_preflight_checks_file_limit_without_writes_or_compression_credit(self):
         self.file("large.txt", b"compressible\n" * 100000)

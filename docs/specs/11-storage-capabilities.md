@@ -46,6 +46,57 @@ staging/restore and an incorrect disk destination MUST reject detected LTFS.
 The application does not automatically format/mount media or bypass a missing
 native operation with an unsafe replacing rename.
 
+**STOR-07 (2.4).** Application initialization MUST inspect the workspace role
+before creating initialization/writer locks. Store opening MUST repeat the known
+role checks before creating directories or opening SQLite. Destination registration
+MUST inspect its role before creating an ownership marker; disk-kind registration
+on detected LTFS MUST refuse with the explicit adapter requirement. Read-only
+source and archive-source roles remain permitted. Unknown native facts remain
+unknown rather than becoming a blanket filesystem-brand refusal. These guards
+do not replace identity checks, write exercises or physical qualification.
+
+**STOR-08 (2.4).** A previously registered empty disk-kind destination on an
+observed LTFS mount MAY receive an explicit reviewed recording-kind correction.
+The original single-link marker MUST be the directory's only entry, and the
+catalogue MUST contain no replica, artifact or staging references to that medium.
+Bind current registration, marker, mount and proposed identity into the approval;
+repeat identity/emptiness checks before committing the atomic catalogue and
+attachment transition. Marker and archive bytes MUST remain unchanged. Populated,
+referenced, changed or foreign media refuse; concurrent arrivals are retained.
+
+**STOR-09 (2.4).** Capacity accounting MUST distinguish a mounted volume from
+its shared allocation pool. On native macOS, bounded `diskutil` observations of
+the explicitly selected APFS volume and its containing container identify the
+pool and constrain available space by observed quota. The volume query MUST use
+the device or mountpoint already resolved by native `statfs`, not an arbitrary
+descendant directory that `diskutil info` cannot resolve. Native device identities
+must agree. A mounted snapshot MAY associate with its containing volume only
+through an observed unambiguous volume UUID, never a guessed device-name suffix.
+Native ZFS mount source,
+optional pool GUID and effective dataset `available` observations identify and
+constrain shared capacity. Reservations MUST NOT be added as extra free space.
+Unknown APFS/ZFS pool identity MUST refuse aggregate-capacity and independent-
+replica accounting with `STORAGE_POOL_UNKNOWN`; an unknown family key must never
+become independent of a simultaneously observed sibling pool. Read-only inspection
+and ordinary single-path build/copy remain available under their current checks.
+ZFS accounting uses the native mounted pool name consistently even when optional
+GUID enrichment succeeds for only some datasets; that enrichment cannot split
+one pool's budget into separate domains. Distinct observed pools remain separate.
+Pool observations are allocation evidence, not proof of independent hardware.
+Approval binds an observed pool identity, never volatile free-byte readings.
+Ordinary workspace role checks MUST NOT launch these optional pool queries.
+Parser models do not qualify a native filesystem; native fixture evidence is a
+separate release gate.
+
+**STOR-10 (2.4).** Darwin case sensitivity MUST come from the valid native
+volume-capability bit, not the APFS/HFS family name. Native compiler-header and
+owned filename-lookup tests check the ABI and observed behavior. A statvfs name
+limit without an established encoding unit MUST remain explicitly unknown for
+encoding comparisons; it MUST NOT reject a valid Unicode name by assuming a
+byte count. The underlying APIs are documented in Apple's
+[getattrlist manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getattrlist.2.html)
+and [public XNU header](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h).
+
 **FLOW-01.** A Continue build handoff validates recorded build ID, immutable
 plan/fingerprint, marker and available sealed catalogue before returning the
 stored path/profile/parity options. It does not claim payload verification or

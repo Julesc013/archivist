@@ -281,7 +281,7 @@ def preflight_build(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
 ):
-    preservation_profiles.check_profile(preservation)
+    preservation_profiles.check_profile(preservation, require_capture=False)
     parity.check_options(parity_percent)
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
@@ -297,12 +297,13 @@ def preflight_build(
         unknown=sorted(requested - known),
     )
     selected = [p for p in all_packages if not requested or p["id"] in requested]
+    selected_ids = {p["id"] for p in selected}
     # Include directory metadata for the selected source(s); partial coverage stays labelled.
     owners = {p["snapshot_id"] for p in selected}
     selected = [
         p
         for p in all_packages
-        if p in selected or (p["kind"] == "directories" and p["snapshot_id"] in owners)
+        if p["id"] in selected_ids or (p["kind"] == "directories" and p["snapshot_id"] in owners)
     ]
     require(selected, "NO_PACKAGES", "No packages selected")
     # A partial operation depends on its selected observations, not every source
@@ -446,8 +447,10 @@ def preflight_build(
         existing = {r["package_id"] for r in old.get("packages", [])}
         remaining = [package for package in selected if package["id"] not in existing]
     metadata_review = (
-        preservation_profiles.estimate(store, plan_id, remaining, sources, progress)
-        if preservation == preservation_profiles.XATTRS
+        preservation_profiles.estimate(
+            store, plan_id, remaining, sources, progress, profile=preservation
+        )
+        if preservation != preservation_profiles.BASE
         else None
     )
     staging = capacity.staging_requirement(
@@ -461,16 +464,25 @@ def preflight_build(
     for package in remaining:
         footprint = capacity.estimated_footprint(package)
         extra = metadata_review["package_bytes"].get(package["id"], 0) if metadata_review else 0
-        encoded = footprint["artifact_bytes"] + extra
+        native_bytes = (
+            metadata_review.get("stream_bytes_by_package", {}).get(package["id"], 0)
+            if metadata_review
+            else 0
+        )
+        manifest_extra = extra - native_bytes
+        encoded = footprint["artifact_bytes"] + (
+            manifest_extra if preservation == preservation_profiles.XATTRS else 0
+        )
         # Never authorize a FAT-family build by predicting compression savings.
         # This remains a conservative forecast, not a guarantee about an encoder.
         if package["codec"] != "none":
             encoded += encoded // 100 + 65536
-        manifest = footprint["manifest_bytes"] + extra
+        manifest = footprint["manifest_bytes"] + manifest_extra
         largest = max(
             encoded,
             manifest,
-            parity.estimate_bytes(encoded + manifest, parity_percent),
+            native_bytes,
+            parity.estimate_bytes(encoded + manifest + native_bytes, parity_percent),
             footprint["receipt_bytes"],
         )
         largest_estimate = max(largest_estimate, largest)
@@ -557,6 +569,7 @@ def build_package(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
     output_guard=None,
+    maximum_file=None,
 ):
     preservation_profiles.check_profile(preservation)
     parity.check_options(parity_percent)
@@ -566,10 +579,20 @@ def build_package(
     temp.mkdir(parents=True, mode=0o700)
     artifact = temp / ("payload" + EXTENSIONS[package["codec"]])
     manifest = temp / "members.jsonl.gz"
+    native_path = (
+        temp / "native-streams.bin" if preservation in preservation_profiles.NATIVE else None
+    )
     member_count = logical_bytes = 0
-    progress.phase("Build " + package["id"], package["logical_bytes"], "bytes")
+    progress.phase(
+        "Build " + package["id"],
+        None if native_path is not None else package["logical_bytes"],
+        "bytes",
+    )
     with manifest.open("xb") as raw_manifest:
         with contextlib.ExitStack() as stack:
+            native_sink = (
+                stack.enter_context(native_path.open("xb")) if native_path is not None else None
+            )
             rows = stack.enter_context(
                 gzip.GzipFile(filename="", fileobj=raw_manifest, mode="wb", mtime=0)
             )
@@ -628,24 +651,32 @@ def build_package(
                     if node["kind"] == "directory":
                         t.type = tarfile.DIRTYPE
                         t.size = 0
-                        if preservation == preservation_profiles.XATTRS:
-                            fd = os.open(
-                                source,
-                                os.O_RDONLY
-                                | getattr(os, "O_DIRECTORY", 0)
-                                | getattr(os, "O_NOFOLLOW", 0),
-                            )
-                            try:
+                        if preservation != preservation_profiles.BASE:
+                            with recovery.native_owner(source) as fd:
                                 require(
                                     stat.S_ISDIR(os.fstat(fd).st_mode),
                                     "DIRECTORY_CHANGED",
                                     "Source directory changed before metadata capture",
                                 )
-                                captured = preservation_profiles.capture(fd, t, record)
+                                if preservation == preservation_profiles.XATTRS:
+                                    captured = preservation_profiles.capture(fd, t, record)
+                                else:
+                                    captured = preservation_profiles.native_begin(
+                                        source, fd, preservation
+                                    )
                                 tar.addfile(t)
-                                preservation_profiles.unchanged(fd, captured)
-                            finally:
-                                os.close(fd)
+                                if preservation == preservation_profiles.XATTRS:
+                                    preservation_profiles.unchanged(fd, captured)
+                                else:
+                                    record["native_metadata"] = preservation_profiles.native_finish(
+                                        source,
+                                        fd,
+                                        preservation,
+                                        captured,
+                                        native_sink,
+                                        progress,
+                                        maximum_file=maximum_file,
+                                    )
                         else:
                             tar.addfile(t)
                     else:
@@ -655,10 +686,25 @@ def build_package(
                             source_check(opened, node, rebound)
                             if preservation == preservation_profiles.XATTRS:
                                 captured = preservation_profiles.capture(stream.fileno(), t, record)
+                            elif preservation in preservation_profiles.NATIVE:
+                                source = root.joinpath(*relative.split("/"))
+                                captured = preservation_profiles.native_begin(
+                                    source, stream.fileno(), preservation
+                                )
                             reader = HashReader(stream, progress, relative)
                             tar.addfile(t, reader)
                             if preservation == preservation_profiles.XATTRS:
                                 preservation_profiles.unchanged(stream.fileno(), captured)
+                            elif preservation in preservation_profiles.NATIVE:
+                                record["native_metadata"] = preservation_profiles.native_finish(
+                                    source,
+                                    stream.fileno(),
+                                    preservation,
+                                    captured,
+                                    native_sink,
+                                    progress,
+                                    maximum_file=maximum_file,
+                                )
                             after = os.fstat(stream.fileno())
                             require(
                                 (
@@ -707,6 +753,9 @@ def build_package(
                     # tarfile's writer also retains TarInfo entries unless cleared.
                     tar.members.clear()
             tar_bytes = encoded.done
+            if native_sink is not None:
+                native_sink.flush()
+                os.fsync(native_sink.fileno())
         raw_manifest.flush()
         os.fsync(raw_manifest.fileno())
     actual = artifact.stat().st_size
@@ -721,13 +770,21 @@ def build_package(
     progress.phase("Hash package", actual, "bytes")
     artifact_hash = hash_file(artifact, progress)
     sidecars = (
-        parity.create(temp, artifact, manifest, relative_folder, parity_percent, progress)
+        parity.create(
+            temp,
+            artifact,
+            manifest,
+            relative_folder,
+            parity_percent,
+            progress,
+            extra_paths=[native_path] if native_path is not None else (),
+        )
         if parity_percent
         else []
     )
-    features = (
-        [preservation_profiles.XATTRS] if preservation == preservation_profiles.XATTRS else []
-    ) + (["par2-sidecars-v1"] if parity_percent else [])
+    features = preservation_profiles.features(preservation) + (
+        ["par2-sidecars-v1"] if parity_percent else []
+    )
     receipt = {
         "format": "AP20Package/2" if features else "AP20Package/1",
         "package_id": package["id"],
@@ -751,10 +808,19 @@ def build_package(
     }
     if features:
         receipt.update(required_features=features, parity_percent=parity_percent, sidecars=sidecars)
+    if native_path is not None:
+        receipt["native_streams"] = {
+            "path": relative_folder + "/" + native_path.name,
+            "bytes": native_path.stat().st_size,
+            "sha256": hash_file(native_path, progress),
+            "role": "native-streams",
+        }
     # Verify while still staged. Temporarily map receipt paths to this owned directory.
     local = {**receipt, "artifact": artifact.name, "manifest": manifest.name}
     if features:
         local["sidecars"] = [{**item, "path": item["path"].rsplit("/", 1)[-1]} for item in sidecars]
+    if native_path is not None:
+        local["native_streams"] = {**receipt["native_streams"], "path": native_path.name}
     atomic_json(temp / "receipt.json", local)
     ref = {
         "package_id": package["id"],
@@ -998,6 +1064,7 @@ def build(
                     preservation,
                     parity_percent,
                     output_guard=check_output,
+                    maximum_file=review["effective_max_file_bytes"],
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
             source_consistency(store, [src], progress)
@@ -1111,9 +1178,9 @@ def publish_bundle(
     )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     consistency = source_consistency(store, sources.values(), progress, validate=False)
-    features = (
-        [preservation_profiles.XATTRS] if preservation == preservation_profiles.XATTRS else []
-    ) + (["par2-sidecars-v1"] if parity_percent else [])
+    features = preservation_profiles.features(preservation) + (
+        ["par2-sidecars-v1"] if parity_percent else []
+    )
     index = {
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
@@ -1148,7 +1215,7 @@ def publish_bundle(
         index.update(required_features=features, parity_percent=parity_percent)
     helper_path = output / "RESTORE.py"
     if not helper_path.exists() or hash_file(helper_path) == hash_file(Path(recovery.__file__)):
-        index["helper_capabilities"] = ["exclusive-copy-v1"]
+        index["helper_capabilities"] = ["exclusive-copy-v1", recovery.NATIVE_FEATURE]
     elif (output / "ARCHIVE.json").is_file():
         previous = recovery.validate_kit(
             output, progress=recovery_progress(progress) if progress else None
@@ -1174,7 +1241,7 @@ def publish_bundle(
         "separately. These hashes are not digital signatures.\n\n"
         "Scope: " + index["scope"] + ". A partial plan is NOT a complete backup.\n"
         "Preserves ordinary files, paths, empty directories, modification times and\n"
-        "recorded ordinary modes. Does not preserve ACL/ADS/EFS, link relationships,\n"
+        "recorded ordinary modes. Does not preserve ACL/EFS, link relationships,\n"
         "sparse allocation or an exact filesystem image. ARCHIVE.json records each\n"
         "source's consistency evidence. Live sources have per-file checks only;\n"
         "owned read-only snapshots freeze their own source, not applications or\n"
@@ -1193,11 +1260,28 @@ def publish_bundle(
             "bytes-only recovery and records metadata loss. GNU tar supports\n"
             "independent extraction with --xattrs --xattrs-include='user.*'.\n"
         )
+    elif preservation in preservation_profiles.NATIVE:
+        readme += (
+            "\nNATIVE METADATA PROFILE: " + preservation + "\n"
+            "The package's native-streams.bin contains streamed resource forks or\n"
+            "Windows named data streams, with per-member references and hashes in\n"
+            "members.jsonl.gz. Keep this object with every package copy. Selected\n"
+            "bounded attributes and names of omitted attributes are in the manifest.\n"
+            "The default --native-metadata native requires the matching native OS\n"
+            "and filesystem APIs. --native-metadata portable writes independently\n"
+            "readable binary sidecars and JSON mappings under the reserved\n"
+            ".archivist-native-metadata directory. --native-metadata discard\n"
+            "explicitly reports metadata loss. TAR extraction alone recovers only\n"
+            "ordinary data and is incomplete for this profile. Ownership, ACLs,\n"
+            "EFS, creation time and physical allocation remain outside the contract.\n"
+        )
+    else:
+        readme += "\nThe logical-files-v1 profile does not preserve native forks or ADS.\n"
     if parity_percent:
         readme += (
             "\nOPTIONAL PAR2 RECOVERY DATA\n"
             "Each package's recovery.par2 and recovery.vol*.par2 protect its\n"
-            "encoded payload and members.jsonl.gz. Keep a separate copy of this\n"
+            "encoded payload, members.jsonl.gz and any native-streams.bin. Keep a separate copy of this\n"
             "catalogue and receipts. For damage repair, COPY the package directory\n"
             "to writable scratch storage, keep all recovery files together, and\n"
             "run: par2 repair recovery.par2\n"

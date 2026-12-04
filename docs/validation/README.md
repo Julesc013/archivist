@@ -1,117 +1,107 @@
-# Archivist 2.3 qualification
+# Archivist 2.4 qualification
 
-For a published **v2.3.0**, the authoritative records are the
-[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.3.0/release-receipt.json),
-[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.3.0/qualification-evidence.zip),
-[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.3.0/archivist-2.3.0-tutorial.zip)
-and `SHA256SUMS`. The receipt binds the exact source commit, successful workflow,
+For a published **v2.4.0**, the authoritative records are the
+[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json),
+[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/qualification-evidence.zip),
+[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.0/archivist-2.4.0-tutorial.zip)
+and `SHA256SUMS`. They bind the exact source commit, successful workflow,
 observed environments and distribution/tutorial digests. A configured gate,
-passing local test group or earlier candidate cannot qualify changed source.
+local test group or earlier candidate cannot qualify changed source.
 
-Historical qualification remains in [v2.2.0](v2.2.0.md), [v2.1.0](v2.1.0.md)
-and [v2.0.0](v2.0.0.md). Those records describe their own releases. The
-[2.3 implementation record](../development/2.3-progress.md) distinguishes recovered
-remote code from the supplied conversation's unsaved development claims.
-
-## Recovery and candidate findings
-
-Development resumed from `4ae6f09fbe72713a0bb7d92072ed27f45f228c5d` on 3 December
-2026. That recovered tree ran 579 local Linux cases: 570 passed and nine
-platform/optional-tool skips. Native run
-[46885955270](https://github.com/Julesc013/archivist/actions/runs/46885955270)
-had failed: Windows exposed read-only-handle flushes and unclosed SQLite fixture
-connections; macOS exposed native-device model and crash-injection fixtures using
-the protected `/var` alias before canonicalization. The repairs use valid
-descriptors and explicit lifetimes while retaining source/path identity guards.
-The expanded Windows suite also needed a larger time budget; no checks were
-removed to make it fit.
-
-Run [47006250425](https://github.com/Julesc013/archivist/actions/runs/47006250425),
-at `2149a08ce524683d8407dbdd11d30bfe80075abf`, exposed more precise fixture and
-workflow failures. A macOS lock-replacement injector compared `/var` with
-`/private/var` and never fired; the corrected fixture canonicalizes its target
-and asserts one replacement. Windows intentionally denied reading a locked byte
-through another handle, and its short temporary path differed textually from
-the long spelling in a flush assertion. Tests now respect the lock lifetime and
-compare the actual flushed directory identity. The real browser transport flow
-also rejected legitimate source-derived names and PAR2 sidecar names; correcting
-that requires bounded portable paths and matching extended-header byte accounting,
-not a claim that the failed browser run passed.
-
-Subsequent independent review produced concrete regressions and repairs:
-
-- A reused staging set could claim a newly requested preservation recipe, and a
-  subset retry could update an unselected reservation. Reuse now matches every
-  sealed recipe and updates only the selected reservation IDs.
-- A later build attempt could replace the only accepted catalogue anchor.
-  Schema-3 generation/receipt history survives failed attempts, distinguishes
-  exact accepted content from a strict newly published extension, and retains old
-  valid helper bytes during an application upgrade.
-- Collection initialization/publication needed explicit process-death recovery
-  boundaries. Private session publication, final-parent flush retry, verified
-  existing files and observed metadata now have focused crash regressions.
-- Native blank-media detection needed to follow the tape driver's actual
-  position/error contract. The adapter now checks exact empty logical position
-  and known driver modes before writing; read-only review performs no movement.
-- Image/capture planning needed all sidecars, repeated framing and shared output
-  filesystem capacity. Native uncertain outcomes cannot use generic job replay.
-- Lock acquisition/release needed ordinary-file, single-link and repeated
-  descriptor/path/parent identity checks, with primary-error preservation.
-- Retention review exposed queued relative-path dependencies and replacement
-  windows around journal/rename/deletion boundaries. Regressions exercise these
-  exact boundaries; the implementation refuses changed or foreign objects.
-
-These findings are development history, not a substitute for the final complete
-matrix. Capability skips keep their explicit reasons. The published receipt and
-per-case reports establish the actual passing/skipped counts for each environment.
+The [2.4 requirement-to-evidence map](2.4-acceptance.md) connects every N24 item
+to implementation, principal regressions and deferred scope. The
+[development ledger](2.4-development.md) retains failed checkpoints and their
+corrections. Historical published evidence is preserved separately in
+[v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md), [v2.1.0](v2.1.0.md) and
+[v2.0.0](v2.0.0.md). Those reports qualify their own sources.
 
 ## Required exact-source gates
 
 | Gate | Required evidence |
 |---|---|
-| Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon |
-| Browser engines | Actual Chromium, Firefox, WebKit and Chromium dialog fallback, each with all 49 named completed checks plus the correct dialog check |
-| New workflows | Typed Settings/Jobs/source comparison, multi-staging, collection continuation, mixed media, external registration, attachment history, image transport and safe native/retention refusal evidence |
-| Screenshots/tutorial | All 23 original PNGs for every browser path, source commit/clean-tree provenance and exact hashes; Chromium HTML tutorial packaged and bound to its input report |
-| Native filesystems | FAT32, exFAT, NTFS with actual driver, ext4, XFS and Btrfs on owned file-backed images; three codecs, source/staging/copy/restore, retry, read-only refusal/remount and independent recovery |
-| Existing native extensions | Live Everything, kernel Btrfs snapshots, LTFS FUSE file backend with pinned upstream permission correction, exact million-entry EFU fixture |
-| Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing |
-| Evidence rehearsal | Complete preparer against this run's actual named input artifacts before authorized main-branch publication; no stale candidate or rehearsal output substituted as input |
+| Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon. Each report retains every case, failure and explicit skip. |
+| Browser engines | Real Chromium, Firefox, WebKit and Chromium dialog fallback; every required named workflow check and its structured completion facts. |
+| Operator workflows | Settings/Jobs/source comparison, multi-staging, collection continuation, native metadata policies, mixed media, transport, retention refusal, reconnect, diagnostics, uncertain acknowledgements, stable active polling, external/offline catalogue, partial/resumed batch migration and verified history maintenance. |
+| Screenshots/tutorial | All 32 actual PNGs for each browser path with clean source provenance and hashes; the offline Chromium tutorial is sealed into its own artifact and bound to its input report. |
+| Required Linux filesystems | FAT32, exFAT, NTFS through the actual driver, ext4, XFS and Btrfs on owned images; three codecs, source/staging/copy/restore, interruption/resume, read-only remount/refusal and independent recovery. |
+| Native Apple/Windows filesystems | Actual APFS case/encryption variants and HFS+/HFSX case/journal variants on Apple silicon and Intel; separate shared-container/quota evidence; NTFS/exFAT/FAT32 on Windows Server 2022. Selected native stream/metadata behavior has independent native oracles. |
+| Additional Linux cells | Separate ext2/ext3/F2FS/JFS and read-only original-HFS report with actual driver, clean source and cleanup binding. Available cells must pass; UNAVAILABLE remains an explicit gap, never a successful native result. |
+| Native extensions | Live Everything, kernel Btrfs snapshots and LTFS FUSE file backend with index/remount/readback lifecycle. Physical cartridges and native raw-device hardware are separate. |
+| Scaling | Exact million-record EFU import/planning and repeated real wide/deep/hashed scans. Bounded frontier, hashes, resource envelopes, source identity and cleanup are checked independently. |
+| Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
+| Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |
 
-The screenshot tutorial can also be reproduced from an extracted successful
-Chromium artifact:
+The machine-readable gate definitions live in `scripts/prepare_release.py` and
+`.github/workflows/test.yml`. This table explains their scope; it does not replace
+their recorded execution results. Native skips retain a reason and do not count
+as executed passes. Modeled metadata/failure tests do not replace native API
+observations.
+
+## Reproduce the operator tutorial
+
+From an extracted successful Chromium artifact:
 
 ```sh
 python scripts/build_tutorial.py --input /path/to/browser-chromium/native \
-  --output /path/to/new/archivist-2.3.0-tutorial.zip --source-commit EXACT_COMMIT
+  --output /path/to/new/archivist-2.4.0-tutorial.zip --source-commit EXACT_COMMIT
 ```
 
-The output must be new. Missing/changed images, a dirty source, a different commit
-or incomplete workflows fail before publication. These are actual captures of
-the running application, not generated interface illustrations.
+The output must be new. Missing or changed screenshots, dirty/different source
+or incomplete workflow facts refuse publication. The captures show the actual
+application; no generated UI illustrations stand in for executed workflows.
+Automated browser observations include keyboard/focus, narrow geometry and
+reduced-motion checks. No human operator or assistive-technology study is claimed.
 
 ## Performance evidence
 
-The [paired query experiment](2.3-query-performance.md) retains exact SQL, query
-plans, typed output equality, database size, repetitions and environment in its
-[JSON record](2.3-query-performance.json). It measures metadata query ordering
-on its named development host. The exact-source million-entry CI report separately
-measures import/planning, RSS, bounded cache/query behavior and cleanup. Neither
-measures a physical million-file traversal, codec throughput or tape streaming.
+The physical-scan gate repeats each wide, deep and hashed fixture three times in
+fresh worker processes. It records all observations and medians, exact membership
+and requested hashes, peak RSS, traversal spill and retained files. Fixtures may
+remain in filesystem cache; they are not described as cold-cache tests.
 
-## Physical and environmental boundaries
+The wide fixture contains 20,000 directories and 20,000 files; the deep fixture
+has four branches of 128 levels; the hashed fixture reads 64 MiB of actual bytes.
+The configured envelopes are 256 MiB peak worker RSS and 300 seconds per scan or
+plan. These are fixed-fixture regression limits on the recorded host, not
+predictions of arbitrary storage performance. The separate million-record EFU
+fixture measures metadata import and planning rather than a million-file walk.
 
-File-backed filesystem tests exercise actual drivers; they do not qualify a
-controller, enclosure, cartridge or power-loss behavior. LTFS's FUSE file backend
-does not qualify a physical tape. The native sequential adapter has software
-device-model tests; **native kernel-emulator and physical device qualification
-remain NOT_PERFORMED** in this development environment. Its experimental status
-must remain visible in CLI, GUI, documentation and evidence.
+The historical [paired query experiment](2.3-query-performance.md) retains its
+SQL, plans, output equality, database size and repeated measurements. No result
+here establishes physical tape streaming, controller throughput, cold-cache
+latency or long-term media retention.
 
-The actual Dell drive/enclosure, HBA/cabling, host, firmware, driver/LTFS software
-and cartridge need the [physical worksheet](../guides/ltfs-qualification.md),
-including finalization, unload/reload and independent readback. Additional
-Windows desktop versions, NAS locking/reconnection, other drivers/bridges,
-controlled power loss, long-term retention and assistive-technology operator
-studies require their own evidence. Distinct filesystem capacity domains do not
-prove independent power, controllers, enclosures or sites.
+## Physical and conditional boundaries
+
+The [filesystem support guide](../guides/filesystem-support.md) separates actual
+host/driver/role/profile cells. Image-backed tests exercise native drivers but do
+not qualify a controller, enclosure, cartridge or power-loss behavior. The LTFS
+FUSE file backend is a real software stack with file-backed media, not a physical
+tape test. Native sequential tape has explicit software device-model tests;
+physical drive/HBA/media qualification remains **NOT_PERFORMED**.
+
+The actual Dell/LTO setup requires the
+[physical qualification worksheet](../guides/ltfs-qualification.md), including
+host/controller/firmware/driver/media identification, finalization,
+unload/reload and independent readback. Native AIX/Solaris/BSD/Storage Scale/ReFS,
+network reconnect/locking, Windows client editions, other filesystem/driver
+versions and physical power cuts need separate evidence.
+
+Parallel-drive scheduling, APFS/VSS snapshot creation, background scrub
+scheduling and dedicated sequential LTFS sealed-staging remain deferred under
+the accepted conditional scope. LTFS source/archive reads and experimental
+replicas do not imply support for mutable SQLite, scratch, ordinary staging or
+expanded restore outputs on tape. Distinct capacity domains do not prove
+independent controllers, power, enclosures or sites.
+
+## Distribution provenance and signing
+
+Release preparation verifies clean exact-source reports and qualified artifact
+hashes before publication. Public assets are checked against the retained
+checksums and distribution evidence. Existing published versions are not replaced.
+
+The 2.4 signing decision retains SHA-256 checksums and GitHub workflow/release
+provenance. No publisher-key signature or independent attestation is asserted;
+an unsigned checksum file is an integrity comparison, not independent publisher
+authentication. The receipt records the source and executed workflow so that the
+claim can be audited without treating prior passing versions as current evidence.

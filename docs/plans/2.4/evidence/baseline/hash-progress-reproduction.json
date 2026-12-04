@@ -1,0 +1,71 @@
+{
+  "commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "scope": "Real 8 MiB file and actual scan; wrapper observes progress without altering reads or delays; no physical throughput claim",
+  "state": "COMPLETE",
+  "samples": [
+    {
+      "actual_bytes_read": 1048576,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 2097152,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 3145728,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 4194304,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 5242880,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 6291456,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 7340032,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    },
+    {
+      "actual_bytes_read": 8388608,
+      "phase": "Scan",
+      "unit": "entries",
+      "done": 0,
+      "total": null,
+      "path": ""
+    }
+  ]
+}

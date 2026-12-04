@@ -150,6 +150,71 @@ class FilesystemQualificationTests(unittest.TestCase):
             mount.assert_not_called()
             self.assertFalse(target.exists())
 
+    def test_on_disk_format_must_match_even_when_driver_can_mount_both(self):
+        result = self._command_result(stdout="TYPE=ext4\n")
+        with mock.patch.object(fixture, "command", return_value=result):
+            with self.assertRaises(Problem) as error:
+                fixture.observe_image_format(Path("owned.image"), "ext3", {})
+        self.assertEqual(error.exception.code, "FIXTURE_FORMAT")
+        self.assertEqual(error.exception.detail["observed"], "ext4")
+
+    def test_legacy_formatter_preserves_preexisting_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = root / ".hcwd"
+            state.write_bytes(b"existing user state")
+            with mock.patch.object(fixture.Path, "home", return_value=root):
+                with self.assertRaises(FileExistsError):
+                    with fixture.formatter_state("hfs", {}):
+                        self.fail("Existing state allowed the formatter to run")
+            self.assertEqual(state.read_bytes(), b"existing user state")
+
+    def test_legacy_formatter_cleans_only_owned_state_after_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            row = {}
+            with mock.patch.object(fixture.Path, "home", return_value=root):
+                with self.assertRaisesRegex(RuntimeError, "format failed"):
+                    with fixture.formatter_state("hfs", row):
+                        (root / ".hcwd").write_bytes(b"fixture state")
+                        raise RuntimeError("format failed")
+            self.assertFalse((root / ".hcwd").exists())
+            self.assertTrue(row["formatter_state"]["cleanup_complete"])
+
+    def test_legacy_formatter_replaced_state_is_retained(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            row = {}
+            with mock.patch.object(fixture.Path, "home", return_value=root):
+                with self.assertRaises(Problem) as error:
+                    with fixture.formatter_state("hfs", row):
+                        (root / ".hcwd").rename(root / "retained-original")
+                        (root / ".hcwd").write_bytes(b"unrelated replacement")
+            self.assertEqual(error.exception.code, "FIXTURE_FORMATTER_STATE")
+            self.assertEqual((root / ".hcwd").read_bytes(), b"unrelated replacement")
+            self.assertFalse(row["formatter_state"]["cleanup_complete"])
+
+    def test_legacy_formatter_primary_failure_survives_cleanup_identity_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            row = {}
+            with mock.patch.object(fixture.Path, "home", return_value=root):
+                with self.assertRaisesRegex(RuntimeError, "primary formatter failure"):
+                    with fixture.formatter_state("hfs", row):
+                        (root / ".hcwd").rename(root / "retained-original")
+                        (root / ".hcwd").write_bytes(b"unrelated replacement")
+                        raise RuntimeError("primary formatter failure")
+            self.assertFalse(row["formatter_state"]["cleanup_complete"])
+            self.assertIn("changed identity", row["formatter_state"]["cleanup_error"])
+            self.assertEqual((root / ".hcwd").read_bytes(), b"unrelated replacement")
+
+    def test_legacy_hfs_uses_only_bounded_short_fixture_names(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source"
+            expected = fixture.write_source(source, "hfs")
+            self.assertEqual(len(expected), 3)
+            self.assertTrue(all(len(path.name.encode("ascii")) <= 31 for path in source.rglob("*")))
+
     def test_cleanroom_refuses_available_original_sources(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -182,6 +247,28 @@ class FilesystemQualificationTests(unittest.TestCase):
             self.assertEqual(result["error"]["message"], "injected format failure")
             self.assertTrue(result["cleanup_complete"])
             self.assertEqual(result["cleanup_errors"], [])
+            self.assertEqual(list(Path(parent).iterdir()), [])
+
+    @unittest.skipUnless(fixture.sys.platform.startswith("linux"), "Linux mount harness")
+    def test_external_formatter_cleanup_failure_prevents_cleanup_success(self):
+        def fail_format(base, name, row):
+            row["formatter_state"] = {
+                "cleanup_complete": False,
+                "cleanup_error": "controlled formatter-state cleanup failure",
+            }
+            raise RuntimeError("primary format failure")
+
+        with tempfile.TemporaryDirectory() as parent:
+            with mock.patch.object(
+                fixture, "make_image", side_effect=fail_format
+            ), mock.patch.object(fixture.shutil, "which", return_value="/fixture/zstd"):
+                result = fixture.qualify(parent, formats=("hfs",))
+            self.assertEqual(result["error"]["message"], "primary format failure")
+            self.assertFalse(result["cleanup_complete"])
+            self.assertFalse(result["success"])
+            self.assertEqual(
+                result["cleanup_errors"], ["controlled formatter-state cleanup failure"]
+            )
             self.assertEqual(list(Path(parent).iterdir()), [])
 
     @unittest.skipUnless(fixture.sys.platform.startswith("linux"), "Linux mount harness")

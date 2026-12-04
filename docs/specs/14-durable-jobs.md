@@ -105,6 +105,13 @@ payload transaction may delay a checkpoint while live progress remains available
 Lifecycle transitions MUST NOT be silently dropped. Failure to durably record a
 terminal outcome leaves an interruption to reconcile, never a fabricated success.
 
+Filesystem hashing exposes `Hash source` byte progress and the active relative
+path before opening/reading a file. `overall` retains enumeration entry counts,
+with an unknown total until traversal ends. Every chunk checks cancellation.
+Per-file phase and enumeration updates obey the ordinary observer throttle;
+small files do not force a durable checkpoint per transition. Checkpoint history
+observes bounded progress snapshots, not a complete per-file event ledger.
+
 **JOB-08.** Each event has a monotonic SQLite cursor. A page returns at most
 1,000 events, a `next_cursor` and `has_more`. Job listing defaults to 100 and has a
 1,000-row maximum. Details include at most 100 recent attempts and 100 latest-
@@ -123,12 +130,74 @@ connection merely to accept the control. OS I/O can still delay observation; the
 UI must retain “requested” until it observes a stopped worker. Current counters describe their named active phase and unit;
 they are not interchangeable source, compressed and destination byte totals.
 
+**JOB-12.** `operations` exposes versioned approval, queue and retry descriptors.
+Direct CLI, queued CLI, execution admission and reconciliation use the same
+approval policy, including transport image write/read and native tape
+write/capture. An approval-requiring action without a nonempty approval is refused
+with `APPROVAL_REQUIRED` before queue acceptance or execution. The descriptor
+never supplies approval authority; execution retains its current evidence checks.
+Scans, settings and ordinary registration do not acquire new confirmation prompts.
+
+Native tape generic reconciliation refuses replay before invoking a device
+preflight. A stopped image operation may reconcile only against its current
+preflight binding. `job_lookup` resolves a committed idempotency key without
+submitting anything. A null result while an original request is outstanding is
+not proof that it cannot subsequently commit; clients retain that uncertainty.
+
 ## Shared operations and CLI
+
+**JOB-13.** Coordinator ownership/generation capture uses a short lock; SQLite
+reads, enqueue and reconciliation do not hold it while waiting. Mutating client
+requests separately pin the workspace until their captured operation returns,
+so workspace switching cannot redirect a pending submission. Status uses a short
+database wait and falls back to a bounded cached durable row plus live worker
+progress, explicitly marked `durable_status_stale`. An uncached unavailable row
+returns `JOB_STATUS_BUSY`, not a fabricated absence or completed result. Detail
+fallback is labeled `details_incomplete`.
+
+Task lists include active jobs independently of the newest-100 history page and
+omit historical event rings (`events_omitted=true`); details and cursor events
+remain explicit reads. Cached completion is recorded only after durable outcome
+journaling succeeds. Failed terminal journaling retains a running/interrupted
+uncertainty with `terminal_outcome_recorded=false`, never a success claim.
+
+`coordinator_responded_at` records a status-loop response. Progress liveness
+separately reports age of the last cooperative worker checkpoint and actual
+counter change. A responsive coordinator does not establish advancing device I/O.
+Pause/cancel uses the independent durable inbox even when status, submissions or
+SQLite are waiting; accepted controls remain requests until the worker stops.
+
+**JOB-14.** A coordinator publishes one replaceable `ArchivistLiveJobs/1`
+observation in its guarded workspace, at most every 500 ms during ordinary
+monitoring and before entering an operation. The file is limited to 256 KiB and
+16 active jobs; arguments, results and event history are excluded. Paths are
+bounded to 2,048 characters with explicit truncation. Its owner and each job's
+intent digest, control generation, attempt and active state identify the
+observation. Only the durable journal establishes a terminal result, attempt
+transition, retry authority or accepted control.
+
+A separate CLI `jobs show/follow/events` reader does not reinitialize the
+workspace. It uses short database waits; on contention, a matching active
+observation plus guarded control binding can provide incomplete status, labeled
+`durable_status_stale` and `details_incomplete`. Event cursors do not advance while
+the database is unavailable. A missing observation yields `JOB_STATUS_BUSY`.
+Existing older workspaces must first complete their ordinary backed-up upgrade;
+an observer never upgrades a workspace while its runner is active.
+
+The snapshot includes worker-checkpoint and counter-change ages from the same
+monotonic progress source used by the GUI. Between observations only elapsed
+ages advance, never byte/item counters. Extrapolation is bounded to a wall-clock
+interval of zero to three seconds. Future or older timestamps mark liveness
+unknown/stale and suppress ETA; they do not manufacture progress or a lease.
+The coordinator heartbeat is reported separately from worker-checkpoint and
+counter ages. Malformed or foreign observation files are retained; a failed
+optional publisher cannot fail or complete an archival operation.
 
 | Operation | Arguments | Result |
 |---|---|---|
 | `jobs` | `limit`, `offset` | Bounded durable history |
 | `job` | `job_id` | Intent, progress, result/error, attempts, recent steps |
+| `job_lookup` | `idempotency_key` | Committed job or null; observation only, no submission/replay |
 | `job_events` | `job_id`, `after`, `limit` | Cursor page |
 | `job_submit` | `action`, `arguments`, optional `idempotency_key` | Committed job |
 | `job_pause` / `job_cancel` | `job_id` | Durable control request; no deletion |
@@ -151,4 +220,23 @@ historical commands remain synchronous; use `jobs submit` for durable queuing.
 The final `--json` result remains one JSON document on **stdout**. Stopping a
 `jobs follow` client does not cancel its job. Stopping the coordinator requests
 cooperative cancellation. Job inspection succeeds even when it describes a failed
-attempt; following a failed/interrupted outcome exits with an operational error.
+attempt. `follow` and `submit --run` both require the requested job to be COMPLETE
+for exit 0; FAILED/INTERRUPTED exit 2, WAITING/PAUSED exit 3, CANCELLED exits 130,
+and an unexpected still-active result exits 3. The final job result remains one
+stdout JSON document; the error is emitted separately on stderr. Enqueue-only
+acceptance, historical inspection and coordinator service health retain their
+distinct semantics and do not inherit unrelated child failures.
+
+## 2.4 browser status and durable identity
+
+**JOB-10.** The browser MUST NOT infer that a job disappeared merely because it
+is absent from a bounded history page. Awaited and previously active IDs are
+looked up directly. An explicit missing-job lookup remains distinguishable from
+a transport failure; neither condition resubmits work.
+
+**JOB-11.** Polling updates existing Jobs cards and controls by durable ID. It
+MUST preserve focus, open details, selection containers and scroll when the same
+job remains visible. A focused card that falls outside a refreshed history page
+remains until focus leaves it; this does not make it part of the active queue.
+Unknown active paths are shown as awaiting a progress checkpoint, never as proof
+that no source reads or writes are occurring.

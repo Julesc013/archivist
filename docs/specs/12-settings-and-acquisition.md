@@ -103,3 +103,21 @@ Waiting for database loading is distinct from proving coverage:
 [Everything_IsDBLoaded](https://www.voidtools.com/support/everything/sdk/everything_isdbloaded/),
 [Everything_IsFileInfoIndexed](https://www.voidtools.com/en-us/support/everything/sdk/everything_isfileinfoindexed/),
 [index configuration](https://www.voidtools.com/support/everything/indexes/).
+# Bounded filesystem traversal
+
+Filesystem scanning retains at most a 1 MiB directory-frontier spool in memory
+(plus one bounded encoded path and runtime buffers). Wide frontiers spill to an
+owned disposable file in the checked workspace. The source tree never receives
+the traversal spool. Scans retain the existing depth-first order, immutable
+observations and hash checks. A stopped scan remains failed evidence; the spool
+does not grant resume authority over a changing source tree.
+
+Reconciliation uses the same bounded cache for parent-directory eligibility and
+reads evicted values from SQLite. Excluded descendants cannot become eligible
+because a cache entry was discarded. Queue peak entries/encoded bytes, configured
+memory budget and whether it spilled are recorded with scan counts. These are
+frontier measurements, not whole-process memory or physical-device throughput.
+
+`test_scan_frontier_v24.py` checks a 20,000-entry spill with bounded Python
+allocation, exact LIFO/Unicode paths, short/corrupt spool handling, cleanup error
+precedence, real hashed scan equivalence and exclusion propagation after eviction.

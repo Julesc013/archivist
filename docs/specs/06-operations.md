@@ -27,6 +27,8 @@ different capacity, packing or recovery semantics.
 | filesystem_snapshots | optional limit/offset | Recorded snapshot states; current availability not assumed |
 | preflight_snapshot_remove / snapshot_remove | snapshot_id; approval for execution | Delete only the validated owned snapshot/container |
 | doctor | optional workspace | Runtime and optional-tool capabilities without creating or opening a workspace |
+| diagnostics_report | Optional job_ids (up to 50), recent limit (1–50), include_paths=false | Bounded allowlisted runtime, typed settings origins and durable job counters; no intent, tokens or free-text evidence |
+| export_diagnostics | Same plus new output JSON file | Shared diagnostic projection; no-replace publication outside workspace and every registered source/archive/destination root; readback hash and explicit path-disclosure receipt |
 | storage_inspect | path, optional role=source/staging/destination/restore/workspace | Read-only volume/driver/capacity/known-limit facts; no implicit device discovery or writes |
 | media_profiles | none | Nominal native LTO capacities; no hardware qualification or compressed-capacity assumption |
 | build_resume | build_id | Checked marker/plan/available catalogue and exact recorded build options; payload_verified=false |
@@ -38,6 +40,15 @@ different capacity, packing or recovery semantics.
 | job_submit / job_pause / job_cancel / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
 | volumes / volume_history | Optional paging; volume_id for history | Stable medium identity and separate observed attachment history |
 | artifact_locations / register_artifacts | Optional plan/paging; bundle and selected packages for registration | Historical locations; registration requires full readback and may not reactivate retired staging |
+| batch_plan | 1–256 copies; optional label and purpose=duplicate/migrate | Immutable bounded manifest binding source/object closure and target identities; no payload copy or write approval |
+| preflight_batch_copy / batch_copy | Exact manifest or recorded batch_id; current approval for execution | Per-target readiness/shared capacity, durable sequential copy/readback, partial outcomes and reviewed reuse |
+| batches / batch / batch_history | Page or exact batch_id | Bounded summaries, immutable intent and target attempt evidence; recorded RUNNING can require reconciliation |
+| batch_cancel | batch_id | Abandon stopped remaining intent without deleting source/target files or completed evidence; use durable job control for an active worker |
+| catalogue_adopt | bundle and optional label | Full declared-object readback before recording external package/object evidence; no fabricated local source plan |
+| catalogues / catalogue / catalogue_packages | Page or catalogue_id | Cached external archive evidence; inspection does not establish present availability |
+| history_review / preflight_history_compact | Optional job_ids (up to 50), keep_steps=100; output required for preflight | Exact bounded old-progress selection for COMPLETE/CANCELLED jobs, export/privacy/preserved-state review |
+| history_compact | output, current approval; optional job_ids/keep_steps | Publish and independently verify private JSONL export before compacting obsolete PHASE events/ENDED steps; authoritative evidence remains retained |
+| history_inspect | path | Bounded independent saved-export validation and digest; no execution authority |
 | collection_allocate | plan_id, media, optional preservation | Measured complete copy groups across all available verified staging sets |
 | staging_pools / staging_pool_save | Paging or definition/current revision | Explicit registered disk members and atomic pool configuration |
 | staging_allocate / preflight_staging_build / staging_build | pool_id, plan_id, selection/recipe; approval for execution | Capacity-domain planning, retained reservations and checked build/reuse |
@@ -76,6 +87,17 @@ CLI names include `diff`, `revert`, `find`, `allocate`, `review`, `estimates`,
 The storage workflow adds `inspect-storage`, `media-profiles`, `build-resume`
 and `build-rebind`. Reconnect has its own read-only review and confirmation;
 ordinary continuation never implicitly adopts a new staging identity.
+`diagnostics` prints the default redacted projection; `diagnostics --output NEW.json`
+exports it. `--job ID` can be repeated, and `--include-paths` explicitly discloses
+bounded recorded paths. Arguments, approvals, session/idempotency tokens, free-text
+errors/events and setting strings remain excluded even with paths enabled. Unknown
+error codes are withheld unless included in the diagnostic machine-code allowlist.
+The default scope is 20 recent jobs plus at most 16 active jobs. Reports are at most
+1 MiB; per-job JSON inputs are read only up to 256 KiB, and invalid/oversized fields
+are marked rather than copied. No source data, mounted device or executable is
+probed. This support export is not a workspace backup, execution approval or current
+device-health claim. It is queueable like `export_review`; interruption never
+grants automatic replay, and an existing output remains protected.
 The additional CLI entry points include `settings`, `jobs`, `staging`,
 `staging-retire`, `scan-diff`, `volume-history`, `register-artifacts`,
 `allocate-collection`, `collection-restore`, `transport-plan/write/inspect/read`
@@ -137,3 +159,15 @@ version/feature negotiation; do not silently change an existing field's meaning.
 The persisted AP20 identifiers remain unchanged by the Archivist product rename.
 Software SemVer, workspace schema versions and archive format versions are
 separate contracts.
+
+Collection-restore review separately exposes `coverage_complete`,
+`capacity_ready` and a `capacity` breakdown. `can_complete` is true only when
+coverage and current available-work capacity both pass. Missing future manifests
+have unknown size; `WAITING_MEDIA` remains an incomplete outcome. New capacity
+refusals use `RESTORE_SPACE` and include the same machine-readable breakdown.
+Current free-space movement is rechecked without becoming approval identity.
+
+Archive fleet GUI and CLI workflows are documented in [archive fleet](../guides/archive-fleet.md).
+The Jobs maintenance form and CLI `history review/compact/inspect` share the
+[progress-history export protocol](../guides/progress-history-maintenance.md);
+a support diagnostic export is a different, redacted projection.

@@ -1,0 +1,127 @@
+# GUI connection and job recovery
+
+The Jobs page follows durable job IDs independently of its bounded history page.
+Polling updates existing controls; keyboard focus, open details and scroll are
+retained while their records remain visible. Older completed history can be
+paged without changing the identity of an active or awaited operation.
+
+A read response has a five-second deadline covering response headers and JSON
+body. A missed deadline marks the view stale. Abort is requested when the browser
+supports it; an underlying read that does not stop remains counted, and another
+read of the same URL does not accumulate behind it. At most 16 underlying read
+requests are outstanding. Reloading or restarting the local service is an
+operator recovery action; stale status does not imply a worker stopped.
+
+Mutation responses have a 15-second deadline. If acknowledgement is lost, the
+operation may already have been accepted. The interface reports the outcome as
+unconfirmed and never automatically repeats the write. Inspect the durable job
+record and current workspace before making a new request. Cancelling a browser
+request does not cancel a backend job.
+
+Coordinator responses, worker checkpoints and actual byte/entry updates describe
+different evidence. Unknown paths or idle counters do not establish no I/O, a
+dead drive or a particular wait cause. Activity provides compact status; Details
+and events retrieves bounded recorded evidence when requested.
+
+These are browser/service response bounds, not deadlines for a blocked kernel,
+storage controller or tape drive to stop.
+
+Jobs distinguishes the service response, worker checkpoint and counter age. A
+responding service can still have stale durable records. The card identifies
+current worker memory versus a recorded progress checkpoint; checkpoint and
+counter ages describe that snapshot and do not prove storage I/O. A terminal
+cached status with incomplete details leaves an awaiting workflow pending until
+a fresh durable detail read supplies the actual outcome.
+
+## Lost submission acknowledgement
+
+Before submitting, the browser records an opaque idempotency key, action,
+workspace and timestamp in session storage when available. It does not store
+arguments, approval tokens or the session authentication token. WebCrypto, when
+available, adds a SHA-256 fingerprint of canonical arguments for matching after
+reload; it is optional and does not replace backend validation or authorization.
+Without it, matching protection is limited to exact arguments in the open tab.
+
+If acknowledgement is lost, the browser looks up the key without a POST. A
+matching accepted job is followed by durable ID. An absent lookup remains
+inconclusive: the original request could still commit. Jobs lists unconfirmed
+receipts with a Check acceptance action. Browser-storage failure is reported
+as a limitation; keep the tab open to retain its in-memory receipt.
+
+A known matching new submission is stopped until acceptance is resolved or the
+operator explicitly allows one separate request after reviewing the duplicate-
+work consequence. This allowance does not submit anything, cancel the original
+or discard its receipt. It is consumed by one later matching submission, whose
+normal preflight/approval still applies. Unrelated arguments remain usable.
+There are at most 64 retained receipts per tab; reconcile rather than silently
+evicting unresolved evidence.
+
+## Collection recovery capacity
+
+Collection review separates package coverage from space for current work. The
+space figure includes current expanded-file allocation, manifest caching,
+session/journal and directory allowances, and reserve after verified reuse.
+Open **Expanded restore space and reuse** for the breakdown. Missing manifests
+leave future space unknown; an available current-work budget does not establish
+that the complete collection fits. Continue the same owned session as media
+become available. Final publication still requires complete selected coverage.
+
+## Correct an empty LTFS registration
+
+On **Archives**, a bound disk registration has **Registration maintenance →
+Correct empty LTFS registration**. Use it for an already mounted LTFS directory
+that was previously registered using the disk adapter. Acknowledge the
+experimental adapter, request the current review and confirm it separately.
+The backend requires only the original ownership marker in the directory and
+no recorded archive or staging references. Correction updates workspace
+registration and attachment evidence; marker bytes and formatting do not
+change. It is not a general media conversion operation or physical-tape
+qualification.
+
+## Prepare support diagnostics
+
+Open **Settings → Support diagnostics → Prepare support report**, or use
+**Prepare redacted support report** in one job's details. Preview the bounded
+runtime, typed-settings and durable-job projection before exporting to a new JSON
+file. A recent-history report also includes a bounded set of older active jobs.
+Select explicit durable IDs to narrow the report.
+
+Paths and filenames are omitted by default. **Include recorded filesystem paths
+and filenames** is a separate, unchecked choice; it can expose account names and
+the names of archived files. Arguments, approvals, idempotency/session tokens,
+free-text errors/events and free-text setting values are always excluded. Each
+report describes its omissions, input/output bounds and evidence origin.
+
+The export uses the same service as the CLI:
+
+```sh
+python3 archivist.py --workspace /local/evidence diagnostics --json
+python3 archivist.py --workspace /local/evidence diagnostics --output /reports/support.json
+python3 archivist.py --workspace /local/evidence diagnostics --job task-0123456789abcdef --include-paths --output /reports/scoped.json
+```
+
+The parent directory must already exist. Existing files, source roots (including
+currently offline recorded paths), archive sets and the workspace are protected.
+The receipt records the exported byte count and SHA-256. This is support evidence,
+not a workspace backup or hardware qualification; inspect it before sharing.
+
+## Large build scopes
+
+**Build scope → All sources** and **Only the source observations I choose** ask
+the shared backend to freeze exact package membership and required directory
+metadata. The browser sends the compact plan fingerprint, criteria, counts and
+digests into review and execution. It does not fetch every package page or
+silently truncate a large source selection. Selection itself is a durable job
+with progress, so a large plan can be cancelled or inspected through Jobs.
+
+The staging-pool form also offers **Choose source observations for this pool
+build → Load plan sources**. Check the observations currently selected for that
+build and leave the package-ID field empty. No checked observations and an empty
+ID field explicitly selects the whole plan. Source locations are recorded facts;
+the normal preflight still checks current availability and identity.
+
+Reviews show exact frozen counts and the selection digest when individual IDs
+would be too numerous. Changed choices invalidate an in-flight selection result.
+Small manual package-ID lists remain supported; they cannot be combined with a
+frozen receipt. A receipt is scope evidence and does not replace current write
+approval or source/destination validation.

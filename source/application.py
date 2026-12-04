@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import contextlib
 import os
 import platform
 import shutil
@@ -12,17 +13,24 @@ from pathlib import Path
 from . import __version__
 from . import (
     acquisition,
+    allocation_freeze,
     analytics,
     artifact_locations,
+    archive_catalogues,
     artifacts,
     build_service,
+    batches,
     build_rebind,
     catalogue,
     collection_restore,
+    destination_repair,
     destinations,
+    diagnostics,
     evidence,
     health,
+    history_maintenance,
     inventory,
+    ltfs_lifecycle,
     ltfs_publication,
     media_profiles,
     tape_transport,
@@ -30,6 +38,7 @@ from . import (
     linux_tape,
     transport_reader,
     observation_diff,
+    operations,
     planning,
     preservation,
     recovery,
@@ -37,6 +46,7 @@ from . import (
     retention,
     review as reviews,
     sampling,
+    selections,
     settings as configuration,
     snapshots,
     staging,
@@ -64,6 +74,7 @@ from .util import (
 READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
     (
         "status",
+        "operations",
         "sources",
         "scans",
         "scan_diff",
@@ -72,6 +83,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "issues",
         "plans",
         "packages",
+        "package_selection",
         "package",
         "plan_diff",
         "members",
@@ -79,6 +91,14 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "volumes",
         "volume_history",
         "artifact_locations",
+        "catalogues",
+        "catalogue",
+        "catalogue_packages",
+        "batch_plan",
+        "preflight_batch_copy",
+        "batches",
+        "batch",
+        "batch_history",
         "collection_allocate",
         "staging_pools",
         "staging_reservations",
@@ -95,11 +115,17 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_snapshot_create",
         "preflight_snapshot_remove",
         "preflight_replica_verify",
+        "preflight_replica_finalize",
         "recovery_find",
         "history",
+        "history_review",
+        "history_inspect",
+        "preflight_history_compact",
         "doctor",
+        "diagnostics_report",
         "preflight_build",
         "preflight_copy",
+        "preflight_destination_repair",
         "preflight_restore",
         "preflight_collection_restore",
         "allocate",
@@ -119,6 +145,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_tape_capture",
         "build_resume",
         "preflight_rebind_build",
+        "preflight_rebase_rebind",
     )
 )
 WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
@@ -130,13 +157,18 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "revert",
         "bind",
         "destination",
+        "destination_repair",
         "register_artifacts",
+        "catalogue_adopt",
+        "batch_copy",
+        "batch_cancel",
         "staging_pool_save",
         "staging_release",
         "staging_build",
         "staging_retire",
         "build",
         "rebind_build",
+        "rebase_rebind",
         "copy",
         "transport_write",
         "transport_read",
@@ -144,7 +176,12 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "tape_capture",
         "verify",
         "replica_verify",
+        "replica_finalize",
+        "replica_detached",
         "export_review",
+        "export_diagnostics",
+        "history_compact",
+        "freeze_allocation",
         "calibrate",
         "drive_health",
         "snapshot_create",
@@ -163,6 +200,12 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "history_review",
+        "history_inspect",
+        "preflight_history_compact",
+        "batch_plan",
+        "preflight_batch_copy",
+        "package_selection",
         "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
@@ -360,6 +403,7 @@ class Application:
     def __init__(self, workspace=None):
         require_runtime()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
+        storage_capabilities.require_role(self.workspace, "workspace")
         with locked(self.workspace / ".initialise.lock"):
             if (self.workspace / "workspace.sqlite").exists():
                 try:
@@ -388,6 +432,7 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+        operations.require_approval(action, args)
         if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
             return jobs.dispatch(self, action, args)
         p = progress or Progress()
@@ -399,15 +444,20 @@ class Application:
                     else args
                 )
                 with p.sqlite(s.db):
-                    return self._read(s, action, effective, p)
+                    call_args, selection = selections.arguments(s, action, effective, p)
+                    result = self._read(s, action, call_args, p)
+                    return selections.result(action, result, selection)
         with locked(self.workspace / ".writer.lock"):
             with Store(self.workspace) as s:
                 if action in configuration.CONFIGURABLE_ACTIONS:
                     args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
+                p.operation_id = op
                 try:
                     with p.sqlite(s.db):
-                        result = self._write(s, action, args, p)
+                        call_args, selection = selections.arguments(s, action, args, p)
+                        result = self._write(s, action, call_args, p)
+                        result = selections.result(action, result, selection)
                     s.finish(op, result=result)
                     return result
                 except BaseException as exc:
@@ -444,10 +494,46 @@ class Application:
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "operations":
+            return operations.describe(
+                READ_ACTIONS,
+                WRITE_ACTIONS,
+                HEAVY_READ_ACTIONS,
+                jobs.CONTROL_ACTIONS,
+                name=a.get("name"),
+            )
+        if action == "package_selection":
+            return selections.create(s, a["plan_id"], a.get("criteria", {}), p)
         if action == "volumes":
             return volumes.records(s, limit=limit, offset=offset, progress=p)
         if action == "volume_history":
             return volumes.history(s, a["volume_id"], limit=limit, offset=offset)
+        if action == "batch_plan":
+            return batches.plan(s, progress=p, **a)
+        if action in ("history_review", "preflight_history_compact"):
+            if action == "preflight_history_compact":
+                require(
+                    isinstance(a.get("output"), str),
+                    "HISTORY_OUTPUT",
+                    "Choose the history export output",
+                )
+            return history_maintenance.review(s, progress=p, **a)
+        if action == "history_inspect":
+            return history_maintenance.inspect(a["path"], progress=p)
+        if action == "preflight_batch_copy":
+            return batches.preflight(s, progress=p, **a)
+        if action == "batches":
+            return batches.listing(s, limit=limit, offset=offset)
+        if action == "batch":
+            return batches.get(s, a["batch_id"])
+        if action == "batch_history":
+            return batches.history(s, a["batch_id"], limit=limit, offset=offset)
+        if action == "catalogues":
+            return archive_catalogues.listing(s, limit=limit, offset=offset)
+        if action == "catalogue":
+            return archive_catalogues.get(s, a["catalogue_id"])
+        if action == "catalogue_packages":
+            return archive_catalogues.package_page(s, a["catalogue_id"], limit=limit, offset=offset)
         if action == "artifact_locations":
             return artifact_locations.listing(s, a.get("plan_id"), limit=limit, offset=offset)
         if action == "staging_pools":
@@ -462,7 +548,12 @@ class Application:
             return retention.preflight(s, progress=p, **a)
         if action == "collection_allocate":
             return artifact_locations.allocate(
-                s, a["plan_id"], a["media"], p, preservation=a.get("preservation")
+                s,
+                a["plan_id"],
+                a["media"],
+                p,
+                preservation=a.get("preservation"),
+                package_ids=a.get("packages"),
             )
         if action == "status":
             counts = {
@@ -506,6 +597,8 @@ class Application:
             return workflow_review.build_resume(s, a["build_id"], p)
         if action == "preflight_rebind_build":
             return build_rebind.preflight(s, progress=p, **a)
+        if action == "preflight_rebase_rebind":
+            return build_rebind.preflight_rebase(s, progress=p, **a)
         if action == "sources":
             return [
                 decoded_record(r, ["identity"])
@@ -704,6 +797,8 @@ class Application:
             return replicas.history(s, a["replica_id"], limit=limit, offset=offset)
         if action == "preflight_replica_verify":
             return replicas.preflight(s, progress=p, **a)
+        if action == "preflight_replica_finalize":
+            return ltfs_lifecycle.preflight(s, progress=p, **a)
         if action == "history":
             return [
                 decoded_record(r, ["arguments", "result", "error"])
@@ -714,10 +809,14 @@ class Application:
             ]
         if action == "doctor":
             return diagnose_runtime(self.workspace)
+        if action == "diagnostics_report":
+            return diagnostics.report(s, progress=p, **a)
         if action == "preflight_build":
             return artifacts.preflight_build(s, progress=p, **a)
         if action == "preflight_copy":
             return destinations.preflight_copy(s, progress=p, **a)
+        if action == "preflight_destination_repair":
+            return destination_repair.preflight(s, progress=p, **a)
         if action == "preflight_restore":
             review = self.restore_review(progress=p, **a)
             self.restore_boundaries(s, Path(review["output"]))
@@ -735,6 +834,7 @@ class Application:
                 bundle=a.get("bundle"),
                 preservation=a.get("preservation"),
                 progress=p,
+                package_ids=a.get("packages"),
             )
         if action == "preferences":
             return configuration.preferences(s)
@@ -758,6 +858,8 @@ class Application:
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "freeze_allocation":
+            return allocation_freeze.run(s, progress=p, **a)
         if action == "settings_update":
             return configuration.update(s, a.get("changes"), a.get("expected_revision"))
         if action == "settings_reset":
@@ -766,6 +868,8 @@ class Application:
             )
         if action == "rebind_build":
             return build_rebind.run(s, progress=p, **a)
+        if action == "rebase_rebind":
+            return build_rebind.rebase(s, progress=p, **a)
         if action == "scan":
             frozen = None
             if a.get("filesystem_snapshot_id"):
@@ -955,8 +1059,16 @@ class Application:
             }
         if action == "destination":
             return destinations.register(s, **a)
+        if action == "destination_repair":
+            return destination_repair.execute(s, progress=p, **a)
         if action == "register_artifacts":
             return artifact_locations.register(s, progress=p, **a)
+        if action == "batch_copy":
+            return batches.run(s, progress=p, **a)
+        if action == "batch_cancel":
+            return batches.cancel(s, a["batch_id"])
+        if action == "catalogue_adopt":
+            return archive_catalogues.adopt(s, progress=p, **a)
         if action == "staging_pool_save":
             return staging.save_pool(s, **a)
         if action == "staging_release":
@@ -983,8 +1095,16 @@ class Application:
             )
         if action == "replica_verify":
             return replicas.verify(s, progress=p, **a)
+        if action == "replica_finalize":
+            return ltfs_lifecycle.finalize(s, progress=p, **a)
+        if action == "replica_detached":
+            return ltfs_lifecycle.detached(s, progress=p, **a)
         if action == "export_review":
             return reviews.export_review(s, progress=p, **a)
+        if action == "export_diagnostics":
+            return diagnostics.export(s, progress=p, **a)
+        if action == "history_compact":
+            return history_maintenance.compact(s, progress=p, **a)
         if action == "calibrate":
             return analytics.record_build_measurements(s, a["bundle"], p)
         if action == "drive_health":
@@ -1000,6 +1120,7 @@ class Application:
                 a.get("packages"),
                 a.get("permissions", False),
                 a.get("discard_xattrs", False),
+                native_metadata=a.get("native_metadata", "native"),
                 progress=p,
             )
             require(
@@ -1016,6 +1137,7 @@ class Application:
                 artifacts.recovery_progress(p),
                 bool(a.get("permissions")),
                 discard_xattrs=bool(a.get("discard_xattrs")),
+                native_metadata=a.get("native_metadata", "native"),
                 _output_parent_identity=review["output_parent_identity"],
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
             )
@@ -1103,7 +1225,14 @@ class Application:
 
     @staticmethod
     def restore_review(
-        bundle, output, packages=None, permissions=False, discard_xattrs=False, *, progress=None
+        bundle,
+        output,
+        packages=None,
+        permissions=False,
+        discard_xattrs=False,
+        *,
+        native_metadata="native",
+        progress=None,
     ):
         progress = progress or Progress()
         progress.check()
@@ -1136,6 +1265,12 @@ class Application:
             "Restore output must not overlap the archive set",
         )
         storage = storage_capabilities.inspect_path(output.parent, role="restore")
+        recovery.native_policy_check(
+            native_metadata,
+            (index.get("preservation", recovery.BASE_PROFILE),),
+            output=True,
+            filesystem=storage["filesystem"],
+        )
         require(
             "ltfs" not in str(storage["filesystem"].get("driver") or "").lower(),
             "RESTORE_LTFS",
@@ -1146,18 +1281,31 @@ class Application:
             "RESTORE_READ_ONLY",
             "Restore destination is mounted read-only",
         )
-        total = members = largest_member = 0
-        for ref in refs:
-            progress.check()
-            receipt, _, manifest = recovery.validate_receipt(
-                root, ref, callback, hash_payload=False
+        with contextlib.closing(sqlite3.connect("")) as paths, progress.sqlite(paths):
+            paths.execute("PRAGMA temp_store=FILE")
+            paths.execute("PRAGMA cache_size=-4096")
+            receipts, total, members = recovery.prepare_paths(root, refs, paths, callback)
+            largest_member = paths.execute(
+                "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
+            ).fetchone()[0]
+            native_requirements = recovery.native_restore_requirements(
+                receipts, native_metadata, callback
             )
-            total += receipt["logical_bytes"]
-            members += receipt["member_count"]
-            if storage["max_file_bytes"] is not None:
-                for member in recovery.manifest_rows(manifest):
-                    progress.check()
-                    largest_member = max(largest_member, member["size"])
+            destination_names = recovery.check_destination_paths(
+                paths,
+                storage["filesystem"],
+                output,
+                callback,
+                alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
+                portable_native=native_metadata == "portable"
+                and native_requirements["members"] > 0,
+            )
+            largest_member = max(largest_member, native_requirements["largest_file_bytes"])
+        require(
+            total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
+            "RESTORE_SIZE",
+            "Combined ordinary and native output exceeds the reader safety limit",
+        )
         require(
             storage["max_file_bytes"] is None or largest_member <= storage["max_file_bytes"],
             "RESTORE_FILE_LIMIT",
@@ -1166,7 +1314,8 @@ class Application:
             max_file_bytes=storage["max_file_bytes"],
         )
         require(
-            shutil.disk_usage(output.parent).free >= total + 16 * 1024 * 1024,
+            shutil.disk_usage(output.parent).free
+            >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
             "RESTORE_SPACE",
             "Insufficient expanded restore space",
         )
@@ -1182,6 +1331,9 @@ class Application:
             "members": members,
             "permissions": bool(permissions),
             "discard_xattrs": bool(discard_xattrs),
+            "native_metadata": native_metadata,
+            "native_metadata_requirements": native_requirements,
+            "destination_names": destination_names,
             "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
         }

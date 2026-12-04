@@ -1,0 +1,88 @@
+{
+  "environment": {
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "euid": 1000
+  },
+  "findings": {
+    "ordinary_restore_no_output_readback": {
+      "injection_count": 1,
+      "returned_state": "RESTORED_VERIFIED",
+      "published": true,
+      "expected_sha256": "b269312959091ae1fe516e4cba6f78cbbf28c7a78cd2a04cc17335f242318969",
+      "actual_sha256": "4da2c01edd560353cbebd992852e1ca64ce977bac12707815f70b27b746dd45f",
+      "bytes_match": false,
+      "input_archive_still_valid": "CONTENTS_VERIFIED"
+    },
+    "collection_control_rejects_output_corruption": {
+      "error_type": "Problem",
+      "code": "RESTORE_MEMBER_CHANGED",
+      "message": "Restored file checksum differs; existing bytes were retained",
+      "injection_count": 1,
+      "published": false
+    },
+    "collection_preflight_zero_space": {
+      "free_bytes": 0,
+      "logical_bytes_available": 29,
+      "can_complete": true,
+      "approval_returned": true,
+      "ordinary_preflight": "RESTORE_SPACE"
+    },
+    "workspace_skips_storage_role_gate": {
+      "modeled_driver": "fuse.ltfs",
+      "filesystem_facts_calls": 0,
+      "workspace_database_created": true,
+      "boundary": "Host remained ordinary filesystem; demonstrates missing gate, not LTFS SQLite behavior"
+    },
+    "ltfs_misregistration_cannot_follow_error_advice": {
+      "initial_registration_kind": "disk",
+      "marker_written": true,
+      "copy_refusal": "DEST_LTFS_KIND",
+      "reregister_as_ltfs": "DEST_CHANGED",
+      "boundary": "Native mount report modeled; all writes to owned ordinary fixture"
+    },
+    "shared_pool_domain_model": {
+      "apfs": {
+        "domains_equal": false,
+        "boundary": "Synthetic observations of volumes/datasets in one pool; no native pool tested"
+      },
+      "zfs": {
+        "domains_equal": false,
+        "boundary": "Synthetic observations of volumes/datasets in one pool; no native pool tested"
+      }
+    }
+  },
+  "baseline": {
+    "scan_state": "COMPLETE",
+    "archive_state": "CONTENTS_VERIFIED",
+    "filesystem": "ext4"
+  },
+  "existing_capabilities": {
+    "fresh_workspace_copy_and_copy_of_copy": [
+      {
+        "copy_state": "COPY_READBACK",
+        "verify_state": "CONTENTS_VERIFIED",
+        "receipt_hashes": [
+          "ca7f7c50c1fde344f1f6ab0939ca76d6ac6d9670c7d2413af30fff1b595d175b",
+          "4b1b0de6e8f90bee4c09c1700619e8ecc89f830892260989e11b679079584cd3"
+        ]
+      },
+      {
+        "copy_state": "COPY_READBACK",
+        "verify_state": "CONTENTS_VERIFIED",
+        "receipt_hashes": [
+          "ca7f7c50c1fde344f1f6ab0939ca76d6ac6d9670c7d2413af30fff1b595d175b",
+          "4b1b0de6e8f90bee4c09c1700619e8ecc89f830892260989e11b679079584cd3"
+        ]
+      }
+    ],
+    "unchanged_package_receipts": true,
+    "boundary": "Two ordinary directories on one real filesystem; no physical media independence claimed",
+    "register_artifacts_in_empty_workspace": {
+      "code": "NOT_FOUND",
+      "message": "Object not found"
+    }
+  },
+  "fixtures_removed": true
+}

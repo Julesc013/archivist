@@ -16,9 +16,18 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-from . import artifacts, build_rebind, destinations, recovery, replicas, storage_capabilities
+from . import (
+    artifacts,
+    build_rebind,
+    destinations,
+    ltfs_lifecycle,
+    recovery,
+    replicas,
+    storage_capabilities,
+)
 from .compat import configure_sqlite
 from .progress import Progress
 from .util import (
@@ -96,12 +105,175 @@ def _file_identity(path, kind):
     return root_identity(path), value.st_size
 
 
+def _windows_change_time(descriptor):
+    import ctypes
+    import msvcrt
+
+    class FileBasicInfo(ctypes.Structure):
+        _fields_ = [
+            (name, ctypes.c_int64)
+            for name in ("CreationTime", "LastAccessTime", "LastWriteTime", "ChangeTime")
+        ] + [("FileAttributes", ctypes.c_uint32)]
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    query.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    query.restype = ctypes.c_int
+    information = FileBasicInfo()
+    # FileBasicInfo = 0. Keep native 100-nanosecond ticks for equality checks.
+    if not query(
+        msvcrt.get_osfhandle(descriptor), 0, ctypes.byref(information), ctypes.sizeof(information)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return information.ChangeTime
+
+
+def _hash_observation(path):
+    value = no_links(path).stat()
+    require(stat.S_ISREG(value.st_mode), "RETENTION_OBJECT", "Expected an ordinary retention file")
+    # Legacy Windows fstat and newer pathname st_ctime can expose birth time.
+    # Observe native ChangeTime too, and close before any progress callback.
+    with recovery.native_owner(path) as descriptor:
+        value = os.fstat(descriptor)
+        require(
+            stat.S_ISREG(value.st_mode) and value.st_nlink == 1,
+            "RETENTION_OBJECT",
+            "Retention hashing requires an ordinary single-link file",
+        )
+        observed = {"bytes": value.st_size, "identity": recovery._native_owner_signature(value)}
+        if sys.platform == "win32":
+            observed["windows_change_time"] = _windows_change_time(descriptor)
+        return observed
+
+
+class _ProofProgress:
+    """Expose live counters and shared stop flags without invoking caller hooks.
+
+    Final content verification must not call an observer, a control poller or a
+    Progress subclass that could change bytes already read. The coordinator and
+    console heartbeat still observe the original state. Durable stop acceptance
+    sets its shared events independently of this worker's control poller.
+    """
+
+    def __init__(self, progress):
+        self.parent = progress.parent if isinstance(progress, _ProofProgress) else progress
+        self.job_id = self.parent.job_id
+        self.stop = Progress()
+        self.stop.cancelled = self.parent.cancelled
+        self.stop.paused = self.parent.paused
+
+    def check(self):
+        try:
+            self.stop.check()
+        finally:
+            with self.parent.lock:
+                self.parent.checked = self.stop.checked
+
+    def phase(self, name, total=None, unit="items", force=False):
+        self.check()
+        parent = self.parent
+        with parent.lock:
+            parent.name, parent.done, parent.total, parent.unit = name, 0, total, unit
+            parent.path = ""
+            parent.phase_started = parent.changed = time.monotonic()
+            parent.samples.clear()
+            parent.samples.append((parent.changed, 0))
+            parent.events.append(
+                {
+                    "time": now(),
+                    "level": "INFO",
+                    "code": "PHASE",
+                    "phase": name,
+                    "total": total,
+                    "unit": unit,
+                }
+            )
+
+    def update(self, done, path=""):
+        self.check()
+        parent = self.parent
+        with parent.lock:
+            if done != parent.done:
+                parent.changed = time.monotonic()
+                parent.samples.append((parent.changed, done))
+            parent.done, parent.path = done, path
+
+    def advance(self, amount, path=""):
+        with self.parent.lock:
+            self.update(self.parent.done + amount, path)
+
+
+def _verify_hash(path, before, expected, progress, error="RETENTION_CHANGED"):
+    # One additional bounded read proves actual bytes, including on filesystems
+    # whose timestamps can be restored, coalesce or remain unchanged after writes.
+    # Any final caller phase/update hooks run before the path check and read.
+    progress.phase("Verify retention file", before["bytes"], "bytes", force=False)
+    progress.update(0, str(path))
+    message = (
+        "Replica control file changed during retirement verification"
+        if error == "RETENTION_REPLICA"
+        else "Retention file changed during content verification"
+    )
+    require(_hash_observation(path) == before, error, message, path=str(path))
+    actual = hash_file(path, _ProofProgress(progress))
+    require(
+        _hash_observation(path) == before and actual == expected,
+        error,
+        message,
+        path=str(path),
+    )
+
+
+def _hash_file(path, progress, observations=None):
+    # These hashes follow recovery phases with different objects and totals.
+    # Reset the live counter even for empty files, without forcing a durable
+    # checkpoint for each small metadata object. Progress/control callbacks can
+    # replace a path, including with a link or FIFO: recheck before opening it.
+    before = _hash_observation(path)
+    progress.phase("Hash retention file", before["bytes"], "bytes", force=False)
+    progress.update(0, str(path))
+    require(
+        _hash_observation(path) == before,
+        "RETENTION_CHANGED",
+        "Retention file changed before hashing",
+        path=str(path),
+    )
+    result = hash_file(path, progress)
+    require(
+        _hash_observation(path) == before,
+        "RETENTION_CHANGED",
+        "Retention file changed during hashing",
+        path=str(path),
+    )
+    if observations is not None:
+        # A group defers its second pass until every cooperative callback has
+        # finished, so a later file cannot invalidate an earlier file's proof.
+        observations.append((path, before, result))
+    else:
+        _verify_hash(path, before, result, progress)
+    return result
+
+
 def _boundaries(store, *paths):
     for path in paths:
         destinations.destination_boundaries(store, path)
 
 
 def _dependent_jobs(store, build_id, plan_id, paths, progress):
+    batches = store.rows(
+        "SELECT i.batch_id,i.ordinal,i.state FROM archive_batch_items i "
+        "JOIN archive_batches b ON b.id=i.batch_id WHERE i.source_build_id=? "
+        "AND i.state IN ('PENDING','RUNNING','WAITING','INTERRUPTED','FAILED') "
+        "AND b.local_authority=1 AND b.state NOT IN ('COMPLETE','CANCELLED') "
+        "ORDER BY i.batch_id,i.ordinal LIMIT 101",
+        (build_id,),
+    )
+    require(
+        not batches,
+        "RETENTION_BATCH_PINNED",
+        "An unfinished archive batch still needs this staging set; complete or explicitly cancel it first",
+        batch_items=batches[:100],
+        additional_items_omitted=len(batches) > 100,
+    )
     blockers = []
     current = getattr(progress, "job_id", None)
     for job in store.rows(
@@ -315,7 +487,7 @@ def _initial(store, row, progress):
     expected = {name: {"sha256": sha, "bytes": None} for name, sha in kit["files"].items()}
     expected.update(
         {
-            name: {"sha256": hash_file(root / name, progress), "bytes": None}
+            name: {"sha256": _hash_file(root / name, progress), "bytes": None}
             for name in ("BUILD.json", "SHA256SUMS")
         }
     )
@@ -446,6 +618,27 @@ def _load(folder, row, progress):
     return marker, rows, state
 
 
+def _replica_medium(store, review):
+    destination = store.need("destinations", review["destination_id"])
+    if destination["kind"] == "ltfs":
+        # A read-only remount is a valid retained copy. Its marker, sealed
+        # receipt, native volume UUID and lifecycle evidence bind read access;
+        # the stale writable attachment is deliberately not rebound here.
+        return no_links(Path(review["path"]).parent.parent), ltfs_lifecycle.retention_evidence(
+            store, review
+        )
+    _, medium = destinations.check_destination(store, review["destination_id"])
+    return medium, None
+
+
+def _replica_domain(medium, durability):
+    if durability:
+        return digest({"ltfs_volume_uuid": durability["observed"]["volume_uuid"]})
+    return storage_capabilities.capacity_domain(
+        storage_capabilities.inspect_path(medium, "destination")
+    )
+
+
 def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
     require(
         type(minimum_copies) is int and 1 <= minimum_copies <= 64,
@@ -471,7 +664,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
             "RETENTION_REPLICA",
             "Replica has no completed copy receipt",
         )
-        _, medium = destinations.check_destination(store, review["destination_id"])
+        medium, durability = _replica_medium(store, review)
         require(
             Path(review["path"]).parent.parent == medium,
             "RETENTION_REPLICA",
@@ -496,9 +689,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
             "RETENTION_REPLICA",
             "Replica does not contain this exact complete staged selection",
         )
-        domain = storage_capabilities.capacity_domain(
-            storage_capabilities.inspect_path(medium, "destination")
-        )
+        domain = _replica_domain(medium, durability)
         require(
             domain != marker["capacity_domain"],
             "RETENTION_COPIES",
@@ -510,6 +701,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
                 **review,
                 "capacity_domain": domain,
                 "copy_identity": root_identity(Path(review["path"])),
+                "ltfs_durability": durability,
             }
         )
     require(
@@ -659,20 +851,39 @@ def _guard_replicas(store, report, progress):
     # Complete payload/sidecar readback runs once per explicit operation. These
     # small repeated checks bind that evidence to the still-attached immutable
     # copies; they do not promise continuous detection of new hardware faults.
+    observations = []
     for item in report["replicas"]:
-        _, medium = destinations.check_destination(store, item["destination_id"])
+        medium, durability = _replica_medium(store, item)
         root = no_links(Path(item["path"]))
         require(
             root_identity(root) == item["copy_identity"]
-            and hash_file(no_links(root / "REPLICA.json"), progress)
+            and _hash_file(no_links(root / "REPLICA.json"), progress, observations)
             == item["replica_receipt_sha256"]
-            and hash_file(no_links(root / "ARCHIVE.json"), progress) == item["catalogue_sha256"]
-            and storage_capabilities.capacity_domain(
-                storage_capabilities.inspect_path(medium, "destination")
-            )
-            == item["capacity_domain"],
+            and _hash_file(no_links(root / "ARCHIVE.json"), progress, observations)
+            == item["catalogue_sha256"]
+            and _replica_domain(medium, durability) == item["capacity_domain"]
+            and durability == item.get("ltfs_durability"),
             "RETENTION_REPLICA",
             "Replica identity changed during retirement",
+        )
+    # A callback for a later copy can replace an earlier checked root or file.
+    # Read the small control bytes after every callback. Metadata stamps alone
+    # cannot detect every same-length, timestamp-restored content change.
+    for item in report["replicas"]:
+        require(
+            root_identity(no_links(Path(item["path"]))) == item["copy_identity"],
+            "RETENTION_REPLICA",
+            "Replica root changed during retirement verification",
+        )
+    proof = _ProofProgress(progress)
+    for path, observed, expected in observations:
+        _verify_hash(path, observed, expected, proof, "RETENTION_REPLICA")
+    for path, observed, _ in observations:
+        require(
+            _hash_observation(path) == observed,
+            "RETENTION_REPLICA",
+            "Replica control file changed during retirement verification",
+            path=str(path),
         )
 
 
@@ -794,7 +1005,7 @@ def _catalogue(store, marker, folder, state):
     store.commit()
 
 
-def _check_file(path, item, progress):
+def _check_file(path, item, progress, observations=None):
     identity, size = _file_identity(path, "file")
     require(
         identity == json.loads(item["identity"]) and size == item["bytes"],
@@ -802,7 +1013,7 @@ def _check_file(path, item, progress):
         "Owned file identity changed",
     )
     require(
-        hash_file(path, progress) == item["sha256"],
+        _hash_file(path, progress, observations) == item["sha256"],
         "RETENTION_CHANGED",
         "Owned file contents changed; it was retained",
         path=item["name"],
@@ -915,9 +1126,13 @@ def _reclaim(store, marker, rows, folder, report, db, progress):
             _guard_owner(store, folder, marker, progress)
             _guard_replicas(store, report, progress)
             path = _guard_member(root, marker, by_name, item, progress)
-            _guard_replicas(store, report, progress)
-            _guard_owner(store, folder, marker, progress)
-            path = _guard_member(root, marker, by_name, item, progress, contents=False)
+            # No caller hook may invalidate this member's final byte proof.
+            # Member callbacks may have changed replica/owner state, so repeat
+            # those small checks without invoking another callback before unlink.
+            proof = _ProofProgress(progress)
+            _guard_replicas(store, report, proof)
+            _guard_owner(store, folder, marker, proof)
+            path = _guard_member(root, marker, by_name, item, proof, contents=False)
             if item["kind"] == "file":
                 path.unlink()
                 deleted_bytes += item["bytes"]
@@ -937,6 +1152,7 @@ def _reclaim(store, marker, rows, folder, report, db, progress):
     _set_state(db, root_state="PENDING_DELETE")
     _guard_owner(store, folder, marker, progress)
     _guard_replicas(store, report, progress)
+    _guard_owner(store, folder, marker, _ProofProgress(progress))
     if root.exists():
         _guard_root(root, marker)
         root.rmdir()
@@ -962,12 +1178,13 @@ def run(
     original, quarantine = Path(report["original_path"]), Path(report["quarantine_path"])
     deleted_bytes, deleted_files = 0, 0
     verification = _verify_replicas(store, report, progress) if action != "undo" else []
+    observations = [] if action in ("retire", "undo") else None
     if state["state"] not in ("RECLAIMING", "RECLAIMED"):
         present = quarantine if quarantine.exists() else original
         recovery.run(present, progress=progress.recovery_callback())
         for item in rows:
             if item["kind"] == "file":
-                _check_file(present / item["name"], item, progress)
+                _check_file(present / item["name"], item, progress, observations)
     if not folder.exists():
         marker = _create_journal(folder, marker, rows, minimum_copies)
     with locked(folder / "RETIREMENT.lock"), _db(folder, read_only=False) as db:
@@ -976,11 +1193,18 @@ def run(
         if action != "undo":
             _set_state(db, minimum_copies=minimum_copies)
         _guard_owner(store, folder, marker, progress)
-        if action == "retire":
+        if action in ("retire", "undo"):
             present = quarantine if quarantine.exists() else original
             _tree(present, rows, marker["root_identity"], marker["mount"], progress)
             _guard_owner(store, folder, marker, progress)
+            proof = _ProofProgress(progress)
+            for path, observed, expected in observations:
+                _verify_hash(path, observed, expected, proof)
+            _guard_replicas(store, report, proof)
+            _guard_owner(store, folder, marker, proof)
+            _tree(present, rows, marker["root_identity"], marker["mount"], proof)
             _guard_root(present, marker)
+        if action == "retire":
             if not quarantine.exists() and original.exists():
                 require(
                     not quarantine.exists() and root_identity(original) == marker["root_identity"],
@@ -995,10 +1219,6 @@ def run(
             _catalogue(store, marker, folder, "QUARANTINED")
             result_state = "RETIRED"
         elif action == "undo":
-            present = quarantine if quarantine.exists() else original
-            _tree(present, rows, marker["root_identity"], marker["mount"], progress)
-            _guard_owner(store, folder, marker, progress)
-            _guard_root(present, marker)
             if quarantine.exists():
                 require(
                     not original.exists(),

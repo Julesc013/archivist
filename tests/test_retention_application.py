@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import test_retention_v23 as retention_fixture
 from test_core import Fixture, ROOT
@@ -70,13 +72,41 @@ class RetentionApplicationTests(Fixture):
         self.assertFalse(self.root.exists())
 
     def wait_job(self, ident):
-        deadline = time.monotonic() + 10
+        # Native Windows decoded readback crossed the former 10-second limit.
+        # Keep the same bounded budget as the suite's real durable build jobs.
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             row = self.app.call("job", {"job_id": ident})
             if row["state"] not in ("QUEUED", "RUNNING"):
                 return row
             time.sleep(0.02)
         self.fail("Retention job did not finish: " + str(row))
+
+    def test_job_wait_accepts_slow_completion_but_preserves_failure_boundaries(self):
+        running = {"state": "RUNNING"}
+        complete = {"state": "COMPLETE", "result": {"state": "RETIRED"}}
+        failed = {"state": "FAILED", "error": {"code": "RETENTION_BUSY"}}
+        cases = (
+            ("slow completion", [0, 0, 11], [running, complete], complete),
+            ("terminal failure", [0, 0], [failed], failed),
+            ("bounded stall", [0, 0, 29.99, 30], [running, running], None),
+        )
+        for name, ticks, observations, expected in cases:
+            app = SimpleNamespace(call=mock.Mock(side_effect=observations))
+            clock = SimpleNamespace(monotonic=mock.Mock(side_effect=ticks), sleep=mock.Mock())
+            with self.subTest(name=name), mock.patch.object(self, "app", app):
+                # Replace this fixture's clock only; no actual worker is retried
+                # and the test never waits for the simulated wall-clock budget.
+                with mock.patch(__name__ + ".time", clock):
+                    if expected is None:
+                        with self.assertRaisesRegex(AssertionError, "Retention job did not finish"):
+                            self.wait_job("owned-job")
+                    else:
+                        self.assertIs(self.wait_job("owned-job"), expected)
+                self.assertEqual(
+                    app.call.call_args_list,
+                    [mock.call("job", {"job_id": "owned-job"})] * len(observations),
+                )
 
     def test_cli_requires_policy_and_refuses_same_filesystem_replicas(self):
         self.prepare(copies=1)

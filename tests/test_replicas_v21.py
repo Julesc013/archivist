@@ -52,6 +52,7 @@ class ReplicaLifecycleTests(Fixture):
         history = self.app.call("replica_history", {"replica_id": copied["replica_id"]})
         self.assertEqual(history["total"], 1)
         self.assertEqual(history["rows"][0]["state"], "COMPLETE")
+        self.assertEqual(history["rows"][0]["kind"], "replica_verify")
         with Store(self.workspace) as store:
             self.assertEqual(
                 store.need("destinations", destination["id"])["path"], destination["path"]

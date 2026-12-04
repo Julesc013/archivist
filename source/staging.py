@@ -295,6 +295,7 @@ def allocate(
         footprints[ident] = encoded + manifest + base["receipt_bytes"] + sidecars
         largest[ident] = max(encoded, manifest, base["receipt_bytes"], sidecars)
     members, offline, domains = _members(store, pool, plan_id, progress)
+    native_measured = set()
     for member in members:
         output = Path(member["root"]) / plan_id
         member["reusable"] = []
@@ -331,7 +332,34 @@ def allocate(
                     "RESUME_OPTIONS",
                     "Existing staging package has different preservation or parity options",
                 )
+                if preservation in preservation_profiles.NATIVE and package["id"] in requested:
+                    sizes = [
+                        recovery.located(output, item["path"]).stat().st_size
+                        for item in recovery.package_objects(receipt, ref)
+                    ]
+                    footprints[package["id"]] = sum(sizes)
+                    largest[package["id"]] = max(sizes)
+                    native_measured.add(package["id"])
             member["reusable"] = [r["package_id"] for r in refs]
+    native_review = None
+    if preservation in preservation_profiles.NATIVE:
+        unbuilt = [by_id[ident] for ident in sorted(requested - native_measured)]
+        if unbuilt:
+            native_review = preservation_profiles.estimate_for_plan(
+                store, plan_id, unbuilt, progress, profile=preservation
+            )
+            for package in unbuilt:
+                ident = package["id"]
+                native_bytes = native_review["stream_bytes_by_package"][ident]
+                # The existing manifest bound already covers all bounded row
+                # metadata. Stream bodies have no count-only upper estimate.
+                additional_parity = (
+                    (native_bytes * parity_percent + 99) // 100 + (native_bytes + 999) // 1000
+                    if parity_percent
+                    else 0
+                )
+                footprints[ident] += native_bytes + additional_parity
+                largest[ident] = max(largest[ident] + additional_parity, native_bytes)
     pins = {}
     for row in store.rows(
         "SELECT * FROM staging_reservations WHERE pool_id=? AND plan_id=? AND state!='RELEASED' ORDER BY created,id",
@@ -409,6 +437,7 @@ def allocate(
         "remaining_by_capacity_domain": domains,
         "preservation": preservation,
         "parity_percent": parity_percent,
+        "native_metadata_review": native_review,
         "policy": pool["policy"],
         "basis": "Retained conservative package and metadata bounds; one shared free-space budget per observed filesystem. No compression credit or automatic deletion.",
     }

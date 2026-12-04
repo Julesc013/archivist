@@ -7,8 +7,9 @@ import sqlite3
 import sys
 from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
+from .storage_capabilities import require_role
 from .path_cache import PathCache
-from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2
+from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2, migrate_v3, statements
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
 SCHEMA = (
@@ -99,6 +100,7 @@ class Store:
             "Invalid SQLite busy timeout",
         )
         self.root = no_links(Path(workspace), missing_ok=create)
+        require_role(self.root, "workspace")
         if create:
             self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / "workspace.sqlite"
@@ -113,7 +115,17 @@ class Store:
             self.db.execute("PRAGMA temp_store=FILE")
             self.db.execute("PRAGMA cache_size=-8192")
             if new:
-                self.db.executescript(SCHEMA)
+                # Publish schema, version and identity in one durable transaction.
+                # executescript without BEGIN commits each DDL statement separately.
+                self.db.execute("PRAGMA synchronous=FULL")
+                require(
+                    self.db.execute("PRAGMA synchronous").fetchone()[0] == 2,
+                    "SQLITE_DURABILITY",
+                    "SQLite did not confirm FULL synchronization",
+                )
+                self.db.execute("BEGIN IMMEDIATE")
+                for statement in statements(SCHEMA):
+                    self.db.execute(statement)
                 self.db.execute(f"PRAGMA application_id={APP_ID}")
                 self.db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
                 self.db.execute("INSERT INTO meta VALUES ('collection_id',?)", (uid("collection"),))
@@ -122,7 +134,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, SCHEMA_VERSION),
+                and version in (1, 2, 3, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -132,7 +144,7 @@ class Store:
                     "WORKSPACE_MIGRATION",
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
-                (migrate_v1 if version == 1 else migrate_v2)(self.db, self.root)
+                {1: migrate_v1, 2: migrate_v2, 3: migrate_v3}[version](self.db, self.root)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()
             if not mode or str(mode[0]).lower() != wanted_mode:
@@ -149,8 +161,11 @@ class Store:
                 "SQLITE_DURABILITY",
                 "SQLite did not confirm FULL synchronization",
             )
-        except BaseException:
-            self.db.close()
+        except BaseException as exc:
+            try:
+                self.db.close()
+            except BaseException as cleanup:
+                raise exc from cleanup
             raise
         self._paths: PathCache[int, str] = PathCache()
 
@@ -243,7 +258,9 @@ class Store:
             "INSERT INTO operations VALUES (?,?,?,?,?,?,NULL,NULL)",
             (op, kind, "RUNNING", now(), now(), canonical(args).decode()),
         )
-        if kind == "replica_verify" and isinstance(args.get("replica_id"), str):
+        if kind in ("replica_verify", "replica_finalize", "replica_detached") and isinstance(
+            args.get("replica_id"), str
+        ):
             if self.one("SELECT id FROM replicas WHERE id=?", (args["replica_id"],)):
                 self.db.execute(
                     "INSERT INTO replica_verification_events VALUES (?,?,?)",
@@ -271,4 +288,10 @@ class Store:
                 op,
             ),
         )
+        if error is None and result is not None:
+            from .ltfs_lifecycle import record_completed
+
+            row = self.one("SELECT kind FROM operations WHERE id=?", (op,))
+            if row is not None:
+                record_completed(self, op, row["kind"], result)
         self.commit()

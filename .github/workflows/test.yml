@@ -30,7 +30,9 @@ jobs:
           - {os: windows-2022, python: '3.13'}
           - {os: macos-15, python: '3.12', extra_python: '3.14'}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.extra_python && 45 || 30 }}
+    # Windows 3.13 was still advancing at 840/972 cases when 45 minutes elapsed.
+    # Retain every assertion and per-case watchdog; allow complete native I/O.
+    timeout-minutes: ${{ (matrix.os == 'windows-2022' && 60) || (matrix.extra_python && 45) || 30 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -43,6 +45,7 @@ jobs:
       - name: Install optional codec on Linux
         if: runner.os == 'Linux'
         run: |
+          bash .github/scripts/configure-apt.sh
           sudo apt-get update
           sudo apt-get install --yes zstd par2
       - name: Install pinned native parity tool
@@ -50,7 +53,7 @@ jobs:
         run: |
           python scripts/fetch_qualification_tools.py --tool par2 --output .qualification-tools
           python -c 'import os; from pathlib import Path; p=Path(".qualification-tools").resolve(); open(os.environ["GITHUB_PATH"],"a",encoding="utf-8").write(str(p)+"\n")'
-      - run: python scripts/run_tests.py --quiet --json-out native-validation.json
+      - run: python scripts/run_tests.py --quiet --stall-seconds 120 --json-out native-validation.json
       - name: Check Windows 3.12 file identity stability
         if: runner.os == 'Windows' && matrix.python == '3.12'
         shell: bash
@@ -75,7 +78,7 @@ jobs:
       - name: Qualify the additional native ARM interpreter
         if: matrix.extra_python
         run: |
-          python scripts/run_tests.py --quiet --json-out additional-native-validation/native-validation.json
+          python scripts/run_tests.py --quiet --stall-seconds 120 --json-out additional-native-validation/native-validation.json
           node tests/gui_state.test.cjs
           node tests/browser_capabilities.test.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -142,7 +145,9 @@ jobs:
       matrix:
         engine: [chromium, firefox, webkit]
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # A measured Firefox run spent the old 15-minute budget downloading native
+    # dependencies. Provisioning headroom does not relax browser workflow checks.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -151,6 +156,7 @@ jobs:
       - run: python -m pip install -r requirements-browser.txt
       - name: Install real codec and parity tools for browser workflows
         run: |
+          bash .github/scripts/configure-apt.sh
           sudo apt-get update
           sudo apt-get install --yes zstd par2
       - run: python -m playwright install --with-deps ${{ matrix.engine }}
@@ -193,7 +199,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install --yes btrfs-progs
+      - run: |
+          bash .github/scripts/configure-apt.sh
+          sudo apt-get update
+          sudo apt-get install --yes btrfs-progs
       - name: Qualify an owned native Btrfs filesystem
         shell: bash
         run: |
@@ -232,6 +241,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash .github/scripts/configure-apt.sh
           sudo apt-get update
           sudo apt-get install --yes build-essential automake autoconf libtool pkg-config libfuse-dev fuse uuid-dev libxml2-dev libicu-dev
           git clone --depth 1 --branch v2.4.9.1-10524 https://github.com/LinearTapeFileSystem/ltfs.git "$RUNNER_TEMP/archivist-ltfs-source"
@@ -262,14 +272,38 @@ jobs:
           python-version: '3.12'
       - name: Install native filesystem formatters and codec
         run: |
+          bash .github/scripts/configure-apt.sh
           sudo apt-get update
-          sudo apt-get install --yes dosfstools exfatprogs ntfs-3g e2fsprogs xfsprogs btrfs-progs util-linux zstd
+          sudo apt-get install --yes dosfstools exfatprogs ntfs-3g e2fsprogs xfsprogs btrfs-progs util-linux zstd f2fs-tools jfsutils hfsutils
       - name: Qualify six owned loop filesystems as an ordinary user
         run: python scripts/qualify_filesystems.py --output extension-validation/filesystems.json --parent "$RUNNER_TEMP"
+      - name: Qualify available additional Linux filesystems and legacy HFS source
+        run: python scripts/qualify_additional_filesystems.py --output extension-validation/additional-filesystems.json --parent "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: extension-filesystems
+          path: extension-validation/
+          if-no-files-found: error
+
+  native-filesystems:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Qualify owned native image filesystems
+        run: python scripts/qualify_native_filesystems.py --output extension-validation/native-filesystems.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-native-filesystems-${{ matrix.os }}
           path: extension-validation/
           if-no-files-found: error
 
@@ -282,6 +316,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/benchmark_v2.py --million-only --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scaling.json
+      - run: python scripts/benchmark_v2.py --filesystem-only --repetitions 3 --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scan-topology.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -290,7 +325,7 @@ jobs:
           if-no-files-found: error
 
   release-evidence-rehearsal:
-    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, filesystems, scaling]
+    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, filesystems, native-filesystems, scaling]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

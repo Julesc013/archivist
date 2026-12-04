@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
 from archivist import __version__
+from archivist.store import Store
+from archivist.util import canonical
 from archivist.web import make_server
 
 
@@ -49,7 +51,7 @@ class PreferenceDelayApplication(Application):
             self.hold_scan.clear()
             progress.phase("Pause qualification checkpoint", None, "items")
             self.scan_waiting.set()
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 60
             while not self.release_scan.wait(0.02):
                 progress.check()
                 if time.monotonic() >= deadline:
@@ -64,6 +66,99 @@ class PreferenceDelayApplication(Application):
             finally:
                 self.preference_delay_seconds = time.monotonic() - started
         return super()._write(store, action, arguments, progress)
+
+
+class ResponseFaultFixture:
+    """Inject a bounded localhost delivery fault after normal server dispatch.
+
+    Authorization, durable acceptance and the actual response value are unchanged.
+    Only delivery is held/dropped; this is a network model, not a storage failure.
+    """
+
+    def __init__(self, server):
+        self.pending = None
+        self.lock = threading.Lock()
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.accepted_id = None
+        fixture = self
+        original = server.RequestHandlerClass
+
+        class Handler(original):
+            def reply(self, value, status=200):
+                mode = None
+                with fixture.lock:
+                    if (
+                        fixture.pending == "lost_ack"
+                        and self.path == "/api/task"
+                        or fixture.pending in ("headers", "body")
+                        and self.path == "/api/tasks"
+                    ):
+                        mode, fixture.pending = fixture.pending, None
+                if mode is None:
+                    return super().reply(value, status)
+                if mode == "lost_ack":
+                    fixture.accepted_id = value["task_id"]
+                    fixture.started.set()
+                    self.close_connection = True
+                    return
+                raw = canonical(value)
+                if mode == "body":
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.headers_common(len(raw))
+                    self.end_headers()
+                    self.wfile.write(raw[:1])
+                    self.wfile.flush()
+                fixture.started.set()
+                fixture.release.wait(15)
+                try:
+                    if mode == "body":
+                        self.wfile.write(raw[1:])
+                    else:
+                        super().reply(value, status)
+                except OSError:
+                    # A correctly bounded browser request can already be aborted.
+                    pass
+
+        server.RequestHandlerClass = Handler
+
+    def arm(self, mode):
+        self.started.clear()
+        self.release.clear()
+        with self.lock:
+            self.pending = mode
+
+
+def history_fixture(workspace, count=150):
+    """Owned synthetic history only; these rows do not claim executed archives."""
+    ids = ["task-" + format(0xFFF0000000000000 + index, "016x") for index in range(count)]
+    progress = canonical(
+        {
+            "phase": "Synthetic history fixture",
+            "unit": "items",
+            "done": 1,
+            "total": 1,
+            "elapsed_seconds": 1,
+            "idle_seconds": 0,
+            "events": [],
+        }
+    ).decode()
+    with Store(workspace) as store:
+        store.db.executemany(
+            "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,created,updated,local_authority,progress,result) VALUES(?, 'verify', '{}', '{}', ?, 'COMPLETE', '2099-01-01T00:00:00Z', '2099-01-01T00:00:00Z', 0, ?, ?)",
+            [
+                (
+                    ident,
+                    "0" * 64,
+                    progress,
+                    canonical({"fixture": "history only; no execution"}).decode(),
+                )
+                for ident in ids
+            ],
+        )
+        store.commit()
+    return ids
 
 
 def main():
@@ -105,6 +200,13 @@ def main():
     transport_workflow = {"status": "NOT_RUN"}
     native_controls_workflow = {"status": "NOT_RUN"}
     retention_workflow = {"status": "NOT_RUN"}
+    live_jobs_workflow = {"status": "NOT_RUN"}
+    request_recovery_workflow = {"status": "NOT_RUN"}
+    diagnostics_workflow = {"status": "NOT_RUN"}
+    native_metadata_workflow = {"status": "NOT_RUN"}
+    ltfs_lifecycle_workflow = {"status": "NOT_RUN"}
+    archive_fleet_workflow = {"status": "NOT_RUN"}
+    history_maintenance_workflow = {"status": "NOT_RUN"}
     screenshots = []
     source_commit = os.environ.get("GITHUB_SHA")
     source_dirty = None
@@ -146,6 +248,7 @@ def main():
         (second_source / "second-source.txt").write_bytes(b"Another source disk.\n" * 20)
         app = PreferenceDelayApplication(base / "workspace")
         server = make_server(app, 0)
+        delivery_faults = ResponseFaultFixture(server)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -189,6 +292,8 @@ def main():
                             "tutorial-18-collection-complete.png": "#collection-recovery",
                             "tutorial-20-transport-inspection.png": "#transport-result",
                             "tutorial-21-transport-recovery.png": "#transport-result",
+                            "tutorial-29-offline-catalogue.png": "#archive-catalogues",
+                            "tutorial-31-batch-complete.png": "#archive-fleet",
                         }
                         target = (
                             "#dialog"
@@ -312,9 +417,21 @@ def main():
                     page.locator("#settings-reload").click()
                     expect(timeout_setting).to_have_value("32")
                     expect(hash_setting).not_to_be_checked()
-                    timeout_setting.fill("1800")
-                    page.locator("#settings-save").click()
+                    page.locator("#settings-reset").click()
+                    page.get_by_label("Reset scope", exact=True).select_option("key")
+                    page.get_by_label("Setting to reset", exact=True).select_option(
+                        "defaults.scan.timeout"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("1 saved override")
+                    screenshot(
+                        "tutorial-24-scoped-reset.png",
+                        "Reset one saved default",
+                        "The current revision and selected scope are reviewed before resetting a saved default. Existing jobs, plans and archives keep their recorded settings.",
+                    )
+                    page.get_by_role("button", name="Reset selected defaults", exact=True).click()
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    expect(timeout_setting).to_have_value("1800")
+                    assert app.call("settings")["origins"]["defaults.scan.timeout"] == "default"
                     screenshot(
                         "tutorial-01-settings.png",
                         "Review saved settings",
@@ -326,6 +443,7 @@ def main():
                         "atomic_rejection": True,
                         "stale_revision_refused": True,
                         "filesystem_default": True,
+                        "scoped_reset": True,
                     }
                     passed(
                         "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection"
@@ -374,9 +492,71 @@ def main():
                     )
                     passed("Named source storage inspection reports observed filesystem evidence")
                     app.hold_scan.set()
+                    history_ids = history_fixture(app.workspace)
+                    delivery_faults.arm("lost_ack")
+                    scans_before = submitted_actions.count("scan")
                     page.get_by_role("button", name="Scan", exact=True).click()
                     assert app.scan_waiting.wait(10), (
                         "Actual scan worker did not reach fixture checkpoint"
+                    )
+                    assert delivery_faults.started.wait(5), (
+                        "Fixture did not drop the accepted acknowledgement"
+                    )
+                    active_id = delivery_faults.accepted_id
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    active_card = page.locator('[data-job-id="' + active_id + '"]')
+                    expect(active_card).to_contain_text("RUNNING", timeout=15000)
+                    active_card.get_by_role("button", name="Details and events", exact=True).click()
+                    expect(page.locator("#job-title")).to_contain_text("scan")
+                    active_card.get_by_role("button", name="Pause", exact=True).focus()
+                    stable = page.evaluate(
+                        """async id => {
+                        const card = document.querySelector('[data-job-id="' + id + '"]');
+                        const control = document.activeElement, identity = card.querySelector('p.path');
+                        const disclosure = document.querySelector('#job-facts details'); disclosure.open = true;
+                        const range = document.createRange(); range.selectNodeContents(identity);
+                        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+                        const selected = selection.toString(), scroll = window.scrollY;
+                        clearTimeout(pollingTimer);
+                        for (let i = 0; i < 100; i++) { await polling(); clearTimeout(pollingTimer); }
+                        const result = {same_card: document.querySelector('[data-job-id="' + id + '"]') === card,
+                            same_focused_control: document.activeElement === control,
+                            selection_retained: selection.toString() === selected,
+                            disclosure_open: disclosure.open, scroll_change: Math.abs(window.scrollY - scroll),
+                            active_job: S.active, active_count: S.tasks.filter(t => t.id === id).length};
+                        schedulePolling(750); return result;
+                    }""",
+                        active_id,
+                    )
+                    assert (
+                        stable["same_card"]
+                        and stable["same_focused_control"]
+                        and stable["selection_retained"]
+                        and stable["disclosure_open"]
+                    ), stable
+                    assert (
+                        stable["scroll_change"] <= 1
+                        and stable["active_job"] == active_id
+                        and stable["active_count"] == 1
+                    ), stable
+                    assert submitted_actions.count("scan") == scans_before + 1
+                    assert not page.evaluate(
+                        "Array.from(submissionReceipts.values()).some(row => row.uncertain)"
+                    )
+                    with Store(app.workspace) as store:
+                        store.db.executemany(
+                            "DELETE FROM jobs WHERE id=?", [(ident,) for ident in history_ids]
+                        )
+                        store.commit()
+                    live_jobs_workflow = {
+                        "status": "PASS",
+                        "synthetic_history_rows": len(history_ids),
+                        "actual_active_job": active_id,
+                        "poll_cycles": 100,
+                        **stable,
+                    }
+                    passed(
+                        "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows"
                     )
                     page.locator("#pause-task").click()
                     paused = next(
@@ -410,8 +590,88 @@ def main():
                         "attempts": 2,
                         "same_frozen_arguments": True,
                     }
+                    request_recovery_workflow = {
+                        "status": "RUNNING",
+                        "lost_acknowledgement_after_durable_acceptance": True,
+                        "submission_count": 1,
+                        "same_job_id": active_id == paused["id"],
+                    }
+                    assert request_recovery_workflow["same_job_id"]
+                    for mode in ("headers", "body"):
+                        delivery_faults.arm(mode)
+                        page.evaluate("schedulePolling(0)")
+                        assert delivery_faults.started.wait(5), (
+                            "Status delivery fault did not start: " + mode
+                        )
+                        expect(page.locator("#connection-state")).to_have_text(
+                            "Status stale · reconnecting", timeout=8000
+                        )
+                        delivery_faults.release.set()
+                        page.evaluate("schedulePolling(0)")
+                        expect(page.locator("#connection-state")).to_have_text(
+                            "Connected", timeout=10000
+                        )
+                        request_recovery_workflow[mode + "_deadline_and_reconnect"] = True
+                    request_recovery_workflow["status"] = "PASS"
+                    passed(
+                        "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay"
+                    )
                     passed(
                         "Actual worker pause through durable control, explicit recovery review and verified second attempt"
+                    )
+                    page.get_by_role(
+                        "button", name="Prepare redacted support report…", exact=True
+                    ).click()
+                    expect(
+                        page.get_by_label(
+                            "Include recorded filesystem paths and filenames in this report",
+                            exact=True,
+                        )
+                    ).not_to_be_checked()
+                    page.get_by_role("button", name="Preview diagnostic report", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "1 recorded job · filesystem paths omitted"
+                    )
+                    screenshot(
+                        "tutorial-25-diagnostics-preview.png",
+                        "Preview a redacted support report",
+                        "One selected job is summarized through the shared diagnostic service. Paths remain unchecked, and the report describes its bounds and omitted private evidence.",
+                    )
+                    diagnostic_file = base / "support-report.json"
+                    page.get_by_label("New diagnostic JSON file", exact=True).fill(
+                        str(diagnostic_file)
+                    )
+                    page.get_by_role("button", name="Export diagnostic report", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Diagnostic report exported", timeout=15000
+                    )
+                    diagnostic_bytes = diagnostic_file.read_bytes()
+                    diagnostic_record = json.loads(diagnostic_bytes)
+                    assert diagnostic_record["privacy"]["paths_included"] is False
+                    assert [row["id"] for row in diagnostic_record["jobs"]] == [active_id]
+                    assert (
+                        str(base).encode() not in diagnostic_bytes
+                        and server.session_token.encode() not in diagnostic_bytes
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        hashlib.sha256(diagnostic_bytes).hexdigest()
+                    )
+                    screenshot(
+                        "tutorial-26-diagnostics-export.png",
+                        "Keep the diagnostic export receipt",
+                        "The new JSON file is read back before no-replace publication. The receipt records its exact byte count and SHA-256 without including private job intent in the report.",
+                    )
+                    diagnostics_workflow = {
+                        "status": "PASS",
+                        "selected_job_id": active_id,
+                        "default_paths_omitted": True,
+                        "private_intent_excluded": True,
+                        "shared_backend_export": True,
+                        "sha256": hashlib.sha256(diagnostic_bytes).hexdigest(),
+                    }
+                    page.keyboard.press("Escape")
+                    passed(
+                        "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest"
                     )
                     page.get_by_role("button", name="1 Sources", exact=True).click()
                     page.locator("#refresh").click()
@@ -497,6 +757,9 @@ def main():
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
                     page.get_by_label("Encoding", exact=True).select_option("none")
+                    page.get_by_text("Advanced grouping and compression", exact=True).click()
+                    page.get_by_label("Automatic text share · %", exact=True).fill("0")
+                    page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
                     page.get_by_role("button", name="Create plan", exact=True).click()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     # Give the browser/server request observers time to receive
@@ -517,6 +780,14 @@ def main():
                     plan_tasks = [t for t in server.tasks.list() if t["action"] == "plan"]
                     assert len(plan_tasks) == 1 and plan_tasks[0]["state"] == "COMPLETE"
                     assert submitted_actions.count("plan") == 1
+                    # Compact coordinator summaries deliberately omit private
+                    # arguments. Read the one durable ID for the policy oracle.
+                    plan_detail = app.call("job", {"job_id": plan_tasks[0]["id"]})
+                    assert plan_detail["state"] == "COMPLETE"
+                    assert plan_detail["arguments"]["policy"]["text_fraction"] == 0
+                    assert plan_detail["arguments"]["policy"]["text_minimum"] == 0
+                    assert app.call("settings")["values"]["defaults.plan.text_fraction"] != 0
+                    settings_workflow["per_plan_overrides_preserve_defaults"] = True
                     preference_ordering.update(
                         status="PASS",
                         submitted_after_release=1,
@@ -871,6 +1142,14 @@ def main():
                     page.get_by_label("Report preservation profile", exact=True).select_option(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
                     )
+                    advertised_profiles = app.call("doctor")["capabilities"][
+                        "preservation_profiles"
+                    ]
+                    displayed_profiles = page.locator("#report-preservation option").evaluate_all(
+                        "items => items.map(item => item.value)"
+                    )
+                    assert displayed_profiles == advertised_profiles
+                    assert {"apple-forks-v1", "windows-ads-v1"} <= set(displayed_profiles)
                     page.get_by_label("Built archive-set directory (optional)", exact=True).fill(
                         str(staging)
                     )
@@ -881,16 +1160,12 @@ def main():
                             "Archive-set directory", exact=True
                         )
                     ).to_be_disabled()
-                    expect(page.get_by_label("Package IDs (optional)", exact=True)).to_be_disabled()
+                    expect(
+                        page.get_by_label("Frozen package selection", exact=True)
+                    ).to_be_disabled()
                     expected_copy_ids = sorted(complete_packages)
-                    assert (
-                        sorted(
-                            page.get_by_label("Package IDs (optional)", exact=True)
-                            .input_value()
-                            .split(", ")
-                        )
-                        == expected_copy_ids
-                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("Frozen package selection")
+                    expect(page.locator("#dialog-body")).to_contain_text("Selection SHA-256:")
                     page.get_by_role("button", name="Review copy", exact=True).click()
                     expect(
                         page.get_by_role(
@@ -912,11 +1187,33 @@ def main():
                         if entry["kind"] == "copy" and entry["state"] == "COMPLETE"
                     )
                     copy_arguments = copy_operation["arguments"]
-                    assert sorted(copy_arguments["packages"]) == expected_copy_ids
+                    assert "packages" not in copy_arguments
+                    copy_selection = copy_arguments["selection"]
+                    assert copy_selection["package_count"] == len(expected_copy_ids)
+                    assert copy_selection == app.call(
+                        "package_selection",
+                        {
+                            "plan_id": complete_index["plan_id"],
+                            "criteria": copy_selection["criteria"],
+                        },
+                    )
+                    with Store(app.workspace) as stored_scope:
+                        actual_copy_ids = [
+                            item[0]
+                            for item in stored_scope.db.execute(
+                                "SELECT package_id FROM frozen_selection_members WHERE selection_id=? ORDER BY package_id",
+                                (copy_selection["criteria"]["selection_id"],),
+                            )
+                        ]
+                    assert actual_copy_ids == expected_copy_ids
                     assert copy_arguments["expected_plan_id"] == complete_index["plan_id"]
                     media_copy_handoff = {
                         "status": "PASS",
                         "measured_selection": True,
+                        "stored_selection": True,
+                        "compact_request": True,
+                        "selection_count": copy_selection["package_count"],
+                        "selection_digest": copy_selection["selection_digest"],
                         "package_ids": expected_copy_ids,
                         "expected_plan_id": copy_arguments["expected_plan_id"],
                         "preserved_source_path": copy_arguments["bundle"] == str(staging),
@@ -928,6 +1225,76 @@ def main():
                     passed("Destination registration, identity review, copy and decoded readback")
                     replicas = list((base / "disk" / "AP20-archives").glob("replica-*"))
                     assert len(replicas) == 1
+                    # This is an incompatible-registration fixture, not an
+                    # LTFS mount. The actual GUI must expose the explicit steps
+                    # and the native observation must refuse before any sync.
+                    medium_root = base / "disk"
+
+                    def medium_hashes():
+                        return {
+                            item.relative_to(medium_root).as_posix(): hashlib.sha256(
+                                item.read_bytes()
+                            ).hexdigest()
+                            for item in medium_root.rglob("*")
+                            if item.is_file()
+                        }
+
+                    lifecycle_before = medium_hashes()
+                    with Store(app.workspace) as fixture_store:
+                        fixture_store.db.execute(
+                            "UPDATE destinations SET kind='ltfs' WHERE id=?",
+                            (copy_arguments["destination"],),
+                        )
+                        fixture_store.commit()
+                    try:
+                        page.locator("#refresh").click()
+                        page.get_by_role("button", name="LTFS lifecycle…", exact=True).click()
+                        expect(page.locator("#dialog-body")).to_contain_text(
+                            "Unmount using the installed LTFS or vendor procedure"
+                        )
+                        expect(
+                            page.get_by_role("button", name="Record detached mount", exact=True)
+                        ).to_be_visible()
+                        expect(
+                            page.get_by_role("button", name="Verify after remount…", exact=True)
+                        ).to_be_visible()
+                        screenshot(
+                            "tutorial-28-ltfs-lifecycle.png",
+                            "Review the LTFS copy lifecycle",
+                            "The running interface exposes finalization, vendor unmount, observed detachment and separate remount readback. This ordinary-disk registration fixture is refused by native LTFS observation before any index sync; successful FUSE and physical-tape qualification remain separate.",
+                        )
+                        before_syncs = submitted_actions.count("replica_finalize")
+                        page.get_by_role(
+                            "button", name="Review index finalization…", exact=True
+                        ).click()
+                        expect(page.locator("#notice")).to_contain_text(
+                            "LTFS_OBSERVATION", timeout=30000
+                        )
+                        assert submitted_actions.count("replica_finalize") == before_syncs
+                        assert medium_hashes() == lifecycle_before
+                        ltfs_lifecycle_workflow = {
+                            "status": "PASS",
+                            "explicit_steps_visible": True,
+                            "native_observation_refused_incompatible_registration": True,
+                            "finalization_not_submitted": True,
+                            "archive_and_marker_unchanged": True,
+                            "native_ltfs_success_qualified": False,
+                            "physical_tape_qualified": False,
+                        }
+                        passed(
+                            "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync"
+                        )
+                    finally:
+                        with Store(app.workspace) as fixture_store:
+                            fixture_store.db.execute(
+                                "UPDATE destinations SET kind='disk' WHERE id=?",
+                                (copy_arguments["destination"],),
+                            )
+                            fixture_store.commit()
+                        page.locator("#refresh").click()
+                        expect(
+                            page.get_by_role("button", name="LTFS lifecycle…", exact=True)
+                        ).to_have_count(0)
                     page.get_by_role("button", name="Verify copy…", exact=True).first.click()
                     page.get_by_label("Verification context", exact=True).select_option(
                         "after_remount"
@@ -1008,11 +1375,35 @@ def main():
                     page.get_by_label("Restore into a new directory", exact=True).fill(
                         str(base / "restored")
                     )
+                    page.get_by_label("Restore native metadata recovery", exact=True).select_option(
+                        "portable"
+                    )
                     page.get_by_role("button", name="Review restoration…", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Keep a portable metadata export"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("Native metadata recovery")
+                    screenshot(
+                        "tutorial-27-native-metadata-policy.png",
+                        "Choose native metadata recovery policy",
+                        "Review native application, portable export or explicit metadata loss before restoring. This browser fixture has ordinary files and optional POSIX user xattrs; native stream fidelity is qualified separately.",
+                    )
                     page.get_by_role("button", name="Confirm restore", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "RESTORED_VERIFIED", timeout=30000
                     )
+                    restore_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "restore" and entry["state"] == "COMPLETE"
+                    )
+                    assert restore_operation["arguments"]["native_metadata"] == "portable"
+                    assert restore_operation["result"]["native_metadata_policy"] == "portable"
+                    assert (
+                        restore_operation["result"]["native_metadata_representation"]
+                        == "NOT_REQUESTED"
+                    )
+                    assert restore_operation["result"]["native_metadata_applied"] is False
                     screenshot(
                         "tutorial-06-recover.png",
                         "Restore from a verified copy",
@@ -1253,6 +1644,9 @@ def main():
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
                     page.locator("#collection-output").fill(str(collection_output))
+                    page.get_by_label(
+                        "Collection native metadata recovery", exact=True
+                    ).select_option("portable")
                     page.locator("#collection-review").click()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
@@ -1275,6 +1669,7 @@ def main():
                     session_path = page.locator("#collection-session").input_value()
                     assert session_path and Path(session_path).is_dir()
                     expect(page.locator("#collection-mode")).to_have_value("continue")
+                    expect(page.locator("#collection-native-metadata")).not_to_be_visible()
                     screenshot(
                         "tutorial-17-collection-waiting.png",
                         "Keep the owned recovery session",
@@ -1287,6 +1682,9 @@ def main():
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
                     )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Keep a portable metadata export"
+                    )
                     page.get_by_role(
                         "button", name="Confirm collection restoration", exact=True
                     ).click()
@@ -1294,6 +1692,25 @@ def main():
                         "Collection restored and verified", timeout=30000
                     )
                     assert page.locator("#collection-session").input_value() == session_path
+                    continued_operation = next(
+                        entry
+                        for entry in app.call("history")
+                        if entry["kind"] == "collection_restore" and entry["state"] == "COMPLETE"
+                    )
+                    assert continued_operation["arguments"].get("session") == session_path
+                    assert "native_metadata" not in continued_operation["arguments"]
+                    assert continued_operation["result"]["native_metadata_policy"] == "portable"
+                    native_metadata_workflow = {
+                        "status": "PASS",
+                        "backend_profiles": True,
+                        "restore_policy_bound": True,
+                        "continuation_preserves_policy": True,
+                        "ordinary_fixture_no_native_stream_claim": True,
+                        "native_stream_fidelity_qualified": False,
+                    }
+                    passed(
+                        "Backend preservation choices and explicit restore policy remain bound through collection continuation"
+                    )
                     assert {
                         x.relative_to(collection_output / ns).as_posix(): x.read_bytes()
                         for x in (collection_output / ns).rglob("*")
@@ -1549,6 +1966,245 @@ def main():
                         passed(
                             "Missing real parity sidecar stays visible in replica completion and history"
                         )
+                    # Native browser/API fleet workflow with real archive copies.
+                    # Renaming an owned fixture models offline media; no physical
+                    # detach, drive failure or tape durability is claimed.
+                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.locator("#adopt-catalogue").click()
+                    page.get_by_label("Archive directory to catalogue", exact=True).fill(
+                        str(staging)
+                    )
+                    page.get_by_label("Catalogue label", exact=True).fill("Fleet source archive")
+                    page.get_by_role("button", name="Verify and catalogue", exact=True).click()
+                    expect(page.locator("#catalogue-result")).to_contain_text(
+                        "Catalogue verified", timeout=30000
+                    )
+                    page.locator("#catalogue-list").get_by_role(
+                        "button", name="Reverify catalogue…", exact=True
+                    ).first.click()
+                    expect(page.get_by_label("Catalogue label", exact=True)).to_have_value(
+                        "Fleet source archive"
+                    )
+                    page.keyboard.press("Escape")
+                    adopted = app.call("catalogues")["rows"][0]
+                    adopted_packages = app.call(
+                        "catalogue_packages", {"catalogue_id": adopted["id"]}
+                    )
+                    assert adopted_packages["total"] == len(complete_packages)
+                    offline_staging = base / "fleet-offline-source"
+                    staging.rename(offline_staging)
+                    try:
+                        page.locator("#catalogue-close").click()
+                        page.locator("#catalogue-list").get_by_role(
+                            "button", name="Inspect recorded packages", exact=True
+                        ).first.click()
+                        expect(page.locator("#catalogue-package-list")).to_contain_text(
+                            "No source payloads are read"
+                        )
+                        assert not staging.exists()
+                        screenshot(
+                            "tutorial-29-offline-catalogue.png",
+                            "Inspect an archive while its source is offline",
+                            "The recorded package and object catalogue stays readable without the archive medium. The browser fixture temporarily moves its owned archive directory; availability and fresh content verification remain separate facts.",
+                        )
+                    finally:
+                        offline_staging.rename(staging)
+                    fleet_paths = [base / "fleet-first", base / "fleet-second"]
+                    for index, root in enumerate(fleet_paths):
+                        page.get_by_role("button", name="Register destination…", exact=True).click()
+                        page.get_by_label("Destination directory", exact=True).fill(str(root))
+                        page.get_by_label("Label", exact=True).fill(
+                            "Fleet target " + str(index + 1)
+                        )
+                        page.get_by_role("button", name="Register", exact=True).click()
+                        expect(page.locator("#destination-list")).to_contain_text(
+                            "Fleet target " + str(index + 1), timeout=15000
+                        )
+                    fleet_destinations = [
+                        next(
+                            row
+                            for row in app.call("destinations", {"limit": 1000})
+                            if Path(row["path"]) == root
+                        )
+                        for root in fleet_paths
+                    ]
+                    offline_target = base / "fleet-second-offline"
+                    fleet_paths[1].rename(offline_target)
+                    try:
+                        page.locator("#catalogue-list").get_by_role(
+                            "button", name="Create replication batch…", exact=True
+                        ).first.click()
+                        page.get_by_label("Batch label", exact=True).fill(
+                            "Workshop archive migration"
+                        )
+                        page.get_by_label("Batch purpose", exact=True).select_option("migrate")
+                        expect(page.get_by_label("Batch source kind", exact=True)).to_have_value(
+                            "catalogue_id"
+                        )
+                        for target in fleet_destinations:
+                            page.get_by_label("Batch destination", exact=True).select_option(
+                                target["id"]
+                            )
+                            page.get_by_role("button", name="Add copy target", exact=True).click()
+                        before_batch_copies = submitted_actions.count("batch_copy")
+                        page.get_by_role("button", name="Plan and review batch", exact=True).click()
+                        expect(page.locator("#dialog-title")).to_have_text(
+                            "Review replication batch", timeout=30000
+                        )
+                        expect(page.locator("#dialog-body")).to_contain_text(
+                            "1 ready · 1 waiting · 0 failed"
+                        )
+                        assert submitted_actions.count("batch_copy") == before_batch_copies
+                        screenshot(
+                            "tutorial-30-batch-review.png",
+                            "Review every replication target",
+                            "The current review freezes exact archive coverage and identifies one ready target and one unavailable target. Migration retains the original archive. Nothing has copied until confirmation.",
+                        )
+                        page.get_by_role(
+                            "button", name="Confirm replication batch", exact=True
+                        ).click()
+                        expect(page.locator("#batch-title")).to_contain_text(
+                            "PARTIAL", timeout=30000
+                        )
+                        expect(page.locator("#batch-facts")).to_contain_text(
+                            "1 of 2 targets recorded complete"
+                        )
+                        batch_id = app.call("batches")["rows"][0]["id"]
+                        partial_batch = app.call("batch", {"batch_id": batch_id})
+                        assert partial_batch["state"] == "PARTIAL"
+                        assert [item["state"] for item in partial_batch["items"]] == [
+                            "COMPLETE",
+                            "WAITING",
+                        ]
+                        first_replica = partial_batch["items"][0]["result"]["replica_id"]
+                        assert all(
+                            item["source"]["package_count"] == len(complete_packages)
+                            for item in partial_batch["manifest"]["items"]
+                        )
+                    finally:
+                        offline_target.rename(fleet_paths[1])
+                    page.locator("#batch-actions").get_by_role(
+                        "button", name="Review and continue…", exact=True
+                    ).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review replication batch", timeout=30000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "2 ready · 0 waiting · 0 failed"
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Previously completed target: fresh readback"
+                    )
+                    page.get_by_role("button", name="Confirm replication batch", exact=True).click()
+                    expect(page.locator("#batch-title")).to_contain_text("COMPLETE", timeout=30000)
+                    expect(page.locator("#batch-facts")).to_contain_text(
+                        "2 of 2 targets recorded complete"
+                    )
+                    completed_batch = app.call("batch", {"batch_id": batch_id})
+                    assert completed_batch["manifest_sha256"] == partial_batch["manifest_sha256"]
+                    assert completed_batch["items"][0]["result"]["replica_id"] == first_replica
+                    assert completed_batch["items"][0]["result"]["reused"] is True
+                    assert all(item["state"] == "COMPLETE" for item in completed_batch["items"])
+                    assert all(
+                        item["result"]["verification"]["state"] == "CONTENTS_VERIFIED"
+                        for item in completed_batch["items"]
+                    )
+                    assert staging.is_dir() and (staging / "ARCHIVE.json").is_file()
+                    screenshot(
+                        "tutorial-31-batch-complete.png",
+                        "Continue the same batch after reattachment",
+                        "A fresh review verifies the earlier successful target and copies the remaining target. Both per-target readbacks are recorded under the original immutable batch; source archives remain retained.",
+                    )
+                    archive_fleet_workflow = {
+                        "status": "PASS",
+                        "catalogued_packages": adopted_packages["total"],
+                        "offline_package_lookup": True,
+                        "immutable_selection": True,
+                        "target_count": 2,
+                        "partial_state": partial_batch["state"],
+                        "resumed_state": completed_batch["state"],
+                        "successful_replica_reused": True,
+                        "source_retained": True,
+                        "physical_disconnect_tested": False,
+                    }
+                    passed(
+                        "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback"
+                    )
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    with Store(app.workspace) as history_store:
+                        eligible = history_store.one(
+                            "SELECT j.id,COUNT(s.id) AS steps FROM jobs j "
+                            "JOIN job_steps s ON s.job_id=j.id AND s.state='ENDED' "
+                            "WHERE j.state='COMPLETE' GROUP BY j.id HAVING COUNT(s.id)>1 "
+                            "ORDER BY COUNT(s.id) DESC,j.id LIMIT 1"
+                        )
+                    assert eligible is not None, (
+                        "Browser workflow must produce a completed multi-phase job"
+                    )
+                    before_history_job = app.call("job", {"job_id": eligible["id"]})
+                    history_export = base / "private-progress-history.jsonl"
+                    page.locator("#history-maintenance").click()
+                    page.get_by_label("Progress history export file", exact=True).fill(
+                        str(history_export)
+                    )
+                    page.get_by_label("Completed or cancelled job IDs (optional)", exact=True).fill(
+                        eligible["id"]
+                    )
+                    page.get_by_label("Recent phases and steps to keep per job", exact=True).fill(
+                        "1"
+                    )
+                    page.get_by_role("button", name="Review history compaction", exact=True).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review progress history compaction", timeout=30000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("private export")
+                    assert not history_export.exists()
+                    screenshot(
+                        "tutorial-32-history-compaction.png",
+                        "Review export before progress compaction",
+                        "A private history export is verified before old phase/step detail is compacted. Job intent, attempts, outcomes, controls and recovery evidence stay retained; SQLite pages become reusable without a file-size promise.",
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm progress history compaction", exact=True
+                    ).click()
+                    expect(page.locator("#history-maintenance-result")).to_contain_text(
+                        "Progress history exported and compacted", timeout=30000
+                    )
+                    history_receipt = next(
+                        row["result"]
+                        for row in app.call("history")
+                        if row["kind"] == "history_compact" and row["state"] == "COMPLETE"
+                    )
+                    assert history_receipt["removed_progress_records"] > 0
+                    assert history_receipt["retained_authoritative_history"] is True
+                    assert history_receipt["database_file_shrink_claimed"] is False
+                    assert (
+                        hashlib.sha256(history_export.read_bytes()).hexdigest()
+                        == history_receipt["sha256"]
+                    )
+                    after_history_job = app.call("job", {"job_id": eligible["id"]})
+                    for preserved in ("arguments", "result", "attempts", "state", "intent_digest"):
+                        assert after_history_job[preserved] == before_history_job[preserved], (
+                            preserved
+                        )
+                    page.get_by_role(
+                        "button", name="Verify saved history export", exact=True
+                    ).click()
+                    expect(page.locator("#history-maintenance-result")).to_contain_text(
+                        "Saved export verified:", timeout=30000
+                    )
+                    history_maintenance_workflow = {
+                        "status": "PASS",
+                        "review_before_export": True,
+                        "removed_progress_records": history_receipt["removed_progress_records"],
+                        "export_sha256": history_receipt["sha256"],
+                        "independent_export_readback": True,
+                        "authoritative_job_evidence_retained": True,
+                        "database_file_shrink_claimed": False,
+                    }
+                    passed(
+                        "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence"
+                    )
                     page.set_viewport_size({"width": 390, "height": 844})
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     page.wait_for_timeout(300)
@@ -1577,6 +2233,38 @@ def main():
                     )
                     passed(
                         "Narrow pool and collection controls preserve page width and modal focus return"
+                    )
+                    page.emulate_media(reduced_motion="reduce")
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    expect(page.locator(".job-card").first).to_be_visible()
+                    page.locator(".job-card").first.get_by_role(
+                        "button", name="Details and events", exact=True
+                    ).focus()
+                    page.keyboard.press("Enter")
+                    expect(page.locator("#job-details")).to_be_focused()
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth+1"
+                    )
+                    page.get_by_role("button", name="Settings", exact=True).click()
+                    expect(page.locator("#settings-state")).to_contain_text("Saved revision")
+                    page.locator("#diagnostics-open").focus()
+                    page.keyboard.press("Enter")
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Prepare support diagnostics"
+                    )
+                    assert page.locator("#dialog").evaluate(
+                        "node => node.getBoundingClientRect().width <= window.innerWidth"
+                    )
+                    assert page.evaluate(
+                        "matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(document.documentElement).scrollBehavior === 'auto'"
+                    )
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#diagnostics-open")).to_be_focused()
+                    live_jobs_workflow["narrow_keyboard_navigation"] = True
+                    live_jobs_workflow["reduced_motion_preference"] = True
+                    page.emulate_media(reduced_motion="no-preference")
+                    passed(
+                        "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference"
                     )
 
                     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -1730,6 +2418,7 @@ def main():
         finally:
             app.release_preferences.set()
             app.release_scan.set()
+            delivery_faults.release.set()
             try:
                 server.shutdown()
                 server.server_close()
@@ -1773,6 +2462,13 @@ def main():
                         "transport_workflow": transport_workflow,
                         "native_controls_workflow": native_controls_workflow,
                         "retention_workflow": retention_workflow,
+                        "live_jobs_workflow": live_jobs_workflow,
+                        "request_recovery_workflow": request_recovery_workflow,
+                        "diagnostics_workflow": diagnostics_workflow,
+                        "native_metadata_workflow": native_metadata_workflow,
+                        "ltfs_lifecycle_workflow": ltfs_lifecycle_workflow,
+                        "archive_fleet_workflow": archive_fleet_workflow,
+                        "history_maintenance_workflow": history_maintenance_workflow,
                         "failure": failure,
                         "checks": records,
                         "count": len(records),

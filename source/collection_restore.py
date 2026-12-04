@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
@@ -108,17 +109,87 @@ def _package_identity(receipt):
             "logical_bytes",
             "member_count",
             "preservation",
+            "native_streams",
         )
     }
+
+
+def _publication_identity_mode(path):
+    """FAT file IDs can depend on their directory entry and change on rename.
+
+    Only the native Windows FAT-family adapter uses immutable child anchors.
+    Other filesystems and historical sessions retain strict root-ID matching.
+    https://learn.microsoft.com/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information
+    """
+    if os.name != "nt":
+        return None
+    facts = recovery.filesystem_facts(path)
+    if str(facts.get("driver") or "").lower() in ("fat", "fat12", "fat16", "fat32", "exfat"):
+        return "windows-fat-anchors-v1"
+    return None
+
+
+def _child_anchors(root, names):
+    bounded = []
+    for name in names:
+        require(
+            len(bounded) < 1024,
+            "RESTORE_PUBLICATION_IDENTITY",
+            "Publication child identities exceed their bound",
+        )
+        bounded.append(name)
+    names = sorted(bounded)
+    require(
+        0 < len(names) <= 1024 and len(names) == len(set(names)),
+        "RESTORE_PUBLICATION_IDENTITY",
+        "Publication needs a bounded nonempty set of unchanged child identities",
+    )
+    anchors = {}
+    for name in names:
+        require(
+            len(recovery.parts(name)) == 1,
+            "RESTORE_PUBLICATION_IDENTITY",
+            "A publication anchor must be a direct child",
+        )
+        child = no_links(root / name)
+        value = child.stat()
+        require(
+            stat.S_ISDIR(value.st_mode) or (stat.S_ISREG(value.st_mode) and value.st_nlink == 1),
+            "RESTORE_PUBLICATION_IDENTITY",
+            "Publication anchor type or link count differs",
+        )
+        anchors[name] = {**root_identity(child), "type": stat.S_IFMT(value.st_mode)}
+    return anchors
+
+
+def _anchors_match(root, anchors):
+    if not isinstance(anchors, dict) or not 0 < len(anchors) <= 1024:
+        return False
+    try:
+        return _child_anchors(root, anchors) == anchors
+    except (OSError, Problem, recovery.RecoveryError):
+        return False
 
 
 def _session_marker(session):
     session = no_links(Path(session))
     marker = json_read(no_links(session / "SESSION.json"))
+    identity_matches = isinstance(marker, dict) and marker.get("session_identity") == root_identity(
+        session
+    )
+    if isinstance(marker, dict) and marker.get("publication_identity") is not None:
+        anchors = marker.get("session_anchors")
+        identity_matches = (
+            marker["publication_identity"] == _publication_identity_mode(session)
+            and marker["publication_identity"] == "windows-fat-anchors-v1"
+            and isinstance(anchors, dict)
+            and set(anchors) == {"work", "manifests"}
+            and _anchors_match(session, anchors)
+        )
     require(
         isinstance(marker, dict)
         and marker.get("format") == "ArchivistRestoreSession/1"
-        and marker.get("session_identity") == root_identity(session),
+        and identity_matches,
         "RESTORE_SESSION",
         "The directory is not the recorded owned restore session",
     )
@@ -128,6 +199,56 @@ def _session_marker(session):
         "Session intent digest differs",
     )
     return marker
+
+
+def _publication_binding(marker):
+    return {
+        "format": "ArchivistRestorePublication/1",
+        "session_id": marker["id"],
+        "intent_digest": marker["intent_digest"],
+        "private_root_identity": marker["data_identity"],
+        "output": marker["intent"]["output"],
+        "output_parent_identity": marker["intent"]["output_parent_identity"],
+    }
+
+
+def _published_owned(output, session, marker):
+    if marker.get("publication_identity") is None:
+        return root_identity(output) == marker["data_identity"]
+    if marker.get("publication_identity") != _publication_identity_mode(output):
+        return False
+    try:
+        record = recovery.read_json(no_links(session / "PUBLICATION.json"), limit=512 * 1024)
+        binding = _publication_binding(marker)
+        return (
+            isinstance(record, dict)
+            and set(record) == set(binding) | {"anchors"}
+            and all(record.get(key) == value for key, value in binding.items())
+            and str(output) == binding["output"]
+            and root_identity(output.parent) == binding["output_parent_identity"]
+            and _child_anchors(output, (child.name for child in output.iterdir()))
+            == record["anchors"]
+        )
+    except (OSError, Problem, recovery.RecoveryError):
+        return False
+
+
+def _prepare_publication(state, data):
+    marker = state["marker"]
+    if marker.get("publication_identity") is None:
+        return
+    require(
+        root_identity(data) == marker["data_identity"],
+        "RESTORE_SESSION_IDENTITY",
+        "Private restore root changed before publication",
+    )
+    record = {
+        **_publication_binding(marker),
+        "anchors": _child_anchors(data, (child.name for child in data.iterdir())),
+    }
+    # Exclusive immutable publication preserves the exact boundary across a
+    # process exit before or after moving the root to its final parent.
+    recovery._new_native_json(state["session"] / "PUBLICATION.json", record)
 
 
 @contextlib.contextmanager
@@ -234,7 +355,9 @@ def _expected(indexes, identity, requested):
     return expected, have_complete_declaration
 
 
-def _inspect(bundles, output, session, packages, permissions, discard_xattrs, progress):
+def _inspect(
+    bundles, output, session, packages, permissions, discard_xattrs, progress, native_metadata=None
+):
     require(
         isinstance(bundles, (list, tuple)) and len(bundles) <= 1000,
         "COLLECTION_ROOTS",
@@ -259,9 +382,14 @@ def _inspect(bundles, output, session, packages, permissions, discard_xattrs, pr
         output = output or intent["output"]
         permissions = intent["permissions"] if permissions is None else permissions
         discard_xattrs = intent["discard_xattrs"] if discard_xattrs is None else discard_xattrs
+        native_metadata = (
+            intent.get("native_metadata", "native") if native_metadata is None else native_metadata
+        )
         packages = intent["requested"] if packages is None else packages
     permissions = False if permissions is None else permissions
     discard_xattrs = False if discard_xattrs is None else discard_xattrs
+    native_metadata = "native" if native_metadata is None else native_metadata
+    recovery.native_policy_check(native_metadata, (), output=False)
     require(
         type(permissions) is bool and type(discard_xattrs) is bool,
         "RESTORE_OPTIONS",
@@ -346,14 +474,26 @@ def _inspect(bundles, output, session, packages, permissions, discard_xattrs, pr
         "requested": sorted(packages) if packages else None,
         "permissions": permissions,
         "discard_xattrs": discard_xattrs,
+        "native_metadata": native_metadata,
     }
+    if marker and "native_metadata" not in marker["intent"] and native_metadata == "native":
+        # Existing 2.3 sessions have no native profiles or policy field. Preserve
+        # their exact intent/digest rather than silently rewrite owned evidence.
+        intent.pop("native_metadata")
     if session is None:
         session = output.with_name("." + output.name + ".archivist-restore-" + digest(intent)[:16])
         session = no_links(session, missing_ok=True)
         if session.exists():
             # Retry discovers only the deterministic, bound owned session.
             return _inspect(
-                bundles, output, session, packages, permissions, discard_xattrs, progress
+                bundles,
+                output,
+                session,
+                packages,
+                permissions,
+                discard_xattrs,
+                progress,
+                native_metadata=native_metadata,
             )
     if marker:
         require(
@@ -375,12 +515,18 @@ def _inspect(bundles, output, session, packages, permissions, discard_xattrs, pr
     if output.exists():
         require(
             marker is not None
-            and root_identity(output) == marker["data_identity"]
+            and _published_owned(output, session, marker)
             and not (session / "data").exists(),
             "RESTORE_OUTPUT",
             "Existing output is not this session's published new directory",
         )
     storage = storage_capabilities.inspect_path(output.parent, role="restore")
+    recovery.native_policy_check(
+        native_metadata,
+        (row["receipt"].get("preservation", recovery.BASE_PROFILE) for row in rows.values()),
+        output=True,
+        filesystem=storage["filesystem"],
+    )
     require(
         storage["read_only"] is not True, "RESTORE_READ_ONLY", "Restore destination is read-only"
     )
@@ -407,6 +553,7 @@ def _inspect(bundles, output, session, packages, permissions, discard_xattrs, pr
         "available": available,
         "offline_roots": offline,
         "storage": storage,
+        "native_metadata": native_metadata,
         "selected": sorted(selected),
         "expected_count": expected_count,
         "missing_packages": sorted(set(missing + unavailable)),
@@ -422,6 +569,11 @@ def _paths(state, progress):
             configure_sqlite(db)
             recovery.create_path_table(db)
             db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
+            db.execute("CREATE TABLE native_exports(path TEXT PRIMARY KEY,kind TEXT NOT NULL)")
+            db.execute(
+                "CREATE TABLE restored_file_identities(path TEXT PRIMARY KEY,device TEXT NOT NULL,"
+                "inode TEXT NOT NULL,UNIQUE(device,inode))"
+            )
             with progress.sqlite(db):
                 for row in state["rows"].values():
                     progress.check()
@@ -440,10 +592,207 @@ def _paths(state, progress):
                                 "INSERT INTO attrs VALUES(?,?)",
                                 (member["name"], _json(member["xattrs"])),
                             )
+                        if (
+                            row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+                            and state["native_metadata"] == "portable"
+                        ):
+                            relative, _ = recovery.native_export_record(member)
+                            db.executemany(
+                                "INSERT OR IGNORE INTO native_exports VALUES (?, 'directory')",
+                                [(recovery.NATIVE_EXPORT_ROOT,), (relative,)],
+                            )
+                            db.executemany(
+                                "INSERT INTO native_exports VALUES (?, 'file')",
+                                [
+                                    (item["path"],)
+                                    for item in recovery.native_export_objects(member)
+                                ],
+                            )
                 db.commit()
+            state["destination_names"] = recovery.check_destination_paths(
+                db,
+                state["storage"]["filesystem"],
+                state["output"],
+                progress.recovery_callback(),
+                portable_native=state["native_metadata"] == "portable"
+                and any(
+                    row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+                    for row in state["rows"].values()
+                ),
+                alternate_outputs=() if state["output"].exists() else (state["session"] / "data",),
+                control_paths=()
+                if state["output"].exists()
+                else (state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),)
+                + (
+                    (
+                        state["session"].with_name(state["session"].name + ".initializing-00000000")
+                        / "SESSION.json.partial-00000000",
+                    )
+                    if state["marker"] is None
+                    else ()
+                ),
+            )
             yield db
         finally:
             db.close()
+
+
+def _capacity_review(state, paths, progress):
+    """Budget present work; only fresh byte checks earn payload reuse credit."""
+    data = state["output"] if state["output"].exists() else state["session"] / "data"
+    if state["marker"] is not None:
+        _check_destination(state, data)
+    try:
+        block_size = max(512, os.statvfs(state["output"].parent).f_frsize)
+        allocation_basis = "Observed filesystem allocation unit"
+    except (AttributeError, OSError):
+        block_size = 4096
+        allocation_basis = "4096-byte allowance; native allocation unit unavailable"
+    total = reused = remaining = available_remaining = allocation = uncertain_reuse = 0
+    native_total = native_reused = native_remaining = native_allocation = 0
+    cache_bytes = state_bytes = 0
+    for row in state["rows"].values():
+        progress.check()
+        state_bytes += len(canonical(row["receipt"])) + len(canonical(row["reference"])) + 4096
+        cached = state["session"] / "manifests" / (row["id"] + ".jsonl.gz")
+        if state["marker"] is not None and cached.exists():
+            require(
+                hash_file(no_links(cached), progress) == row["receipt"]["manifest_sha256"],
+                "RESTORE_MANIFEST_CHANGED",
+                "Existing cached manifest has different contents",
+            )
+        else:
+            cache_bytes += row["receipt"]["manifest_bytes"]
+        for member in recovery.manifest_rows(row["manifest"]):
+            progress.check()
+            target = data.joinpath(*recovery.parts(member["name"]))
+            native = recovery.native_member_requirements(
+                member, state["native_metadata"], block_size
+            )
+            native_total += native["stream_bytes"]
+            native_verified = False
+            if native["members"]:
+                try:
+                    if target.exists() or state["native_metadata"] == "portable":
+                        recovery.verify_native_output(
+                            target,
+                            member,
+                            state["native_metadata"],
+                            data,
+                            progress.recovery_callback(),
+                        )
+                        native_verified = True
+                except PermissionError:
+                    pass  # No reuse credit until a fresh read is possible.
+                except (FileNotFoundError, recovery.RecoveryError):
+                    if row["state"] == "RESTORED" or not recovery.native_pending_output(
+                        target,
+                        member,
+                        state["native_metadata"],
+                        data,
+                        state["session"] / "work",
+                    ):
+                        raise
+                if native_verified:
+                    native_reused += native["stream_bytes"]
+                else:
+                    native_remaining += native["stream_bytes"]
+                    if row["available"]:
+                        native_allocation += native["allocation_bytes"]
+            if member["kind"] != "file":
+                continue
+            size = member["size"]
+            total += size
+            verified = False
+            try:
+                present = target.exists()
+                if present:
+                    value = no_links(target).stat()
+                    require(
+                        stat.S_ISREG(value.st_mode)
+                        and value.st_nlink == 1
+                        and value.st_size == size,
+                        "RESTORE_MEMBER_CHANGED",
+                        "Restored file type, link count or size changed",
+                        path=member["name"],
+                    )
+                    progress.phase("Review restored bytes for capacity", size, "bytes")
+                    require(
+                        hash_file(target, progress) == member["sha256"],
+                        "RESTORE_MEMBER_CHANGED",
+                        "Restored file checksum differs; existing bytes were retained",
+                        path=member["name"],
+                    )
+                    verified = True
+            except PermissionError:
+                # Read-only review never changes restrictive owned modes. They
+                # may be reconciled at execution, but earn no speculative credit.
+                uncertain_reuse += size
+            if verified:
+                reused += size
+            else:
+                remaining += size
+                if row["available"]:
+                    available_remaining += size
+                    allocation += ((size + block_size - 1) // block_size) * block_size
+    missing_directories = 4 if state["marker"] is None else 0
+    for (path,) in paths.execute("SELECT path FROM paths WHERE kind='directory'"):
+        progress.check()
+        try:
+            present = data.joinpath(*recovery.parts(path)).exists()
+        except PermissionError:
+            present = False
+        if not present:
+            missing_directories += 1
+    state_bytes += sum(len(canonical(item["index"])) for item in state["available"])
+    # Session metadata may be written both to its database and rollback/WAL
+    # journal; directory allocation and a working reserve are explicit estimates.
+    state_allowance = state_bytes * 2
+    directory_allowance = missing_directories * block_size
+    reserve = 16 * 1024 * 1024
+    required = (
+        allocation
+        + native_allocation
+        + cache_bytes
+        + state_allowance
+        + directory_allowance
+        + reserve
+    )
+    free = min(state["storage"]["free_bytes"], shutil.disk_usage(state["output"].parent).free)
+    return {
+        "free_bytes": free,
+        "known_logical_bytes": total,
+        "verified_reusable_bytes": reused,
+        "unverified_reuse_bytes": uncertain_reuse,
+        "remaining_known_expanded_bytes": remaining,
+        "available_expanded_bytes_to_write": available_remaining,
+        "expanded_allocation_bytes": allocation,
+        "known_native_stream_bytes": native_total,
+        "verified_reusable_native_stream_bytes": native_reused,
+        "remaining_native_stream_bytes": native_remaining,
+        "native_metadata_allocation_bytes": native_allocation,
+        "allocation_unit_bytes": block_size,
+        "allocation_basis": allocation_basis,
+        "manifest_cache_bytes": cache_bytes,
+        "session_state_allowance_bytes": state_allowance,
+        "directory_allowance_bytes": directory_allowance,
+        "reserve_bytes": reserve,
+        "required_now_bytes": required,
+        "capacity_ready": free >= required,
+        "future_coverage_bytes_known": len(state["rows"]) == state["expected_count"],
+        "basis": "Current available work plus verified reuse, manifest cache, metadata/journal and directory allowances; future missing manifests are not estimated",
+    }
+
+
+def _require_capacity(capacity, coverage_complete):
+    require(
+        capacity["capacity_ready"],
+        "RESTORE_SPACE",
+        "Insufficient space for available expanded files and restore session state",
+        capacity=capacity,
+        coverage_complete=coverage_complete,
+        capacity_ready=False,
+    )
 
 
 def preflight(
@@ -454,16 +803,40 @@ def preflight(
     packages=None,
     permissions=None,
     discard_xattrs=None,
+    native_metadata=None,
     progress=None,
 ):
     progress = progress or Progress()
-    state = _inspect(bundles, output, session, packages, permissions, discard_xattrs, progress)
+    state = _inspect(
+        bundles,
+        output,
+        session,
+        packages,
+        permissions,
+        discard_xattrs,
+        progress,
+        native_metadata=native_metadata,
+    )
     with _paths(state, progress) as db:
         total, largest = db.execute(
             "SELECT COALESCE(SUM(size),0),COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
         ).fetchone()
         count = db.execute("SELECT COUNT(*) FROM paths WHERE explicit=1").fetchone()[0]
-    require(total <= recovery.MAX_BYTES, "RESTORE_SIZE", "Restore exceeds the reader safety limit")
+        capacity = _capacity_review(state, db, progress)
+        native_requirements = recovery.native_restore_requirements(
+            [(row["receipt"], None, row["manifest"]) for row in state["rows"].values()],
+            state["native_metadata"],
+            progress.recovery_callback(),
+            capacity["allocation_unit_bytes"],
+        )
+        largest = max(largest, native_requirements["largest_file_bytes"])
+    require(
+        total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
+        "RESTORE_SIZE",
+        "Combined ordinary and native output exceeds the reader safety limit",
+    )
+    coverage_complete = state["missing_count"] == 0
+    _require_capacity(capacity, coverage_complete)
     maximum = state["storage"]["max_file_bytes"]
     require(
         maximum is None or largest <= maximum,
@@ -506,7 +879,13 @@ def preflight(
         "logical_bytes_available": total,
         "members_available": count,
         "largest_expanded_file": largest,
-        "can_complete": state["missing_count"] == 0,
+        "coverage_complete": coverage_complete,
+        "capacity_ready": capacity["capacity_ready"],
+        "capacity": capacity,
+        "native_metadata": state["native_metadata"],
+        "native_metadata_requirements": native_requirements,
+        "destination_names": state["destination_names"],
+        "can_complete": coverage_complete and capacity["capacity_ready"],
         "payload_verified": False,
         "storage_inspection": state["storage"],
         "scope": "Whole selected packages and their declared directory metadata dependencies",
@@ -533,6 +912,10 @@ def _initialize(state):
             "session_identity": root_identity(pending),
             "data_identity": root_identity(pending / "data"),
         }
+        mode = _publication_identity_mode(pending)
+        if mode is not None:
+            marker["publication_identity"] = mode
+            marker["session_anchors"] = _child_anchors(pending, ("work", "manifests"))
         atomic_json(pending / "SESSION.json", marker)
         with _session_db(pending, create=True) as db:
             db.execute("INSERT INTO meta VALUES('state','INCOMPLETE')")
@@ -611,7 +994,12 @@ def _check_destination(state, root):
     )
     marker = _session_marker(state["session"])
     require(
-        marker == state["marker"] and root_identity(no_links(root)) == marker["data_identity"],
+        marker == state["marker"]
+        and (
+            _published_owned(no_links(root), state["session"], marker)
+            if root == state["output"]
+            else root_identity(no_links(root)) == marker["data_identity"]
+        ),
         "RESTORE_SESSION_IDENTITY",
         "Owned restore tree identity changed",
     )
@@ -639,7 +1027,9 @@ def _access_private_tree(data, paths, permissions, progress):
         os.chmod(target, stat.S_IMODE(value.st_mode) | (0o700 if kind == "directory" else 0o600))
 
 
-def _verify_members(row, data, progress, missing_ok=False):
+def _verify_members(
+    row, data, progress, missing_ok=False, *, native_metadata="native", work=None, paths=None
+):
     progress.phase("Read back restored package", row["receipt"]["logical_bytes"], "bytes")
     missing = False
     for member in recovery.manifest_rows(row["manifest"]):
@@ -669,12 +1059,47 @@ def _verify_members(row, data, progress, missing_ok=False):
                 "Restored file type, link count or size changed",
                 path=member["name"],
             )
+            if paths is not None:
+                identity = (str(value.st_dev), str(value.st_ino))
+                prior = paths.execute(
+                    "SELECT device,inode FROM restored_file_identities WHERE path=?",
+                    (member["name"],),
+                ).fetchone()
+                if prior is not None:
+                    recovery.check(
+                        tuple(prior) == identity,
+                        "Restored file identity changed: " + member["name"],
+                    )
+                else:
+                    try:
+                        paths.execute(
+                            "INSERT INTO restored_file_identities VALUES (?,?,?)",
+                            (member["name"], *identity),
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        raise recovery.RecoveryError(
+                            "Restore file names collide on this filesystem: " + member["name"]
+                        ) from exc
             require(
                 hash_file(target, progress) == member["sha256"],
                 "RESTORE_MEMBER_CHANGED",
                 "Restored file checksum differs; existing bytes were retained",
                 path=member["name"],
             )
+        if row["receipt"].get("preservation") in recovery.NATIVE_PROFILES:
+            try:
+                recovery.verify_native_output(
+                    target, member, native_metadata, data, progress.recovery_callback()
+                )
+            except (FileNotFoundError, recovery.RecoveryError):
+                if (
+                    missing_ok
+                    and row["state"] != "RESTORED"
+                    and recovery.native_pending_output(target, member, native_metadata, data, work)
+                ):
+                    missing = True
+                else:
+                    raise
     return not missing
 
 
@@ -686,6 +1111,10 @@ def _reject_foreign_entries(data, paths, progress):
             no_links(target)
             relative = target.relative_to(data).as_posix()
             row = paths.execute("SELECT kind FROM paths WHERE path=?", (relative,)).fetchone()
+            if row is None:
+                row = paths.execute(
+                    "SELECT kind FROM native_exports WHERE path=?", (relative,)
+                ).fetchone()
             require(
                 row is not None,
                 "RESTORE_FOREIGN_ENTRY",
@@ -803,6 +1232,7 @@ def restore(
     packages=None,
     permissions=None,
     discard_xattrs=None,
+    native_metadata=None,
     approval=None,
     progress=None,
 ):
@@ -814,6 +1244,7 @@ def restore(
         "packages": packages,
         "permissions": permissions,
         "discard_xattrs": discard_xattrs,
+        "native_metadata": native_metadata,
     }
     review = preflight(progress=progress, **args)
     require(
@@ -823,9 +1254,35 @@ def restore(
         required=review["approval"],
     )
     state = _inspect(progress=progress, **args)
-    storage_check = recovery.probe_storage(
-        state["output"].parent, "restore", progress.recovery_callback()
+    has_native = any(
+        row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+        for row in state["rows"].values()
     )
+    native_report = {
+        "native_metadata_policy": state["native_metadata"],
+        "native_metadata_applied": has_native and state["native_metadata"] == "native",
+        "native_metadata_representation": "NOT_REQUESTED"
+        if not has_native
+        else "NATIVE"
+        if state["native_metadata"] == "native"
+        else "PORTABLE_EXPORT"
+        if state["native_metadata"] == "portable"
+        else "DISCARDED",
+        "native_metadata_requirements": review["native_metadata_requirements"],
+        "metadata_loss": has_native and state["native_metadata"] == "discard",
+    }
+    storage_check = recovery.probe_storage(
+        state["output"].parent,
+        "restore",
+        progress.recovery_callback(),
+        native_profiles={
+            row["receipt"].get("preservation", recovery.BASE_PROFILE)
+            for row in state["rows"].values()
+        },
+        native_policy=state["native_metadata"],
+    )
+    with _paths(state, progress) as paths:
+        _require_capacity(_capacity_review(state, paths, progress), state["missing_count"] == 0)
     marker = _initialize(state)
     session = state["session"]
     progress.event("INFO", "RESTORE_SESSION", session=str(session), output=str(state["output"]))
@@ -839,6 +1296,9 @@ def restore(
         if not published:
             _access_private_tree(data, paths, state["intent"]["permissions"], progress)
         _reject_foreign_entries(data, paths, progress)
+        recovery.prepare_destination_directories(
+            data, paths, progress.recovery_callback(), existing=True, create=not published
+        )
         pending = set(state["missing_packages"])
         results = []
         progress.set_overall(0, state["expected_count"], "restored and verified packages")
@@ -847,7 +1307,15 @@ def restore(
             progress.check()
             progress.set_package(ident, len(results) + 1, state["expected_count"])
             _check_destination(state, data)
-            existing_verified = _verify_members(row, data, progress, missing_ok=True)
+            existing_verified = _verify_members(
+                row,
+                data,
+                progress,
+                missing_ok=True,
+                native_metadata=state["native_metadata"],
+                work=no_links(session / "work"),
+                paths=paths,
+            )
             if existing_verified and row["state"] == "RESTORED":
                 result = {"package_id": ident, "state": "RESTORED_BYTES_VERIFIED", "reused": True}
             elif published:
@@ -861,10 +1329,18 @@ def restore(
                     progress.recovery_callback(),
                     data,
                     discard_xattrs=state["intent"]["discard_xattrs"],
+                    native_metadata=state["native_metadata"],
                     _transactional_work=no_links(session / "work"),
                     _defer_directory_xattrs=True,
                 )
-                _verify_members(row, data, progress)
+                _verify_members(
+                    row,
+                    data,
+                    progress,
+                    native_metadata=state["native_metadata"],
+                    work=no_links(session / "work"),
+                    paths=paths,
+                )
                 result["state"] = "RESTORED_BYTES_VERIFIED"
             else:
                 pending.add(ident)
@@ -902,8 +1378,12 @@ def restore(
                 "offline_roots": state["offline_roots"],
                 "next_action": "Attach the missing archive sets, review this owned session, and continue.",
                 "results": results,
+                **native_report,
             }
         _reject_foreign_entries(data, paths, progress)
+        recovery.verify_destination_directories(data, paths, progress.recovery_callback())
+        if not published:
+            _prepare_publication(state, data)
         metadata = (
             _observe_published_metadata(state, data, paths, progress)
             if published
@@ -920,7 +1400,7 @@ def restore(
         # barrier. Reconciliation repeats it before recording completion.
         fsync_dir(state["output"].parent)
         require(
-            root_identity(state["output"]) == marker["data_identity"],
+            _published_owned(state["output"], session, marker),
             "RESTORE_PUBLICATION",
             "Published restore identity differs from the owned tree",
         )
@@ -938,6 +1418,16 @@ def restore(
             "missing_packages": 0,
             "missing_package_ids": [],
             "results": results,
+            **native_report,
+            "metadata_loss": native_report["metadata_loss"]
+            or metadata["state"] == "DEGRADED"
+            or (
+                state["intent"]["discard_xattrs"]
+                and any(
+                    row["receipt"].get("preservation") == recovery.XATTR_PROFILE
+                    for row in state["rows"].values()
+                )
+            ),
             "metadata_application": metadata,
             "storage_check": storage_check,
             "scope": "COMPLETE_PLAN"

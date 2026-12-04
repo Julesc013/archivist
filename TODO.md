@@ -1,19 +1,61 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. **2.3.0** extends the published 2.2
-multi-source workflow with multiple staging disks, durable jobs, shared settings,
-explicit media transport, collection recovery and checked manual retention.
-[ROADMAP.md](ROADMAP.md) describes that scope. Historical `docs/BACKLOG.md` points here.
-For published v2.3.0, its [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.3.0/release-receipt.json)
-identifies the authoritative commit, workflow and completed gates. The
-[validation record](docs/validation/README.md) retains candidate history and
-environment details; this file does not duplicate changing test counts.
+This is the canonical current backlog. **2.4.0** adds recovery assurance,
+explicit native metadata, archive fleet workflows and bounded maintenance to
+2.3's multi-disk and durable-job foundation. [ROADMAP.md](ROADMAP.md) defines
+scope; the [2.4 acceptance map](docs/validation/2.4-acceptance.md) connects the
+N24 requirements to code, tests and deferred boundaries. For a published v2.4.0,
+the [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+identifies its exact authoritative commit, workflow and completed gates. The
+[validation record](docs/validation/README.md) retains evidence and environment
+details; test counts are read from the reports instead of duplicated here.
 
 **Implemented** means the code and a relevant regression are present. It does
 not imply every native or hardware combination passed. **Gate** requires retained
 execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
+
+## 2.4 implementation and qualification
+
+The [2.4 review and implementation plan](docs/plans/2.4/archivist-2.4-review-and-plan.md)
+records the 3 December 2026 review of released 2.3.0. Its
+[focused evidence](docs/plans/2.4/evidence/README.md) includes confirmed software
+defects, deliberately modeled failure conditions and separately labeled code observations.
+The [development ledger](docs/validation/2.4-development.md) records implemented
+checkpoints and failed/pending native gates. An implemented item still requires
+exact-source release qualification. Historical 2.3 results do not close new gates.
+
+| ID | Priority | Implementation state | Acceptance requirement |
+|---|---|---|---|
+| N24-001 | P0 | Implemented; exact-source native gate required | Ordinary and standalone restore reread destination bytes before success/publication; mutation/truncation/identity/cancel controls pass. Read back before restrictive final modes or through retained readable handles; mode-000 files/directories remain restorable. |
+| N24-002 | P1 | Implemented | Every approval-requiring direct/queued/GUI action uses the same current reviewed-approval contract; transport retry never gains uncertain native-write replay. No new prompts are implied for ordinary scans/settings. |
+| N24-003 | P1 | Implemented | Foreground job failure/cancel/wait has explicit documented exit/result semantics; enqueue-only acceptance stays distinguishable. |
+| N24-004 | P1 | Implemented | Workspace/scratch/staging/restore/replica roles checked before side effects; safe wrong-kind empty-registration repair. |
+| N24-005 | P1 | Implemented; native pool evidence required | Collection readiness budgets expanded output and session state; APFS/ZFS/shared pool quotas/reservations cannot be double-counted. |
+| N24-006 | P0 | Implemented; native lifecycle gate required | Named LTFS evidence levels; default/minimum reclaim eligibility requires confirmed index finalization, observed remount/reload and fresh full readback, alongside the explicit copy-count policy. |
+| N24-007 | P1 | Implemented; native liveness gate required | Hash byte progress, distinct coordinator/worker/counter liveness, bounded status reads, request deadlines and independent durable stop acceptance. |
+| N24-008 | P1 | Implemented; actual browser gate required | Keyed Jobs rendering, active/awaited jobs independent of history pagination, and real-browser keyboard/focus/zoom/reconnect/accessibility tests. |
+| N24-009 | P1 | Implemented; versioned role and operation contracts | Versioned capability and operation descriptors with truthful unknowns, role-specific reasons and identical CLI/GUI option semantics. |
+| N24-010 | P1 | Native fixtures implemented; release evidence determines qualified cells | Native APFS four variants and HFS+/HFSX cells; original HFS separately scoped; fixture availability is reported honestly. |
+| N24-011 | P1 | Implemented; capture, native/portable/discard recovery and names | Target-aware names plus explicit Apple/Windows/Linux metadata profiles; streamed forks/ADS, loss mapping and standalone decoding tests. |
+| N24-012 | P1 | Linux/Windows cells implemented; additional Linux availability explicit | Additional native FS/driver cells with exact host/version records; AIX/Solaris/Storage Scale/BSD remain separate specialist gates. |
+| N24-013 | P1 | Implemented; exact-source batch and browser gates required | Immutable durable batch replication manifests, per-target readback, partial success and resume without duplicate logical work. |
+| N24-014 | P1 | Implemented; external/offline catalogue and byte-preserving migration | Fresh-workspace external catalogue/adoption and migration lineage; byte-preserving copy distinguished from transformation. |
+| N24-015 | P2 | Deferred optional extension; sequential execution delivered | Optional bounded local concurrency with per-medium/resource locks and shared capacity; sequential mode fully works first. |
+| N24-016 | P1 | Implemented; bounded frontier and repeated physical-scan gates | Physical-scan and topology benchmarks; bounded traversal/query/event memory; no unsupported whole-system speed claims. |
+| N24-017 | P1 | Implemented; settings, diagnostics, selections, fleet/history controls | Readable reviews/settings/error recovery and bounded redacted diagnostics; per-job overrides and large frozen selections; documented CLI/GUI operation parity. |
+| N24-018 | P0 | Implemented regression/fault/parser corpus; exact-source suite required | Failure injection, parser fuzz/property tests, adversarial transitions and cross-interface contracts cover new and repaired paths. |
+| N24-019 | P1 | Implemented gates/tutorial; unsigned provenance policy explicit | Reproducible release artifacts, clean-room readers, signed provenance decision, complete tutorial and operator acceptance evidence. |
+| N24-020 | P1 gate | Hardware gate; NOT_PERFORMED | Named physical drive/media/controller tests where claimed; simulation and unavailable hardware stay separately labeled. |
+| N24-021 | P1 | Implemented; native and browser reconnect gates required | Reviewed rollback/rebase protocol for pending staging reconnect after another changed-identity remount; preserve all prior evidence. |
+| N24-022 | P2 | Offline catalogue and manual reverify implemented; scheduled scrub deferred | Offline archive/media catalogue and explicit scrub/reverify/repair-copy workflows with missing-media and stale-evidence reports. |
+| N24-023 | P1 | Implemented; verified bounded progress export/compaction | Bounded event/history/temp growth and recoverable evidence export/compaction; never silently purge authoritative receipts or active state. |
+| N24-024 | P2 | Deferred conditional snapshot-creation extension | Qualified APFS/VSS or other snapshot-source adapters with ownership, privilege, nested-volume and application-consistency limits. |
+| N24-025 | P2 gate | Deferred conditional LTFS sealed-staging contract | Dedicated sequential LTFS sealed-staging contract: bounded disk spool, complete-group append, local mutable state, index finalization, uncertain-tail reconciliation, independent recovery and explicit unsupported-host results. |
+
+Specialist host/media cells and P2 extensions require their own fixtures and
+acceptance before any support claim. The plan defines core and conditional scope.
 
 ## 2.3 implementation and acceptance
 
@@ -85,7 +127,11 @@ physical hardware boundary.
 | AP-057 | P0 | Explicit staging reconnect | Read-only identity review, full available-package/parity readback, guarded recoverable marker/catalogue update, unchanged committed archive bytes, old approval invalidation |
 | AP-058 | P1 | Native restore destinations | Restore onto each of the six filesystems with exact bytes/directories, observed timestamp/mode differences, and read-only refusal without creating output |
 
-## Remaining scope after 2.3
+## Historical scope after 2.3
+
+The N24 table above and the 2.4 acceptance map supersede this historical list
+where the new release implements reconnect, selected native metadata or other
+bounded features. Unqualified hardware and conditional extensions remain open.
 
 - **Interrupted reconnect across another remount:** a pending staging reconnect
   journal remains bound to the reviewed target identity. Another changed-identity

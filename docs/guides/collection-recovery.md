@@ -24,6 +24,22 @@ bits; absent that option, file contents and modification times are still checked
 An archive requiring user attributes needs a capable destination, or the explicit
 `--discard-xattrs` loss choice.
 
+The review separates `coverage_complete` from `capacity_ready`. Its `capacity`
+record budgets available expanded file bytes, filesystem allocation rounding,
+missing directories, cached manifests, session database/journal allowance and a
+16 MiB working reserve. The stated allowances are estimates, not a guarantee
+against every filesystem's metadata allocation or a later loss of free space.
+Only freshly read and checksum-matched existing files receive reuse credit;
+restrictive unreadable files receive no speculative credit during read-only
+review. Unknown manifests on missing media remain unknown, and do not produce
+a claim that the complete future collection fits.
+
+Insufficient current space refuses before session creation. Execution repeats
+the current review and rechecks after the owned storage exercise, before caching
+manifests or reading payloads. It continues to check space at member boundaries.
+Other processes can still consume space during an operation; refusal retains the
+owned partial session and never publishes incomplete output.
+
 A repeated `--package PACKAGE_ID` selection restores whole selected packages and
 their declared directory metadata dependencies. It is not a filename filter.
 Duplicate matching replicas do not duplicate logical members. Different plans,
@@ -56,6 +72,18 @@ ownership marker and complete database, then published without replacement.
 A crash during initialization retains the `.initializing-*` scratch separately;
 it does not turn an incomplete database into a resumable session. A retry may
 initialize a fresh session without adopting or deleting that retained scratch.
+
+Native Windows FAT/exFAT sessions additionally bind the unchanged `work` and
+`manifests` child identities. Those filesystems can change a directory's file ID
+when it is renamed, so the root ID alone cannot recognize the same published
+session. Before final output publication, an immutable `PUBLICATION.json` binds
+the exact top-level child identities, session intent and output parent. A retry
+requires those identities and full member readback; copied replacement trees,
+missing children and foreign publication records are refused. Empty sources
+still contain their explicit source directory. A truly empty tree cannot supply
+an ownership anchor. Other filesystems and older sessions keep their strict
+root-identity contract. The native image qualification records the actual driver
+behavior; modeled rename tests exercise the interruption protocol separately.
 
 Each file is written to an owned temporary object, checked and published without
 replacement. Cancellation retains partial objects. Completed member bytes can be

@@ -83,6 +83,36 @@ silently reactivate retired staging. See the [retention guide](../guides/staging
 
 ## Evidence
 
+### Recovery of an interrupted reconnect after another remount
+
+Ordinary reconnect remains bound to its recorded path, root and storage identity.
+If a pending transaction's attachment changes again, `preflight_rebase_rebind`
+and `rebase_rebind` provide a separate, explicitly reviewed recovery operation.
+They accept only the original journal's known marker/database transition states,
+the current workspace generation anchor and the same sealed catalogue/objects.
+Unknown marker, database, candidate or payload changes still refuse.
+
+Approved recovery performs full package/member/parity readback at the newly
+reviewed location. Before changing the pending intent it publishes an exclusive,
+read-back, flushed workspace history object containing the complete old journal
+and any bounded owned candidate bytes. It may then remove that exact single-link
+candidate, atomically replace the pending journal and complete the existing
+marker/database protocol. It never changes sealed archive bytes. A failure before
+journal replacement leaves the previous transition recoverable; a failure after
+replacement leaves an ordinary current reconnect transaction. Retries repeat
+the durability fences and require current review. There is no automatic rebasing.
+
+CLI: `build-rebind-recover BUILD_ID --path CURRENT_SET` (with `--yes` for a
+deliberately approved noninteractive run). `superseded_transaction` identifies
+the retained history path and SHA256. Those records are authoritative recovery
+evidence and must not be discarded by routine history compaction.
+
+`test_build_rebind_recovery_v24.py` exercises relocated pending transitions,
+candidate preservation, foreign/stale input refusal, history-flush failure,
+ordinary continuation after journal replacement, actual process death after
+marker publication and the CLI handoff. These are protocol tests; they do not
+establish physical power-loss durability.
+
 `test_artifact_locations_v23.py` exercises two source disks built into separate
 partial staging sets, aggregation into one destination, actual copy/readback of
 both groups, unavailable staging, repeated recovery-kit costs and corrupted

@@ -1,0 +1,67 @@
+{
+  "checked_at_utc": "2026-12-03T10:46:16Z",
+  "reviewed_commit": "2c7fd9f6da818dc551ee831ee35a212347f99de8",
+  "runtime_diff_from_reviewed_commit": "",
+  "environment": {
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "node": "v24.22.3"
+  },
+  "runs": [
+    {
+      "script": "reproduce_storage_recovery.py",
+      "report": "recheck/reproduce_storage_recovery.json",
+      "exit_code": 0,
+      "elapsed_seconds": 0.931351,
+      "report_sha256": "312fe68d97b2668497a26017576f2752dce642fa5e76921f3747cff4f8ce526a",
+      "script_sha256": "bac86f6edba2d8c8c826f4c2a150ea5f96e3b0f581f5bc76971adf041d4da35d",
+      "stderr": ""
+    },
+    {
+      "script": "reproduce_cli.py",
+      "report": "recheck/cli-reproduction.json",
+      "exit_code": 0,
+      "elapsed_seconds": 0.857307,
+      "report_sha256": "e7deb2f0a5273d0b38cd1cebc625896c10e4e87187c4693194726b0f097f9208",
+      "script_sha256": "9fdd4024cb8c4f84e4f7fcf44a48ca76a98b45cabd4b591d95ac057d47466eb8",
+      "stderr": ""
+    },
+    {
+      "script": "reproduce_scan_progress.py",
+      "report": "recheck/hash-progress-reproduction.json",
+      "exit_code": 0,
+      "elapsed_seconds": 0.203938,
+      "report_sha256": "b2a8b0efdd70fd433d36f1b7635b44a0dcd92318294ebbfcb70c294a12e33283",
+      "script_sha256": "036472a18903a41c6e20641e416b1fd29b5491fb189fe5853b1e85e0ed4e8d44",
+      "stderr": ""
+    },
+    {
+      "script": "reproduce_progress_lock.py",
+      "report": "recheck/progress-lock-reproduction.json",
+      "exit_code": 0,
+      "elapsed_seconds": 1.236586,
+      "report_sha256": "6a22c1d56bf4daecc02e49d32fc46e0571f3ce4f73d016581f09402da9b8da1a",
+      "script_sha256": "e7b762561a99aa20277006dca16eeb70a34dc0bc625dd81bda4ee4ccd3b9d57b",
+      "stderr": ""
+    },
+    {
+      "script": "reproduce_follower_liveness.py",
+      "report": "recheck/follower-liveness-reproduction.json",
+      "exit_code": 0,
+      "elapsed_seconds": 1.35439,
+      "report_sha256": "29d0579b4ba1fdfdeeff728b8a5c7512041a4f6966c6485d4d968d52f7687bb6",
+      "script_sha256": "f9ded0ff4b9f10388b81e8087d7998edc279ac295c016c3c575b054873c97f5f",
+      "stderr": ""
+    },
+    {
+      "script": "reproduce_jobs_dom.cjs",
+      "report": "recheck/jobs-focus-reproduction.json",
+      "exit_code": 0,
+      "elapsed_seconds": 0.116728,
+      "report_sha256": "2a374a110203124f1877edb75774babde2fa310e084c93d3a4d5ace661a46d83",
+      "script_sha256": "f6a050594e3547022b5f2a2f8cee740f2858b888b2539decbdf111e91fd4e0e1",
+      "stderr": ""
+    }
+  ]
+}

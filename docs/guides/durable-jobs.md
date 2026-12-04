@@ -38,6 +38,18 @@ another job. Reusing the key with different effective arguments is an error.
 Saved defaults are resolved when the job is accepted, and its settings revision
 is recorded. Later settings edits affect new submissions.
 
+`python archivist.py operations --json` lists the shared approval, queue and retry
+contracts; append an application operation name such as `transport_write` to
+inspect one. These descriptors document routing policy, not a substitute for an
+operation's preflight or typed settings schema. Transport-image write/read uses
+the same current-review handoff through direct and queued CLI commands. Missing
+approval is rejected before queue acceptance with `APPROVAL_REQUIRED`.
+
+A browser recovering an uncertain submission can read `job_lookup` with its
+original idempotency key. A found record identifies committed acceptance. A null
+record cannot prove that an outstanding request will not still commit and does
+not authorize automatic replay.
+
 Host filesystem paths are made absolute when the job is accepted, including
 collection input lists and transport destinations. Running the queue or retry
 from another working directory cannot reinterpret those reviewed paths. IDs,
@@ -101,16 +113,53 @@ unknown totals stays indeterminate. Overall package count, current package and
 current phase are separate. Hash/readback progress does not describe tape write
 speed. `ENDED` phase history is an observation, not a verified archive receipt.
 
+The GUI and a separate terminal use the same progress timing. A coordinator
+heartbeat says the local service is responding; the worker-checkpoint age says
+when its cooperative code last ran; the counter-change age says when bytes or
+items last advanced. During a database wait the terminal can show a bounded live
+observation labeled as incomplete/stale durable status. The byte count remains
+unchanged while only elapsed time advances. A stopped or clock-inconsistent
+observation suppresses ETA and reports uncertain liveness. Completion still
+requires the journal's recorded result. Follow-event cursors resume unchanged
+after the database becomes available.
+
 For machine integration, keep stdout/stderr separate:
 
 ```sh
 python archivist.py --workspace /path/to/workspace jobs follow JOB_ID --json --progress-jsonl > result.json 2> progress.jsonl
 ```
 
-A failed/interrupted followed job exits with an operational error after returning
-its detailed final record. The stderr stream may therefore contain both progress
-records and a final structured error. Exiting the follower does not stop work.
+`jobs follow` and `jobs submit --run` both request successful completion of the
+named job. They emit its final JSON record on stdout before signaling an incomplete
+outcome through the process exit status and a structured stderr error:
+
+| Requested job outcome | Exit status | Meaning |
+|---|---|---|
+| `COMPLETE` | 0 | Requested operation completed |
+| `FAILED` / `INTERRUPTED` | 2 | Operational failure or uncertain interrupted outcome |
+| `WAITING` / `PAUSED` | 3 | Work retained but incomplete; explicit action is needed |
+| `CANCELLED` | 130 | Requested work was cancelled; outputs/evidence remain |
+| Unexpected still-active outcome | 3 | Foreground completion was not established |
+
+An enqueue-only submission exits 0 when its intent is accepted, including an
+idempotent lookup of the existing intent; this does not claim payload completion.
+Read-only `jobs show/list` succeeds when it describes a failed historical job.
+`jobs run` reports coordinator/service health, not the status of every historical
+child. The stderr stream may contain progress records followed by the structured
+outcome error. Exiting a follower does not stop the worker.
 
 Native controller, drive, cartridge, filesystem and power-loss qualification
 remain separate from these process-restart and file-backed tests. A stopped local
 process alone cannot prove that an earlier physical command had no media effect.
+
+## Old progress detail
+
+Use [progress-history maintenance](progress-history-maintenance.md) for reviewed
+export and compaction of obsolete phase/step records. The GUI entry is on Jobs.
+Completed/cancelled jobs can be selected; authoritative intent, attempts, results,
+errors and lifecycle records remain retained. The private export is distinct
+from redacted support diagnostics and needs its own storage/sharing care.
+
+For per-target replication recovery, use the [archive-fleet workflow](archive-fleet.md).
+A batch's partial or waiting result retains completed copies, and continuing it
+always obtains a new source/target review.

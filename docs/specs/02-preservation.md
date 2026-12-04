@@ -7,6 +7,16 @@ paths, empty directories, recorded modification times and ordinary permission
 bits where the destination platform supports them. Restore applies modes only
 with explicit `--permissions`; platform limitations remain visible.
 
+Ordinary restore independently reopens and hashes its written files after all
+payload writer handles close, before publishing the final directory. A temporary
+disk-backed table binds each name to the written file identity, length and digest;
+replacement, truncation, mutation or readback cancellation retains the partial.
+File metadata follows byte readback through the retained handle, and restrictive
+directory modes are applied last. `destination_readback` reports the separate
+`DESTINATION_READBACK_VERIFIED` evidence; verification without restoration reports
+`NOT_REQUESTED`. This is immediate logical output verification, not a claim about
+controller power-loss behavior or future media degradation.
+
 In 2.2, recovery observes actual post-application timestamps and requested
 ordinary modes for files and directories. A successful file-byte restore may
 report quantization/limited-mode differences in `metadata_application`, with
@@ -23,6 +33,22 @@ rejects unsafe traversal, absolute paths, file-as-parent conflicts and case/
 Unicode collisions. Windows additionally rejects invalid and reserved names. Verified macOS system
 alias normalization is a root-path compatibility rule, not permission to follow
 links within a source or restore tree.
+
+Restore review consumes observed component limits in bytes or UTF-16 code units;
+an unknown encoding unit remains explicitly unchecked. Linux NTFS/HFS and generic
+FUSE observations retain an unverified unit instead of treating native Unicode or
+charset limits as UTF-8 byte counts. FAT-family targets use
+their forbidden-name rules on every host. Observed POSIX total-path limits include
+the terminating NUL; final output and planned private restore paths are checked.
+Unknown Windows long-path capability is not replaced by an invented universal
+260-character limit. Approved execution creates each
+planned directory once before reading payloads and binds its native identity in
+a disk-backed uniqueness table. This refuses native aliases beyond the portable
+NFC/casefold rule without guessing the driver's Unicode comparison algorithm.
+Collection continuation also refuses distinct member names resolving to one
+file identity, even when their recorded bytes match. Before publication, checked
+directory identities must remain unchanged. A published collection never
+recreates a missing directory during read-only reconciliation.
 
 **PRES-03.** This profile does not preserve ACLs, xattrs, NTFS ADS, EFS, link
 relationships, sparse allocation, ownership semantics or complete filesystem

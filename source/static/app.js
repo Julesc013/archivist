@@ -3,17 +3,22 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff'];
+const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan', 'history_review', 'history_inspect'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
 const submittedWork = new Map(), readVersions = {}, pendingLists = {};
+const submissionReceipts = new Map(), SUBMISSION_STORAGE = 'Archivist.PendingSubmissions/1';
+let submissionSerial = 0;
 let settingsRecord = null, settingsSchema = null, settingsDirty = false, settingsBusy = false;
 const settingsInputs = new Map();
 const scanSummaryCache = new Map();
 let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
+const jobCards = new Map();
+let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
+let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
 const jobControls = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
@@ -32,16 +37,45 @@ function duration(n) { if (n === null || n === undefined)
     return `${Math.round(n)}s`; if (n < 3600)
     return `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`; return `${Math.floor(n / 3600)}h ${Math.floor(n % 3600 / 60)}m`; }
 function notice(text, error = false) { $('notice').hidden = false; $('notice').className = error ? 'error' : ''; $('notice').textContent = text; }
-async function request(url, body) { const generation = workspaceGeneration; const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } }; if (body !== undefined) {
-    opts.method = 'POST';
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
-} const response = await fetch(url, opts); const value = await response.json(); if (!response.ok || value.error && !value.id) {
-    const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
-    error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null;
-    if (error.code === 'WORKSPACE_CHANGED' && generation === workspaceGeneration && !workspaceSwitching) stopUncertainWorkspace('The local service changed workspace. Reload this tab before more work. Existing work was not resubmitted.');
-    throw error;
-} return value; }
+const READ_TIMEOUT_MS = 5000, WRITE_RESPONSE_TIMEOUT_MS = 15000, MAX_PENDING_READS = 16;
+const pendingReads = new Set();
+function requestProblem(code, message) { const error = new Error(message); error.code = code; return error; }
+async function request(url, body) {
+    const generation = workspaceGeneration, readOnly = body === undefined, key = generation + ':' + url;
+    if (readOnly && Array.from(pendingReads).some(entry => entry.key === key && entry.expired)) throw requestProblem('READ_PENDING', 'The previous read is still pending. Status is stale; no overlapping read was started.');
+    if (readOnly && pendingReads.size >= MAX_PENDING_READS) throw requestProblem('READ_BUSY', 'The bounded read queue is waiting for earlier requests. Status is stale.');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } };
+    if (controller) opts.signal = controller.signal;
+    if (!readOnly) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const entry = { key, expired: false }; let timer;
+    if (readOnly) pendingReads.add(entry);
+    const exchange = (async () => {
+        const response = await fetch(url, opts), value = await response.json();
+        if (!response.ok || value.error && !value.id) {
+            const error = new Error(value.error ? `${value.error.code}: ${value.error.message}` : `HTTP ${response.status}`);
+            error.code = value.error ? value.error.code : 'HTTP'; error.status = response.status; error.detail = value.error || null;
+            if (error.code === 'WORKSPACE_CHANGED' && generation === workspaceGeneration && !workspaceSwitching) stopUncertainWorkspace('The local service changed workspace. Reload this tab before more work. Existing work was not resubmitted.');
+            throw error;
+        }
+        return value;
+    })();
+    // Keep the underlying read counted until it actually settles. A browser
+    // without AbortController, or an uncooperative transport, cannot accumulate
+    // an unbounded sequence of abandoned reads after each deadline.
+    exchange.then(() => pendingReads.delete(entry), () => pendingReads.delete(entry));
+    const deadline = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            entry.expired = true;
+            const error = requestProblem(readOnly ? 'READ_TIMEOUT' : 'RESPONSE_TIMEOUT', readOnly ? 'The read exceeded its response deadline. Status is stale; reconnecting does not replay work.' : 'The response deadline expired. Acceptance is unknown; the operation may already be running. No work was resubmitted.');
+            error.uncertain = !readOnly;
+            reject(error);
+            if (controller) { try { controller.abort(); } catch (ignored) { /* The original request stays counted until settled. */ } }
+        }, readOnly ? READ_TIMEOUT_MS : WRITE_RESPONSE_TIMEOUT_MS);
+    });
+    try { return await Promise.race([exchange, deadline]); }
+    finally { clearTimeout(timer); }
+}
 const read = (action, args = {}) => request(`/api/read?action=${encodeURIComponent(action)}&args=${encodeURIComponent(JSON.stringify(args))}`);
 const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => notice(e.message, true));
 function button(text, fn, cls) { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', safe(fn)); return b; }
@@ -64,7 +98,61 @@ function optionalBytes(value, label) {
     if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error(label + ' must be a nonnegative whole number of bytes within JavaScript’s exact integer range.');
     return bytes;
 }
-function preservationChoice(title, value = 'logical-files-v1') { return select(title, [['logical-files-v1', 'Ordinary files and paths'], ['posix-user-xattrs-v1', 'Ordinary files + POSIX user xattrs']], value); }
+const preservationLabels = { 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', 'apple-forks-v1': 'Ordinary files + Apple resource forks / Finder metadata', 'windows-ads-v1': 'Ordinary files + Windows alternate data streams' };
+function preservationOptions() {
+    const definition = settingsSchema && settingsSchema.fields.find(item => item.key === 'defaults.build.preservation');
+    const profiles = definition ? definition.choices : S.doctor && S.doctor.capabilities && S.doctor.capabilities.preservation_profiles;
+    if (!Array.isArray(profiles) || !profiles.length || profiles.some(value => typeof value !== 'string')) throw new Error('Reload the backend preservation capabilities before selecting a profile.');
+    return profiles.map(value => [value, preservationLabels[value] || value]);
+}
+function preservationChoice(title, value = 'logical-files-v1') {
+    const options = preservationOptions();
+    if (!options.some(option => option[0] === value)) throw new Error('The recorded preservation profile is unavailable in this backend. Check the profile and environment before continuing.');
+    return select(title, options, value);
+}
+const nativeMetadataLabels = { native: 'Apply native forks and alternate streams', portable: 'Keep a portable metadata export', discard: 'Discard native metadata · accepts loss' };
+function nativeMetadataPolicy(id) {
+    const value = $(id).value || defaultOption('defaults.restore.native_metadata');
+    if (!Object.prototype.hasOwnProperty.call(nativeMetadataLabels, value)) throw new Error('Choose a supported native metadata recovery policy.');
+    return value;
+}
+function nativeMetadataText(policy) {
+    return policy === 'portable' ? 'Preserves a portable export representation for later native recovery. Restored files do not receive their native forks or alternate streams in this run.' : policy === 'discard' ? 'Recorded native forks, alternate streams and associated native attributes will be discarded. This explicitly accepts metadata loss.' : 'Applies the recorded native metadata through compatible host APIs and checks it. An incompatible host or destination refuses; choose portable export explicitly if needed.';
+}
+function syncOperationChoices() {
+    if (!S.status || !S.status.operational_settings) return;
+    for (const id of ['restore-native-metadata', 'collection-native-metadata']) {
+        if (!$(id).dataset.userChoice) $(id).value = defaultOption('defaults.restore.native_metadata');
+        $(id + '-note').textContent = nativeMetadataText(nativeMetadataPolicy(id));
+    }
+    if (S.doctor && S.doctor.capabilities && S.doctor.capabilities.preservation_profiles) {
+        const control = $('report-preservation'), value = control.dataset.userChoice ? control.value : defaultOption('defaults.build.preservation'), options = preservationOptions();
+        clear(control); for (const [key, label] of options) { const option = el('option', label); option.value = key; control.append(option); }
+        if (!options.some(option => option[0] === value)) { const option = el('option', value + ' · unavailable'); option.value = value; control.append(option); }
+        control.value = value;
+    }
+}
+for (const id of ['restore-native-metadata', 'collection-native-metadata']) $(id).addEventListener('change', () => { $(id).dataset.userChoice = 'true'; $(id + '-note').textContent = nativeMetadataText(nativeMetadataPolicy(id)); });
+$('report-preservation').addEventListener('change', () => { $('report-preservation').dataset.userChoice = 'true'; });
+function nativeMetadataReview(review) {
+    const policy = review.native_metadata || review.intent && review.intent.native_metadata;
+    if (!policy) return null;
+    const panel = el('section', undefined, 'space-review'), requirements = review.native_metadata_requirements || {};
+    panel.append(el('h3', 'Native metadata recovery'), el('p', nativeMetadataLabels[policy] || policy), el('p', nativeMetadataText(policy), policy === 'discard' ? 'error' : 'muted'));
+    const rows = [['Recorded native stream contents', requirements.stream_bytes], ['Portable export metadata', requirements.portable_metadata_bytes], ['Additional native metadata allocation', requirements.allocation_bytes], ['Largest native metadata output', requirements.largest_file_bytes]].filter(row => row[1] !== undefined);
+    if (rows.length) panel.append(reportTable(['Capacity component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
+    return panel;
+}
+function nativeMetadataResult(result) {
+    const representation = result.native_metadata_representation;
+    if (!representation || representation === 'NOT_REQUESTED') return null;
+    const panel = el('section', undefined, 'native-metadata-result'); panel.append(el('h3', 'Native metadata outcome'));
+    if (representation === 'PORTABLE_EXPORT') panel.append(el('p', 'Portable metadata export preserved. Native forks and alternate streams were not applied to the restored files.', 'review-note'));
+    else if (representation === 'DISCARDED') panel.append(el('p', 'Metadata loss accepted: recorded native forks, alternate streams and associated native attributes were discarded.', 'error'));
+    else if (representation === 'NATIVE' && result.native_metadata_applied === true) panel.append(el('p', 'Native forks, alternate streams or native attributes were applied and verified through the compatible host APIs.', 'good'));
+    else panel.append(el('p', 'Representation: ' + representation + '. Review the exact native metadata result before accepting preservation.', 'review-note'));
+    return panel;
+}
 function storageReport(record) {
     const panel = el('section', undefined, 'storage-observation'), fs = record.filesystem || {}, facts = el('dl', undefined, 'review-facts');
     panel.append(el('h3', 'Storage observations'));
@@ -104,7 +192,7 @@ function inspectStorage(input, role) {
     input.addEventListener('input', () => { version++; inspect.disabled = false; clear(result); });
     panel.append(inspect, result); return panel;
 }
-function badge(value) { return el('span', value, 'badge ' + (value === 'BLOCKED' || value === 'FAILED' ? 'blocked' : value === 'REVIEW' || value === 'SMALL' || value === 'INTERRUPTED' ? 'review' : 'ready')); }
+function badge(value) { return el('span', value, 'badge ' + (value === 'BLOCKED' || value === 'FAILED' ? 'blocked' : ['REVIEW', 'SMALL', 'INTERRUPTED', 'PARTIAL', 'WAITING', 'PENDING', 'CANCELLED', 'HISTORICAL'].includes(value) ? 'review' : 'ready')); }
 function planLabel(p) {
     const created = (p.created || '').replace('T', ' ').replace('Z', ' UTC');
     return `${p.label} · ${p.counts.packages} packages · ${p.state} · ${created} · ${p.id}`;
@@ -276,12 +364,12 @@ function settingsChanged() {
     settingsDirty = true;
     $('settings-state').textContent = 'Unsaved edits · Save applies the complete batch; Cancel keeps the saved values.';
     $('settings-save').disabled = settingsBusy;
-    $('settings-cancel').disabled = settingsBusy;
+    $('settings-cancel').disabled = settingsBusy; $('settings-reset').disabled = true;
 }
 function renderSettings() {
     const body = clear($('settings-fields')), groups = new Map(); settingsInputs.clear();
     $('settings-workspace').textContent = settingsRecord.workspace + ' · revision ' + settingsRecord.revision;
-    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark' };
+    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark', native: nativeMetadataLabels.native, portable: nativeMetadataLabels.portable, discard: nativeMetadataLabels.discard, 'apple-forks-v1': preservationLabels['apple-forks-v1'], 'windows-ads-v1': preservationLabels['windows-ads-v1'] };
     for (const definition of settingsSchema.fields) {
         let group = groups.get(definition.group);
         if (!group) { group = el('fieldset', undefined, 'panel settings-group'); group.append(el('legend', definition.group)); groups.set(definition.group, group); body.append(group); }
@@ -302,12 +390,22 @@ function renderSettings() {
         group.append(row); settingsInputs.set(definition.key, { input: control.input, definition });
     }
     settingsDirty = false;
-    $('settings-save').disabled = true; $('settings-cancel').disabled = true;
+    $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reset').disabled = settingsBusy;
     $('settings-state').textContent = 'Saved revision ' + settingsRecord.revision + '. Changes affect new work only.';
 }
 async function openSettings(reload = false) {
     if (settingsBusy) return;
-    if (settingsRecord && !reload) return;
+    if (settingsRecord && !reload) {
+        const saved = S.status && S.status.operational_settings;
+        if (!saved || saved.revision === settingsRecord.revision) return;
+        if (settingsDirty) {
+            $('settings-state').textContent = 'Saved settings changed to revision ' + saved.revision + '. Your draft is retained; reload saved settings before saving it.';
+            return;
+        }
+        // A clean form can follow a newer observed revision on re-entry.
+        // Never replace an edited draft merely because another client (or the
+        // shared appearance control) changed a saved default.
+    }
     const ticket = beginRead('settings'); $('settings-state').textContent = 'Loading workspace settings…';
     if (appearancePending && !preferenceWrite) savePreferences();
     if (preferenceWrite) await preferenceWrite;
@@ -317,7 +415,7 @@ async function openSettings(reload = false) {
     settingsRecord = results[0]; settingsSchema = results[1];
     if (!settingsRecord || !settingsRecord.values || !settingsSchema || !Array.isArray(settingsSchema.fields)) throw new Error('The service did not return a supported settings document.');
     if (S.status) S.status.operational_settings = settingsRecord;
-    renderSettings();
+    syncOperationChoices(); renderSettings();
 }
 async function saveSettings() {
     if (settingsBusy || !settingsDirty || !settingsRecord) return;
@@ -331,7 +429,7 @@ async function saveSettings() {
         }
         if (value !== settingsRecord.values[key]) changes[key] = value;
     }
-    settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true;
+    settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true; $('settings-reset').disabled = true;
     for (const control of settingsInputs.values()) control.input.disabled = true;
     try {
         const result = await work('settings_update', { changes, expected_revision: revision });
@@ -342,9 +440,94 @@ async function saveSettings() {
         if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
         throw error;
     } finally {
-        if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; }
+        if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; $('settings-reset').disabled = settingsDirty; }
     }
 }
+function resetSettingsDialog() {
+    if (settingsBusy || !settingsRecord || !settingsSchema) throw new Error('Load saved settings and wait for the current settings operation.');
+    if (settingsDirty) throw new Error('Save or cancel the current draft before resetting saved defaults.');
+    const workspace = workspaceVersion, revision = settingsRecord.revision;
+    const groups = Array.from(new Set(settingsSchema.fields.map(definition => definition.group)));
+    const scope = select('Reset scope', [['group', 'One settings group'], ['key', 'One setting'], ['all', 'All saved defaults']], 'group');
+    const group = select('Settings group', groups.map(value => [value, value]), groups[0]);
+    const key = select('Setting to reset', settingsSchema.fields.map(definition => [definition.key, definition.label + ' · ' + definition.key]), settingsSchema.fields[0].key);
+    const preview = el('div'); let keys = [];
+    function update() {
+        group.label.hidden = scope.input.value !== 'group'; key.label.hidden = scope.input.value !== 'key';
+        const selected = settingsSchema.fields.filter(definition => settingsRecord.origins[definition.key] === 'workspace' && (scope.input.value === 'all' || scope.input.value === 'group' && definition.group === group.input.value || scope.input.value === 'key' && definition.key === key.input.value));
+        keys = selected.map(definition => definition.key); clear(preview);
+        preview.append(el('p', keys.length + ' saved override(s) will return to built-in values. Existing plans, queued jobs and archives keep their recorded choices.'));
+        if (keys.length) preview.append(reportTable(['Setting', 'Saved value', 'Built-in value'], selected.map(definition => [definition.label, String(settingsRecord.values[definition.key]), String(definition.default)])));
+        else preview.append(el('p', 'This scope already uses built-in defaults.', 'muted'));
+        $('dialog-submit').disabled = !keys.length;
+    }
+    for (const control of [scope, group, key]) control.input.addEventListener('change', update);
+    dialog('Reset saved workspace defaults', [scope.label, group.label, key.label, preview], 'Reset selected defaults', async () => {
+        if (workspace !== workspaceVersion || revision !== settingsRecord.revision) throw new Error('Workspace or saved revision changed; review the reset again.');
+        if (!keys.length) throw new Error('Choose at least one saved override.');
+        const selected = keys.slice(); settingsBusy = true; $('settings-reset').disabled = $('settings-reload').disabled = true;
+        for (const control of settingsInputs.values()) control.input.disabled = true;
+        closeDialog();
+        try {
+            const result = await work('settings_reset', { keys: selected, expected_revision: revision });
+            if (workspace !== workspaceVersion) return;
+            settingsRecord = result; if (S.status) S.status.operational_settings = result;
+            appearance(result.values['interface.appearance'], false); renderSettings();
+        } finally {
+            if (workspace === workspaceVersion) { settingsBusy = false; $('settings-reset').disabled = $('settings-reload').disabled = false; for (const control of settingsInputs.values()) control.input.disabled = false; }
+        }
+    });
+    update();
+}
+$('settings-reset').onclick = safe(resetSettingsDialog);
+$('diagnostics-open').onclick = () => diagnosticsDialog();
+function diagnosticsDialog(jobIds = []) {
+    const workspace = workspaceVersion, output = field('New diagnostic JSON file'), selected = field('Diagnostic job IDs (optional)', jobIds.join(', ')), limit = select('Recent jobs to include', [['20', '20 recent jobs + active work'], ['50', '50 recent jobs + active work']], '20'), paths = checkbox('Include recorded filesystem paths and filenames in this report'), preview = el('div');
+    preview.setAttribute('aria-live', 'polite');
+    const options = () => {
+        const values = selected.input.value.trim().split(/[\s,]+/).filter(Boolean), args = { limit: Number(limit.input.value), include_paths: paths.input.checked };
+        if (values.length) {
+            if (values.length > 50 || values.some(id => !/^task-[0-9a-f]{16}$/.test(id)) || new Set(values).size !== values.length) throw new Error('Enter at most 50 distinct durable job IDs, as shown in Jobs.');
+            args.job_ids = values;
+        }
+        return args;
+    };
+    const inspect = button('Preview diagnostic report', async () => {
+        const opened = dialogVersion, ticket = beginRead('diagnostics'), args = options(); inspect.disabled = true;
+        try {
+            const record = await read('diagnostics_report', args);
+            if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('diagnostics', ticket)) return;
+            clear(preview).append(el('h3', 'Diagnostic preview'), el('p', record.jobs.length + (record.jobs.length === 1 ? ' recorded job · ' : ' recorded jobs · ') + (record.privacy.paths_included ? 'filesystem paths included by request' : 'filesystem paths omitted')), el('p', record.evidence_basis, 'muted'), exactRecord(record, 'Inspect all report fields and omission policy'));
+        } finally { inspect.disabled = false; }
+    });
+    for (const control of [selected.input, limit.input, paths.input]) for (const event of ['input', 'change']) control.addEventListener(event, () => { beginRead('diagnostics'); clear(preview).append(el('p', 'Report choices changed. Preview again to inspect this scope.', 'muted')); });
+    dialog('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted')], 'Export diagnostic report', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen diagnostics.');
+        if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
+        const args = Object.assign(options(), { output: output.input.value.trim() });
+        closeDialog(); await work('export_diagnostics', args, result => {
+            dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
+        });
+    });
+}
+function historyMaintenanceDialog() {
+    const workspace = workspaceVersion, output = field('Progress history export file'), jobs = field('Completed or cancelled job IDs (optional)'), keep = field('Recent phases and steps to keep per job', '100', 'number');
+    keep.input.step = '1'; keep.input.min = '1'; keep.input.max = '10000';
+    dialog('Export and compact progress history', [output.label, jobs.label, keep.label, el('p', 'Empty job IDs choose a bounded eligible group of completed or cancelled jobs. The next review lists the exact selection before any files or history change.', 'muted'), el('p', 'The export contains private progress history, including paths and event text. Choose a file outside source, archive, destination and workspace roots. A matching previous export can be verified for interrupted continuation; unrelated files are never replaced.', 'review-note'), el('p', 'Active, paused, waiting and interrupted job evidence is retained. Compaction makes SQLite pages reusable and does not promise that the database file shrinks.', 'muted')], 'Review history compaction', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen history maintenance.');
+        const ids = jobs.input.value.trim().split(/[\s,]+/).filter(Boolean), count = Number(keep.input.value), path = output.input.value.trim();
+        if (!path) throw new Error('Choose the progress-history export filename.');
+        if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error('Keep between 1 and 10,000 recent phases and steps per job.');
+        if (ids.length > 50 || new Set(ids).size !== ids.length || ids.some(id => !/^task-[0-9a-f]{16}$/.test(id))) throw new Error('Enter at most 50 distinct durable job IDs, as shown in Jobs.');
+        const args = { output: path, keep_steps: count }; if (ids.length) args.job_ids = ids;
+        await reviewAndRun('history_compact', args, result => {
+            view('jobs'); const out = clear($('history-maintenance-result'));
+            out.append(el('h3', 'Progress history exported and compacted'), el('p', result.path, 'path'), el('p', result.removed_progress_records + ' old progress records compacted. Authoritative job and archive evidence remains retained.'), el('p', 'SHA-256: ' + result.sha256, 'path'), el('p', 'Keep the verified private export with your workspace records. Database pages are reusable; file size need not shrink.', 'muted'), exactRecord(result, 'Compaction and export receipt'));
+            out.append(button('Verify saved history export', () => work('history_inspect', { path: result.path }, checked => { out.append(el('p', 'Saved export verified: ' + size(checked.bytes) + ' · SHA-256 ' + checked.sha256, 'path')); })));
+        });
+    });
+}
+$('history-maintenance').onclick = safe(historyMaintenanceDialog);
 $('settings-form').addEventListener('submit', async e => { e.preventDefault(); try { await saveSettings(); } catch (error) { $('settings-state').textContent = error.message + ' Your draft is retained. Review saved settings before retrying.'; } });
 $('settings-cancel').onclick = () => { if (!settingsBusy && settingsRecord) renderSettings(); };
 $('settings-reload').onclick = safe(() => openSettings(true));
@@ -363,44 +546,83 @@ function jobState(record) {
     if (record.state === 'RUNNING' && (record.control === 'PAUSE' || record.pause_requested || record.progress && record.progress.pause_requested)) return 'Running · pause requested';
     return String(record.state || 'unknown').toLowerCase();
 }
+function jobEvidence(record) {
+    const parts = [], liveness = record.progress && record.progress.liveness;
+    if (record.durable_status_stale) parts.push('Durable status is stale; the service is still responding.');
+    if (record.progress_source === 'WORKER_MEMORY') parts.push('Progress comes from the current worker.');
+    else if (record.progress_source) parts.push('Progress comes from a recorded checkpoint.');
+    if (record.state === 'RUNNING' && liveness) {
+        parts.push(Number.isFinite(liveness.worker_checkpoint_age_seconds) ? 'Worker checkpoint age in this snapshot: ' + duration(liveness.worker_checkpoint_age_seconds) + '.' : 'No worker checkpoint is recorded in this snapshot.');
+        if (Number.isFinite(liveness.counter_age_seconds)) parts.push('Counter age: ' + duration(liveness.counter_age_seconds) + '.');
+    }
+    if (record.details_incomplete) parts.push('Full durable details are unavailable; completion is awaiting a fresh read.');
+    return parts.join(' ');
+}
 async function openJobs(offset = jobOffset) {
     const ticket = beginRead('jobs'), rows = await read('jobs', { limit: PAGE_SIZE, offset });
     if (!currentRead('jobs', ticket)) return;
     if (!Array.isArray(rows)) throw new Error('The service did not return a supported job page.');
-    jobRows = rows; jobOffset = offset; renderJobs();
+    jobRows = rows; jobOffset = offset; renderJobs(); renderSubmissionReceipts();
+}
+function setText(node, value) {
+    const text = String(value === undefined || value === null ? '' : value);
+    if (node.textContent !== text) node.textContent = text;
+}
+function jobCard(id) {
+    const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
+    const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path'), facts: el('p', undefined, 'muted'), evidence: el('p', undefined, 'review-note'), wait: el('p', undefined, 'review-note'), error: el('p', undefined, 'error'), progress: el('p', undefined, 'muted'), bar: el('progress'), actions, controls: new Map() };
+    card.setAttribute('data-job-id', id);
+    header.append(nodes.title, nodes.state);
+    actions.append(button('Details and events', () => showJob(id)));
+    card.append(header, nodes.identity, nodes.facts, nodes.evidence, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
+    return nodes;
+}
+function jobControl(nodes, label, visible, disabled, action) {
+    let control = nodes.controls.get(label);
+    if (!control && visible) { control = button(label, action); nodes.controls.set(label, control); nodes.actions.append(control); }
+    if (control) { control.hidden = !visible; control.disabled = !visible || disabled; }
 }
 function renderJobs() {
-    const list = clear($('jobs-list'));
-    $('jobs-summary').textContent = jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Newest first; completed results remain in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.';
+    const list = $('jobs-list'), desired = [];
+    setText($('jobs-summary'), jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Active jobs remain visible independently of history. Completed results stay in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.');
     for (const record of jobRows) {
-        const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar'), actions = el('div', undefined, 'toolbar');
-        header.append(el('h2', String(record.action).replace(/_/g, ' ')), badge(record.state));
-        card.append(header, el('p', record.id + ' · ' + jobState(record), 'path'));
-        card.append(el('p', 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision), 'muted'));
-        if (record.wait_reason) card.append(el('p', typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.', 'review-note'));
-        if (record.error) card.append(el('p', record.error.code + ': ' + record.error.message, 'error'));
-        if (record.progress && Number.isFinite(record.progress.done)) {
-            card.append(el('p', record.progress.phase + ' · ' + progressText(record), 'muted'));
-            const bar = el('progress'); bar.setAttribute('aria-label', record.action + ' active step');
-            if (Number.isFinite(record.progress.total) && record.progress.total > 0) { bar.max = record.progress.total; bar.value = Math.min(record.progress.done, record.progress.total); }
-            else if (['RUNNING', 'QUEUED'].includes(record.state)) bar.removeAttribute('value');
-            else { bar.max = 1; bar.value = record.state === 'COMPLETE' ? 1 : 0; }
-            card.append(bar);
+        let nodes = jobCards.get(record.id);
+        if (!nodes) { nodes = jobCard(record.id); jobCards.set(record.id, nodes); }
+        desired.push(nodes.card);
+        setText(nodes.title, String(record.action).replace(/_/g, ' ')); setText(nodes.state, record.state);
+        nodes.state.className = 'badge ' + (record.state === 'FAILED' ? 'blocked' : ['WAITING', 'INTERRUPTED', 'PAUSED'].includes(record.state) ? 'review' : 'ready');
+        setText(nodes.identity, record.id + ' · ' + jobState(record));
+        setText(nodes.facts, 'Created ' + (record.created || 'not recorded') + ' · attempts ' + (record.attempt_count || 0) + ' · settings revision ' + (record.settings_revision === null || record.settings_revision === undefined ? 'not recorded' : record.settings_revision));
+        const evidence = jobEvidence(record); nodes.evidence.hidden = !evidence; if (evidence) setText(nodes.evidence, evidence);
+        nodes.wait.hidden = !record.wait_reason;
+        if (record.wait_reason) setText(nodes.wait, typeof record.wait_reason === 'string' ? record.wait_reason : record.wait_reason.message || record.wait_reason.code || 'Waiting for a required resource or operator decision.');
+        nodes.error.hidden = !record.error;
+        if (record.error) setText(nodes.error, record.error.code + ': ' + record.error.message);
+        const hasProgress = record.progress && Number.isFinite(record.progress.done);
+        nodes.progress.hidden = nodes.bar.hidden = !hasProgress;
+        if (hasProgress) {
+            setText(nodes.progress, record.progress.phase + ' · ' + progressText(record));
+            nodes.bar.setAttribute('aria-label', record.action + ' active step');
+            if (Number.isFinite(record.progress.total) && record.progress.total > 0) { nodes.bar.max = record.progress.total; nodes.bar.value = Math.min(record.progress.done, record.progress.total); }
+            else if (['RUNNING', 'QUEUED'].includes(record.state)) nodes.bar.removeAttribute('value');
+            else { nodes.bar.max = 1; nodes.bar.value = record.state === 'COMPLETE' ? 1 : 0; }
         }
-        actions.append(button('Details and events', () => showJob(record.id)));
-        if (['RUNNING', 'QUEUED'].includes(record.state)) {
-            const pause = button('Pause', () => controlJob(record.id, 'pause')); pause.disabled = jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL'; actions.append(pause);
-        }
-        if (['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state)) {
-            const cancel = button('Cancel', () => controlJob(record.id, 'cancel')); cancel.disabled = jobControls.has(record.id) || record.control === 'CANCEL'; actions.append(cancel);
-        }
-        if (['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state)) {
-            const review = button('Review recovery…', () => reviewJobRetry(record.id)); review.disabled = jobControls.has(record.id); actions.append(review);
-        }
-        card.append(actions); list.append(card);
+        jobControl(nodes, 'Pause', ['RUNNING', 'QUEUED'].includes(record.state), jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL', () => controlJob(record.id, 'pause'));
+        jobControl(nodes, 'Cancel', ['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state), jobControls.has(record.id) || record.control === 'CANCEL', () => controlJob(record.id, 'cancel'));
+        jobControl(nodes, 'Review recovery…', ['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state), jobControls.has(record.id), () => reviewJobRetry(record.id));
     }
-    const pages = clear($('jobs-pages')), previous = button('Newer jobs', () => openJobs(Math.max(0, jobOffset - PAGE_SIZE))), next = button('Older jobs', () => openJobs(jobOffset + PAGE_SIZE));
-    previous.disabled = jobOffset === 0; next.disabled = jobRows.length < PAGE_SIZE; pages.append(previous, next);
+    for (const [id, nodes] of jobCards) if (!desired.includes(nodes.card)) {
+        // A new history page must not remove a control while the operator is using it.
+        // At most the focused old card remains; it is removed after focus leaves.
+        if (nodes.card.contains(document.activeElement)) desired.push(nodes.card);
+        else { if (nodes.card.parentElement === list) list.removeChild(nodes.card); jobCards.delete(id); }
+    }
+    desired.forEach((card, index) => { if (list.children[index] !== card && !card.contains(document.activeElement)) list.insertBefore(card, list.children[index] || null); });
+    if (!jobPageControls) {
+        const previous = button('Newer jobs', () => openJobs(Math.max(0, jobOffset - PAGE_SIZE))), next = button('Older jobs', () => openJobs(jobOffset + PAGE_SIZE));
+        $('jobs-pages').append(previous, next); jobPageControls = { previous, next };
+    }
+    jobPageControls.previous.disabled = jobOffset === 0; jobPageControls.next.disabled = jobRows.length < PAGE_SIZE;
 }
 async function controlJob(id, action) {
     if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
@@ -438,7 +660,7 @@ async function showJob(id) {
     const ticket = beginRead('job-details'), record = await read('job', { job_id: id });
     if (!currentRead('job-details', ticket) || selectedJob !== id) return;
     $('job-details').hidden = false; $('job-title').textContent = String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record);
-    const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'));
+    const facts = clear($('job-facts')); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'), button('Prepare redacted support report…', () => diagnosticsDialog([record.id])));
     if (record.action === 'collection_restore' && record.result && typeof record.result.session === 'string') facts.append(button('Continue collection recovery…', () => { view('restore'); $('collection-roots').value = ''; showCollectionRecovery(record.result); $('collection-session').focus(); }));
     const attempts = clear($('job-attempts')); attempts.append(el('h3', 'Attempts'));
     attempts.append(reportTable(['Attempt', 'State', 'Started', 'Completed'], (record.attempts || []).map(attempt => [attempt.ordinal, attempt.state, attempt.started, attempt.completed])));
@@ -451,7 +673,7 @@ async function refresh() {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
     if (!currentRead('refresh', ticket)) return;
-    S.status = status; S.destinations = dest;
+    S.status = status; S.destinations = dest; renderSubmissionReceipts(); syncOperationChoices();
     if (!appearancePending && !preferenceWrite && status.operational_settings) appearance(status.operational_settings.values['interface.appearance'], false);
     if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
@@ -465,6 +687,77 @@ async function refresh() {
     planActions();
 }
 $('refresh').onclick = safe(refresh);
+function submissionWorkspace() { return S.status && S.status.workspace || ''; }
+function saveSubmissionReceipts() {
+    if (typeof window === 'undefined') return false;
+    try {
+        const records = Array.from(submissionReceipts.values()).map(record => ({ key: record.key, action: record.action, workspace: record.workspace, created: record.created, fingerprint: record.fingerprint, uncertain: record.uncertain, separateAllowed: record.separateAllowed || false }));
+        const text = JSON.stringify(records); if (text.length > 65536) return false;
+        window.sessionStorage.setItem(SUBMISSION_STORAGE, text); return true;
+    } catch (error) { return false; }
+}
+function loadSubmissionReceipts() {
+    if (typeof window === 'undefined') return;
+    try {
+        const text = window.sessionStorage.getItem(SUBMISSION_STORAGE); if (!text) return;
+        if (text.length > 65536) throw new Error('Pending request record is too large');
+        const records = JSON.parse(text); if (!Array.isArray(records) || records.length > 64) throw new Error('Unsupported pending request records');
+        for (const record of records) {
+            if (!record || typeof record.key !== 'string' || !/^gui-[a-z0-9-]{1,120}$/.test(record.key) || typeof record.action !== 'string' || !/^[a-z_]{1,80}$/.test(record.action) || typeof record.workspace !== 'string' || record.workspace.length > 4096) continue;
+            submissionReceipts.set(record.key, { key: record.key, action: record.action, workspace: record.workspace, created: String(record.created || '').slice(0,40), fingerprint: typeof record.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(record.fingerprint) ? record.fingerprint : null, uncertain: true, separateAllowed: record.separateAllowed === true });
+        }
+    } catch (error) { notice('Saved request receipts could not be read. Review Jobs before repeating earlier work. ' + error.message, true); }
+}
+function canonicalArguments(value) {
+    if (Array.isArray(value)) return value.map(canonicalArguments);
+    if (value && typeof value === 'object') { const result = Object.create(null); Object.keys(value).sort().forEach(key => { result[key] = canonicalArguments(value[key]); }); return result; }
+    return value;
+}
+async function submissionFingerprint(action, args) {
+    if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle || typeof TextEncoder !== 'function') return null;
+    try {
+        const bytes = new TextEncoder().encode(JSON.stringify({ action, args: canonicalArguments(args) }));
+        const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest)).map(value => ('0' + value.toString(16)).slice(-2)).join('');
+    } catch (error) { return null; }
+}
+function newSubmissionKey() {
+    let random = Math.random().toString(36).slice(2);
+    if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+        const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes); random = Array.from(bytes).map(value => ('0' + value.toString(16)).slice(-2)).join('');
+    }
+    return 'gui-' + Date.now().toString(36) + '-' + (++submissionSerial).toString(36) + '-' + random;
+}
+async function lookupSubmission(record) {
+    const result = await read('job_lookup', { idempotency_key: record.key }), job = result && result.job;
+    if (!job) return null;
+    if (typeof job.id !== 'string' || job.action !== record.action || job.idempotency_key !== record.key) throw new Error('The service returned a different request identity. Keep this receipt and inspect Jobs.');
+    return job;
+}
+function renderSubmissionReceipts() {
+    const panel = $('submission-recovery'), body = clear($('submission-recovery-list'));
+    const records = Array.from(submissionReceipts.values()).filter(record => record.uncertain && record.workspace === submissionWorkspace());
+    panel.hidden = !records.length;
+    for (const record of records) {
+        const row = el('article', undefined, 'pending-submission'), state = el('p', record.message || 'Acceptance has not been confirmed. A missing lookup is a current observation, not permission to replay the request.', 'review-note');
+        row.append(el('h3', record.action.replace(/_/g, ' ') + ' · ' + record.created), el('p', record.key, 'path'), state);
+        row.append(button('Check acceptance', async () => {
+            const workspace = workspaceVersion, job = await lookupSubmission(record); if (workspace !== workspaceVersion) return;
+            if (!job) { record.message = 'No committed job was found at this check. The original request could still commit. No work was submitted.'; setText(state, record.message); return; }
+            submissionReceipts.delete(record.key); saveSubmissionReceipts(); renderSubmissionReceipts(); await openJobs(0); await showJob(job.id);
+            notice('Recovered accepted job ' + job.id + '. No operation was submitted again.');
+        }));
+        row.append(button('Allow a separate request…', () => {
+            const workspace = workspaceVersion;
+            dialog('Start a separate request', [el('p', 'The earlier ' + record.action.replace(/_/g, ' ') + ' request may already exist. A separate request could duplicate work or encounter its owned output.'), el('p', 'This allows one new matching submission after its normal review. It does not cancel, resume or erase the earlier request; this receipt remains available.', 'review-note'), el('p', record.key, 'path')], 'Allow one separate request', () => {
+                if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this receipt again.');
+                record.separateAllowed = true; saveSubmissionReceipts(); closeDialog(); notice('One separate matching request is allowed. Reopen and review the intended operation; the earlier receipt remains in Jobs.');
+            });
+        }));
+        if (!record.fingerprint) row.append(el('p', 'This browser could not persist an argument fingerprint. Matching-request protection is limited to this open tab; review this receipt before repeating work after reload.', 'muted'));
+        body.append(row);
+    }
+}
 function work(action, args, completed) {
     const key = workspaceVersion + ':' + action + ':' + JSON.stringify(args);
     if (submittedWork.has(key)) return submittedWork.get(key);
@@ -486,19 +779,33 @@ async function runWork(action, args, completed) {
         if (preferenceWrite) await preferenceWrite;
         if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
         if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation in the current workspace.');
+        const fingerprint = await submissionFingerprint(action, args), operationKey = action + ':' + JSON.stringify(canonicalArguments(args));
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation.');
+        const matching = Array.from(submissionReceipts.values()).find(record => record.uncertain && record.workspace === submissionWorkspace() && record.action === action && (record.operationKey === operationKey || fingerprint && record.fingerprint === fingerprint));
+        if (matching && !matching.separateAllowed) { renderSubmissionReceipts(); throw new Error('Acceptance of a matching earlier request is unconfirmed. Open Jobs to check acceptance or explicitly allow one separate request. No operation was resubmitted.'); }
+        if (submissionReceipts.size >= 64) throw new Error('Pending request receipts reached their bounded limit. Reconcile recorded acceptance in Jobs before submitting more work.');
+        if (matching) matching.separateAllowed = false;
+        const receipt = { key: newSubmissionKey(), action, workspace: submissionWorkspace(), created: new Date().toISOString(), fingerprint, operationKey, uncertain: false };
+        submissionReceipts.set(receipt.key, receipt); const persisted = saveSubmissionReceipts();
         let response;
-        try { response = await request('/api/task', { action, args }); }
+        try { response = await request('/api/task', { action, args, idempotency_key: receipt.key }); }
         catch (error) {
-            if (!error.status) throw new Error('Submission could not be confirmed. Check Activity before retrying; the local service may already have accepted the operation. ' + error.message);
-            throw error;
+            if (error.status && error.status < 500) { submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); throw error; }
+            receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts();
+            let accepted = null;
+            try { accepted = await lookupSubmission(receipt); } catch (lookupError) { receipt.message = 'Acceptance lookup failed: ' + lookupError.message; }
+            if (accepted) response = { task_id: accepted.id };
+            else throw new Error('Submission could not be confirmed. Open Jobs → Unconfirmed requests to check the saved receipt; the service may already have accepted it. ' + (persisted ? '' : 'This browser could not save the receipt across reload; keep this tab open. ') + error.message);
         }
+        if (!response || typeof response.task_id !== 'string') { receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts(); throw new Error('The service did not confirm a durable job ID. Review the saved request receipt in Jobs before repeating work.'); }
+        submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); renderSubmissionReceipts();
         notice(`Queued: ${action.replace(/_/g, ' ')}`);
         const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
         schedulePolling(0);
         const t = await finished;
         if (workspace !== workspaceVersion) return t.result;
         let refreshError = null;
-        try { if (!REPORT_ACTIONS.includes(action)) await refresh(); } catch (error) { refreshError = error; }
+        try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
         notice(`${action.replace(/_/g, ' ')}: ${t.state === 'WAITING' ? 'waiting for required media or resources' : 'complete'}`);
         if (completed) {
@@ -528,11 +835,36 @@ function spaceReview(title, path, required, available, description) {
     }
     panel.append(el('p', description, 'muted')); return panel;
 }
+function ltfsObservation(observed) {
+    const facts = el('dl', undefined, 'review-facts');
+    for (const [label, value] of [['LTFS volume UUID', observed.volume_uuid], ['Index generation', observed.index_generation], ['Observed mount', observed.mount_path], ['Mount instance', observed.mount_instance && observed.mount_instance.mount_id]]) if (value !== undefined && value !== null) facts.append(el('dt', label), el('dd', value));
+    return facts;
+}
+function durabilityEvidence(record, reviewing = false) {
+    const evidence = record.durability; if (!evidence) return null;
+    const panel = el('section', undefined, 'space-review'); panel.append(el('h3', 'Observed copy durability'));
+    if (!reviewing && evidence.level === 'POST_REMOUNT_READBACK') panel.append(el('p', 'Post-remount readback recorded: finalized LTFS volume/index and a separately observed mount transition agree with this completed readback.', 'good'));
+    else if (reviewing && evidence.post_remount_candidate === true) panel.append(el('p', 'The finalized LTFS volume/index and observed mount transition agree. Confirmation must still read back every selected package and declared parity before post-remount evidence is recorded.', 'review-note'));
+    else panel.append(el('p', 'Mounted readback only. This does not establish a completed post-remount readback.', 'review-note'));
+    if (evidence.reason) panel.append(el('p', evidence.reason, 'muted'));
+    if (evidence.observed) panel.append(ltfsObservation(evidence.observed));
+    panel.append(el('p', 'Physical cartridge reload, drive independence and power-loss behavior require separate hardware qualification. Operator notes cannot provide missing native mount/index observations.', 'muted'));
+    return panel;
+}
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
     if (action === 'build') {
         panels.append(spaceReview('Staging · retained archive set', review.output, review.estimated_required_bytes, review.free_bytes, 'All remaining selected packages and metadata are retained together. Staging is not just the largest package; completed artifacts are kept for later copies.'));
         panels.append(spaceReview('Final destination · separate copy', '', null, null, 'No destination write is part of this build. Choose a destination after building; copy preflight checks its identity, capacity, reserve and required metadata.'));
+    } else if (action === 'history_compact') {
+        const jobs = (review.job_ids || []).length, keep = review.keep_steps, records = review.records_to_compact;
+        panels.append(spaceReview('Verified private progress-history export', review.output, null, null, 'Publishes and independently verifies the selected old phase and ended-step records before compacting them. Job intents, attempts, results, errors, lifecycle events, controls and recovery evidence stay retained.'));
+        panels.append(el('p', records + ' record' + (records === 1 ? '' : 's') + ' to compact across ' + jobs + ' completed or cancelled job' + (jobs === 1 ? '' : 's') + '. Keep the latest ' + keep + ' phase' + (keep === 1 ? '' : 's') + ' and step' + (keep === 1 ? '' : 's') + ' per job.'));
+        if (review.already_compacted_records) panels.append(el('p', review.already_compacted_records + ' records are already preserved in the matching export.', 'muted'));
+        if (review.bounded_prefix) panels.append(el('p', 'This review covers a bounded prefix. More historical records remain; they are not silently deleted.', 'review-note'));
+        panels.append(el('p', 'This private export can contain recorded paths and free-text progress. Store it with your workspace evidence and review it before sharing.', 'review-note'), el('p', review.space_effect || 'SQLite pages become reusable. The database file need not shrink.', 'muted'));
+    } else if (action === 'batch_copy') {
+        panels.append(batchReviewReport(review));
     } else if (action === 'copy') {
         panels.append(spaceReview('Staging · existing source artifacts', review.archive_set, null, null, 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
@@ -548,11 +880,27 @@ function reviewSpaces(action, review) {
     } else if (action === 'staging_build') {
         panels.append(stagingPlacementReport(review));
     } else if (action === 'collection_restore') {
-        panels.append(spaceReview('Collection restore destination', review.output, review.logical_bytes_available, review.storage_inspection && review.storage_inspection.free_bytes, 'Available packages are verified into an owned session. The final directory is published only when the selected package coverage is complete.'));
+        const budget = review.capacity || {}, coverage = review.coverage_complete === true || (review.coverage_complete === undefined && review.can_complete === true);
+        panels.append(spaceReview('Collection restore destination', review.output, budget.required_now_bytes, budget.free_bytes, 'Available packages are verified into an owned session. The budget covers current expanded files, session metadata, directory allowances and reserve. The final directory is published only when the selected package coverage is complete.'));
         panels.append(el('p', 'Owned session: ' + review.session, 'path'));
-        panels.append(el('p', review.can_complete ? 'All selected package manifests are available. Confirmation reads and verifies their contents.' : review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', review.can_complete ? 'muted' : 'review-note'));
+        panels.append(el('p', coverage ? 'Package coverage: all selected manifests are available. Confirmation reads and verifies their contents.' : 'Package coverage: ' + review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', coverage ? 'muted' : 'review-note'));
+        if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
+        if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
+        if (Object.keys(budget).length) {
+            const breakdown = el('details'); breakdown.append(el('summary', 'Expanded restore space and reuse'));
+            const rows = [['Known logical file contents', budget.known_logical_bytes], ['Already verified reusable contents', budget.verified_reusable_bytes], ['Existing contents requiring verification', budget.unverified_reuse_bytes], ['Current expanded file allocation', budget.expanded_allocation_bytes], ['Manifest cache', budget.manifest_cache_bytes], ['Session and journal allowance', budget.session_state_allowance_bytes], ['Directory allowance', budget.directory_allowance_bytes], ['Working reserve', budget.reserve_bytes]].filter(row => row[1] !== undefined);
+            breakdown.append(reportTable(['Component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
+            if (budget.basis) breakdown.append(el('p', budget.basis, 'muted'));
+            panels.append(breakdown);
+        }
         if ((review.missing_package_ids || []).length) panels.append(el('p', 'Missing package IDs: ' + review.missing_package_ids.join(', '), 'path'));
         if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
+    } else if (action === 'destination_repair') {
+        panels.append(spaceReview('Empty LTFS registration correction', review.path, null, null, 'Updates the workspace registration and attachment record from disk to mounted LTFS after rechecking this empty destination. It does not format media or change the ownership marker.'));
+        panels.append(el('p', 'Registered medium: ' + review.destination, 'path'));
+        panels.append(el('p', 'Adapter: ' + review.previous_kind + ' → ' + review.kind));
+        panels.append(el('p', review.empty && review.marker_changes === false ? 'The directory contains only its original ownership marker. Marker bytes stay unchanged.' : 'Inspect the exact review record before confirming.', 'review-note'));
+        panels.append(el('p', 'Mounted LTFS remains experimental and is not physical tape qualification.', 'review-note'));
     } else if (action === 'restore') {
         panels.append(spaceReview('Restore destination', review.output, review.logical_bytes, review.free_bytes, 'Restoration writes a new directory. The source archive remains in place.'));
         if (review.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this restoration.', 'error'));
@@ -560,19 +908,30 @@ function reviewSpaces(action, review) {
         panels.append(spaceReview('Snapshot container', review.output, null, null, 'Creates or reuses one owned read-only Btrfs snapshot on the same filesystem. Nested subvolumes are refused. This does not establish application consistency.'));
     } else if (action === 'snapshot_remove') {
         panels.append(spaceReview('Owned snapshot to remove', review.path || review.container, null, null, review.already_removed ? 'This snapshot is already recorded as removed.' : 'Deletes this snapshot after ownership and identity checks. Future builds from its recorded observation will fail until a suitable source is scanned again.'));
+    } else if (action === 'replica_finalize') {
+        panels.append(spaceReview('LTFS replica to finalize', review.path, null, null, 'Confirmation reads every selected package and declared parity, then requests an LTFS index sync on this observed mounted volume. It does not unmount or eject the cartridge.'));
+        if (review.observed) panels.append(ltfsObservation(review.observed));
+        panels.append(el('p', 'After successful finalization, unmount through the supported vendor procedure, record the absent mount, remount and perform a separate after-remount readback. Physical tape qualification remains separate.', 'review-note'));
     } else if (action === 'replica_verify') {
         panels.append(spaceReview('Replica readback', review.path, null, null, 'Reads and checks this recorded copy. Its original copy receipt is unchanged; a separate verification event is recorded.'));
         panels.append(el('p', 'Verification context: ' + String(review.kind || 'readback').replace(/_/g, ' ') + '. Reconnection and independent readback labels are operator declarations, not proof of a physical tape reload.', 'muted'));
+        const observed = durabilityEvidence(review, true); if (observed) panels.append(observed);
         if (review.root_identity_changed) panels.append(el('p', 'The operating system identity changed. The registered medium marker and original copy receipt were checked; this does not rebind the destination for writes.', 'muted'));
-    } else if (action === 'rebind_build') {
+    } else if (action === 'rebind_build' || action === 'rebase_rebind') {
         panels.append(spaceReview('Previously recorded staging location', review.old_path, null, null, 'This location belongs to the selected build. Reconnection updates its ownership marker and workspace record after verifying the existing archive contents.'));
         panels.append(spaceReview('Staging directory to reconnect', review.path, null, null, 'The review checks identity and metadata only. Confirmation reads back and decodes every committed package before updating the staging location. It does not build additional packages.'));
         panels.append(el('p', `Readback required: ${review.package_count} committed packages · ${size(review.encoded_bytes_to_verify)} encoded bytes. Continue build requires a fresh review afterward.`, 'review-note'));
         if (review.catalogue_anchor_state === 'WORKSPACE_DIGEST_NOT_RECORDED') panels.append(el('p', 'The workspace has no recorded catalogue digest proving this is the latest generation. Full readback validates the selected sealed set; its partial or interrupted state remains explicit.', 'review-note'));
-        if (review.pending_rebind) panels.append(el('p', 'An owned reconnection transaction is pending. Retry requires the same observed target identity. If another remount changes that identity, reconnection is refused; the pending transaction is not rebound to a different target.', 'review-note'));
+        if (action === 'rebase_rebind') {
+            panels.append(el('p', review.recovery_effect || 'Reads back the sealed archive, retains prior journal evidence and completes this freshly reviewed reconnect.', 'review-note'));
+            if (review.superseded_binding) panels.append(exactRecord(review.superseded_binding, 'Previous interrupted attachment'));
+            if (review.candidate_sha256) panels.append(el('p', 'Owned candidate retained by SHA-256: ' + review.candidate_sha256, 'path'));
+        } else if (review.pending_rebind) panels.append(el('p', 'An owned reconnection transaction is pending. Retry requires the same observed target identity. If another remount changes that identity, reconnection is refused; the pending transaction is not rebound to a different target.', 'review-note'));
     }
+    if (review.selection) panels.append(selectionSummary(review.selection));
     if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
+    if (action === 'restore' || action === 'collection_restore') { const native = nativeMetadataReview(review); if (native) panels.append(native); }
     return panels;
 }
 async function reviewAndRun(action, args, completed) {
@@ -581,14 +940,19 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', rebind_build: 'staging reconnection', staging_build: 'staging pool build', collection_restore: 'collection restoration', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     dialog(`Review ${label}`, [el('p', action === 'restore' ? 'Writes only to the new destination shown below. Existing files are never overwritten.' : 'Review the exact operation and locations below.'), facts, reviewSpaces(action, r), pre], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
-        closeDialog(); await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result); if (completed) await completed(result); });
+        closeDialog();
+        try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result); if (completed) await completed(result); }); }
+        catch (error) {
+            if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
+            throw error;
+        }
     });
 }
 function renderScans() { const box = clear($('scan-list')); if (!S.scans.length) {
@@ -735,12 +1099,46 @@ $('snapshot-create').onclick = () => {
         return reviewAndRun('snapshot_create', { source: source.input.value, output: output.input.value }, () => snapshotList());
     });
 };
-function newPlan() { const workspace = workspaceVersion, eligible = S.scans.filter(s => ['COMPLETE', 'REVIEW'].includes(s.state)); const chosen = el('div', undefined, 'object-checks'), checks = []; for (const s of eligible) {
-    const c = checkbox(`${s.label} · ${s.root || 'Recorded root unavailable'} · ${size(s.counts.eligible_bytes)} · ${s.id}`, s.id === S.scan);
-    checks.push([s, c]);
-    chosen.append(c.label);
-} const label = field('Plan name', 'Archive plan'), min = field('Minimum goal · GB', defaultOption('defaults.plan.minimum') / 1e9, 'number'), target = field('Target · GB', defaultOption('defaults.plan.target') / 1e9, 'number'), max = field('Maximum · GB', defaultOption('defaults.plan.maximum') / 1e9, 'number'), codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], defaultOption('defaults.plan.codec')), level = field('Compression level', defaultOption('defaults.plan.level'), 'number'), row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label); const policyDefaults = {}; for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key); dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, el('p', 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(policyDefaults.text_minimum) + ' of text-class files and a ' + Math.round(policyDefaults.text_fraction * 100) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.', 'muted'), el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => { if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.'); const snapshots = checks.filter(x => x[1].input.checked).map(x => x[0].id); if (!snapshots.length)
-    throw new Error('Select at least one completed scan.'); const args = { snapshots, label: label.input.value, policy: Object.assign({}, policyDefaults, { minimum: Math.round(Number(min.input.value) * 1e9), target: Math.round(Number(target.input.value) * 1e9), maximum: Math.round(Number(max.input.value) * 1e9), codec: codec.input.value, level: Number(level.input.value) }) }; closeDialog(); await work('plan', args, async (r) => { S.plan = r.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); }); }); }
+function newPlan() {
+    const workspace = workspaceVersion, eligible = S.scans.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
+    const chosen = el('div', undefined, 'object-checks'), checks = [];
+    for (const scan of eligible) {
+        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan);
+        checks.push([scan, control]); chosen.append(control.label);
+    }
+    const policyDefaults = {};
+    for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
+    const label = field('Plan name', 'Archive plan');
+    const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
+    const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
+    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
+    const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
+    depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
+    const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label);
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Zero uses ordinary whole-subtree grouping or disables the optional merge threshold. These choices apply only to this plan; saved defaults remain unchanged.', 'muted'));
+    const heuristic = el('p', undefined, 'muted');
+    function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
+    fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
+    function bytes(control, name) {
+        if (!String(control.input.value).trim()) throw new Error(name + ' requires a byte amount.');
+        const value = Math.round(Number(control.input.value) * 1e9);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
+        return value;
+    }
+    dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, advanced, heuristic, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
+        const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
+        if (!snapshots.length) throw new Error('Select at least one completed scan.');
+        const policy = Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
+        if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
+        if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (policy.codec === 'gzip' ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or 1–19 for Zstandard.');
+        if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
+        const args = { snapshots, label: label.input.value, policy }; closeDialog();
+        await work('plan', args, async result => { S.plan = result.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); });
+    });
+}
+
 $('new-plan').onclick = newPlan;
 $('use-plan').onclick = newPlan;
 function renderPlanSelector() {
@@ -946,86 +1344,121 @@ $('export-review').onclick = safe(() => {
         closeDialog(); await work('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
     });
 });
+function allocationCount(group, name = 'packages') {
+    return Number.isSafeInteger(group[name + '_count']) ? group[name + '_count'] : (group[name] || []).length;
+}
+function allocationPreview(group, name = 'packages') {
+    const rows = group[name] || [], count = allocationCount(group, name);
+    return rows.join(', ') + (count > rows.length ? ` · ${count - rows.length} further IDs retained in the exact selection` : '');
+}
+function validSelection(receipt, planId, criteria) {
+    return receipt && receipt.format === 'ArchivistPackageSelection/1' && receipt.plan_id === planId
+        && [receipt.plan_fingerprint, receipt.package_digest, receipt.selection_digest].every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))
+        && Number.isSafeInteger(receipt.package_count) && receipt.package_count > 0
+        && Number.isSafeInteger(receipt.matched_count) && receipt.matched_count > 0 && receipt.matched_count <= receipt.package_count
+        && Number.isSafeInteger(receipt.metadata_count) && receipt.metadata_count >= 0 && receipt.metadata_count <= receipt.package_count
+        && receipt.criteria && typeof receipt.criteria === 'object'
+        && (criteria === undefined || JSON.stringify(canonicalArguments(receipt.criteria)) === JSON.stringify(canonicalArguments(criteria)))
+        && JSON.stringify(receipt).length <= 65536;
+}
+function allocationHandoff(group, planId, medium) {
+    const receipt = group.selection, binding = group.allocation_binding;
+    if (!group.copy_ready || group.selection_state !== 'FROZEN' || group.metadata_completeness !== 'complete'
+        || !validSelection(receipt, planId) || !binding || binding.format !== 'ArchivistAllocatedGroup/1'
+        || binding.plan_id !== planId || binding.plan_fingerprint !== receipt.plan_fingerprint
+        || binding.selection_digest !== receipt.selection_digest || binding.medium_label !== medium
+        || binding.measurement_basis !== 'measured' || typeof binding.source_bundle !== 'string' || !binding.source_bundle
+        || group.bundle && group.bundle !== binding.source_bundle
+        || binding.payload_verified !== false || binding.execution_approved !== false
+        || allocationCount(group) !== receipt.package_count
+        || Object.keys(receipt.criteria).length !== 1 || typeof receipt.criteria.selection_id !== 'string') return null;
+    return { plan_id: planId, medium, selection: JSON.parse(JSON.stringify(receipt)), allocation_binding: Object.assign({}, binding) };
+}
 function mediaFitPanel(m) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
-    title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${m.packages.length} packages`));
-    const bar = el('div', undefined, 'fit-bar');
-    const fill = el('span');
+    title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${allocationCount(m).toLocaleString()} packages`));
+    const bar = el('div', undefined, 'fit-bar'), fill = el('span');
     fill.style.width = `${100 * m.used / m.capacity}%`;
-    fill.title = m.packages.join(', ');
+    fill.title = allocationPreview(m);
     const reserved = el('span', undefined, 'reserve');
     reserved.style.width = `${100 * m.reserve / m.capacity}%`;
     reserved.title = 'Configured reserve';
-    bar.append(fill, reserved);
-    panel.append(title, bar);
+    bar.append(fill, reserved); panel.append(title, bar);
     return panel;
 }
 function collectionFit(result, out, planId, ticket) {
-    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately.`, 'review-note'));
+    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately. Exact group membership is saved in the workspace.`, 'review-note'));
     for (const medium of result.media) {
         const panel = mediaFitPanel(medium);
         for (const group of medium.copy_groups) {
-            const item = el('section', undefined, 'copy-group');
-            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('pre', group.packages.join(', '), 'medium-packages'));
-            if (group.plan_id === planId && group.metadata_completeness === 'complete' && group.packages.length && group.packages.length <= BUILD_SELECTION_LIMIT) {
-                item.append(button('Copy this staged group…', () => {
+            const item = el('section', undefined, 'copy-group'), context = allocationHandoff(group, planId, medium.id);
+            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('p', `${allocationCount(group).toLocaleString()} packages · displayed IDs are a bounded preview.`, 'muted'), el('pre', allocationPreview(group), 'medium-packages'));
+            if (context) {
+                item.append(selectionSummary(context.selection), button('Copy this staged group…', () => {
                     if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
-                    return copyDialog(group.bundle, { plan_id: planId, packages: group.packages.slice(), medium: medium.id });
+                    return copyDialog(context.allocation_binding.source_bundle, context);
                 }));
-            } else item.append(el('p', 'This group cannot be handed to GUI copy review. Check metadata completeness and the 10,000-package selection limit.', 'review-note'));
+            } else item.append(el('p', 'This group has no complete measured selection receipt. Reconnect the source set or complete its metadata, then calculate fit again.', 'review-note'));
             panel.append(item);
         }
         if (medium.copy_groups.length) panel.append(el('p', 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
         out.append(panel);
     }
-    const missing = result.unbuilt_or_unavailable || [];
-    if (missing.length) out.append(el('p', 'Not built or unavailable now: ' + missing.join(', ') + '. Historical offline measurements are not credited to this allocation.', 'error'));
+    const missing = allocationCount(result, 'unbuilt_or_unavailable'), unallocated = allocationCount(result, 'unallocated');
+    if (missing) out.append(el('p', 'Not built or unavailable now: ' + allocationPreview(result, 'unbuilt_or_unavailable') + '. Historical offline measurements are not credited to this allocation.', 'error'));
     if (result.unavailable_roots && result.unavailable_roots.length) out.append(el('p', `${result.unavailable_roots.length} recorded staged roots are unavailable. Reconnect them and calculate fit again.`, 'review-note'));
-    out.append(el('p', result.unallocated.length ? 'Available packages that did not fit: ' + result.unallocated.join(', ') : missing.length ? 'All currently available package objects fit. The missing packages above still need staging or reconnection.' : 'All package objects fit this capacity model. Copy preflight still checks the destination.', result.unallocated.length || missing.length ? 'review-note' : 'good'), el('p', result.basis, 'muted'), exactRecord(result, 'Exact collection allocation'));
+    out.append(el('p', unallocated ? `${unallocated.toLocaleString()} unallocated packages: ` + allocationPreview(result, 'unallocated') : missing ? 'All currently available package objects fit. The missing packages above still need staging or reconnection.' : 'All package objects fit this capacity model. Copy preflight still checks the destination.', unallocated || missing ? 'review-note' : 'good'), el('p', result.basis, 'muted'), exactRecord(result, 'Exact collection allocation'));
 }
-$('fit-media').onclick = safe(async () => { if (!S.plan)
-    throw new Error('Select a plan.'); const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked, args = { plan_id: planId, media: mediaSettings() }, bundle = $('report-bundle').value.trim();
+$('fit-media').onclick = safe(async () => {
+    if (!S.plan) throw new Error('Select a plan.');
+    const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked,
+        args = { plan_id: planId, media: mediaSettings(), collection }, bundle = $('report-bundle').value.trim();
     if (!collection) { args.preservation = $('report-preservation').value || 'logical-files-v1'; if (bundle) args.bundle = bundle; }
-    const r = await work(collection ? 'collection_allocate' : 'allocate', args); if (S.plan !== planId || !currentRead('allocation', ticket)) return; const out = clear($('allocation-results'));
+    const r = await work('freeze_allocation', args);
+    if (S.plan !== planId || !currentRead('allocation', ticket)) return;
+    const out = clear($('allocation-results'));
     if (collection) { collectionFit(r, out, planId, ticket); return; }
     for (const m of r.media) {
-    const panel = mediaFitPanel(m);
-    panel.append(el('p', 'Package selection for this medium (including required directory metadata):', 'muted'), el('pre', m.packages.join(', '), 'medium-packages'));
-    if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
-    if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
-    if (m.replicated_metadata_package_ids && m.replicated_metadata_package_ids.length) panel.append(el('p', 'Metadata also present on other media: ' + m.replicated_metadata_package_ids.join(', ') + '. Each physical copy is charged.', 'muted'));
-    if (m.missing_metadata_package_ids && m.missing_metadata_package_ids.length) panel.append(el('p', `Directory metadata also needed: ${m.missing_metadata_package_ids.join(', ')}. This medium does not yet have a complete recovery selection.`, 'error'));
-    if (r.measurement && r.measurement.basis === 'measured' && r.measurement.bundle && m.packages.length && m.packages.length <= BUILD_SELECTION_LIMIT && !(m.missing_metadata_package_ids && m.missing_metadata_package_ids.length)) {
-        panel.append(button('Copy this medium…', () => {
-            if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
-            return copyDialog(r.measurement.bundle, { plan_id: planId, packages: m.packages.slice(), medium: m.id });
-        }), el('p', 'Hands this exact selection to copy review. Choose the currently mounted destination; the medium number is a planning label, not a detected cartridge.', 'muted'));
-    } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated or oversized GUI selections remain planning evidence.', 'muted'));
-    out.append(panel);
-} if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note')); if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted')); out.append(el('p', r.unallocated.length ? `Unallocated: ${r.unallocated.join(', ')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', r.unallocated.length ? 'error' : 'good')); if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error')); out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted')); });
-const BUILD_SELECTION_LIMIT = 10000;
-async function sourcePackageSelection(planId, snapshotIds, isCurrent) {
-    const selected = new Set();
-    for (const snapshotId of snapshotIds) {
-        let offset = 0, expected = null;
-        do {
-            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
-            const page = await read('packages', { plan_id: planId, snapshot_id: snapshotId, limit: PAGE_SIZE, offset });
-            if (!isCurrent()) throw new Error('The build review changed. Reopen it before choosing source packages.');
-            if (!Number.isInteger(page.total) || page.total < 0 || !Array.isArray(page.packages) || !page.plan || page.plan.id !== planId) throw new Error('The source package listing was incomplete. No build was submitted.');
-            if (expected === null) expected = page.total;
-            if (expected !== page.total || selected.size + expected - offset > BUILD_SELECTION_LIMIT) throw new Error('Source selection changed or exceeds the 10,000-package GUI limit. Use the CLI for a larger exact selection; no partial list was submitted.');
-            if (!page.packages.length && offset < expected) throw new Error('The source package listing ended early. No build was submitted.');
-            for (const item of page.packages) {
-                if (item.snapshot_id !== snapshotId || !/^P\d{6,}$/.test(item.id) || selected.has(item.id)) throw new Error('A source package listing contained a duplicate or mismatched member. No build was submitted.');
-                selected.add(item.id);
-            }
-            offset += page.packages.length;
-            if (offset > expected) throw new Error('The source package listing exceeded its stated total. No build was submitted.');
-        } while (offset < expected);
+        const panel = mediaFitPanel(m), context = allocationHandoff(m, planId, m.id);
+        panel.append(el('p', 'Package selection for this medium, including required directory metadata. Displayed IDs are a bounded preview:', 'muted'), el('pre', allocationPreview(m), 'medium-packages'));
+        if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
+        if (m.directory_metadata_bytes !== undefined) panel.append(el('p', `Directory metadata charged on this medium: ${size(m.directory_metadata_bytes)}.`, 'muted'));
+        if (allocationCount(m, 'replicated_metadata_package_ids')) panel.append(el('p', 'Metadata also present on other media: ' + allocationPreview(m, 'replicated_metadata_package_ids') + '. Each physical copy is charged.', 'muted'));
+        if (allocationCount(m, 'missing_metadata_package_ids')) panel.append(el('p', `Directory metadata also needed: ${allocationPreview(m, 'missing_metadata_package_ids')}. This medium does not yet have a complete recovery selection.`, 'error'));
+        if (context) {
+            panel.append(selectionSummary(context.selection), button('Copy this medium…', () => {
+                if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
+                return copyDialog(context.allocation_binding.source_bundle, context);
+            }), el('p', 'Hands the complete stored selection to fresh copy review. Choose the mounted destination; the medium number is a planning label. Allocation does not read back the payload or approve copying.', 'muted'));
+        } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated, mixed or incomplete selections remain planning evidence.', 'muted'));
+        out.append(panel);
     }
-    if (!selected.size) throw new Error('The chosen sources have no packages to build.');
-    return Array.from(selected);
+    if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note'));
+    if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted'));
+    const unallocated = allocationCount(r, 'unallocated');
+    out.append(el('p', unallocated ? `${unallocated.toLocaleString()} unallocated packages: ${allocationPreview(r, 'unallocated')}` : 'All package objects fit this capacity model. Copy preflight still checks the destination.', unallocated ? 'error' : 'good'));
+    if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error'));
+    out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted'));
+});
+const BUILD_SELECTION_LIMIT = 10000;
+async function frozenPackageSelection(planId, criteria, isCurrent) {
+    if (!isCurrent()) throw new Error('The package selection review changed. Reopen it before freezing scope.');
+    const receipt = await work('package_selection', { plan_id: planId, criteria });
+    if (!isCurrent()) throw new Error('The package selection review changed. No build or copy was submitted.');
+    const supported = validSelection(receipt, planId, criteria);
+    if (!supported) throw new Error('The service did not return the complete frozen selection for these criteria. No operation was submitted.');
+    return receipt;
+}
+async function sourcePackageSelection(planId, snapshotIds, isCurrent) {
+    if (!snapshotIds.length || snapshotIds.length > 256 || new Set(snapshotIds).size !== snapshotIds.length) throw new Error('Choose 1 to 256 distinct source observations.');
+    return frozenPackageSelection(planId, { snapshot_ids: snapshotIds.slice().sort() }, isCurrent);
+}
+function selectionSummary(receipt) {
+    const panel = el('section', undefined, 'space-review');
+    panel.append(el('h3', 'Frozen package selection'), el('p', receipt.package_count.toLocaleString() + ' packages including ' + receipt.metadata_count.toLocaleString() + ' directory-metadata packages · ' + receipt.matched_count.toLocaleString() + ' direct matches.'));
+    if (Number.isSafeInteger(receipt.snapshot_count)) panel.append(el('p', receipt.snapshot_count + ' source observations · ' + receipt.namespace_count + ' archive namespaces.', 'muted'));
+    panel.append(el('p', 'Exact membership and required directory metadata are bound to this immutable plan and checked again at execution. A compact receipt does not broaden an empty or changed selection.', 'muted'), el('p', 'Selection SHA-256: ' + receipt.selection_digest, 'path'));
+    return panel;
 }
 function buildDialog(options = {}) {
     if (!options || typeof options !== 'object' || options.type) options = {};
@@ -1079,8 +1512,11 @@ function buildDialog(options = {}) {
             if (!snapshots.length) throw new Error('Select at least one source observation, or explicitly choose all sources.');
             const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
             const chosenKey = choiceKey();
-            args.packages = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
-        } else if (scope.input.value !== 'all') throw new Error('Choose a supported build scope.');
+            args.selection = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
+        } else if (scope.input.value === 'all') {
+            const key = JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]);
+            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]));
+        } else throw new Error('Choose a supported build scope.');
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
     });
@@ -1095,15 +1531,31 @@ async function resumeBuild(build) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || S.plan !== settings.plan_id) throw new Error('The workspace or plan changed. Choose Continue build again.');
     buildDialog(settings);
 }
-function rebindBuildDialog(build) {
-    const workspace = workspaceVersion, buildId = build.id, path = field('Current staging archive-set directory', build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
-    dialog('Reconnect staging', [el('p', `Selected build: ${buildId}`, 'review-note'), el('p', `Recorded location: ${build.path}`, 'path'), path.label, inspectStorage(path.input, 'staging'), el('p', 'Use this when the staging disk has been remounted or its archive-set directory has moved. Review is read-only; confirmation verifies all committed contents before recording the new location. Source disks may remain disconnected. Additional packages require a separate Continue build review.', 'muted')], 'Review reconnection', async () => {
+function rebindBuildDialog(build, options = {}) {
+    const recovery = options.recovery === true, workspace = workspaceVersion, buildId = build.id,
+        path = field('Current staging archive-set directory', options.path || build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
+    const body = [el('p', `Selected build: ${buildId}`, 'review-note'), el('p', `Recorded location: ${build.path}`, 'path'), path.label, inspectStorage(path.input, 'staging')];
+    if (recovery) body.push(el('p', 'Recover an owned reconnect interrupted before completion and followed by another changed attachment. A fresh review must recognize the sealed archive and original journal. Confirmation reads every package, retains the previous journal and owned marker candidate in the workspace, and completes the new location transition. No additional archive packages are built.', 'review-note'));
+    else {
+        body.push(el('p', 'Use this when the staging disk has been remounted or its archive-set directory has moved. Review is read-only; confirmation verifies all committed contents before recording the new location. Source disks may remain disconnected. Additional packages require a separate Continue build review.', 'muted'));
+        const advanced = el('details'); advanced.append(el('summary', 'An earlier reconnect was interrupted'), el('p', 'If another remount changed the reviewed attachment while a reconnect was pending, use its separate recovery review. Unknown or conflicting journals still refuse.', 'muted'), button('Recover pending reconnection…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })));
+        body.push(advanced);
+    }
+    dialog(recovery ? 'Recover interrupted staging reconnection' : 'Reconnect staging', body, recovery ? 'Review reconnect recovery' : 'Review reconnection', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this reconnection.');
         if (!path.input.value.trim()) throw new Error('Enter the current staging archive-set directory.');
-        return reviewAndRun('rebind_build', { build_id: buildId, path: path.input.value }, async result => {
-            view('archive'); await archiveView();
-            notice(`Staging reconnected · ${result.packages_verified} packages read back. Use Continue build to review additional packages.`);
-        });
+        try {
+            return await reviewAndRun(recovery ? 'rebase_rebind' : 'rebind_build', { build_id: buildId, path: path.input.value }, async result => {
+                view('archive'); await archiveView();
+                notice(`Staging reconnected · ${result.packages_verified} packages read back.` + (result.superseded_transaction ? ' Previous reconnect evidence retained in the workspace.' : '') + ' Use Continue build to review additional packages.');
+            });
+        } catch (error) {
+            if (!recovery && workspace === workspaceVersion && ['BUILD_REBIND_CHANGED', 'BUILD_REBIND_JOURNAL'].includes(error.code)) {
+                dialog('Staging reconnection needs review', [el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure')], '', null);
+                return;
+            }
+            throw error;
+        }
     });
 }
 $('open-build').onclick = buildDialog;
@@ -1127,6 +1579,7 @@ function renderReplicas() {
     const rows = clear($('replica-rows'));
     for (const r of S.replicas) {
         const row = el('tr'), state = el('td'), actions = el('td'); state.append(badge(r.state));
+        if (S.destinations.some(destination => destination.id === r.destination_id && destination.kind === 'ltfs')) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
         actions.append(button('Verify copy…', () => replicaVerifyDialog(r)), button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
         row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions); rows.append(row);
     }
@@ -1364,8 +1817,10 @@ function stagingPlacementReport(report) {
     out.append(el('h3', 'Staging placement'), el('p', report.plan_id + ' · pool revision ' + report.pool_revision, 'path'));
     for (const row of report.placements || []) {
         const panel = spaceReview(row.destination_label || row.label || row.volume_id, row.output, row.used, row.available_bytes, 'Complete packages include required directory metadata and sidecars. Reused packages are read back before acceptance.');
-        panel.append(el('p', row.packages.length + ' packages · ' + (row.reusable || []).filter(id => row.packages.includes(id)).length + ' recorded reusable objects', 'muted'));
-        panel.append(exactRecord({ package_ids: row.packages, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
+        const packageCount = Array.isArray(row.packages) ? row.packages.length : row.packages_count;
+        const reuse = Array.isArray(row.packages) && Array.isArray(row.reusable) ? row.reusable.filter(id => row.packages.includes(id)).length + ' recorded reusable objects' : 'reuse counts are recorded in the exact placement evidence';
+        panel.append(el('p', packageCount + ' packages · ' + reuse, 'muted'));
+        panel.append(exactRecord({ package_ids: row.packages, package_count: packageCount, package_ids_omitted: !!row.packages_omitted, reusable_count: row.reusable_count, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
     }
     if ((report.offline_members || []).length) out.append(el('p', report.offline_members.length + ' pool members are offline or changed. They do not contribute available capacity.', 'review-note'));
     if ((report.unallocated || []).length) out.append(el('p', 'Not allocated: ' + report.unallocated.join(', ') + '. Attach the pinned disks, free capacity, or revise the selection before building.', 'error'));
@@ -1375,22 +1830,43 @@ function stagingPlacementReport(report) {
 function stagingBuildDialog(pool) {
     clear($('staging-result'));
     if (!S.plans.length) throw new Error('Create or load a saved plan before building into a pool.');
-    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div');
+    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div'), sourcePanel = el('details'), sourceChoices = el('div', undefined, 'object-checks');
+    let sourceChecks = [], sourcePlan = null;
     parity.input.step = '1'; parity.input.min = '0'; parity.input.max = '100'; let requestVersion = 0, opened;
-    const args = () => {
+    const choiceKey = () => JSON.stringify([plan.input.value, selected.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
+    const load = button('Load plan sources', async () => {
+        const id = plan.input.value, version = ++requestVersion; load.disabled = true;
+        try {
+            const result = await read('packages', { plan_id: id, limit: 1 });
+            if (workspace !== workspaceVersion || opened !== dialogVersion || id !== plan.input.value || version !== requestVersion) return;
+            if (!Array.isArray(result.sources) || !result.sources.length) throw new Error('No source observations were returned for this plan.');
+            sourceChecks = []; sourcePlan = id; clear(sourceChoices);
+            for (const source of result.sources) {
+                const choice = checkbox(source.label + ' · ' + source.root + ' · ' + source.snapshot_id); choice.input.setAttribute('aria-label', 'Staging source ' + source.snapshot_id);
+                choice.input.addEventListener('change', () => { requestVersion++; clear(report); }); sourceChecks.push([source.snapshot_id, choice]); sourceChoices.append(choice.label);
+            }
+        } finally { load.disabled = false; }
+    });
+    sourcePanel.append(el('summary', 'Choose source observations for this pool build'), el('p', 'Load this plan’s recorded sources and check the observations to build now. Recorded paths do not prove availability. Clear package IDs when choosing sources.', 'muted'), load, sourceChoices);
+    const args = async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the pool build.');
-        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT);
+        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT), snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]), chosenKey = choiceKey();
         if (!Number.isInteger(amount) || amount < 0 || amount > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
+        if (ids.length && snapshots.length) throw new Error('Choose package IDs or source observations, not both.');
+        if (snapshots.length && sourcePlan !== plan.input.value) throw new Error('Reload source observations for the selected plan.');
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: amount, accept_exclusions: accept.input.checked };
-        if (ids.length) value.packages = ids; return value;
+        if (ids.length) value.packages = ids;
+        else value.selection = await (snapshots.length ? sourcePackageSelection(value.plan_id, snapshots, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()) : frozenPackageSelection(value.plan_id, {}, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()));
+        return value;
     };
     const preview = button('Preview placement', async () => {
-        const version = ++requestVersion, values = args(); delete values.accept_exclusions; preview.disabled = true;
-        try { const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) clear(report).append(stagingPlacementReport(result)); }
+        const version = ++requestVersion; preview.disabled = true;
+        try { const values = await args(); delete values.accept_exclusions; const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) { clear(report).append(stagingPlacementReport(result)); if (result.selection) report.append(selectionSummary(result.selection)); } }
         finally { if (version === requestVersion) preview.disabled = false; }
     });
     for (const control of [plan, selected, preservation, parity, accept]) { const invalidate = () => { requestVersion++; clear(report); preview.disabled = false; }; control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
-    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, el('p', 'Empty selects the full plan. Package selections include their required directory metadata. For a source connected alone, choose that source’s package IDs from Plan.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', () => reviewAndRun('staging_build', args(), result => {
+    plan.input.addEventListener('change', () => { sourceChecks = []; sourcePlan = null; clear(sourceChoices); });
+    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, sourcePanel, el('p', 'Empty package IDs and no checked source observations explicitly select the full plan. Whole-plan and source scopes are frozen by the backend, including required directory metadata; a large scope never requires copying every ID into this page.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
         view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
     })); opened = dialogVersion;
 }
@@ -1428,15 +1904,228 @@ function registerArtifactsDialog(bundle = '') {
 $('new-staging-pool').onclick = safe(() => stagingPoolDialog());
 $('refresh-staging-pools').onclick = safe(() => loadStagingPools(0));
 $('register-artifacts').onclick = () => registerArtifactsDialog();
+// Archive fleet operations use the same immutable manifest and fresh review as the CLI.
+function destinationName(id) {
+    const row = S.destinations.find(item => item.id === id);
+    return row ? row.label + ' · ' + row.id : id;
+}
+function batchReviewReport(review) {
+    const out = el('section', undefined, 'batch-review');
+    out.append(el('h3', review.label || 'Replication batch'), el('p', review.batch_id, 'path'));
+    out.append(el('p', `${review.ready} ready · ${review.waiting} waiting · ${review.failed} failed · sequential execution`, review.waiting || review.failed ? 'review-note' : 'muted'));
+    out.append(el('p', review.purpose === 'migrate' ? 'Byte-preserving migration: sealed package objects keep their encoding and metadata. Source archives remain retained.' : 'Duplicate sealed package objects. Every target has a separate readback; source archives remain retained.'));
+    for (const item of review.items || []) {
+        const source = item.source_evidence || {}, details = item.review || {}, panel = el('section', undefined, 'fleet-item');
+        panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state));
+        panel.append(el('p', source.bundle || 'Recorded archive source', 'path'));
+        if (details.target || details.path) panel.append(el('p', details.target || details.path, 'path'));
+        panel.append(el('p', String(source.package_count === undefined ? 'Unknown' : source.package_count) + ' packages · ' + size(source.package_object_bytes) + ' sealed package objects'));
+        if (item.required_bytes !== undefined) panel.append(el('p', 'Additional space: ' + size(item.required_bytes)));
+        if (item.mode === 'verify') panel.append(el('p', 'Previously completed target: fresh readback is required before reuse. The original source may remain offline.', 'muted'));
+        if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
+        out.append(panel);
+    }
+    out.append(el('p', 'Missing resources retain waiting work. A target failure preserves completed copies and per-target evidence. Continuation requires another current review. Mounted LTFS copies need separate finalization and post-remount readback before retention eligibility.', 'muted'));
+    return out;
+}
+async function loadBatches(offset = 0) {
+    const ticket = beginRead('batches'), result = await read('batches', { limit: PAGE_SIZE, offset });
+    if (!currentRead('batches', ticket)) return;
+    batchOffset = offset; const out = clear($('batch-list')), rows = result.rows || [];
+    if (!rows.length) out.append(el('p', 'No recorded replication batches on this page. Create a batch or review a saved manifest to begin.', 'empty'));
+    else out.append(reportTable(['State', 'Batch', 'Last recorded update', 'Actions'], rows.map(row => {
+        const actions = el('div', undefined, 'toolbar'); actions.append(button('Inspect batch', () => showBatch(row.id)));
+        if (row.local_authority === 1) actions.append(button('Review and continue…', () => reviewBatch({ batch_id: row.id })));
+        return [badge(row.state), row.label + ' · ' + row.id, row.updated, actions];
+    })));
+    pager($('batch-pages'), result.total || 0, offset, PAGE_SIZE, loadBatches);
+}
+async function batchHistory(id, offset = 0) {
+    const ticket = beginRead('batch-history'), result = await read('batch_history', { batch_id: id, limit: PAGE_SIZE, offset });
+    if (!currentRead('batch-history', ticket) || selectedBatch !== id) return;
+    const rows = result.rows || [];
+    clear($('batch-history')).append(reportTable(['Target', 'Attempt', 'State', 'Recorded', 'Result or failure'], rows.map(row => [
+        Number((row.arguments || {}).ordinal) + 1, (row.arguments || {}).attempt, row.state, row.updated || row.created,
+        row.error ? row.error.code + ': ' + row.error.message : row.result && row.result.path || 'Retained operation evidence'
+    ])));
+    pager($('batch-history-pages'), result.total || 0, offset, PAGE_SIZE, value => batchHistory(id, value));
+}
+async function showBatch(id) {
+    selectedBatch = id; const ticket = beginRead('batch-details'), record = await read('batch', { batch_id: id });
+    if (!currentRead('batch-details', ticket) || selectedBatch !== id) return;
+    $('batch-details').hidden = false; $('batch-title').textContent = record.label + ' · ' + record.state;
+    const facts = clear($('batch-facts')), entries = record.items || [], manifest = record.manifest || {};
+    facts.append(el('p', record.id, 'path'), el('p', `${entries.filter(item => item.state === 'COMPLETE').length} of ${entries.length} targets recorded complete. Each result retains its own verification evidence.`));
+    if (record.needs_reconciliation || record.state === 'RUNNING') facts.append(el('p', 'Recorded running work may be interrupted. Check Jobs for the current worker; a historical state does not prove that an operation is still executing.', 'review-note'));
+    if (record.local_authority !== 1) facts.append(el('p', 'Imported historical evidence. Create a new local batch with current destination registrations before copying.', 'review-note'));
+    facts.append(exactRecord(record, 'Exact batch and immutable manifest'));
+    const items = clear($('batch-items'));
+    for (const item of entries) {
+        const original = (manifest.items || [])[item.ordinal] || {}, source = original.source || {}, panel = el('section', undefined, 'fleet-item');
+        panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state), el('p', source.bundle || (original.intent || {}).bundle || '', 'path'));
+        if (item.result) panel.append(el('p', item.result.path || '', 'path'), el('p', 'Copy: ' + (item.result.replica_id || 'see exact evidence') + ' · ' + ((item.result.verification || {}).state || 'inspect recorded verification'), 'muted'));
+        if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
+        items.append(panel);
+    }
+    const actions = clear($('batch-actions'));
+    actions.append(button('Refresh this batch', () => showBatch(id)), button('Open Jobs', async () => { view('jobs'); await openJobs(); }));
+    if (record.local_authority === 1) {
+        actions.append(button('Review and continue…', () => reviewBatch({ batch_id: id })));
+        if (!['COMPLETE', 'CANCELLED'].includes(record.state)) actions.append(button('Abandon remaining intent…', () => cancelBatchDialog(record)));
+    }
+    await batchHistory(id); if (currentRead('batch-details', ticket)) $('batch-details').focus();
+}
+function batchWorkerActive() {
+    return S.tasks.some(job => job.action === 'batch_copy' && ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'PAUSE_REQUESTED'].includes(job.state));
+}
+async function reviewBatch(args) {
+    if (batchWorkerActive()) throw new Error('A replication batch is queued or running. Use Jobs to pause or cancel it and wait for the stopped state before reviewing another continuation.');
+    await reviewAndRun('batch_copy', args, async result => {
+        view('archive'); await loadBatches(batchOffset); await showBatch(result.id);
+        notice('Replication batch: ' + result.state + (result.execution_state === 'WAITING' ? ' · inspect waiting targets before continuing.' : ''));
+    });
+}
+function cancelBatchDialog(record) {
+    if (batchWorkerActive()) throw new Error('Use Jobs to pause or cancel the active replication worker first. Abandoning intent applies only after it has stopped.');
+    const workspace = workspaceVersion;
+    dialog('Abandon remaining batch intent', [el('p', record.label + ' · ' + record.id), el('p', 'Marks unfinished targets cancelled. Completed copies, sources, owned partials and all verification history stay in place. A future continuation still needs a new review.')], 'Abandon remaining intent', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this batch.');
+        if (batchWorkerActive()) throw new Error('A replication worker started. Stop it through Jobs before abandoning intent.');
+        closeDialog(); await work('batch_cancel', { batch_id: record.id }, async result => { await loadBatches(batchOffset); await showBatch(result.id); });
+    });
+}
+async function batchDialog(seed = {}) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    const destinations = await read('destinations', { limit: 1000 });
+    if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+    const choices = destinations.filter(row => ['disk', 'ltfs'].includes(row.kind));
+    const label = field('Batch label', 'Archive replication'), purpose = select('Batch purpose', [['duplicate', 'Duplicate archive copies'], ['migrate', 'Migrate without changing package bytes']], 'duplicate');
+    const sourceKind = select('Batch source kind', [['bundle', 'Attached archive-set path'], ['catalogue_id', 'Recorded catalogue ID']], seed.catalogue_id ? 'catalogue_id' : 'bundle');
+    const source = field('Batch source path or catalogue ID', seed.catalogue_id || seed.bundle || ''), destination = select('Batch destination', choices.map(row => [row.id, row.label + ' · ' + row.kind + (row.enabled ? '' : ' · unbound')]).concat([['', 'Enter another registered destination ID']]), choices.length ? choices[0].id : '');
+    const otherDestination = field('Registered destination ID'), scope = select('Batch package scope', [['all', 'All packages in this archive'], ['ids', 'Explicit package IDs'], ['receipt', 'Frozen package-selection receipt']], seed.selection ? 'receipt' : 'all');
+    const packages = field('Batch package IDs'), selection = transportText('Frozen batch selection JSON', seed.selection ? JSON.stringify(seed.selection) : ''), scopeHelp = el('p', undefined, 'muted');
+    const draft = [], draftList = el('div', undefined, 'batch-draft-items'), count = el('p', 'No targets added.', 'muted');
+    const updateChoices = () => { otherDestination.label.hidden = destination.input.value !== ''; packages.label.hidden = scope.input.value !== 'ids'; selection.label.hidden = scope.input.value !== 'receipt'; scopeHelp.textContent = sourceKind.input.value === 'catalogue_id' ? 'A recorded catalogue supports all cached packages or explicit package IDs. Frozen workspace-selection receipts require an attached archive-set path.' : 'An attached archive-set path supports all packages, explicit package IDs or a frozen workspace-selection receipt.'; };
+    for (const control of [destination, scope, sourceKind]) control.input.addEventListener('change', updateChoices); updateChoices();
+    const render = () => {
+        clear(draftList); count.textContent = draft.length + ' exact copy items · maximum 256 per batch.';
+        draft.forEach((item, index) => {
+            const row = el('section'); row.append(el('strong', 'Target ' + (index + 1) + ' · ' + destinationName(item.destination)), el('p', item.bundle || item.catalogue_id, 'path'));
+            row.append(el('p', item.selection ? 'Frozen selection: ' + item.selection.package_count + ' packages · ' + item.selection.selection_digest : item.packages ? item.packages.length + ' explicit packages plus required directory metadata' : 'All packages in this archive', 'muted'));
+            row.append(button('Remove target ' + (index + 1), () => { draft.splice(index, 1); render(); })); draftList.append(row);
+        });
+    };
+    const add = button('Add copy target', () => {
+        if (draft.length >= 256) throw new Error('This batch already has 256 targets. Review it before creating another batch.');
+        const value = source.input.value.trim(), target = destination.input.value || otherDestination.input.value.trim();
+        if (!value || !target) throw new Error('Enter the source and choose a registered destination before adding a target.');
+        const item = { destination: target }; item[sourceKind.input.value] = value;
+        if (scope.input.value === 'ids') { item.packages = packageIds(packages.input.value, 10000); if (!item.packages.length) throw new Error('Enter at least one package ID, or choose all packages explicitly.'); }
+        if (scope.input.value === 'receipt') {
+            if (sourceKind.input.value === 'catalogue_id') throw new Error('Frozen workspace-selection receipts require an attached archive-set path. For a recorded catalogue, choose all packages or explicit package IDs. Your selection has not been changed.');
+            if (selection.input.value.length > 65536) throw new Error('The frozen selection receipt exceeds its 64 KiB bound.');
+            try { item.selection = JSON.parse(selection.input.value); } catch (error) { throw new Error('Paste a valid frozen package-selection JSON receipt.'); }
+            if (!item.selection || item.selection.format !== 'ArchivistPackageSelection/1') throw new Error('Use the complete ArchivistPackageSelection/1 receipt.');
+        }
+        if (draft.some(other => JSON.stringify(canonicalArguments(other)) === JSON.stringify(canonicalArguments(item)))) throw new Error('This exact source, target and selection are already in the batch.');
+        draft.push(item); render();
+    });
+    dialog('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, scopeHelp, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the batch.');
+        if (!draft.length) throw new Error('Add at least one copy target.');
+        if (!label.input.value.trim()) throw new Error('Enter a batch label.');
+        const args = { label: label.input.value.trim(), purpose: purpose.input.value, copies: JSON.parse(JSON.stringify(draft)) };
+        closeDialog(); const current = dialogVersion, result = await work('batch_plan', args);
+        if (workspace !== workspaceVersion || current !== dialogVersion) { notice('The batch plan completed. Reopen the operation before confirming it.'); return; }
+        await reviewBatch({ manifest: result.manifest });
+    });
+}
+function savedBatchDialog() {
+    const manifest = transportText('Saved batch manifest JSON', ''), workspace = workspaceVersion;
+    dialog('Review saved batch manifest', [el('p', 'Paste an ArchivistReplicationBatch/1 manifest or the complete CLI batch-plan result. Existing source and destination bindings are checked again; imported JSON grants no write permission.', 'muted'), manifest.label], 'Review saved batch', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the manifest.');
+        if (manifest.input.value.length > 1024 * 1024) throw new Error('The pasted document exceeds 1 MiB. Use the bounded batch manifest.');
+        let record; try { record = JSON.parse(manifest.input.value); } catch (error) { throw new Error('Paste valid JSON from the batch plan.'); }
+        if (record && record.manifest) record = record.manifest;
+        if (!record || record.format !== 'ArchivistReplicationBatch/1') throw new Error('Use an ArchivistReplicationBatch/1 manifest.');
+        await reviewBatch({ manifest: record });
+    });
+}
+async function loadCatalogues(offset = 0) {
+    const ticket = beginRead('catalogues'), result = await read('catalogues', { limit: PAGE_SIZE, offset });
+    if (!currentRead('catalogues', ticket)) return;
+    catalogueOffset = offset; const out = clear($('catalogue-list')), rows = result.rows || [];
+    if (!rows.length) out.append(el('p', 'No verified external archive catalogues on this page. Verify and catalogue an attached archive to keep its package records offline.', 'empty'));
+    else out.append(reportTable(['Evidence', 'Archive location and ID', 'Last verified', 'Actions'], rows.map(row => {
+        const actions = el('div', undefined, 'toolbar'); actions.append(button('Inspect recorded packages', () => cataloguePackages(row.id)), button('Create replication batch…', () => batchDialog({ catalogue_id: row.id })), button('Reverify catalogue…', () => catalogueAdoptDialog(row)));
+        return [row.state, row.root + ' · ' + row.id, row.verified, actions];
+    })));
+    pager($('catalogue-pages'), result.total || 0, offset, PAGE_SIZE, loadCatalogues);
+}
+async function cataloguePackages(id, offset = 0) {
+    selectedCatalogue = id; const ticket = beginRead('catalogue-packages'), result = await read('catalogue_packages', { catalogue_id: id, limit: PAGE_SIZE, offset });
+    if (!currentRead('catalogue-packages', ticket) || selectedCatalogue !== id) return;
+    $('catalogue-details').hidden = false; $('catalogue-title').textContent = 'Recorded packages · ' + id;
+    const out = clear($('catalogue-package-list')); out.append(el('p', 'Offline catalogue evidence. No source payloads are read by this view; availability and freshness require a new verification.', 'muted'));
+    out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length])));
+    pager($('catalogue-package-pages'), result.total || 0, offset, PAGE_SIZE, value => cataloguePackages(id, value)); $('catalogue-details').focus();
+}
+async function catalogueAdoptDialog(record = {}) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    if (record.id) {
+        const current = await read('catalogue', { catalogue_id: record.id });
+        if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+        if (!current || current.id !== record.id || !current.detail || typeof current.detail.label !== 'string') throw new Error('The current catalogue label could not be checked. Refresh the catalogue before verifying it again.');
+        record = Object.assign({}, current, { label: current.detail.label });
+    }
+    const root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
+    dialog(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
+        if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
+        const args = { bundle: root.input.value.trim(), label: label.input.value.trim() }; closeDialog();
+        await work('catalogue_adopt', args, async result => {
+            view('archive'); await loadCatalogues(0); const out = clear($('catalogue-result'));
+            out.append(el('h3', 'Catalogue verified'), el('p', result.catalogue_id, 'path'), el('p', result.packages + ' packages · ' + result.object_count + ' sealed objects recorded. Source files remain unchanged.'), exactRecord(result, 'Adoption verification evidence'));
+            await cataloguePackages(result.catalogue_id);
+        });
+    });
+}
+$('new-batch').onclick = safe(() => batchDialog());
+$('import-batch').onclick = safe(savedBatchDialog);
+$('refresh-batches').onclick = safe(() => loadBatches(0));
+$('batch-close').onclick = () => { selectedBatch = null; beginRead('batch-details'); beginRead('batch-history'); $('batch-details').hidden = true; };
+$('adopt-catalogue').onclick = safe(() => catalogueAdoptDialog());
+$('refresh-catalogues').onclick = safe(() => loadCatalogues(0));
+$('catalogue-close').onclick = () => { selectedCatalogue = null; beginRead('catalogue-packages'); $('catalogue-details').hidden = true; };
+
 async function archiveView() {
     const ticket = beginRead('archive');
-    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset)]);
+    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
-    const dests = clear($('destination-list')); if (!S.destinations.length)
-    dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty')); for (const d of S.destinations)
-    { const row = el('div', undefined, 'destination-row'); row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d))); dests.append(row); } const hist = clear($('history-list')); for (const h of history)
-    hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : '')); }
+    const dests = clear($('destination-list'));
+    if (!S.destinations.length) dests.append(el('p', 'No destinations registered. Register a disk directory first.', 'empty'));
+    for (const d of S.destinations) {
+        const row = el('div', undefined, 'destination-row');
+        row.append(el('p', `${d.label} · ${d.kind} · ${d.enabled ? 'bound' : 'unbound'}${d.media_id ? ' · medium ' + d.media_id : ''} · ${d.path}`, 'path'), button('Attachment history', () => volumeHistory(d)));
+        if (d.enabled && d.kind === 'disk') {
+            const details = el('details'); details.append(el('summary', 'Registration maintenance'), el('p', 'For an empty LTFS mount previously registered as a disk. Populated, referenced or changed destinations cannot use this correction.', 'muted'), button('Correct empty LTFS registration…', () => destinationRepairDialog(d)));
+            row.append(details);
+        }
+        dests.append(row);
+    }
+    const hist = clear($('history-list'));
+    for (const h of history) hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : ''));
+}
+function destinationRepairDialog(destination) {
+    if (!destination.enabled || destination.kind !== 'disk') throw new Error('Correction requires a currently bound disk registration. Refresh its current state.');
+    const workspace = workspaceVersion, ack = checkbox('I understand that the mounted-LTFS adapter is experimental and not hardware-qualified');
+    dialog('Correct an empty LTFS registration', [el('p', destination.label + ' · ' + destination.id, 'path'), el('p', destination.path, 'path'), el('p', 'Use this only when an existing LTFS mount was registered as a disk. The review requires the original marker to be the only directory entry and no recorded archive or staging references. It changes the workspace registration, not files or media formatting.', 'muted'), ack.label], 'Review correction', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the destination correction.');
+        if (!ack.input.checked) throw new Error('Acknowledge the experimental mounted-LTFS adapter before review.');
+        await reviewAndRun('destination_repair', { destination: destination.id, kind: 'ltfs', experimental: true });
+    });
+}
 function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
     dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Creates a small identity marker and records the optional barcode or disk ID. It never formats, erases or operates a tape drive or robot.', 'muted')], 'Register', async () => {
@@ -1458,11 +2147,31 @@ function calibrateDialog(bundle = '') {
     });
 }
 $('calibrate-set').onclick = () => calibrateDialog();
-function replicaVerifyDialog(replica) {
-    const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · operator declared'], ['independent_readback', 'Independent readback · operator declared']], 'readback'), note = field('Verification note (optional)');
-    dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'After remount means that you have unmounted and remounted or reloaded the medium. The program validates the medium marker and copy receipt but cannot infer a physical reload. This operation records a separate readback event and never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
+function replicaLifecycleDialog(replica, result = null) {
+    if (!S.destinations.some(destination => destination.id === replica.destination_id && destination.kind === 'ltfs')) throw new Error('LTFS lifecycle controls require a replica registered with the mounted LTFS adapter.');
+    const workspace = workspaceVersion, path = field('Current LTFS replica directory', replica.path), body = el('div');
+    body.append(el('p', 'Replica ' + replica.id, 'path'));
+    if (result) {
+        body.append(el('h2', result.state === 'REPLICA_INDEX_FINALIZED' ? 'LTFS index finalization recorded' : result.state === 'REPLICA_DETACHED_OBSERVED' ? 'Absent mount recorded' : result.state));
+        if (result.observed) body.append(ltfsObservation(result.observed));
+        if (result.state === 'REPLICA_DETACHED_OBSERVED') body.append(el('p', 'The previous mount is absent according to native observations. Physical cartridge movement has not been observed.', 'review-note'));
+        body.append(exactRecord(result, 'Recorded lifecycle outcome'));
+    }
+    const steps = el('ol');
+    for (const text of ['Review and confirm index finalization while the LTFS volume is mounted writable.', 'Unmount using the installed LTFS or vendor procedure.', 'While the old filesystem is absent, record observed detachment here.', 'Remount the cartridge, preferably read-only for verification.', 'Review and run after-remount verification; inspect its observed evidence level.']) steps.append(el('li', text));
+    body.append(steps, path.label, el('p', 'These controls never eject or mount media automatically. Each index sync and readback needs its own current review. A context label or note cannot replace native volume, index and mount observations.', 'review-note'));
+    const current = () => { if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the LTFS lifecycle.'); if (!path.input.value.trim()) throw new Error('Enter the current LTFS replica directory.'); return Object.assign({}, replica, { path: path.input.value.trim() }); };
+    body.append(button('Review index finalization…', () => { const selected = current(); return reviewAndRun('replica_finalize', { replica_id: selected.id, path: selected.path, adapter: 'ltfs-sync-xattr-v1' }, outcome => replicaLifecycleDialog(selected, outcome)); }), button('Record detached mount', async () => {
+        const selected = current(); closeDialog(); await work('replica_detached', { replica_id: selected.id }, outcome => replicaLifecycleDialog(selected, outcome));
+    }), button('Verify after remount…', () => replicaVerifyDialog(current(), 'after_remount')), button('Lifecycle history', () => replicaHistory(replica.id)));
+    dialog('LTFS copy lifecycle', body, '', null);
+}
+function replicaVerifyDialog(replica, initialKind = 'readback') {
+    const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · native evidence checked for LTFS'], ['independent_readback', 'Independent readback · operator declared']], initialKind), note = field('Verification note (optional)');
+    dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'For LTFS, an after-remount result is promoted only when completed index finalization and independently observed mount/index evidence agree with full readback. An unchanged mount remains mounted readback. Physical reload or independent-drive labels alone are operator declarations. This operation never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
         const verification = result.verification, degraded = verification.parity_state === 'DEGRADED';
-        showRecovery(verification); notice('Replica contents verified · ' + result.kind.replace(/_/g, ' ') + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
+        showRecovery(verification); const observed = durabilityEvidence(result); if (observed) $('recovery-result').append(observed);
+        notice('Replica contents verified · ' + (result.durability && result.durability.level || result.kind.replace(/_/g, ' ')) + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
         return replicaHistory(replica.id);
     }));
 }
@@ -1472,11 +2181,16 @@ async function replicaHistory(replicaId, offset = 0) {
     const version = dialogVersion, result = await read('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
     if (!currentRead('replica-history', ticket) || version !== dialogVersion || !dialogOpen()) return;
     const body = el('div'), pages = el('div', undefined, 'pager');
-    body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. An after-remount or independent context is the operator’s declaration; it does not establish physical tape qualification.', 'muted'));
+    body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. Native LTFS finalization, observed detachment and corroborated post-remount readback remain separate steps. An operator context alone does not establish physical tape qualification.', 'muted'));
     if (result.rows.some(row => row.result && row.result.verification && row.result.verification.parity_state === 'DEGRADED')) body.append(el('p', 'A listed readback found degraded PAR2 protection. Its payload contents passed, but missing or corrupt repair sidecars still need attention.', 'error'));
-    body.append(reportTable(['Recorded', 'Operation state', 'Context', 'Preservation / repair evidence', 'Operator note'], result.rows.map(row => {
-        const verification = row.result && row.result.verification, evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
-        return [row.created, row.state, String((row.arguments || {}).kind || 'readback').replace(/_/g, ' '), evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
+    body.append(reportTable(['Recorded', 'Operation state', 'Operation / context', 'Preservation / durability evidence', 'Operator note'], result.rows.map(row => {
+        const value = row.result || {}, verification = value.verification, durability = value.durability;
+        let evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
+        if (value.state === 'REPLICA_INDEX_FINALIZED') evidence = 'Index finalization recorded; a later mount transition and readback are still required.';
+        else if (value.state === 'REPLICA_DETACHED_OBSERVED') evidence = 'Previous mount absence observed; physical reload not established.';
+        if (durability) evidence += durability.level === 'POST_REMOUNT_READBACK' ? ' Post-remount readback corroborated by native volume/index and mount evidence.' : ' Mounted readback only.';
+        const context = row.kind === 'replica_finalize' ? 'Index finalization' : row.kind === 'replica_detached' ? 'Observed detachment' : String((row.arguments || {}).kind || 'readback').replace(/_/g, ' ');
+        return [row.created, row.state, context, evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n)); body.append(pages, exactRecord(result));
@@ -1503,17 +2217,27 @@ $('drive-health').onclick = () => {
     });
 };
 function copyDialog(bundle, selection = null) {
-    if (selection && (!selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
+    const receipt = selection && selection.selection, binding = selection && selection.allocation_binding;
+    if (selection && (receipt ? !validSelection(receipt, selection.plan_id) || !binding || binding.format !== 'ArchivistAllocatedGroup/1' || binding.source_bundle !== bundle
+        || binding.plan_id !== selection.plan_id || binding.plan_fingerprint !== receipt.plan_fingerprint
+        || binding.selection_digest !== receipt.selection_digest || binding.measurement_basis !== 'measured'
+        || binding.medium_label !== selection.medium || binding.payload_verified !== false || binding.execution_approved !== false
+        : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
     if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
+    const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
     const workspace = workspaceVersion, dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.kind} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id),
-        source = field('Archive-set directory', bundle), packages = field('Package IDs (optional)', selection ? selection.packages.join(', ') : '', 'text', 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
+        source = field('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (selection) source.input.disabled = packages.input.disabled = true;
-    const context = selection ? el('p', `${selection.medium}: ${selection.packages.length} package IDs including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
-    dialog('Copy verified artifacts', [context, source.label, dest.label, packages.label, el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted')], 'Review copy', () => {
+    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
+    const body = [context, source.label, dest.label, packages.label];
+    if (receipt) body.push(selectionSummary(receipt));
+    body.push(el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted'));
+    dialog('Copy verified artifacts', body, 'Review copy', () => {
         if (workspace !== workspaceVersion || selection && S.plan !== selection.plan_id) throw new Error('Plan or workspace changed. Reopen the copy selection.');
         if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
-        const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT), args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
-        if (ids.length) args.packages = ids;
+        const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
+        if (receipt) args.selection = receipt;
+        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
         return reviewAndRun('copy', args, async () => { view('archive'); await archiveView(); });
     });
@@ -1524,7 +2248,7 @@ function showRecovery(r) {
     if (r.output) out.append(el('p', r.output, 'path'));
     if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
     const applied = r.metadata_application;
-    if (r.xattrs_discarded || r.metadata_loss && !applied) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
+    if (r.xattrs_discarded || r.metadata_loss && !applied && !r.native_metadata_representation) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
     if (applied && applied.state !== 'NOT_REQUESTED') {
         out.append(el('h3', 'Destination metadata observations'), el('p', `State: ${applied.state} · ${applied.timestamps_checked || 0} timestamps checked, ${applied.timestamp_mismatches || 0} different · ${applied.modes_checked || 0} ordinary permission modes checked, ${applied.mode_mismatches || 0} different.`, 'muted'));
         if (applied.state === 'DEGRADED') out.append(el('p', 'File contents passed verification, but the destination could not reproduce every recorded timestamp or ordinary permission mode exactly. These differences are reported separately from any deliberately discarded user attributes.', 'error'));
@@ -1536,6 +2260,7 @@ function showRecovery(r) {
     else if (r.parity_state === 'VERIFIED') out.append(el('p', 'PAR2 sidecar lengths and SHA-256 hashes verified. This does not test a hypothetical future repair.', 'muted'));
     else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
     if (r.publication_state && r.publication_state !== 'NOT_REQUIRED') out.append(el('p', 'Replica publication: ' + r.publication_state, r.publication_state === 'COMMITTED' ? 'muted' : 'error'));
+    const native = nativeMetadataResult(r); if (native) out.append(native);
     out.append(exactRecord(r, 'Exact verification and preservation evidence'));
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(out);
     notice(r.state + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
@@ -1623,7 +2348,7 @@ $('verify-set').onclick = safe(() => work('verify', recoveryArgs(), showRecovery
 function collectionMode() {
     const resume = $('collection-mode').value === 'continue';
     $('collection-output-label').hidden = resume; $('collection-session-label').hidden = !resume; $('collection-options').hidden = resume;
-    $('collection-mode-note').textContent = resume ? 'Continue uses the session’s original destination, package selection, permissions and metadata-loss choice. Enter any newly attached archive sets; the session rechecks its retained files before reuse.' : 'The review identifies missing packages. Available packages can be verified into the private session; the final directory is published only when the selected coverage is complete.';
+    $('collection-mode-note').textContent = resume ? 'Continue uses the session’s original destination, package selection, permissions and native metadata policy, including any accepted metadata loss. Enter any newly attached archive sets; the session rechecks its retained files before reuse.' : 'The review identifies missing packages. Available packages can be verified into the private session; the final directory is published only when the selected coverage is complete.';
 }
 function collectionRestoreArgs() {
     const roots = Array.from(new Set($('collection-roots').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)));
@@ -1635,7 +2360,7 @@ function collectionRestoreArgs() {
     } else {
         if (!roots.length) throw new Error('Enter at least one currently available archive set.');
         const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
-        Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked });
+        Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('collection-native-metadata') });
         const ids = packageIds($('collection-packages').value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
     }
     return args;
@@ -1648,12 +2373,13 @@ function showCollectionRecovery(result) {
     if (!result.published) out.append(el('p', result.next_action || 'Attach the missing archive sets and review this same session to continue.'), el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
     if ((result.missing_package_ids || []).length) out.append(el('p', 'Missing package IDs: ' + result.missing_package_ids.join(', '), 'path'));
     if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
+    const native = nativeMetadataResult(result); if (native) out.append(native);
     out.append(exactRecord(result, 'Collection recovery evidence'));
     $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();
 }
 $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
-$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked })));
+$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') })));
 $('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
     throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); dialog('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); });
 async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'help') {
@@ -1698,7 +2424,7 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
-    const r = S.doctor;
+    const r = S.doctor; syncOperationChoices();
     $('environment-summary').textContent = r ? `PAX TAR and gzip ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
@@ -1736,9 +2462,13 @@ async function activateWorkspace(path) {
         workspaceVersion++;
         S.status = null;
         appearancePending = false;
-        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
-        for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
+        batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
+        for (const key of ['batches', 'batch-details', 'batch-history', 'catalogues', 'catalogue-packages']) beginRead(key);
+        for (const id of ['batch-list', 'batch-pages', 'batch-facts', 'batch-items', 'batch-actions', 'batch-history', 'batch-history-pages', 'catalogue-list', 'catalogue-pages', 'catalogue-result', 'catalogue-package-list', 'catalogue-package-pages']) clear($(id));
+        $('batch-details').hidden = $('catalogue-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
@@ -1747,6 +2477,7 @@ async function activateWorkspace(path) {
         for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
         scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
+        for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result']) clear($(id));
         S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
@@ -1800,8 +2531,10 @@ else {
         totalBar.hidden = overall.total === null || overall.total <= 0;
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
     } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
+    $('task-batch').hidden = !p.batch;
+    $('task-batch').textContent = p.batch ? `Batch: ${p.batch.completed} of ${p.batch.total} targets recorded complete · target ${p.batch.target_index} · ${p.batch.destination_id}.` : '';
     $('task-package').textContent = p.package ? `Package ${p.package.index !== null && p.package.index !== undefined ? p.package.index + (p.package.total !== null && p.package.total !== undefined ? ' of ' + p.package.total : '') + ' · ' : ''}${p.package.id}` : '';
-    $('task-path').textContent = (t.error && t.error.message) || p.path || 'No source reads or writes in progress.'; $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
+    $('task-path').textContent = (t.error && t.error.message) || p.path || (S.active ? 'Waiting for the next recorded path or progress checkpoint.' : 'No active operation.'); $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
 $('cancel-task').onclick = safe(async () => {
     if (!S.active) return;
     const id = S.active; $('cancel-task').disabled = true;
@@ -1813,8 +2546,8 @@ $('cancel-task').onclick = safe(async () => {
 });
 $('show-activity').onclick = safe(async () => { const tasks = await request('/api/tasks'), body = el('div'); for (const t of tasks) {
     body.append(el('h2', `${t.action} · ${t.state}`));
-    for (const e of t.progress.events.slice(-8))
-        body.append(el('p', `${e.time} ${e.level} ${e.code}${e.path ? ' · ' + e.path : ''}`));
+    if (t.progress) body.append(el('p', t.progress.phase + ' · ' + progressText(t), 'muted'));
+    body.append(button('Open recorded events', () => { closeDialog(); view('jobs'); return showJob(t.id); }));
     if (t.error)
         body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
 } if (preferenceFailure) body.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence')); if (!tasks.length)
@@ -1828,26 +2561,46 @@ async function polling() {
     const generation = workspaceGeneration;
     pollingBusy = true;
     try {
-        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return; S.tasks = rows;
+        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        const details = new Map(), tracked = new Set(waitingTasks.keys());
+        if (S.active) tracked.add(S.active);
+        // A bounded history page is not an active-job membership list. Resolve
+        // tracked durable IDs directly, without replaying their submission.
+        await Promise.all(Array.from(tracked).filter(id => !rows.some(row => row.id === id)).map(async id => {
+            let record;
+            try { record = await request('/api/task/' + encodeURIComponent(id)); }
+            catch (error) {
+                if (!['NOT_FOUND', 'JOB'].includes(error.code)) throw error;
+                const waiter = waitingTasks.get(id);
+                if (waiter) { waitingTasks.delete(id); waiter.reject(new Error('The service could not find durable job ' + id + '. Review the workspace and operation evidence before retrying. No operation was resubmitted.')); }
+                if (S.active === id) S.active = null;
+                return;
+            }
+            if (!record || record.id !== id) throw new Error('The service could not confirm tracked job ' + id + '. Existing work remains pending.');
+            details.set(id, record); rows.push(record);
+        }));
+        if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        S.tasks = rows;
         if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
-        if ($('connection-state').textContent !== 'Connected') $('connection-state').textContent = 'Connected';
-        $('connection-state').title = '';
+        const stale = rows.some(record => record.durable_status_stale);
+        $('connection-state').textContent = stale ? 'Connected · durable status stale' : 'Connected';
+        $('connection-state').title = stale ? 'The service answered, but could not refresh every durable record. Worker progress and full recorded completion remain separate observations.' : '';
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
         if (active) renderProgress(active); else if (rows.length) renderProgress(rows[0]);
         else S.active = null;
         for (const [id, waiter] of waitingTasks) {
             const task = rows.find(t => t.id === id);
-            if (!task) {
-                waiter.absent = (waiter.absent || 0) + 1;
-                if (waiter.absent >= 3) { waitingTasks.delete(id); waiter.reject(new Error('Task ' + id + ' is no longer in this service session. Review Activity and operation history before retrying. No operation was resubmitted.')); }
-                continue;
-            }
-            waiter.absent = 0;
+            if (!task) continue;
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
-            const detail = await request('/api/task/' + id);
+            const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
+            if (detail.details_incomplete || detail.durable_status_stale) { $('connection-state').textContent = 'Connected · completion awaiting durable details'; continue; }
+            if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state)) continue;
             waitingTasks.delete(id);
             if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
-            else waiter.reject(new Error(`${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : '')));
+            else {
+                const failure = requestProblem((detail.error && detail.error.code) || detail.state, `${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : ''));
+                failure.detail = detail.error || null; failure.job_id = id; waiter.reject(failure);
+            }
         }
     } catch (error) {
         if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
@@ -1857,7 +2610,8 @@ async function polling() {
             for (const [id, waiter] of waitingTasks) waiter.reject(new Error('The local session changed. Reload this page and review operation history before retrying task ' + id + '.'));
             waitingTasks.clear();
             notice('This page no longer matches the local service session. Reload to reconnect. Operations were not resubmitted.', true);
-        } else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
+        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY', 'JOB_STATUS_BUSY'].includes(error.code)) $('connection-state').textContent = 'Status stale · reconnecting';
+        else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
         $('connection-state').title = error.message;
     } finally {
         pollingBusy = false;
@@ -1874,9 +2628,12 @@ async function start() {
     if (S.view === 'settings') await openSettings();
     if (S.view === 'jobs') await openJobs(0);
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.ready();
+    const uncertain = Array.from(submissionReceipts.values()).filter(record => record.uncertain && record.workspace === submissionWorkspace());
+    if (uncertain.length) notice(uncertain.length + ' unconfirmed request receipt(s) remain in Jobs. Check acceptance before repeating earlier work.', true);
     schedulePolling(0);
 }
 if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.loaded();
+loadSubmissionReceipts();
 start().catch(e => {
     notice(e.message, true);
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.fail('The local interface could not finish opening: ' + e.message + '. Keep the service running and reload this page. Existing archives remain usable through their offline recovery files.');

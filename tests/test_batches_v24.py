@@ -1,0 +1,474 @@
+"""Real copy/readback batches, stopped processes, external native-object models."""
+
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+from test_core import Fixture, ROOT
+from test_native_capture import NativeCaptureModel
+from archivist import batches, parity, recovery
+from archivist.application import Application
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem, digest, hash_file
+
+
+class BatchTests(Fixture):
+    def targets(self, count=2, app=None):
+        app = app or self.app
+        return [
+            app.call("destination", {"path": str(self.base / ("target-%d" % i)), "label": str(i)})
+            for i in range(count)
+        ]
+
+    def ready(self, copies, app=None, **kw):
+        return (app or self.app).call("batch_plan", {"copies": copies, **kw})
+
+    def run_batch(self, plan=None, app=None, progress=None, **identity):
+        app = app or self.app
+        if plan is not None:
+            identity = {"manifest": plan["manifest"]}
+        review = app.call("preflight_batch_copy", identity)
+        return app.call("batch_copy", {**identity, "approval": review["approval"]}, progress)
+
+    def fixture_plan(self, count=2):
+        self.file("nested/data", b"ordinary batch payload")
+        built = self.build()
+        targets = self.targets(count)
+        plan = self.ready(
+            [{"bundle": built["path"], "destination": target["id"]} for target in targets]
+        )
+        return built, targets, plan
+
+    def invoke(self, *args):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--quiet",
+                "--json",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+
+    def test_two_targets_full_readback_and_offline_source_retry_do_not_duplicate(self):
+        built, targets, plan = self.fixture_plan()
+        source = Path(built["path"])
+        before = {
+            p.relative_to(source).as_posix(): hash_file(p) for p in source.rglob("*") if p.is_file()
+        }
+        snapshots = []
+        progress = Progress(snapshots.append)
+        result = self.run_batch(plan, progress=progress)
+        self.assertEqual(result["state"], "COMPLETE")
+        self.assertEqual([x["state"] for x in result["items"]], ["COMPLETE", "COMPLETE"])
+        self.assertEqual(
+            progress.state()["batch"],
+            {
+                "id": result["id"],
+                "target_index": 2,
+                "total": 2,
+                "completed": 2,
+                "destination_id": targets[-1]["id"],
+            },
+        )
+        self.assertTrue(
+            any(
+                row.get("batch")
+                and row["batch"]["target_index"] == 1
+                and row["batch"]["completed"] == 1
+                and row["batch"]["destination_id"] == targets[0]["id"]
+                for row in snapshots
+            )
+        )
+        replicas = [x["result"]["replica_id"] for x in result["items"]]
+        for item in result["items"]:
+            target = Path(item["result"]["path"])
+            for reference in recovery.read_json(source / "ARCHIVE.json")["packages"]:
+                receipt = recovery.read_json(source / reference["receipt"])
+                for obj in recovery.package_objects(receipt, reference):
+                    self.assertEqual(hash_file(target / obj["path"]), before[obj["path"]])
+        source.rename(self.base / "source-archive-offline")
+        repeated = self.run_batch(batch_id=result["id"])
+        self.assertEqual(repeated["state"], "COMPLETE")
+        self.assertEqual([x["result"]["replica_id"] for x in repeated["items"]], replicas)
+        self.assertTrue(all(x["result"]["reused"] for x in repeated["items"]))
+        self.assertEqual([x["attempts"] for x in repeated["items"]], [2, 2])
+        with Store(self.workspace) as store:
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM replicas").fetchone()[0], 2)
+            self.assertEqual(
+                store.db.execute("SELECT COUNT(*) FROM archive_lineage").fetchone()[0], 2
+            )
+            self.assertIsNone(store.db.execute("PRAGMA foreign_key_check").fetchone())
+        history = self.app.call("batch_history", {"batch_id": result["id"]})
+        self.assertEqual(history["total"], 4)
+        self.assertTrue(all(row["state"] == "COMPLETE" for row in history["rows"]))
+
+    def test_partial_target_failure_keeps_success_and_retries_exact_remaining_work(self):
+        self.file("one", b"one")
+        first = self.build(output=str(self.base / "first"))
+        other = self.base / "source-two"
+        other.mkdir()
+        (other / "two").write_bytes(b"two")
+        scan = self.app.call("scan", {"root": str(other), "backend": "filesystem"})
+        second = self.build(self.plan(sid=scan["snapshot_id"]), output=str(self.base / "second"))
+        targets = self.targets()
+        plan = self.ready(
+            [
+                {"bundle": first["path"], "destination": targets[0]["id"]},
+                {"bundle": second["path"], "destination": targets[1]["id"]},
+            ]
+        )
+        original = batches.destinations.copy
+
+        def offline(store, bundle, destination, *args, **kw):
+            if destination == targets[1]["id"]:
+                raise Problem("DEST_OFFLINE", "Controlled disconnection after review")
+            return original(store, bundle, destination, *args, **kw)
+
+        progress = Progress()
+        with mock.patch.object(batches.destinations, "copy", offline):
+            partial = self.run_batch(plan, progress=progress)
+        self.assertEqual((partial["state"], partial["execution_state"]), ("PARTIAL", "WAITING"))
+        self.assertIn("review this batch ID again", partial["next_action"])
+        self.assertEqual([x["state"] for x in partial["items"]], ["COMPLETE", "WAITING"])
+        self.assertEqual(
+            progress.state()["batch"],
+            {
+                "id": partial["id"],
+                "target_index": 2,
+                "total": 2,
+                "completed": 1,
+                "destination_id": targets[-1]["id"],
+            },
+        )
+        first_id = partial["items"][0]["result"]["replica_id"]
+        Path(first["path"]).rename(self.base / "first-offline")
+        finished = self.run_batch(batch_id=partial["id"])
+        self.assertEqual(finished["state"], "COMPLETE")
+        self.assertEqual(finished["items"][0]["result"]["replica_id"], first_id)
+        self.assertTrue(finished["items"][0]["result"]["reused"])
+
+    def test_process_death_after_copy_publication_reconciles_without_second_replica(self):
+        _, _, plan = self.fixture_plan()
+        review = self.app.call("preflight_batch_copy", {"manifest": plan["manifest"]})
+        payload = self.base / "crash-arguments.json"
+        payload.write_text(
+            json.dumps({"manifest": plan["manifest"], "approval": review["approval"]})
+        )
+        program = """
+import json, os, sys
+from archivist import batches
+from archivist.application import Application
+original = batches.destinations.copy
+def die(*args, **kw):
+    original(*args, **kw)
+    os._exit(91)
+batches.destinations.copy = die
+Application(sys.argv[1]).call('batch_copy', json.load(open(sys.argv[2])))
+"""
+        crash = subprocess.run(
+            [sys.executable, "-c", program, str(self.workspace), str(payload)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(crash.returncode, 91, crash.stdout + crash.stderr)
+        stopped = self.app.call("batch", {"batch_id": plan["batch_id"]})
+        self.assertTrue(stopped["needs_reconciliation"])
+        self.assertEqual(stopped["items"][0]["state"], "RUNNING")
+        with Store(self.workspace) as store:
+            committed = store.rows("SELECT * FROM replicas")
+        self.assertEqual(len(committed), 1)
+        catalogue = hash_file(Path(committed[0]["path"]) / "ARCHIVE.json")
+        result = self.run_batch(batch_id=plan["batch_id"])
+        self.assertEqual(result["state"], "COMPLETE")
+        self.assertEqual(result["items"][0]["result"]["replica_id"], committed[0]["id"])
+        self.assertEqual(hash_file(Path(committed[0]["path"]) / "ARCHIVE.json"), catalogue)
+        history = self.app.call("batch_history", {"batch_id": plan["batch_id"]})
+        self.assertEqual(history["total"], 3)
+        self.assertEqual(
+            sorted(x["state"] for x in history["rows"]), ["COMPLETE", "COMPLETE", "INTERRUPTED"]
+        )
+
+    def test_adopted_apple_and_windows_stream_objects_migrate_unchanged_and_restore_portably(self):
+        for ordinal, profile in enumerate((recovery.APPLE_PROFILE, recovery.WINDOWS_PROFILE)):
+            with self.subTest(profile=profile):
+                self.file("data.bin", b"ordinary bytes")
+                stream_name = "com.apple.ResourceFork" if ordinal == 0 else "details"
+                body = b"native body" * 100003
+                streams = {"data.bin": {stream_name: body}}
+                with NativeCaptureModel(self.source, profile, streams):
+                    built = self.build(
+                        preservation=profile, output=str(self.base / ("native-%d" % ordinal))
+                    )
+                source = Path(built["path"])
+                app = Application(self.base / ("external-%d" % ordinal))
+                adopted = app.call("catalogue_adopt", {"bundle": str(source)})
+                target = app.call(
+                    "destination",
+                    {"path": str(self.base / ("native-target-%d" % ordinal)), "label": profile},
+                )
+                offline = self.base / ("native-offline-%d" % ordinal)
+                source.rename(offline)
+                plan = self.ready(
+                    [{"catalogue_id": adopted["catalogue_id"], "destination": target["id"]}],
+                    app=app,
+                    purpose="migrate",
+                )
+                unavailable = app.call("preflight_batch_copy", {"manifest": plan["manifest"]})
+                self.assertEqual(unavailable["ready"], 0)
+                offline.rename(source)
+                result = self.run_batch(plan, app=app)
+                self.assertEqual(result["state"], "COMPLETE")
+                copied = Path(result["items"][0]["result"]["path"])
+                native_count = 0
+                for ref in recovery.read_json(source / "ARCHIVE.json")["packages"]:
+                    receipt = recovery.read_json(source / ref["receipt"])
+                    for obj in recovery.package_objects(receipt, ref):
+                        self.assertEqual(
+                            hash_file(source / obj["path"]), hash_file(copied / obj["path"])
+                        )
+                        native_count += obj["role"] == "native-streams"
+                self.assertGreater(native_count, 0)
+                output = self.base / ("portable-%d" % ordinal)
+                restored = recovery.run(copied, output, native_metadata="portable")
+                self.assertEqual(restored["state"], "RESTORED_VERIFIED")
+                self.assertTrue(
+                    any(p.is_file() and p.read_bytes() == body for p in output.rglob("*"))
+                )
+                with Store(app.workspace) as store:
+                    self.assertEqual(
+                        store.db.execute("SELECT COUNT(*) FROM plans").fetchone()[0], 0
+                    )
+                    lineage = store.one("SELECT * FROM archive_lineage")
+                    self.assertEqual(lineage["operation"], "REPLICATION")
+                    self.assertEqual(json.loads(lineage["detail"])["transformation"], "none")
+
+    def test_shared_capacity_is_not_counted_once_per_target_directory(self):
+        _, _, plan = self.fixture_plan()
+        original = batches.destinations.preflight_copy
+
+        def constrained(*args, **kw):
+            review = original(*args, **kw)
+            review["estimated_additional_bytes"] = 6_000_000
+            review["observed_free_bytes"] = 10_000_000
+            review["storage_inspection"]["free_bytes"] = 10_000_000
+            return review
+
+        with mock.patch.object(batches.destinations, "preflight_copy", constrained):
+            review = self.app.call("preflight_batch_copy", {"manifest": plan["manifest"]})
+        self.assertEqual((review["ready"], review["waiting"]), (1, 1))
+        self.assertEqual(review["items"][1]["error"]["code"], "BATCH_CAPACITY")
+        self.assertEqual(len(review["remaining_by_capacity_domain"]), 1)
+
+    def test_unapproved_tampered_and_duplicate_intent_is_refused_before_execution(self):
+        built, targets, plan = self.fixture_plan(1)
+        self.assert_problem("APPROVAL_REQUIRED", "batch_copy", {"manifest": plan["manifest"]})
+        self.assertEqual(self.app.call("batches")["total"], 0)
+        item = {"bundle": built["path"], "destination": targets[0]["id"]}
+        self.assert_problem("BATCH_DUPLICATE", "batch_plan", {"copies": [item, item]})
+        changed = copy.deepcopy(plan["manifest"])
+        changed["items"][0]["intent"]["bundle"] = "relative-source"
+        element = changed["items"][0]
+        element["id"] = "item-" + digest({k: v for k, v in element.items() if k != "id"})[:24]
+        self.assert_problem("BATCH_FORMAT", "preflight_batch_copy", {"manifest": changed})
+        result = self.run_batch(plan)
+        changed = copy.deepcopy(plan["manifest"])
+        changed["label"] = "changed intent"
+        self.assert_problem("BATCH_CHANGED", "preflight_batch_copy", {"manifest": changed})
+        self.assertEqual(self.app.call("batch", {"batch_id": result["id"]})["state"], "COMPLETE")
+
+    def test_changed_seal_invalidates_review_and_corrupt_payload_cannot_complete(self):
+        built, _, plan = self.fixture_plan(1)
+        source = Path(built["path"])
+        review = self.app.call("preflight_batch_copy", {"manifest": plan["manifest"]})
+        catalogue = source / "ARCHIVE.json"
+        before = catalogue.read_bytes()
+        catalogue.write_bytes(before + b" ")
+        self.assert_problem(
+            "APPROVAL", "batch_copy", {"manifest": plan["manifest"], "approval": review["approval"]}
+        )
+        self.assertEqual(self.app.call("batches")["total"], 0)
+        catalogue.write_bytes(before)
+        index = recovery.read_json(catalogue)
+        receipt = recovery.read_json(source / index["packages"][0]["receipt"])
+        archive = source / receipt["artifact"]
+        data = archive.read_bytes()
+        archive.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        with self.assertRaises(Problem) as failed:
+            self.run_batch(plan)
+        self.assertEqual(failed.exception.code, "BATCH_FAILED")
+        row = self.app.call("batch", {"batch_id": plan["batch_id"]})
+        self.assertEqual(row["state"], "FAILED")
+        self.assertEqual(row["items"][0]["state"], "FAILED")
+        with Store(self.workspace) as store:
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM replicas").fetchone()[0], 0)
+
+    def test_completed_target_corruption_is_not_replaced_on_retry(self):
+        _, _, plan = self.fixture_plan(1)
+        done = self.run_batch(plan)
+        root = Path(done["items"][0]["result"]["path"])
+        receipt_path = recovery.read_json(root / "ARCHIVE.json")["packages"][0]["receipt"]
+        artifact = root / recovery.read_json(root / receipt_path)["artifact"]
+        data = artifact.read_bytes()
+        artifact.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        changed_hash = hash_file(artifact)
+        with self.assertRaises(Problem) as failed:
+            self.run_batch(batch_id=done["id"])
+        self.assertEqual(failed.exception.code, "BATCH_FAILED")
+        self.assertEqual(hash_file(artifact), changed_hash)
+        item = self.app.call("batch", {"batch_id": done["id"]})["items"][0]
+        self.assertEqual(item["result"]["replica_id"], done["items"][0]["result"]["replica_id"])
+        self.assertEqual(item["state"], "FAILED")
+
+    def degraded_parity_retry(self, corrupt):
+        self.file("payload", b"ordinary archive bytes")
+        original_check = parity.check_options
+
+        def modeled_parity(folder, artifact, manifest, relative_folder, percent, progress, **kw):
+            # This regression exercises sealed-object closure, not PAR2 coding.
+            # The native PAR2 tests separately exercise actual tool output.
+            result = []
+            for name, role in (
+                ("recovery.par2", "par2-index"),
+                ("recovery.vol0+1.par2", "par2-volume"),
+            ):
+                target = folder / name
+                target.write_bytes(("modeled sealed " + role).encode())
+                result.append(
+                    {
+                        "path": relative_folder + "/" + name,
+                        "role": role,
+                        "bytes": target.stat().st_size,
+                        "sha256": hash_file(target),
+                    }
+                )
+            return result
+
+        with mock.patch.object(
+            parity,
+            "check_options",
+            side_effect=lambda percent, **kw: original_check(percent, require_tool=False),
+        ), mock.patch.object(parity, "create", modeled_parity):
+            built = self.build(parity_percent=5)
+        target = self.targets(1)[0]
+        plan = self.ready([{"bundle": built["path"], "destination": target["id"]}])
+        result = self.run_batch(plan)
+        item = result["items"][0]
+        copied = Path(item["result"]["path"])
+        index = recovery.read_json(copied / "ARCHIVE.json")
+        receipt = recovery.read_json(copied / index["packages"][0]["receipt"])
+        sidecar = copied / receipt["sidecars"][0]["path"]
+        before = sidecar.read_bytes()
+        if corrupt:
+            sidecar.write_bytes(b"X" * len(before))
+        else:
+            sidecar.unlink()
+        Path(built["path"]).rename(self.base / "source-offline")
+        self.assertEqual(recovery.run(copied)["parity_state"], "DEGRADED")
+        with self.assertRaises(Problem) as error:
+            self.run_batch(batch_id=result["id"])
+        self.assertEqual(error.exception.code, "BATCH_FAILED")
+        failed = self.app.call("batch", {"batch_id": result["id"]})
+        self.assertEqual(failed["items"][0]["state"], "FAILED")
+        self.assertEqual(failed["items"][0]["error"]["code"], "BATCH_REPLICA_DEGRADED")
+        self.assertEqual(failed["items"][0]["result"]["replica_id"], item["result"]["replica_id"])
+        self.assertEqual(
+            sidecar.read_bytes() if sidecar.exists() else None,
+            b"X" * len(before) if corrupt else None,
+        )
+
+    def test_completed_target_missing_parity_cannot_complete_batch_retry(self):
+        self.degraded_parity_retry(False)
+
+    def test_completed_target_changed_parity_cannot_complete_batch_retry(self):
+        self.degraded_parity_retry(True)
+
+    def test_controlled_cancel_keeps_completed_target_and_allows_reviewed_retry(self):
+        _, _, plan = self.fixture_plan()
+        progress = Progress()
+        original = batches.destinations.copy
+
+        def cancel_after_publication(*args, **kw):
+            result = original(*args, **kw)
+            progress.cancelled.set()
+            return result
+
+        with mock.patch.object(batches.destinations, "copy", cancel_after_publication):
+            with self.assertRaises(Problem) as cancelled:
+                self.run_batch(plan, progress=progress)
+        self.assertEqual(cancelled.exception.code, "CANCELLED")
+        row = self.app.call("batch", {"batch_id": plan["batch_id"]})
+        self.assertEqual(row["state"], "CANCELLED")
+        self.assertEqual([x["state"] for x in row["items"]], ["COMPLETE", "CANCELLED"])
+        self.assertTrue(Path(row["items"][0]["result"]["path"]).is_dir())
+        self.assertEqual(self.run_batch(batch_id=row["id"])["state"], "COMPLETE")
+
+    def test_primary_copy_failure_survives_secondary_journal_failure(self):
+        _, _, plan = self.fixture_plan(1)
+        original = batches._item_state
+
+        def fail_record(store, batch_id, ordinal, state, **kw):
+            if state == "FAILED":
+                raise OSError("controlled journal failure")
+            return original(store, batch_id, ordinal, state, **kw)
+
+        with mock.patch.object(
+            batches.destinations, "copy", side_effect=Problem("PRIMARY", "copy failed")
+        ), mock.patch.object(batches, "_item_state", fail_record):
+            with self.assertRaises(Problem) as failure:
+                self.run_batch(plan)
+        self.assertEqual(failure.exception.code, "PRIMARY")
+        self.assertIn("controlled journal", failure.exception.detail["batch_journal_error"])
+        self.assertEqual(
+            self.app.call("batch", {"batch_id": plan["batch_id"]})["state"], "INTERRUPTED"
+        )
+
+    def test_imported_batch_evidence_cannot_execute(self):
+        _, _, plan = self.fixture_plan(1)
+        result = self.run_batch(plan)
+        archive = self.base / "batch.ap20"
+        self.app.call("export", {"output": str(archive)})
+        output = self.base / "imported"
+        self.app.call("import", {"input": str(archive), "output": str(output)})
+        imported = Application(output)
+        shown = imported.call("batch", {"batch_id": result["id"]})
+        self.assertEqual(shown["local_authority"], 0)
+        self.assertTrue(shown["items"][0]["result"]["lineage_id"])
+        with self.assertRaises(Problem) as refused:
+            imported.call("preflight_batch_copy", {"batch_id": result["id"]})
+        self.assertEqual(refused.exception.code, "BATCH_IMPORTED")
+
+    def test_cli_direct_wait_and_queued_completion_have_explicit_outcomes(self):
+        built, _, plan = self.fixture_plan(1)
+        manifest = self.base / "manifest.json"
+        manifest.write_text(json.dumps(plan))
+        source = Path(built["path"])
+        offline = self.base / "offline"
+        source.rename(offline)
+        waiting = self.invoke("batch", "copy", "--manifest", str(manifest), "--yes")
+        self.assertEqual(waiting.returncode, 3, waiting.stdout + waiting.stderr)
+        row = json.loads(waiting.stdout)
+        self.assertEqual(row["execution_state"], "WAITING")
+        self.assertEqual(json.loads(waiting.stderr)["error"]["code"], "BATCH_WAITING")
+        offline.rename(source)
+        arguments = self.base / "queued.json"
+        arguments.write_text(json.dumps({"batch_id": row["id"]}))
+        copied = self.invoke(
+            "jobs", "submit", "batch_copy", "--arguments", str(arguments), "--yes", "--run"
+        )
+        self.assertEqual(copied.returncode, 0, copied.stdout + copied.stderr)
+        self.assertEqual(json.loads(copied.stdout)["state"], "COMPLETE")
+        inspected = self.invoke("batch", "show", row["id"])
+        self.assertEqual(inspected.returncode, 0, inspected.stderr)
+        self.assertEqual(json.loads(inspected.stdout)["state"], "COMPLETE")

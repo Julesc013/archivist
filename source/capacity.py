@@ -101,6 +101,7 @@ def package_footprint(
     basis: str = "measured",
     sidecar_bytes: int = 0,
     largest_sidecar_bytes: int = 0,
+    native_stream_bytes: int = 0,
 ) -> dict:
     """Account for every stored object belonging to one package."""
     require(basis in ("measured", "estimated"), "CAPACITY", "Unknown byte-count basis")
@@ -113,13 +114,19 @@ def package_footprint(
         "CAPACITY",
         "A sidecar cannot exceed the sidecar total",
     )
+    native_stream_bytes = _bytes(native_stream_bytes)
     return {
         "artifact_bytes": artifact_bytes,
         "manifest_bytes": manifest_bytes,
         "receipt_bytes": receipt_bytes,
         "sidecar_bytes": sidecar_bytes,
         "largest_sidecar_bytes": largest_sidecar_bytes,
-        "package_bytes": artifact_bytes + manifest_bytes + receipt_bytes + sidecar_bytes,
+        "native_stream_bytes": native_stream_bytes,
+        "package_bytes": artifact_bytes
+        + manifest_bytes
+        + receipt_bytes
+        + sidecar_bytes
+        + native_stream_bytes,
         "basis": basis,
     }
 

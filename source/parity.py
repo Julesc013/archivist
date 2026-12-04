@@ -35,7 +35,7 @@ def estimate_bytes(input_bytes, percent):
     return (input_bytes * percent + 99) // 100 + (input_bytes + 999) // 1000 + 1024 * 1024
 
 
-def create(folder, artifact, manifest, relative_folder, percent, progress):
+def create(folder, artifact, manifest, relative_folder, percent, progress, *, extra_paths=()):
     from .tooling import run_tool
 
     check_options(percent)
@@ -59,6 +59,13 @@ def create(folder, artifact, manifest, relative_folder, percent, progress):
         artifact.name,
         manifest.name,
     ]
+    for path in extra_paths:
+        require(
+            no_links(path).parent == no_links(folder) and path.name == "native-streams.bin",
+            "PAR2_INPUT",
+            "Additional protected input must be the package's native stream object",
+        )
+        args.append(path.name)
     result = run_tool(args, cwd=folder, timeout=86400, progress=progress)
     require(
         result.returncode == 0,

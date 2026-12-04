@@ -82,6 +82,15 @@ def preflight(store, replica_id, path=None, kind="readback", note="", progress=N
         "packages": [ref["package_id"] for ref in refs],
         "physical_tape_qualified": False,
     }
+    if destination["kind"] == "ltfs":
+        if kind == "after_remount":
+            from .ltfs_lifecycle import verification_context
+
+            result["durability"] = verification_context(store, result)
+            if result["durability"].get("post_remount_candidate") is True:
+                result["context_basis"] = "native_mount_and_index_observed"
+        else:
+            result["durability"] = {"level": "MOUNTED_READBACK", "physical_tape_qualified": False}
     result["approval"] = digest(result)
     return result
 
@@ -91,16 +100,29 @@ def verify(store, replica_id, progress, approval, path=None, kind="readback", no
     require(review["approval"] == approval, "APPROVAL", "Replica verification review changed")
     progress.event("INFO", "REPLICA_VERIFICATION_BEGIN", **review)
     result = recovery.run(review["path"], progress=recovery_progress(progress))
+    if review.get("durability", {}).get("post_remount_candidate") is True:
+        root, _, refs = recovery.inspect(review["path"], progress=recovery_progress(progress))
+        for ref in refs:
+            receipt, _, _ = recovery.validate_receipt(
+                root, ref, recovery_progress(progress), hash_payload=False
+            )
+            recovery.sidecar_status(root, receipt, recovery_progress(progress), required=True)
     after = preflight(store, replica_id, path, kind, note, progress)
     require(
         after == review, "REPLICA_CHANGED", "Medium or copy identity changed during verification"
     )
-    return {
+    verified = {
         **review,
         "state": "REPLICA_VERIFIED",
         "verification": result,
         "history": "Separate verification event; original copy receipt remains unchanged",
     }
+    if review.get("durability", {}).get("post_remount_candidate") is True:
+        verified["durability"] = {**review["durability"], "level": "POST_REMOUNT_READBACK"}
+        from .ltfs_lifecycle import compact_post_remount
+
+        verified = compact_post_remount(verified)
+    return verified
 
 
 def history(store, replica_id, limit=100, offset=0):
@@ -115,7 +137,7 @@ def history(store, replica_id, limit=100, offset=0):
         "SELECT COUNT(*) FROM replica_verification_events WHERE replica_id=?", args
     ).fetchone()[0]
     rows = store.rows(
-        "SELECT o.id,o.state,o.created,o.updated,o.arguments,o.result,o.error "
+        "SELECT o.id,o.kind,o.state,o.created,o.updated,o.arguments,o.result,o.error "
         "FROM replica_verification_events e JOIN operations o ON o.id=e.operation_id "
         "WHERE e.replica_id=? ORDER BY e.created DESC,e.operation_id DESC LIMIT ? OFFSET ?",
         (*args, limit, offset),

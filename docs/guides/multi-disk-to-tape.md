@@ -134,6 +134,16 @@ but another changed-identity remount during that transaction is refused and its
 evidence retained. This is not automatic reconciliation across arbitrary disk
 replacement. The sealed files remain independently verifiable and recoverable.
 
+For a recognized owned transaction interrupted before completion and followed
+by another attachment change, open **Reconnect staging → An earlier reconnect
+was interrupted → Recover pending reconnection**. The same option is offered
+after a changed-attachment or journal refusal; opening it never retries the
+write automatically. **Review reconnect recovery** checks the current sealed
+archive and the original journal. Confirmation reads every committed package,
+retains the previous journal and owned marker candidate in the workspace, then
+completes the newly reviewed reconnect. Unknown or conflicting evidence still
+refuses. The CLI uses `build-rebind-recover BUILD_ID --path CURRENT_ARCHIVE_SET`.
+
 An individual file is never silently divided. A file or package larger than the
 chosen hard maximum needs a deliberate plan change. A package too large for a
 cartridge remains unallocated; splitting one encoded artifact across cartridges
@@ -176,19 +186,34 @@ Keep staging and source data until your chosen independent copies and recovery
 test have succeeded. A note saying “remounted” is operator context, not proof
 that physical reloading occurred.
 
+For a registered LTFS replica, **Archive → LTFS lifecycle** exposes each step:
+review and confirm index finalization while mounted writable, unmount through
+the supported vendor procedure, select **Record detached mount** while the old
+filesystem is absent, remount, then select **Verify after remount**. Finalization
+reads the archive and parity before the LTFS index-sync request. Recording
+detachment observes the host; it does not unmount or eject anything. Verification
+reaches post-remount evidence only when the native volume, index and mount
+transition agree with complete readback. An unchanged attachment stays at mounted
+readback. The history records these operations separately, including failures.
+
 ## Recover and keep the evidence
 
 ### Allocate copies from several staged sets
 
 In **Plan → Check fit on media**, enable **Use all staged sets for this plan**
-after building across several staging roots. This calls the same
-`collection_allocate` service as the CLI. It uses available recorded artifacts
+after building across several staging roots. This uses the shared `freeze_allocation` operation with `collection: true`,
+also available through CLI `allocate-collection --freeze-selections`. It records
+exact immutable group membership in the workspace; ordinary CLI allocation
+remains read-only. It uses available recorded artifacts
 and their actual preservation profiles. The optional single-set directory and
 report preservation selector do not override those profiles.
 
 Each medium lists separate staged groups. **Copy this staged group…** carries
-that group's exact source directory, package IDs, required directory metadata
-and expected plan into ordinary copy preflight. Run each group separately on
+that group's exact source directory, complete frozen selection (including
+required directory metadata) and expected plan into ordinary copy preflight.
+The displayed IDs are bounded previews. The full checked membership crosses the
+copy boundary through a compact receipt, so large groups do not need a client
+package-ID limit or a download of every package page. Run each group separately on
 the intended mounted destination. Every group includes its own recovery kit;
 capacity accounting charges those kits and publication allowance individually.
 The displayed medium number is a plan label, not a detected cartridge identity.
