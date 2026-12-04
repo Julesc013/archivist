@@ -799,8 +799,13 @@ def read(store, image, output, approval, expected_volume=None, progress=None):
         "Transport image or restore destination changed; review again",
         required=review["approval"],
     )
+    output_review = transport_reader.write_review(image, output, review["volume_id"])
     result = transport_reader.inspect_volume(
-        image, review["volume_id"], output, progress.recovery_callback()
+        image,
+        review["volume_id"],
+        output,
+        progress.recovery_callback(),
+        write_approval=output_review["approval"],
     )
     verified = []
     for group in result["groups"]:

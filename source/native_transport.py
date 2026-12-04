@@ -379,6 +379,7 @@ def capture(
             "NATIVE_CHANGED",
             "Tape attachment changed after preflight",
         )
+        output_review = linux_tape.write_review(session, output, max_bytes, expected_volume)
         session.acquire()
         if rewind:
             session.rewind()
@@ -388,7 +389,12 @@ def capture(
             "Capture parent changed after device review",
         )
         result = linux_tape.capture(
-            session, output, max_bytes, expected_volume, progress.recovery_callback()
+            session,
+            output,
+            max_bytes,
+            expected_volume,
+            progress.recovery_callback(),
+            write_approval=output_review["approval"],
         )
         final = session.observe()
     report = transport_reader.inspect_volume(
