@@ -182,6 +182,19 @@ def inspect_path(path, role="source", *, inspect_pool=True):
             "LIMITED_FILESYSTEM_METADATA",
             "This format does not provide the baseline POSIX ownership/link/xattr semantics. Ordinary file bytes remain separate from filesystem metadata preservation; successful flushes do not prove power-loss recovery.",
         )
+    if facts.get("basis") == "/proc/self/mountinfo" and str(facts["driver"]).lower() in (
+        "hfs",
+        "hfsplus",
+    ):
+        warning(
+            "LINUX_APPLE_METADATA_LIMIT",
+            "Linux HFS/HFS+ logical-file access does not establish resource-fork or Finder-metadata preservation. The apple-forks-v1 profile requires native macOS capture. Original HFS qualification covers read-only logical sources only.",
+        )
+        if str(facts["driver"]).lower() == "hfsplus":
+            warning(
+                "HFSPLUS_WRITE_QUALIFICATION",
+                "Linux writes to journaled or locked HFS+ are not qualified. Archivist does not force a writable mount; use a read-only source or the native macOS driver.",
+            )
     if facts.get("network") or str(facts["driver"]).lower() in NETWORK_DRIVERS:
         warning(
             "NETWORK_FILESYSTEM",

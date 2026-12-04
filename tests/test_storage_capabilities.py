@@ -196,6 +196,23 @@ class StorageCapabilityTests(Fixture):
         self.assertIn("LIMITED_FILESYSTEM_METADATA", codes)
         self.assertNotIn("FILE_SIZE_LIMIT", codes)
 
+    def test_linux_apple_driver_does_not_imply_native_metadata_fidelity(self):
+        for driver in ("hfs", "hfsplus"):
+            facts = self._facts_for_driver(driver, readonly=True)
+            facts["basis"] = "/proc/self/mountinfo"
+            with self.subTest(driver=driver):
+                with mock.patch.object(recovery, "filesystem_facts", return_value=facts):
+                    result = storage.require_role(self.base, "source")
+                codes = {item["code"] for item in result["warnings"]}
+                self.assertIn("LINUX_APPLE_METADATA_LIMIT", codes)
+                self.assertEqual("HFSPLUS_WRITE_QUALIFICATION" in codes, driver == "hfsplus")
+        facts["basis"] = "Darwin statfs64"
+        with mock.patch.object(recovery, "filesystem_facts", return_value=facts):
+            result = storage.inspect_path(self.base, "source")
+        self.assertNotIn(
+            "LINUX_APPLE_METADATA_LIMIT", {item["code"] for item in result["warnings"]}
+        )
+
     def test_changed_directory_during_inspection_is_refused(self):
         real_identity = storage.root_identity(self.base)
         changed = {**real_identity, "inode": "other"}
