@@ -270,10 +270,18 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
     def test_evidence_admits_verified_macos_alias_and_still_refuses_user_links(self):
         artifact, filename = "extension-adversarial", "adversarial.json"
         canonical = Path("/private/var/folders/evidence") / artifact / filename
+        requested = Path("/var/folders/evidence") / artifact / filename
         directory = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_dev=1, st_ino=2)
         link = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=0, st_dev=1, st_ino=3)
+        path_lstat, native_lstat = Path.lstat, os.lstat
+        outside = self.root.lstat()
         for changed in (None, "untrusted-alias", "artifact-link", "file-link"):
-            entries = {"/var": link}
+            entries = {
+                str(path): directory
+                for leaf in (canonical, requested)
+                for path in (leaf, *leaf.parents)
+            }
+            entries["/var"] = link
             if changed == "untrusted-alias":
                 entries["/var"] = SimpleNamespace(
                     st_mode=stat.S_IFLNK | 0o777, st_uid=1000, st_dev=1, st_ino=3
@@ -283,15 +291,34 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             elif changed == "file-link":
                 entries[str(canonical)] = link
 
+            def observe_path(path, *args, **kwargs):
+                if not args and not kwargs and str(path) in entries:
+                    return entries[str(path)]
+                return path_lstat(path, *args, **kwargs)
+
+            def observe_native(path, *args, **kwargs):
+                if not args and not kwargs and isinstance(path, (str, bytes, os.PathLike)):
+                    key = os.fsdecode(path)
+                    if key in entries:
+                        return entries[key]
+                return native_lstat(path, *args, **kwargs)
+
             with self.subTest(changed=changed), mock.patch.object(
                 recovery, "sys", SimpleNamespace(platform="darwin")
-            ), mock.patch.object(
-                Path, "lstat", lambda path: entries.get(str(path), directory)
+            ), mock.patch.object(Path, "lstat", observe_path), mock.patch.object(
+                # Python 3.14 is_symlink uses os.path.islink/os.lstat directly.
+                # Keep both observers on this fixture; forward other calls.
+                os,
+                "lstat",
+                observe_native,
             ), mock.patch.object(
                 recovery.os, "readlink", return_value="private/var"
             ), mock.patch.object(
                 Path, "rglob", lambda path, name: iter([path / name])
             ), mock.patch.object(Path, "is_file", return_value=True):
+                self.assertEqual(self.root.lstat(), outside)
+                self.assertEqual(os.lstat(self.root, dir_fd=None), outside)
+                self.assertEqual(os.stat(self.root, follow_symlinks=False), outside)
                 if changed is None:
                     self.assertEqual(
                         gate._single("/var/folders/evidence", artifact, filename), canonical
