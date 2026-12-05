@@ -9,6 +9,7 @@ import os
 import sqlite3
 import shutil
 import sys
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -28,7 +29,8 @@ class Result(unittest.TextTestResult):
         super().__init__(*args, **kwargs)
         self.records = []
         self.stall_seconds = stall_seconds
-        self._stall_armed = False
+        self._stall_watchdog = None
+        self._stall_failure = None
         self._active_test = None
         self._active_record = None
 
@@ -43,27 +45,48 @@ class Result(unittest.TextTestResult):
 
     def _arm_stall_dump(self):
         if self.stall_seconds is not None:
-            faulthandler.dump_traceback_later(
-                self.stall_seconds, repeat=True, file=self.stream, exit=False
+            stopped = threading.Event()
+            worker = threading.Thread(
+                target=self._dump_stalled_case,
+                args=(stopped, self.stall_seconds, self._active_record["test"]),
+                name="archivist-stall-watchdog",
+                daemon=True,
             )
-            self._stall_armed = True
+            self._stall_watchdog = (stopped, worker, self._active_test)
+            self._stall_failure = None
+            try:
+                worker.start()
+            except BaseException:
+                stopped.set()
+                self._stall_watchdog = None
+                if worker.ident is not None:
+                    worker.join()
+                raise
+
+    def _dump_stalled_case(self, stopped, seconds, label):
+        # Calling synchronously from a Python thread keeps stack traversal under
+        # the interpreter's synchronization, unlike the native timeout watcher.
+        # A C stall holding the GIL, or blocked diagnostic output, can still
+        # prevent sampling; the external CI job timeout remains the backstop.
+        try:
+            while not stopped.wait(seconds):
+                self.stream.write("Timeout (%ss)! %s\n" % (seconds, label))
+                self.stream.flush()
+                faulthandler.dump_traceback(file=self.stream, all_threads=True)
+        except BaseException:
+            self._stall_failure = sys.exc_info()
 
     def _cancel_stall_dump(self):
-        if self._stall_armed:
-            faulthandler.cancel_dump_traceback_later()
-            self._stall_armed = False
-
-    def _exc_info_to_string(self, error, test):
-        # Keep asynchronous native stack sampling outside exception-frame
-        # formatting. Join the watchdog first, then restore it for any remaining
-        # subtests, teardown or cleanup, even if the formatter itself raises.
-        armed, active_test = self._stall_armed, self._active_test
-        self._cancel_stall_dump()
-        try:
-            return super()._exc_info_to_string(error, test)
-        finally:
-            if armed and self._active_test is active_test:
-                self._arm_stall_dump()
+        if self._stall_watchdog is not None:
+            stopped, worker, owner = self._stall_watchdog
+            stopped.set()
+            worker.join()
+            failure = self._stall_failure
+            self._stall_watchdog = self._stall_failure = None
+            if failure is not None:
+                # A surfaced diagnostic failure cannot leave a passing native
+                # report. Record it only after joining, while its owner is active.
+                self.addError(owner, failure)
 
     def stopTest(self, test):
         try:

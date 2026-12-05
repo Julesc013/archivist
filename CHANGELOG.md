@@ -73,10 +73,12 @@ retain their interfaces.
 - Archive refresh retains unchanged replica controls so a pending native click
   still reaches its verification dialog. Changed records or action bindings are
   rebuilt, removed rows are discarded and workspace changes invalidate the cache.
-- Qualification diagnostics pause asynchronous stack sampling while exception
-  tracebacks are formatted, then restore it for the remainder of the active
-  case. This avoids the observed crash overlap while retaining failure records,
-  repeated real-stall checks and teardown/subtest coverage.
+- Qualification diagnostics use a managed sampling thread and synchronous
+  all-thread stack dumps, replacing the native asynchronous timer implicated in
+  diagnostic-child crashes. Sampling covers the whole active case, including
+  result formatting, subtests and cleanup; the thread is joined between cases.
+  Surfaced diagnostic errors remain errors alongside the original outcomes.
+  Sampling requires interpreter progress; external timeouts still bound hangs.
 
 ### Qualification and limits
 

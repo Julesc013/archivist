@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -165,22 +166,32 @@ class TimeoutEvidenceTests(unittest.TestCase):
 
 
 class TestRunnerDiagnosticsTests(unittest.TestCase):
-    def test_watchdog_pauses_only_for_formatting_and_resumes_remaining_case_work(self):
+    def test_watchdog_monitors_reporting_and_remaining_case_work_without_restarting(self):
         for stall_seconds in (None, 0.05):
             with self.subTest(stall_seconds=stall_seconds):
-                armed = []
+                owners = []
+                workers = []
                 observed = []
                 formatted = []
                 stream = io.StringIO()
 
-                def arm(*args, **kwargs):
-                    armed.append(True)
+                original_thread = threading.Thread
 
-                def cancel():
-                    armed.clear()
+                def worker_thread(*args, **kwargs):
+                    worker = original_thread(*args, **kwargs)
+                    workers.append(worker)
+                    return worker
+
+                def result_class(*args, **kwargs):
+                    result = run_tests.Result(*args, stall_seconds=stall_seconds, **kwargs)
+                    owners.append(result)
+                    return result
 
                 def remaining_work(stage):
-                    self.assertEqual(bool(armed), stall_seconds is not None, stage)
+                    watchdog = owners[0]._stall_watchdog
+                    self.assertEqual(watchdog is not None, stall_seconds is not None, stage)
+                    if watchdog is not None:
+                        self.assertTrue(watchdog[1].is_alive(), stage)
                     observed.append(stage)
 
                 class Cases(unittest.TestCase):
@@ -203,22 +214,18 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                 original = unittest.TextTestResult._exc_info_to_string
 
                 def format_error(result, error, test):
-                    self.assertFalse(result._stall_armed)
-                    self.assertFalse(armed)
+                    remaining_work("formatting")
                     formatted.append(test.id())
                     return original(result, error, test)
 
-                runner = unittest.TextTestRunner(
-                    stream=stream,
-                    resultclass=lambda *args, **kwargs: run_tests.Result(
-                        *args, stall_seconds=stall_seconds, **kwargs
-                    ),
-                )
+                runner = unittest.TextTestRunner(stream=stream, resultclass=result_class)
                 with mock.patch.object(
-                    run_tests.faulthandler, "dump_traceback_later", side_effect=arm
-                ) as start, mock.patch.object(
-                    run_tests.faulthandler, "cancel_dump_traceback_later", side_effect=cancel
-                ) as stop, mock.patch.object(
+                    run_tests.threading, "Thread", side_effect=worker_thread
+                ), mock.patch.object(run_tests.faulthandler, "dump_traceback"), mock.patch.object(
+                    run_tests.faulthandler,
+                    "dump_traceback_later",
+                    side_effect=AssertionError("Unsafe native timer used"),
+                ), mock.patch.object(
                     unittest.TextTestResult, "_exc_info_to_string", new=format_error
                 ):
                     result = runner.run(unittest.defaultTestLoader.loadTestsFromTestCase(Cases))
@@ -233,17 +240,13 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(observed.count("cleanup"), 2)
                 self.assertIn("subtest continuation", observed)
                 self.assertIn("next case", observed)
-                self.assertFalse(armed)
-                if stall_seconds is None:
-                    start.assert_not_called()
-                    stop.assert_not_called()
-                else:
-                    self.assertGreater(start.call_count, 3)
-                    self.assertEqual(start.call_count, stop.call_count)
+                self.assertIsNone(result._stall_watchdog)
+                self.assertEqual(len(workers), 0 if stall_seconds is None else 3)
+                self.assertTrue(all(not worker.is_alive() for worker in workers))
 
-    def test_formatter_exception_rearms_only_the_same_active_case(self):
-        for finish_case in (False, True):
-            with self.subTest(finish_case=finish_case):
+    def test_diagnostic_lifecycle_preserves_errors_and_joins_owned_workers(self):
+        for ending in ("formatter", "case", "run"):
+            with self.subTest(ending=ending):
                 result = unittest.TextTestRunner(
                     stream=io.StringIO(),
                     resultclass=lambda *args, **kwargs: run_tests.Result(
@@ -254,30 +257,99 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                 error = RuntimeError("owned formatter error")
 
                 def fail_format(*args):
-                    self.assertFalse(result._stall_armed)
-                    if finish_case:
+                    self.assertIs(result._stall_watchdog[1], worker)
+                    if ending == "formatter":
                         result.stopTest(case)
                     raise error
 
-                with mock.patch.object(
-                    run_tests.faulthandler, "dump_traceback_later"
-                ) as start, mock.patch.object(
-                    run_tests.faulthandler, "cancel_dump_traceback_later"
-                ) as stop:
+                with mock.patch.object(run_tests.faulthandler, "dump_traceback"):
                     result.startTest(case)
+                    worker = result._stall_watchdog[1]
                     with mock.patch.object(
                         unittest.TextTestResult, "_exc_info_to_string", new=fail_format
                     ):
                         with self.assertRaises(RuntimeError) as raised:
                             result._exc_info_to_string((RuntimeError, error, None), case)
                     self.assertIs(raised.exception, error)
-                    self.assertEqual(result._stall_armed, not finish_case)
-                    self.assertEqual(start.call_count, 1 if finish_case else 2)
-                    if not finish_case:
+                    if ending != "formatter":
+                        self.assertIs(result._stall_watchdog[1], worker)
+                        self.assertTrue(worker.is_alive())
+                        if ending == "run":
+                            result.stopTestRun()
                         result.stopTest(case)
                     result.stopTestRun()
-                    self.assertFalse(result._stall_armed)
-                    self.assertEqual(start.call_count, stop.call_count)
+                    self.assertIsNone(result._stall_watchdog)
+                    self.assertFalse(worker.is_alive())
+
+        startup_error = RuntimeError("owned watchdog startup failure")
+        with mock.patch.object(threading.Thread, "start", side_effect=startup_error):
+            with self.assertRaises(RuntimeError) as raised:
+                result.startTest(case)
+        self.assertIs(raised.exception, startup_error)
+        self.assertIsNone(result._stall_watchdog)
+        result.stopTestRun()
+
+    def test_diagnostic_thread_failure_fails_owning_case_and_json_report(self):
+        for original_failure in (False, True):
+            with self.subTest(original_failure=original_failure):
+                sampled = threading.Event()
+                workers = []
+                stream = io.StringIO()
+
+                class Case(unittest.TestCase):
+                    def test_owned_case(self):
+                        self.assertTrue(sampled.wait(5), "Diagnostic worker did not run")
+                        if original_failure:
+                            self.fail("original owned case failure")
+
+                def broken_dump(*, file, all_threads):
+                    workers.append(threading.current_thread())
+                    self.assertTrue(all_threads)
+                    sampled.set()
+                    raise RuntimeError("owned diagnostic emission failure")
+
+                with tempfile.TemporaryDirectory(prefix="archivist-watchdog-report-") as temporary:
+                    report = Path(temporary) / "result.json"
+                    arguments = [
+                        str(RUNNER),
+                        "--quiet",
+                        "--stall-seconds",
+                        "0.01",
+                        "--json-out",
+                        str(report),
+                    ]
+                    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Case)
+                    with mock.patch.object(
+                        unittest.defaultTestLoader, "discover", return_value=suite
+                    ), mock.patch.object(sys, "argv", arguments), mock.patch.object(
+                        sys, "stderr", stream
+                    ), mock.patch.object(
+                        run_tests.faulthandler, "dump_traceback", side_effect=broken_dump
+                    ), mock.patch.object(
+                        run_tests.faulthandler,
+                        "dump_traceback_later",
+                        side_effect=AssertionError("Unsafe native timer used"),
+                    ) as native_timer:
+                        code = run_tests.main()
+                    data = json.loads(report.read_text(encoding="utf-8"))
+                self.assertEqual(code, 1)
+                self.assertEqual(
+                    {key: data[key] for key in ("run", "passed", "failed", "errors", "skipped")},
+                    {"run": 1, "passed": 0, "failed": 0, "errors": 1, "skipped": 0},
+                )
+                self.assertEqual(data["unittest_outcomes"]["errors"], 1)
+                self.assertEqual(data["unittest_outcomes"]["failures"], int(original_failure))
+                (record,) = data["tests"]
+                self.assertEqual(record["status"], "ERROR")
+                self.assertIn(
+                    "owned diagnostic emission failure", record["outcomes"][-1]["traceback"]
+                )
+                if original_failure:
+                    self.assertIn("original owned case failure", record["outcomes"][0]["traceback"])
+                native_timer.assert_not_called()
+                self.assertEqual(len(workers), 1)
+                self.assertIsNot(workers[0], threading.current_thread())
+                self.assertFalse(workers[0].is_alive())
 
     def test_stall_interval_must_be_positive_and_finite(self):
         for value in ("0", "-1", "nan", "inf", "-inf", "invalid"):

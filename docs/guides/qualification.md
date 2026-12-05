@@ -34,12 +34,20 @@ modules retain runtime invariants and tests; they are not claimed strictly typed
 
 `--stall-seconds 120` matches CI's diagnostic interval: it prints the active case
 and repeats all-thread stack dumps while that case stalls. It does not terminate
-the test. The native watchdog is paused only while exception tracebacks are
-formatted, then restored for remaining subtests, teardown and cleanup. Formatting
-itself is therefore outside stack sampling; workflow and owned-child timeouts
-remain separate limits. Resuming starts a fresh interval, so continually reporting
-failed subtests can defer the next sample. This boundary avoids overlapping
-exception-frame formatting with the interpreter's asynchronous frame traversal.
+the test. An owned Python thread waits for the interval and calls synchronous
+`faulthandler.dump_traceback(all_threads=True)`. This avoids the native timer's
+unsynchronized frame traversal while retaining sampling through result
+formatting, subtests, teardown and cleanup. Cancellation sets the thread's event
+and joins it before the next case or runner shutdown. A Python exception from
+diagnostic emission makes the owning case an error and preserves earlier failure
+details; low-level writes suppressed by the interpreter cannot be reported here.
+
+The sampler needs Python thread scheduling: native code that indefinitely holds
+the interpreter lock prevents it from taking a snapshot. Diagnostic output can
+also block. Workflow and owned-child timeouts remain the independent enforcement
+limits; a missing stack dump never establishes success. See the
+[development ledger](../validation/2.4.2-development.md) for the observed crashes,
+source review and the qualification boundary.
 
 The browser harness uses actual Playwright engines against the local service,
 not screenshots of a mock page. Its pinned requirement is in
