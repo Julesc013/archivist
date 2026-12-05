@@ -20,7 +20,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __version__, snapshot_ioctl, snapshots
+from archivist import (
+    __version__,
+    snapshot_ioctl,
+    snapshots,
+    source_media,
+    source_media_native,
+    workspace_access,
+)
 from archivist.compat import platform_description
 from archivist.application import Application
 from archivist.store import Store
@@ -94,6 +101,12 @@ int main(void) {
         actual=actual,
         expected=snapshot_ioctl.ABI,
     )
+    require(
+        source_media_native.BTRFS_IOC_FS_INFO == actual["fs_info"]
+        and source_media_native.BTRFS_FS_INFO_SIZE == actual["fs_info_size"],
+        "QUALIFICATION_ABI",
+        "Source-media observation differs from the independent native header oracle",
+    )
     return {
         "actual": actual,
         "expected": snapshot_ioctl.ABI,
@@ -101,6 +114,85 @@ int main(void) {
         "compile_evidence": compiled.record(),
         "oracle_evidence": result.record(),
     }
+
+
+def qualify_source_media(source, workspace, filesystem):
+    """Observe the owned fixture, then require refusal without creating output."""
+    original = (source / "project" / "data.txt").read_bytes()
+    proposed_control = source.parent / "must-not-create-control"
+    result = {
+        "format": "ArchivistSourceMediaNativeCheck/1",
+        "state": "PASS",
+        "observation": None,
+        "same_volume_control_refusal": None,
+        "snapshot_write_refusal": None,
+        "source_payload_unchanged": False,
+        "output_not_created": False,
+        "physical_hardware_qualified": False,
+    }
+    try:
+        observed = source_media_native.observe(source)
+    except Problem as exc:
+        require(
+            exc.code == "SOURCE_MEDIA_UNKNOWN",
+            "QUALIFICATION_SOURCE_MEDIA",
+            "Unexpected native source-media inspection failure",
+            error=exc.record(),
+        )
+        result.update(state="SKIP", reason=exc.record())
+    else:
+        require(
+            observed["volume"] == "btrfs:" + filesystem["uuid"],
+            "QUALIFICATION_SOURCE_MEDIA",
+            "Source-media UUID disagrees with independent findmnt observation",
+        )
+        result["observation"] = observed
+        policy = {
+            **source_media.empty(),
+            "revision": 1,
+            "assignments": [{"root": str(source), "identity": observed}],
+        }
+        try:
+            source_media.require_targets(
+                [{"path": str(source.parent / "would-be-snapshot"), "role": "snapshot"}], policy
+            )
+        except Problem as exc:
+            require(
+                exc.code == "SOURCE_MEDIA_PROTECTED",
+                "QUALIFICATION_SOURCE_MEDIA",
+                "Protected snapshot metadata mutation did not refuse with the observed media identity",
+                error=exc.record(),
+            )
+            result["snapshot_write_refusal"] = exc.code
+        else:
+            raise Problem(
+                "QUALIFICATION_SOURCE_MEDIA", "Protected snapshot volume acquired write authority"
+            )
+    try:
+        workspace_access.review(proposed_control, protected_sources=[str(source)])
+    except Problem as exc:
+        require(
+            exc.code
+            == ("SOURCE_MEDIA_PROTECTED" if result["state"] == "PASS" else "SOURCE_MEDIA_UNKNOWN"),
+            "QUALIFICATION_SOURCE_MEDIA",
+            "Unexpected same-volume control refusal",
+            error=exc.record(),
+        )
+        result["same_volume_control_refusal"] = exc.code
+    else:
+        raise Problem(
+            "QUALIFICATION_SOURCE_MEDIA", "Protected source accepted a writable control role"
+        )
+    result["source_payload_unchanged"] = (source / "project" / "data.txt").read_bytes() == original
+    result["output_not_created"] = (
+        not proposed_control.exists() and not (source.parent / "would-be-snapshot").exists()
+    )
+    require(
+        result["source_payload_unchanged"] and result["output_not_created"],
+        "QUALIFICATION_SOURCE_MEDIA",
+        "Source-media review changed an owned fixture",
+    )
+    return result
 
 
 def qualify(mount):
@@ -156,6 +248,11 @@ def qualify(mount):
             (source / "project").mkdir()
             (source / "empty").mkdir()
             (source / "project" / "data.txt").write_bytes(original)
+            report["source_media_protection"] = qualify_source_media(source, workspace, filesystem)
+            passed(
+                "source-media-same-volume-control-refused-before-write",
+                **report["source_media_protection"],
+            )
             args = {"source": str(source), "output": str(frozen)}
             review = app.call("preflight_snapshot_create", args)
             record = app.call("snapshot_create", {**args, "approval": review["approval"]})

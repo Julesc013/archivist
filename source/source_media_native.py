@@ -19,12 +19,12 @@ import struct
 import sys
 import uuid
 
-from . import native_storage, recovery
+from . import native_storage, recovery, snapshot_ioctl
 from .util import Problem, no_links, require, root_identity
 
 MAX_DOMAINS = 64
-BTRFS_IOC_FS_INFO = 0x8400941F
-BTRFS_FS_INFO_SIZE = 1024
+BTRFS_IOC_FS_INFO = snapshot_ioctl.ABI["fs_info"]
+BTRFS_FS_INFO_SIZE = snapshot_ioctl.ABI["fs_info_size"]
 
 
 def _bounded_text(path, maximum=4096):
@@ -205,22 +205,85 @@ def _windows_backing(facts):
             "SOURCE_MEDIA_UNKNOWN",
             "Invalid Windows volume extent",
         )
-        return volume.lower(), sorted(
-            {"windows-disk:" + str(extents.extents[i].disk) for i in range(extents.count)}
-        )
+        identities = set()
+        for number in sorted({extents.extents[i].disk for i in range(extents.count)}):
+            identities.add("windows-disk:" + str(number))
+            disk = create("\\\\.\\PhysicalDrive" + str(number), 0, 1 | 2, None, 3, 0, None)
+            if disk == ctypes.c_void_p(-1).value:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                # STORAGE_PROPERTY_QUERY(StorageDeviceProperty,
+                # PropertyStandardQuery), query-only access. Never request a
+                # device write handle or send a mutating control code.
+                query = ctypes.create_string_buffer(struct.pack("=IIB3x", 0, 0, 0))
+                description, length = ctypes.create_string_buffer(65536), wintypes.DWORD()
+                if not control(
+                    disk,
+                    0x002D1400,
+                    query,
+                    12,
+                    description,
+                    len(description),
+                    ctypes.byref(length),
+                    None,
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                parsed = _windows_disk_descriptor(description.raw[: length.value])
+                if parsed["serial"]:
+                    identity = (parsed["vendor"] + "\0" + parsed["serial"]).encode("ascii")
+                    identities.add("windows-serial:" + hashlib.sha256(identity).hexdigest())
+            finally:
+                close(disk)
+        return volume.lower(), sorted(identities)
     finally:
         close(handle)
 
 
+def _windows_disk_descriptor(data):
+    # https://learn.microsoft.com/windows/win32/api/winioctl/ns-winioctl-storage_device_descriptor
+    # Extents on a known virtual disk or Storage Spaces virtual device do not
+    # establish independence from the source's underlying file/pool.
+    require(
+        isinstance(data, bytes) and 36 <= len(data) <= 65536,
+        "SOURCE_MEDIA_UNKNOWN",
+        "Truncated Windows storage descriptor",
+    )
+    version, size = struct.unpack_from("=II", data)
+    bus = struct.unpack_from("=I", data, 28)[0]
+    require(
+        version >= 36 and 36 <= size <= len(data),
+        "SOURCE_MEDIA_UNKNOWN",
+        "Invalid Windows storage descriptor size",
+    )
+    require(
+        bus not in (0, 14, 15, 16) and bus < 21,
+        "SOURCE_MEDIA_UNKNOWN",
+        "Unknown, virtual or Storage Spaces backing requires a qualified membership observer",
+    )
+    result = {"bus": bus}
+    for key, position in (("vendor", 12), ("serial", 24)):
+        offset = struct.unpack_from("=I", data, position)[0]
+        if offset == 0:
+            result[key] = ""
+            continue
+        require(36 <= offset < size, "SOURCE_MEDIA_UNKNOWN", "Invalid storage identity offset")
+        end = data.find(b"\0", offset, min(size, offset + 4097))
+        require(end >= offset, "SOURCE_MEDIA_UNKNOWN", "Unbounded storage identity string")
+        try:
+            result[key] = data[offset:end].decode("ascii").strip()
+        except UnicodeError as exc:
+            raise Problem("SOURCE_MEDIA_UNKNOWN", "Non-ASCII native storage identity") from exc
+    return result
+
+
 def _btrfs_backing(path, *, sys_root=Path("/sys")):
     import fcntl
-    import platform
 
     # UAPI linux/btrfs.h: struct btrfs_ioctl_fs_info_args is 1024 bytes;
     # max_id/num_devices precede the 16-byte filesystem UUID. This ioctl reads
     # metadata through an O_RDONLY directory descriptor and changes no flags.
     require(
-        platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64"),
+        snapshot_ioctl.capabilities()["available"],
         "SOURCE_MEDIA_UNKNOWN",
         "Btrfs strict inspection needs a qualified ioctl ABI",
     )

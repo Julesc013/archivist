@@ -5,6 +5,7 @@ failure ordering, not physical disks or native topology qualification.
 """
 
 import os
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -326,6 +327,7 @@ class SourceMediaPolicyTests(unittest.TestCase):
 
 
 class SourceMediaNativeModels(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux sysfs path/link model")
     def test_linux_partition_and_mapper_resolve_common_disk_without_hba_keys(self):
         with tempfile.TemporaryDirectory(prefix="archivist-sysfs-model-") as temporary:
             root = Path(temporary)
@@ -390,7 +392,9 @@ class SourceMediaNativeModels(unittest.TestCase):
                 struct.pack_into("=QQ", target, 0, 2, 2)
                 target[16:32] = identifier.bytes
 
-            with mock.patch.object(fcntl, "ioctl", side_effect=inspected):
+            with mock.patch.object(fcntl, "ioctl", side_effect=inspected), mock.patch.object(
+                source_media_native.snapshot_ioctl, "capabilities", return_value={"available": True}
+            ):
                 with mock.patch.object(
                     source_media_native,
                     "_linux_backing",
@@ -411,6 +415,61 @@ class SourceMediaNativeModels(unittest.TestCase):
         for invalid in (None, "", "unknown", "../8:0", "8:0\nother"):
             with self.subTest(value=invalid), self.assertRaises(Problem):
                 source_media_native._linux_backing(invalid)
+
+    def test_windows_virtual_and_unknown_backing_never_becomes_independent(self):
+        def descriptor(bus):
+            data = bytearray(80)
+            struct.pack_into("=II", data, 0, 40, len(data))
+            struct.pack_into("=I", data, 12, 36)
+            struct.pack_into("=I", data, 24, 45)
+            struct.pack_into("=I", data, 28, bus)
+            data[36:43] = b"VENDOR\0"
+            data[45:52] = b"SERIAL\0"
+            return bytes(data)
+
+        parsed = source_media_native._windows_disk_descriptor(descriptor(10))
+        self.assertEqual(parsed, {"bus": 10, "vendor": "VENDOR", "serial": "SERIAL"})
+        for bus in (0, 14, 15, 16, 21, 127, 999):
+            with self.subTest(bus=bus), self.assertRaises(Problem) as caught:
+                source_media_native._windows_disk_descriptor(descriptor(bus))
+            self.assertEqual(caught.exception.code, "SOURCE_MEDIA_UNKNOWN")
+        for data in (b"", descriptor(10)[:39], descriptor(10)[:60], b"x" * 65537):
+            with self.subTest(length=len(data)), self.assertRaises(Problem):
+                source_media_native._windows_disk_descriptor(data)
+
+
+class NativeSourceMediaObservation(unittest.TestCase):
+    def test_native_same_volume_workspace_never_acquires_authority(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-native-media-") as temporary:
+            root = Path(temporary).resolve()
+            source = root / "source"
+            source.mkdir()
+            control = root / "must-not-exist"
+            with self.assertRaises(Problem) as caught:
+                workspace_access.review(control, protected_sources=[str(source)])
+            self.assertIn(caught.exception.code, ("SOURCE_MEDIA_PROTECTED", "SOURCE_MEDIA_UNKNOWN"))
+            self.assertFalse(control.exists())
+            self.assertEqual(list(source.iterdir()), [])
+
+    def test_native_backing_identity_of_owned_siblings_is_equal_when_observable(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-native-media-") as temporary:
+            root = Path(temporary).resolve()
+            first, second = root / "first", root / "second"
+            first.mkdir()
+            second.mkdir()
+            try:
+                left, right = (
+                    source_media_native.observe(first),
+                    source_media_native.observe(second),
+                )
+            except Problem as exc:
+                if exc.code == "SOURCE_MEDIA_UNKNOWN":
+                    self.skipTest("Required native backing is unavailable: " + str(exc))
+                raise
+            self.assertEqual(left["volume"], right["volume"])
+            self.assertEqual(left["backing"], right["backing"])
+            self.assertEqual(left["pool"], right["pool"])
+            self.assertTrue(left["backing"])
 
 
 if __name__ == "__main__":
