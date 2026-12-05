@@ -19,6 +19,44 @@ from archivist.util import Problem, canonical
 class DiagnosticFixture(Fixture):
     secret = "PRIVATE_VALUE_do_not_export"
 
+    def seed_native_trace_job(self):
+        private = ("PRIVATE_NATIVE_ARGV_242", "PRIVATE_NATIVE_CWD_242", "PRIVATE_STAGE_242")
+        command = {
+            "id": "native-1",
+            "argv": ["decoder", str(self.base / private[0] / "private-input")],
+            "cwd": "C:\\" + private[1] + "\\private-working-directory",
+            "arguments_complete": True,
+            "argument_count": 2,
+            "state": "exit_observed",
+            "returncode": 0,
+            "copyable": False,
+        }
+        trace = {
+            "format": "ArchivistExecutionTrace/1",
+            "action": "scan",
+            "intent_digest": "b" * 64,
+            "stages": [{"id": "dispatch_entered", "evidence": {"path": private[2]}}],
+            "native_commands": [command],
+            "commands_omitted": 0,
+            "stages_omitted": 0,
+            "closed": True,
+        }
+        progress = {
+            "done": 42,
+            "total": 100,
+            "unit": "bytes",
+            "path": str(self.base / "explicitly-disclosable-progress-path"),
+            "execution_trace": trace,
+            # Unknown future aliases must not become an export escape hatch.
+            "native_commands": [command],
+            "operation_outcome": {"native_commands": [command]},
+        }
+        ident = self.seed_job(
+            progress=json.dumps(progress),
+            result=json.dumps({"operation_outcome": {"native_commands": [command]}}),
+        )
+        return ident, private, progress
+
     def seed_job(self, ordinal=1, state="FAILED", **changes):
         ident = "task-" + format(ordinal, "016x")
         record = {
@@ -71,6 +109,29 @@ class DiagnosticFixture(Fixture):
 
 
 class DiagnosticReportTests(DiagnosticFixture):
+    def test_native_trace_paths_remain_private_even_with_named_path_opt_in(self):
+        ident, private, progress = self.seed_native_trace_job()
+        for include_paths in (False, True):
+            with self.subTest(include_paths=include_paths):
+                report = self.app.call(
+                    "diagnostics_report", {"job_ids": [ident], "include_paths": include_paths}
+                )
+                encoded = canonical(report).decode()
+                for value in private:
+                    self.assertNotIn(value, encoded)
+                self.assertEqual(
+                    report["jobs"][0]["progress"], {"done": 42, "total": 100, "unit": "bytes"}
+                )
+                if include_paths:
+                    self.assertEqual(report["jobs"][0]["recorded_progress_path"], progress["path"])
+                else:
+                    self.assertNotIn(progress["path"], encoded)
+        with Store(self.workspace) as store:
+            retained = json.loads(
+                store.one("SELECT progress FROM jobs WHERE id=?", (ident,))["progress"]
+            )
+        self.assertEqual(retained, progress)
+
     def test_default_report_never_exports_private_job_intent_or_free_text(self):
         ident = self.seed_job()
         self.file(self.secret, b"payload")
@@ -196,6 +257,33 @@ class DiagnosticReportTests(DiagnosticFixture):
 
 
 class DiagnosticExportTests(DiagnosticFixture):
+    def test_exported_support_reports_exclude_native_argv_cwd_and_outcome_aliases(self):
+        ident, private, progress = self.seed_native_trace_job()
+        for include_paths in (False, True):
+            with self.subTest(include_paths=include_paths):
+                output = self.base / (
+                    "support-paths.json" if include_paths else "support-redacted.json"
+                )
+                receipt = approved_call(
+                    self.app,
+                    "export_diagnostics",
+                    {"output": str(output), "job_ids": [ident], "include_paths": include_paths},
+                )
+                content = output.read_bytes()
+                self.assertEqual(hashlib.sha256(content).hexdigest(), receipt["sha256"])
+                for value in private:
+                    self.assertNotIn(value.encode(), content)
+                report = json.loads(content)
+                self.assertEqual(report["privacy"]["paths_included"], include_paths)
+                self.assertEqual(report["jobs"][0]["progress"]["done"], 42)
+                if include_paths:
+                    self.assertEqual(report["jobs"][0]["recorded_progress_path"], progress["path"])
+        with Store(self.workspace) as store:
+            retained = json.loads(
+                store.one("SELECT progress FROM jobs WHERE id=?", (ident,))["progress"]
+            )
+        self.assertEqual(retained, progress)
+
     def test_export_readback_hash_and_registered_overlap_guards(self):
         self.seed_job()
         self.file("document", b"bytes")

@@ -74,6 +74,12 @@ representations replace private strings and dynamic keys with stable aliases;
 equal values retain equal aliases. Counts, choices and the procedure can still
 be informative, so inspect the representation you intend to share.
 
+These redacted reviews and support diagnostics are separate from full workspace
+evidence and progress-history exports. Those deliberately preserve private
+operation evidence and are not redacted sharing formats. Enabling named paths
+in support diagnostics still does not include native argv, working directories,
+execution traces or full job results.
+
 The executable command intentionally contains local paths and does not contain
 `--yes`, an approval value, a session token or an authorization grant. Running
 it later requires current workspace approval and, where applicable, the
