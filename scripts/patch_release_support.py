@@ -8,6 +8,8 @@ import math
 from pathlib import Path
 import re
 
+from archivist.recovery import normalize_system_path
+
 HOSTS = ("linux", "win32", "darwin")
 CORPUS_BUDGET = 256 * 1024 * 1024
 REPORT_BUDGET = 8 * 1024 * 1024
@@ -122,7 +124,9 @@ def _pairs(values):
 
 
 def _single(inputs, artifact, filename):
-    root = Path(inputs) / artifact
+    # macOS /var and /tmp may be verified root-owned aliases. Keep arbitrary
+    # input/descendant links forbidden rather than resolving the evidence tree.
+    root = normalize_system_path(Path(inputs) / artifact)
     require(
         not any(path.is_symlink() for path in (root, *root.parents)),
         "Evidence directory may not follow links",

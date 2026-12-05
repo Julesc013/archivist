@@ -331,6 +331,97 @@ class SourceMediaPolicyTests(unittest.TestCase):
 
 
 class SourceMediaNativeModels(unittest.TestCase):
+    def test_darwin_apfs_stores_bind_observed_whole_disk_plist_identities(self):
+        facts = {"source": "/dev/disk3s1", "driver": "apfs"}
+        pool = {"physical_stores": ["disk0s2", "disk1s2"]}
+        observations = {
+            "/dev/disk3s1": {"DeviceIdentifier": "disk3s1", "WholeDisk": False},
+            "/dev/disk0s2": {
+                "DeviceIdentifier": "disk0s2",
+                "WholeDisk": False,
+                "ParentWholeDisk": "disk0",
+            },
+            "/dev/disk1s2": {
+                "DeviceIdentifier": "disk1s2",
+                "WholeDisk": False,
+                "ParentWholeDisk": "disk1",
+            },
+            "/dev/disk0": {
+                "DeviceIdentifier": "disk0",
+                "WholeDisk": True,
+                "VirtualOrPhysical": "Physical",
+            },
+            "/dev/disk1": {
+                "DeviceIdentifier": "disk1",
+                "WholeDisk": True,
+                "VirtualOrPhysical": "Physical",
+            },
+        }
+        with mock.patch.object(
+            source_media_native, "_darwin_info", side_effect=observations.__getitem__
+        ) as queried:
+            self.assertEqual(
+                source_media_native._darwin_backing(facts, pool),
+                ["darwin-disk:disk0", "darwin-disk:disk1"],
+            )
+        self.assertEqual(
+            queried.call_args_list,
+            [
+                mock.call(path)
+                for path in (
+                    "/dev/disk3s1",
+                    "/dev/disk0s2",
+                    "/dev/disk0",
+                    "/dev/disk1s2",
+                    "/dev/disk1",
+                )
+            ],
+        )
+
+    def test_darwin_whole_device_does_not_invent_another_parent(self):
+        info = {"DeviceIdentifier": "disk8", "WholeDisk": True, "VirtualOrPhysical": "Physical"}
+        with mock.patch.object(source_media_native, "_darwin_info", return_value=info) as queried:
+            self.assertEqual(
+                source_media_native._darwin_backing({"source": "/dev/disk8", "driver": "hfs"}, {}),
+                ["darwin-disk:disk8"],
+            )
+        queried.assert_called_once_with("/dev/disk8")
+
+    def test_darwin_missing_virtual_and_changed_backing_never_establish_separation(self):
+        facts = {"source": "/dev/disk3s1", "driver": "apfs"}
+        pool = {"physical_stores": ["disk0s2"]}
+        for target, field, value, code in (
+            ("disk3s1", "DeviceIdentifier", "disk4s1", "SOURCE_MEDIA_CHANGED"),
+            ("disk0s2", "DeviceIdentifier", "disk1s2", "SOURCE_MEDIA_CHANGED"),
+            ("disk0s2", "WholeDisk", None, "SOURCE_MEDIA_UNKNOWN"),
+            ("disk0", "DeviceIdentifier", "disk1", "SOURCE_MEDIA_CHANGED"),
+            ("disk0", "WholeDisk", None, "SOURCE_MEDIA_UNKNOWN"),
+            ("disk0", "WholeDisk", False, "SOURCE_MEDIA_CHANGED"),
+            ("disk0", "VirtualOrPhysical", "Virtual", "SOURCE_MEDIA_UNKNOWN"),
+            ("disk0", "VirtualOrPhysical", "Unknown", "SOURCE_MEDIA_UNKNOWN"),
+            ("disk0", "VirtualOrPhysical", None, "SOURCE_MEDIA_UNKNOWN"),
+        ):
+            observations = {
+                "/dev/disk3s1": {"DeviceIdentifier": "disk3s1", "WholeDisk": False},
+                "/dev/disk0s2": {
+                    "DeviceIdentifier": "disk0s2",
+                    "WholeDisk": False,
+                    "ParentWholeDisk": "disk0",
+                },
+                "/dev/disk0": {
+                    "DeviceIdentifier": "disk0",
+                    "WholeDisk": True,
+                    "VirtualOrPhysical": "Physical",
+                },
+            }
+            observations["/dev/" + target][field] = value
+            with self.subTest(target=target, field=field, value=value), mock.patch.object(
+                source_media_native, "_darwin_info", side_effect=observations.__getitem__
+            ):
+                with self.assertRaises(Problem) as caught:
+                    source_media_native._darwin_backing(facts, pool)
+                self.assertEqual(caught.exception.code, code)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux sysfs path/link model")
     def test_linux_partition_and_mapper_resolve_common_disk_without_hba_keys(self):
         with tempfile.TemporaryDirectory(prefix="archivist-sysfs-model-") as temporary:

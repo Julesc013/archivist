@@ -5,11 +5,15 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from archivist import recovery
 from scripts import patch_release_support as gate
 
 SYNTHETIC_TREE = "b" * 40
@@ -261,6 +265,40 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.commit, self.version = "a" * 40, "2.4.2"
+
+    @unittest.skipIf(os.name == "nt", "Models POSIX root aliases without touching host paths")
+    def test_evidence_admits_verified_macos_alias_and_still_refuses_user_links(self):
+        artifact, filename = "extension-adversarial", "adversarial.json"
+        canonical = Path("/private/var/folders/evidence") / artifact / filename
+        directory = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_dev=1, st_ino=2)
+        link = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=0, st_dev=1, st_ino=3)
+        for changed in (None, "untrusted-alias", "artifact-link", "file-link"):
+            entries = {"/var": link}
+            if changed == "untrusted-alias":
+                entries["/var"] = SimpleNamespace(
+                    st_mode=stat.S_IFLNK | 0o777, st_uid=1000, st_dev=1, st_ino=3
+                )
+            elif changed == "artifact-link":
+                entries[str(canonical.parent)] = link
+            elif changed == "file-link":
+                entries[str(canonical)] = link
+
+            with self.subTest(changed=changed), mock.patch.object(
+                recovery, "sys", SimpleNamespace(platform="darwin")
+            ), mock.patch.object(
+                Path, "lstat", lambda path: entries.get(str(path), directory)
+            ), mock.patch.object(
+                recovery.os, "readlink", return_value="private/var"
+            ), mock.patch.object(
+                Path, "rglob", lambda path, name: iter([path / name])
+            ), mock.patch.object(Path, "is_file", return_value=True):
+                if changed is None:
+                    self.assertEqual(
+                        gate._single("/var/folders/evidence", artifact, filename), canonical
+                    )
+                else:
+                    with self.assertRaisesRegex(ValueError, "links|ordinary local files"):
+                        gate._single("/var/folders/evidence", artifact, filename)
 
     def test_complete_cross_host_inventory_binds_all_nine_pairs_and_thirty_cells(self):
         write_cross_host_evidence(self.root, self.commit, self.version)

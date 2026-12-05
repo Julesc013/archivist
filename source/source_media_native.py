@@ -378,9 +378,21 @@ def _darwin_backing(facts, pool):
             "Invalid native physical-store identity",
         )
         item = info if name == info.get("DeviceIdentifier") else _darwin_info("/dev/" + name)
+        require(
+            item.get("DeviceIdentifier") == name,
+            "SOURCE_MEDIA_CHANGED",
+            "Native physical-store identity changed",
+        )
+        # diskutil's machine-readable key is WholeDisk; its human-readable
+        # label is Whole. Missing topology stays unknown, never independent.
+        require(
+            type(item.get("WholeDisk")) is bool,
+            "SOURCE_MEDIA_UNKNOWN",
+            "Native whole-disk status was not observed",
+        )
         whole = (
             item.get("DeviceIdentifier")
-            if item.get("Whole") is True
+            if item.get("WholeDisk") is True
             else item.get("ParentWholeDisk")
         )
         require(
@@ -388,9 +400,14 @@ def _darwin_backing(facts, pool):
             "SOURCE_MEDIA_UNKNOWN",
             "Native containing disk was not observed",
         )
-        parent = item if item.get("Whole") is True else _darwin_info("/dev/" + whole)
+        parent = item if item.get("WholeDisk") is True else _darwin_info("/dev/" + whole)
         require(
-            parent.get("DeviceIdentifier") == whole and parent.get("Whole") is True,
+            type(parent.get("WholeDisk")) is bool,
+            "SOURCE_MEDIA_UNKNOWN",
+            "Containing whole-disk status was not observed",
+        )
+        require(
+            parent.get("DeviceIdentifier") == whole and parent.get("WholeDisk") is True,
             "SOURCE_MEDIA_CHANGED",
             "Containing disk observations disagree",
         )
