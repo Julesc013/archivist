@@ -37,6 +37,7 @@ APPROVALS = {
         "transport_read",
         "tape_write",
         "tape_capture",
+        "source_media_update",
     )
 }
 
@@ -69,6 +70,9 @@ def queueable(action, reads, writes, heavy_reads, controls):
 
 
 def describe(reads, writes, heavy_reads, controls, name=None):
+    from . import operation_explanation
+
+    operation_explanation.assert_registry(reads, writes)
     known = reads | writes
     require(name is None or name in known, "ACTION", "Unknown operation", action=name)
     rows = []
@@ -88,6 +92,8 @@ def describe(reads, writes, heavy_reads, controls, name=None):
                 if preparation
                 else "explicit_reconcile",
                 "automatic_replay_after_interruption": False,
+                "explanation_format": operation_explanation.FORMAT,
+                "effects": operation_explanation._effects(action, {}),
             }
         )
     return {
@@ -97,4 +103,7 @@ def describe(reads, writes, heavy_reads, controls, name=None):
         "write_authority": "CURRENT_REVIEW_PER_OPERATION",
         "workspace_authority": "EXPLICIT_CURRENT_PROCESS",
         "os_read_only_changed": False,
+        "description_action": "operation_explain",
+        "passive_description_io": "NONE",
+        "lifecycle_descriptions": sorted(operation_explanation.LIFECYCLES),
     }

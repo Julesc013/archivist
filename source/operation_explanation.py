@@ -1,0 +1,1968 @@
+"""Passive, bounded operation explanations and frozen CLI intent.
+
+This module does not open paths, databases or devices, launch tools, submit jobs
+or grant authority. It describes cached inputs. The ordinary Application path
+is the only execution boundary; an explanation and its digest grant nothing.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import hashlib
+import json
+import math
+import os
+import shlex
+import sys
+
+from . import __version__, native_command_recipes, operations, settings
+from .util import canonical, require
+
+FORMAT = "ArchivistOperationExplanation/1"
+INTENT_FORMAT = "ArchivistOperationIntent/1"
+MAX_ARGUMENT_BYTES = 128 * 1024
+MAX_EXPLANATION_BYTES = 1024 * 1024
+MAX_COMMAND_CHARS = 24000
+MAX_NODES = 12000
+MAX_DEPTH = 16
+MAX_ROLES = 256
+
+# This inventory is deliberately explicit. Adding an Application action without
+# a classification fails registry validation, rather than acquiring a generic
+# "read-only" explanation from its dispatcher category.
+GROUPS = {
+    "catalogue": "status sources scans browse types issues plans packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
+    "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
+    "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
+    "acquire": "scan import_efu".split(),
+    "build": ["build", "staging_build"],
+    "copy": ["copy", "batch_copy"],
+    "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
+    "restore": ["restore", "collection_restore"],
+    "export": "export export_inventory export_review export_diagnostics".split(),
+    "import": ["import", "migrate"],
+    "rebind": ["build_resume", "rebind_build", "rebase_rebind"],
+    "destination": ["destination", "destination_repair"],
+    "snapshot": ["snapshot_create", "snapshot_remove"],
+    "retention": ["staging_retire"],
+    "history": ["history_review", "history_compact", "history_inspect"],
+    "transport": ["transport_write", "transport_read", "transport_inspect"],
+    "tape": ["tape_inspect", "tape_write", "tape_capture"],
+    "device": ["drive_health"],
+    "tools": ["doctor", "settings_check", "sample", "replica_finalize"],
+    "lookup": ["recovery_find", "storage_inspect", "diagnostics_report"],
+    "pure": ["media_profiles", "media_compatibility", "settings_resolve", "operation_explain"],
+    "jobs": "jobs job job_events job_lookup job_reconcile job_submit job_pause job_cancel job_resume".split(),
+    "protection": ["source_media_update"],
+}
+GROUP = {action: group for group, actions in GROUPS.items() for action in actions}
+
+PARAMETERS = {}
+REQUIRED = {}
+DEFAULTS = {}
+
+
+def _arguments(names, allowed="", required="", **defaults):
+    for name in names.split():
+        PARAMETERS[name] = set(allowed.split())
+        REQUIRED[name] = tuple(required.split())
+        DEFAULTS[name] = defaults
+
+
+_arguments("status sources preferences settings settings_schema doctor media_profiles source_media")
+_arguments("operations", "name")
+_arguments("operation_explain", "action arguments previous_digest draft", "action")
+_arguments(
+    "scans plans destinations volumes catalogues batches staging_pools builds replicas filesystem_snapshots history jobs",
+    "limit offset",
+    limit=100,
+    offset=0,
+)
+_arguments("replicas", "build_id destination_id limit offset", limit=100, offset=0)
+_arguments("browse", "snapshot_id node_id limit offset", "snapshot_id", limit=100, offset=0)
+_arguments("types issues", "snapshot_id limit offset", "snapshot_id", limit=100, offset=0)
+_arguments(
+    "packages",
+    "plan_id limit offset query kind snapshot_id exclude_package_id",
+    "plan_id",
+    limit=100,
+    offset=0,
+)
+_arguments(
+    "package members", "plan_id package_id limit offset", "plan_id package_id", limit=100, offset=0
+)
+_arguments(
+    "plan_diff",
+    "plan_id target_plan_id limit offset",
+    "plan_id target_plan_id",
+    limit=100,
+    offset=0,
+)
+_arguments(
+    "scan_diff",
+    "snapshot_id target_snapshot_id limit offset",
+    "snapshot_id target_snapshot_id",
+    limit=100,
+    offset=0,
+)
+_arguments("volume_history", "volume_id limit offset", "volume_id", limit=100, offset=0)
+_arguments("artifact_locations", "plan_id limit offset", limit=100, offset=0)
+_arguments(
+    "catalogue catalogue_packages", "catalogue_id limit offset", "catalogue_id", limit=100, offset=0
+)
+_arguments("batch batch_history", "batch_id limit offset", "batch_id", limit=100, offset=0)
+_arguments("staging_reservations", "pool_id limit offset", limit=100, offset=0)
+_arguments("replica_history", "replica_id limit offset", "replica_id", limit=100, offset=0)
+_arguments(
+    "scan",
+    "root label source_id backend es instance timeout index_policy hash_files cross_mounts filesystem_snapshot_id",
+)
+_arguments("import_efu", "input root label", "input root")
+_arguments("plan", "snapshots label policy", "snapshots", label="Archive plan")
+_arguments("revise", "plan_id codec_changes merge move", "plan_id")
+_arguments("revert", "plan_id target_plan_id", "plan_id target_plan_id")
+_arguments("bind", "source_id root", "source_id root")
+_arguments("package_selection", "plan_id criteria", "plan_id", criteria={})
+_arguments(
+    "allocate collection_allocate",
+    "plan_id media bundle preservation packages selection",
+    "plan_id media",
+)
+_arguments(
+    "freeze_allocation",
+    "plan_id media bundle preservation packages selection collection",
+    "plan_id media",
+    collection=False,
+)
+_arguments(
+    "plan_review",
+    "plan_id media bundle preservation limit offset",
+    "plan_id",
+    preservation="logical-files-v1",
+    limit=100,
+    offset=0,
+)
+_arguments(
+    "estimates",
+    "plan_id preservation limit offset",
+    "plan_id",
+    preservation="logical-files-v1",
+    limit=100,
+    offset=0,
+)
+_arguments(
+    "duplicates",
+    "plan_id bundle limit offset member_limit",
+    "plan_id",
+    limit=100,
+    offset=0,
+    member_limit=10,
+)
+_arguments(
+    "batch_plan", "copies label purpose", "copies", label="Archive replication", purpose="duplicate"
+)
+_arguments("batch_copy", "manifest batch_id")
+_arguments("batch_cancel", "batch_id", "batch_id")
+_arguments("staging_pool_save", "label members pool_id expected_revision", "label members")
+_arguments("staging_release", "reservation_ids", "reservation_ids")
+_arguments(
+    "staging_allocate",
+    "pool_id plan_id packages preservation parity_percent selection",
+    "pool_id plan_id",
+)
+_arguments(
+    "staging_build",
+    "pool_id plan_id packages accept_exclusions preservation parity_percent selection",
+    "pool_id plan_id",
+    accept_exclusions=False,
+)
+_arguments(
+    "build",
+    "plan_id output packages accept_exclusions preservation parity_percent selection",
+    "plan_id output",
+    accept_exclusions=False,
+)
+_arguments("copy", "bundle destination packages expected_plan_id selection", "bundle destination")
+_arguments("verify", "bundle packages selection", "bundle")
+_arguments("calibrate", "bundle", "bundle")
+_arguments("register_artifacts", "bundle packages", "bundle")
+_arguments("catalogue_adopt", "bundle label", "bundle", label="")
+_arguments("replica_verify", "replica_id path kind note", "replica_id", kind="readback", note="")
+_arguments(
+    "replica_finalize", "replica_id path adapter", "replica_id", adapter="ltfs-sync-xattr-v1"
+)
+_arguments("replica_detached", "replica_id", "replica_id")
+_arguments(
+    "restore",
+    "bundle output packages permissions discard_xattrs native_metadata selection",
+    "bundle output",
+    permissions=False,
+    discard_xattrs=False,
+)
+_arguments(
+    "collection_restore",
+    "bundles output session packages permissions discard_xattrs native_metadata selection",
+    "bundles",
+)
+_arguments("export", "output", "output")
+_arguments("export_inventory", "snapshot_id output", "snapshot_id output")
+_arguments(
+    "export_review",
+    "plan_id output media bundle preservation limit offset format",
+    "plan_id output",
+    preservation="logical-files-v1",
+    limit=100,
+    offset=0,
+    format="json",
+)
+_arguments("diagnostics_report", "job_ids include_paths limit", include_paths=False, limit=20)
+_arguments(
+    "export_diagnostics",
+    "output job_ids include_paths limit",
+    "output",
+    include_paths=False,
+    limit=20,
+)
+_arguments("import", "input output", "input output")
+_arguments("migrate", "input", "input")
+_arguments("build_resume", "build_id", "build_id")
+_arguments("rebind_build rebase_rebind", "build_id path", "build_id path")
+_arguments(
+    "destination",
+    "path label kind capacity max_file reserve experimental media_id",
+    "path label",
+    kind="disk",
+    reserve=0,
+    experimental=False,
+)
+_arguments(
+    "destination_repair",
+    "destination kind experimental",
+    "destination",
+    kind="ltfs",
+    experimental=False,
+)
+_arguments("snapshot_create", "source output", "source output")
+_arguments("snapshot_remove", "snapshot_id", "snapshot_id")
+_arguments(
+    "staging_retire", "build_id action replica_ids minimum_copies", "build_id", action="retire"
+)
+_arguments("history_review", "job_ids keep_steps output", keep_steps=100)
+_arguments("history_compact", "output job_ids keep_steps", "output", keep_steps=100)
+_arguments("history_inspect", "path", "path")
+_arguments("transport_write", "bundles media", "bundles media")
+_arguments("transport_read", "image output expected_volume", "image output")
+_arguments("transport_inspect", "image expected_volume", "image")
+_arguments("tape_inspect", "device", "device")
+_arguments(
+    "tape_write",
+    "image device expected_drive_serial expected_medium_serial blank_medium experimental",
+    "image device expected_drive_serial expected_medium_serial",
+    blank_medium=False,
+    experimental=False,
+)
+_arguments(
+    "tape_capture",
+    "device expected_drive_serial expected_medium_serial output max_bytes rewind expected_volume experimental",
+    "device expected_drive_serial expected_medium_serial output max_bytes",
+    rewind=False,
+    experimental=False,
+)
+_arguments(
+    "drive_health",
+    "device tool tape timeout device_type",
+    "device",
+    tool="smartctl",
+    tape=False,
+    timeout=15,
+)
+_arguments("settings_check", "tool root es instance timeout", tool="everything")
+_arguments(
+    "sample", "plan_id package_id max_bytes", "plan_id package_id", max_bytes=32 * 1024 * 1024
+)
+_arguments(
+    "recovery_find",
+    "bundle query mode kind min_bytes max_bytes package_ids limit offset",
+    "bundle query",
+    mode="substring",
+    limit=100,
+    offset=0,
+)
+_arguments("storage_inspect", "path role", "path", role="source")
+_arguments(
+    "media_compatibility",
+    "drive_generation media_type operation recording_format",
+    "drive_generation media_type",
+    operation="write",
+    recording_format="ltfs",
+)
+_arguments("settings_resolve", "action arguments", "action")
+_arguments("settings_update", "changes expected_revision", "changes expected_revision")
+_arguments("settings_reset", "keys expected_revision", "expected_revision")
+_arguments("set_preferences", "appearance view selected_plan selected_snapshot")
+_arguments("job job_pause job_cancel job_reconcile job_resume", "job_id", "job_id")
+_arguments("job_events", "job_id after limit", "job_id", after=0, limit=100)
+_arguments("job_lookup", "idempotency_key", "idempotency_key")
+_arguments("job_submit", "action arguments idempotency_key", "action")
+_arguments("source_media_update", "roots expected_revision", "roots expected_revision")
+
+LIFECYCLES = {
+    "workspace": (
+        "Choose and approve control workspace",
+        "Review the selected workspace identity without creating it, then obtain explicit approval before database, lock, journal or scratch writes.",
+    ),
+    "service_start": (
+        "Start local browser service",
+        "Bind the local HTTP service and display the interface; an unopened workspace stays unopened until its separate permission review is approved.",
+    ),
+    "service_stop": (
+        "Stop local browser service",
+        "Request cancellation of owned workers and wait for their actual termination. Closing a tab alone does not cancel work; blocked kernel I/O has no promised shutdown deadline.",
+    ),
+    "service_activity": (
+        "Background interface activity",
+        "The interface reads bounded status, recorded inventory and job progress and saves presentation preferences only in the approved control workspace. Previously approved jobs can continue while details are open. Opening or copying details does not submit work, scan media or grant permission.",
+    ),
+    "standalone_restore": (
+        "Independent archive verification and restore",
+        "Use the sealed helper interface recorded by the archive. Current helpers require explicitly assigned scratch and current output consent. Historical helpers keep their own interface.",
+    ),
+    "standalone_transport": (
+        "Independent transport image reader",
+        "Read and validate framed groups. Extraction requires separately selected output consent; inspection does not write archive output.",
+    ),
+    "standalone_native_capture": (
+        "Independent Linux native tape capture",
+        "Explicitly bind drive and medium, review motion and byte bound, then capture through a read-only device descriptor into separately approved output.",
+    ),
+}
+LIFECYCLES["workspace_open"] = LIFECYCLES["workspace"]
+
+EFFECTS = {
+    "control_read": (
+        "Read control evidence",
+        "Read recorded inventory, revisions, settings or job evidence in the approved workspace; cached records do not prove media are currently attached.",
+    ),
+    "metadata_read": (
+        "Read storage metadata",
+        "Observe selected directory entries, file identities, manifests or mount facts. No source write authority is granted.",
+    ),
+    "content_read": (
+        "Read file contents",
+        "Read selected source/archive/output bytes for the named scan, build, validation or recovery procedure.",
+    ),
+    "control_write": (
+        "Write control evidence",
+        "Record results, immutable intent, reservations, settings or job state only in the separately approved control workspace.",
+    ),
+    "scratch_write": (
+        "Use assigned scratch",
+        "Use bounded temporary indexes or streams in the explicitly approved workspace/scratch and remove only owned temporary files.",
+    ),
+    "output_write": (
+        "Write selected output",
+        "Create only reviewed output and named owned partial/probe paths. Sources and archive inputs remain protected.",
+    ),
+    "metadata_write": (
+        "Change selected metadata",
+        "Apply the requested destination metadata, medium marker, snapshot or explicit finalization change only under its current review.",
+    ),
+    "owned_cleanup": (
+        "Clean up owned working files",
+        "Remove only operation-owned temporary/probe paths. A failed cleanup never establishes successful publication.",
+    ),
+    "deletion": (
+        "Explicit deletion",
+        "The selected lifecycle operation can remove owned data or obsolete progress records. Its separate current review and ownership checks remain required.",
+    ),
+    "subprocess": (
+        "Run a native helper when required",
+        "Use the selected existing backend/tool with argument arrays, bounded observation and cancellation where supported. Passive details never launch it.",
+    ),
+    "device_control": (
+        "Query or control selected device",
+        "Access only the explicit device. Some read-only tape status queries consume recovered-error counters; read-only descriptors do not make device observation physically inert.",
+    ),
+    "tape_motion": (
+        "Move tape",
+        "Reading advances tape position. Capture may reserve the drive, control its door and perform only explicitly reviewed rewind; uncertain operations are not automatically replayed.",
+    ),
+    "tape_write": (
+        "Write tape payload and filemarks",
+        "A current explicit tape-write review permits selected payload/filemark writes only after drive/medium binding and new-medium checks. There is no erase, append or automatic replay.",
+    ),
+    "host_read_effects": (
+        "Host read side effects remain possible",
+        "Reads on writable mounts can update host access-time or filesystem state. Application protection is not an OS-wide or hardware write blocker.",
+    ),
+}
+
+GROUP_EFFECTS = {
+    "catalogue": {"control_read"},
+    "plan": {"control_read"},
+    "control": {"control_read", "control_write"},
+    "acquire": {
+        "metadata_read",
+        "control_write",
+        "scratch_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "build": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "output_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "copy": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "output_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "readback": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "restore": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "output_write",
+        "metadata_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "export": {"control_read", "control_write", "output_write", "owned_cleanup"},
+    "import": {
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "rebind": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "output_write",
+        "owned_cleanup",
+        "host_read_effects",
+    },
+    "destination": {
+        "control_read",
+        "metadata_read",
+        "control_write",
+        "output_write",
+        "metadata_write",
+    },
+    "snapshot": {
+        "control_read",
+        "metadata_read",
+        "control_write",
+        "output_write",
+        "metadata_write",
+        "subprocess",
+    },
+    "retention": {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "output_write",
+        "metadata_write",
+        "host_read_effects",
+    },
+    "history": {"control_read"},
+    "transport": {"metadata_read", "content_read", "host_read_effects"},
+    "tape": {"metadata_read", "device_control"},
+    "device": {"device_control", "subprocess", "control_write"},
+    "tools": {"control_read", "metadata_read", "subprocess"},
+    "lookup": {"control_read", "metadata_read"},
+    "pure": set(),
+    "jobs": {"control_read"},
+    "protection": {"control_read", "metadata_read", "control_write"},
+}
+
+PROCEDURES = {
+    "catalogue": [
+        (
+            "Read recorded evidence",
+            "Read the requested bounded control-store records; no new source scan or archive verification is implied.",
+        ),
+        (
+            "Return named scope",
+            "Report the actual page, counts and recorded state. Offline/cached evidence remains distinct from current media readiness.",
+        ),
+    ],
+    "plan": [
+        (
+            "Resolve exact recorded scope",
+            "Use the selected immutable observations, revision, complete selection or cached measurements.",
+        ),
+        (
+            "Apply shared planning rules",
+            "Apply the requested packing, metadata closure, capacity or report rules; estimates remain advisory.",
+        ),
+        (
+            "Return plan evidence",
+            "Return the requested result; a new plan/revision/frozen allocation records control evidence and never grants media-write permission.",
+        ),
+    ],
+    "control": [
+        (
+            "Validate exact change",
+            "Check the selected record, settings revision or reservation against its shared operation contract.",
+        ),
+        (
+            "Record control change",
+            "Update only approved workspace evidence. This does not move source payloads or permanently unlock a disk.",
+        ),
+    ],
+    "acquire": [
+        (
+            "Validate source and acquisition policy",
+            "Check the chosen source/snapshot, backend, source separation and current traversal policy.",
+        ),
+        (
+            "Acquire observation",
+            "Enumerate eligible metadata or import the chosen catalogue; hash payloads only when explicitly selected and supported.",
+        ),
+        (
+            "Record observation",
+            "Retain immutable inventory, coverage and exclusions in the approved workspace; index coverage does not prove current complete source contents.",
+        ),
+    ],
+    "build": [
+        (
+            "Review selected scope and staging",
+            "Revalidate the immutable plan, all selected packages, source identities, preservation recipe and current staging authority/capacity.",
+        ),
+        (
+            "Build owned output",
+            "After approval exercise owned output primitives, stream source bytes to owned package partials, and check source changes while encoding.",
+        ),
+        (
+            "Verify and publish",
+            "Read back required objects, publish without replacing unrelated output, and record actual sealed coverage. Completed reusable packages remain subject to verification.",
+        ),
+    ],
+    "copy": [
+        (
+            "Review archive and target identity",
+            "Validate complete selected archive groups and current target identity, capacity, ownership and output authority.",
+        ),
+        (
+            "Copy into owned output",
+            "Copy declared objects to the reviewed target, retaining owned partial state and the relevant disk/LTFS publication protocol.",
+        ),
+        (
+            "Read back and record",
+            "Verify target objects before successful publication. A batch records each target separately and retains partial success.",
+        ),
+    ],
+    "readback": [
+        (
+            "Identify selected archive evidence",
+            "Bind the selected archive or replica to its recorded identities, seals and full chosen package scope.",
+        ),
+        (
+            "Reread declared objects",
+            "Check required object sizes, hashes, manifests and recovery consistency using explicitly assigned scratch.",
+        ),
+        (
+            "Record observed verification",
+            "Report only the verification actually completed; a prior receipt or current readback does not establish cartridge reload or future readability.",
+        ),
+    ],
+    "restore": [
+        (
+            "Review recovery scope and output",
+            "Validate complete package coverage, target names/limits, preservation policy, scratch and current output authority.",
+        ),
+        (
+            "Extract into owned partials",
+            "Decode and check declared objects while creating only the selected recovery output/session.",
+        ),
+        (
+            "Verify restored bytes and publish",
+            "Reread restored bytes before restrictive final modes and no-replace publication; incomplete collection coverage remains WAITING.",
+        ),
+    ],
+    "export": [
+        (
+            "Select bounded evidence",
+            "Read the exact requested inventory/workspace/review/diagnostic scope; diagnostic paths are redacted unless explicitly requested.",
+        ),
+        (
+            "Review and publish new file",
+            "Check separation and current exact-file approval, write an owned partial and publish without replacing existing output.",
+        ),
+        (
+            "Report exported scope",
+            "Return scope and available readback/digest evidence. An exported review carries no execution authority.",
+        ),
+    ],
+    "import": [
+        (
+            "Validate input evidence",
+            "Read and validate the selected evidence format, bounds and identities before accepting records.",
+        ),
+        (
+            "Write approved control/output",
+            "Use only approved workspace/output/scratch. Imported job evidence never transfers live execution authority.",
+        ),
+        (
+            "Report imported records",
+            "Report actual imported/migrated evidence and explicit failures; imported paths still need current local observation or rebinding.",
+        ),
+    ],
+    "rebind": [
+        (
+            "Inspect recorded build ownership",
+            "Bind the selected build and immutable plan to its marker and sealed catalogue at the explicitly selected path.",
+        ),
+        (
+            "Verify before changing location",
+            "For reconnect/rebase, perform full required readback and use the recoverable location journal. Build-resume only reports checked recipe/marker guidance.",
+        ),
+        (
+            "Retain exact evidence",
+            "Preserve committed archive bytes and history; a changed location invalidates earlier execution approval.",
+        ),
+    ],
+    "destination": [
+        (
+            "Review selected medium",
+            "Inspect the explicit destination, kind, native identity, capacity and supported role.",
+        ),
+        (
+            "Write the reviewed marker",
+            "After separate approval create/update only the narrowly owned marker/state allowed by this registration/repair protocol.",
+        ),
+        (
+            "Keep later copies separate",
+            "Registration supplies identity evidence; every subsequent copy still requires a fresh target review.",
+        ),
+    ],
+    "snapshot": [
+        (
+            "Validate filesystem and ownership",
+            "Require the supported Linux Btrfs adapter, correct subvolume/ownership and original-source separation; nested or unsupported cases refuse.",
+        ),
+        (
+            "Review metadata mutation",
+            "Creating or removing a snapshot changes its containing filesystem metadata. A strict protected-source-media policy must refuse it on protected storage.",
+        ),
+        (
+            "Perform exact lifecycle action",
+            "After approval create an owned read-only snapshot or remove only the verified owned derived snapshot, then record the actual result.",
+        ),
+    ],
+    "retention": [
+        (
+            "Review exact owned staging set",
+            "Validate build ownership, dependent jobs, chosen retire/undo/reclaim action and operator copy policy.",
+        ),
+        (
+            "Verify qualifying replicas",
+            "Where required, perform fresh readback and distinct observed storage-domain checks; LTFS needs its stronger lifecycle evidence.",
+        ),
+        (
+            "Apply reviewed transition",
+            "Retire to owned quarantine, undo that transition, or explicitly reclaim owned data through the recoverable journal. Reclaim is irreversible.",
+        ),
+    ],
+    "history": [
+        (
+            "Select bounded history evidence",
+            "Select only the requested completed/cancelled jobs and obsolete progress detail; authoritative intent/results/errors remain retained.",
+        ),
+        (
+            "Verify saved evidence",
+            "Inspection verifies an existing export. Compaction first publishes and independently verifies a new private export under current approval.",
+        ),
+        (
+            "Compact only after verification",
+            "Only compaction deletes the selected obsolete progress records. Reusable SQLite pages do not imply a smaller database file.",
+        ),
+    ],
+    "transport": [
+        (
+            "Validate complete transport groups",
+            "Check explicit whole-group selection, bootstrap/framing, native capacity and selected volume identity.",
+        ),
+        (
+            "Process selected image",
+            "Inspection reads framing; reviewed write/extraction creates only the selected owned output and never formats a physical tape.",
+        ),
+        (
+            "Verify completion evidence",
+            "Validate required group payloads and terminal framing before success; an incomplete volume is not complete archive coverage.",
+        ),
+    ],
+    "tape": [
+        (
+            "Bind explicit Linux drive and medium",
+            "Require supported native adapter conditions and current observed drive/medium identity; preflight does not reposition tape.",
+        ),
+        (
+            "Perform reviewed device operation",
+            "Inspection uses read-only status access. Capture separately reviews motion/output; writing separately reviews new-medium payload/filemark authority.",
+        ),
+        (
+            "Retain uncertainty and readback",
+            "Record actual completion/readback. An interrupted device operation needs explicit reconciliation; no generic automatic replay is allowed.",
+        ),
+    ],
+    "device": [
+        (
+            "Select explicit observation tool",
+            "Use only the named device and supported smartctl/sg_logs command, bounded timeout and output capture.",
+        ),
+        (
+            "Record raw observation",
+            "Record observed tool status/evidence without predicting reliability. The read-style diagnostic can have device-specific side effects.",
+        ),
+    ],
+    "tools": [
+        (
+            "Resolve requested capability",
+            "Use the selected runtime/backend/tool and its supported fixed argument recipe; capability absence remains an explicit failure/unknown.",
+        ),
+        (
+            "Run the bounded operation",
+            "Perform only the named diagnostic, sample or finalization, retaining primary failures and actual result evidence.",
+        ),
+    ],
+    "lookup": [
+        (
+            "Read selected facts",
+            "Use the operation's explicit archive/path/control scope; mounted facts and cached catalogue data are distinct.",
+        ),
+        (
+            "Report limited observation",
+            "Report supported facts, bounds and unknowns. Search results, nominal capability and diagnostics do not prove payload validity.",
+        ),
+    ],
+    "pure": [
+        (
+            "Resolve shared values",
+            "Return versioned static capability/contract information or typed settings resolution using the shared backend rules.",
+        ),
+        (
+            "Return without authority",
+            "The resulting descriptor is informational and supplies no permission or current media-readiness claim.",
+        ),
+    ],
+    "jobs": [
+        (
+            "Identify exact durable job",
+            "Bind the selected ID or submission to persisted intent; bounded history is distinct from active work.",
+        ),
+        (
+            "Apply named job request",
+            "Listing inspects evidence. Submit/control/reconcile/resume writes approved control evidence; accepted pause/cancel is not proof the worker has stopped.",
+        ),
+        (
+            "Observe actual outcome",
+            "Use durable attempts, result/error and readback receipts. Unknown acknowledgements or interrupted device work must not be replayed automatically.",
+        ),
+    ],
+    "protection": [
+        (
+            "Review source media assignments",
+            "Observe the explicitly selected source media and bind their storage relationships to the reviewed policy revision.",
+        ),
+        (
+            "Apply explicit protection policy",
+            "Record only the approved policy change; every writable role is refused on protected or inseparable media. Unknown required separation fails closed.",
+        ),
+    ],
+}
+
+BOOL_FIELDS = frozenset(
+    "hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree".split()
+)
+INT_FIELDS = frozenset(
+    "limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()
+)
+LIST_FIELDS = frozenset(
+    "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
+)
+OBJECT_FIELDS = frozenset(
+    "policy criteria selection manifest changes codec_changes arguments draft".split()
+)
+SECRET_FIELDS = frozenset(
+    "approval workspace_approval write_approval token session_token session_id idempotency_key password credential credentials authorization api_key".split()
+)
+LITERAL_VALUES = frozenset(
+    "filesystem everything auto report require-complete reconcile none gzip zstd logical-files-v1 posix-user-xattrs-v1 apple-forks-v1 windows-ads-v1 native portable discard readback reload independent-drive ltfs-sync disk ltfs retire undo reclaim duplicate migrate source staging destination restore workspace json html system light dark".split()
+)
+
+
+def registry_actions():
+    return (
+        frozenset(GROUP)
+        | frozenset("preflight_" + action for action in operations.APPROVALS)
+        | {"preflight_source_media_update"}
+    )
+
+
+def assert_registry(reads, writes):
+    missing = (reads | writes) - registry_actions()
+    require(
+        not missing,
+        "EXPLANATION_REGISTRY",
+        "An operation has no explicit explanation",
+        actions=sorted(missing),
+    )
+    require(
+        set(GROUP) <= set(PARAMETERS),
+        "EXPLANATION_REGISTRY",
+        "Operation argument contract is missing",
+    )
+
+
+def _base(action):
+    return action[10:] if action.startswith("preflight_") else action
+
+
+def _validate_json(value, *, secrets=False):
+    count = [0]
+
+    def visit(item, depth):
+        count[0] += 1
+        require(
+            depth <= MAX_DEPTH and count[0] <= MAX_NODES,
+            "EXPLANATION_LIMIT",
+            "Operation input exceeds structural bounds",
+        )
+        if isinstance(item, dict):
+            require(len(item) <= 512, "EXPLANATION_LIMIT", "Too many object fields")
+            for key, child in item.items():
+                require(
+                    isinstance(key, str) and 0 < len(key) <= 128 and "\0" not in key,
+                    "ARGUMENTS",
+                    "Invalid operation argument name",
+                )
+                require(
+                    not key.startswith("_"),
+                    "ARGUMENTS",
+                    "Internal operation parameters are not public input",
+                )
+                if not secrets:
+                    require(
+                        key.lower() not in SECRET_FIELDS and not key.lower().endswith("_token"),
+                        "INTENT_AUTHORITY",
+                        "Execution authority and secrets cannot be copied in an intent",
+                    )
+                visit(child, depth + 1)
+        elif isinstance(item, list):
+            require(len(item) <= MAX_NODES, "EXPLANATION_LIMIT", "Too many selected values")
+            for child in item:
+                visit(child, depth + 1)
+        elif isinstance(item, str):
+            require(
+                "\0" not in item and len(item) <= 65536, "ARGUMENTS", "Invalid or oversized string"
+            )
+        else:
+            require(
+                item is None or type(item) in (bool, int, float),
+                "ARGUMENTS",
+                "Operation input must contain JSON values",
+            )
+            require(
+                type(item) is not float or math.isfinite(item),
+                "ARGUMENTS",
+                "Nonfinite numbers are not valid operation input",
+            )
+
+    visit(value, 0)
+    require(
+        len(canonical(value)) <= MAX_ARGUMENT_BYTES,
+        "EXPLANATION_LIMIT",
+        "Operation input exceeds the bounded explanation size",
+    )
+
+
+def _typed_arguments(action, arguments):
+    require(isinstance(arguments, dict), "ARGUMENTS", "Operation arguments must be an object")
+    _validate_json(arguments, secrets=True)
+    action = _base(action)
+    unknown = set(arguments) - PARAMETERS[action] - {"approval"}
+    require(
+        not unknown,
+        "ARGUMENTS",
+        "Unknown public operation argument",
+        action=action,
+        arguments=sorted(unknown),
+    )
+    for key, value in arguments.items():
+        if value is None:
+            continue
+        if key in BOOL_FIELDS:
+            valid = type(value) is bool
+        elif key in INT_FIELDS:
+            valid = type(value) is int or (
+                key == "timeout" and type(value) is float and math.isfinite(value)
+            )
+        elif key in LIST_FIELDS:
+            valid = isinstance(value, list)
+        elif key in OBJECT_FIELDS:
+            valid = isinstance(value, dict)
+        else:
+            valid = isinstance(value, str) or key in ("merge", "move")
+        require(valid, "ARGUMENTS", "Incorrect operation argument type", argument=key)
+
+
+def default_settings():
+    return {
+        "format": settings.FORMAT,
+        "revision": 0,
+        "values": {field.key: copy.deepcopy(field.default) for field in settings.FIELDS},
+        "origins": {field.key: "default" for field in settings.FIELDS},
+    }
+
+
+def _freeze_paths(action, arguments, cwd):
+    # The queue performs real no-link/identity checks later. Description must not
+    # call that resolver: even checking a link would be operational source I/O.
+    from .jobs import PATH_ARGUMENTS
+
+    operation = _base(action)
+    fields = set(PATH_ARGUMENTS.get(operation, ()))
+    if operation == "storage_inspect":
+        fields.add("path")
+
+    def freeze(value):
+        if value is None or value == "":
+            return value
+        require(isinstance(value, str), "ARGUMENTS", "Filesystem argument must be a string")
+        if value.startswith("~"):
+            return value  # An explicit unresolved blocker is added below.
+        return os.path.normpath(value if os.path.isabs(value) else os.path.join(cwd, value))
+
+    for field in fields:
+        if field in arguments:
+            arguments[field] = freeze(arguments[field])
+    if (
+        operation in ("collection_restore", "transport_write")
+        and arguments.get("bundles") is not None
+    ):
+        arguments["bundles"] = [freeze(item) for item in arguments["bundles"]]
+    if operation == "transport_write" and arguments.get("media") is not None:
+        for item in arguments["media"]:
+            require(isinstance(item, dict), "ARGUMENTS", "Transport media must contain objects")
+            if "path" in item:
+                item["path"] = freeze(item["path"])
+    if operation == "batch_plan" and arguments.get("copies") is not None:
+        for item in arguments["copies"]:
+            require(isinstance(item, dict), "ARGUMENTS", "Batch copies must contain objects")
+            if "bundle" in item:
+                item["bundle"] = freeze(item["bundle"])
+    if operation == "source_media_update" and arguments.get("roots") is not None:
+        arguments["roots"] = [freeze(item) for item in arguments["roots"]]
+    if operation in ("scan", "settings_check") and arguments.get("es"):
+        value = arguments["es"]
+        if os.path.isabs(value) or "/" in value or "\\" in value:
+            arguments["es"] = freeze(value)
+    return arguments
+
+
+def _effects(action, arguments):
+    base = _base(action)
+    result = set(GROUP_EFFECTS[GROUP[base]])
+    if base in ("plan", "revise", "revert", "freeze_allocation"):
+        result.add("control_write")
+    if base in ("duplicates", "recovery_find"):
+        result |= {"scratch_write", "owned_cleanup"}
+    if base == "scan":
+        if arguments.get("hash_files"):
+            result.add("content_read")
+        if arguments.get("backend") != "filesystem":
+            result.add("subprocess")
+    if base == "import_efu":
+        result.add("content_read")
+    if base in (
+        "build",
+        "staging_build",
+        "copy",
+        "batch_copy",
+        "verify",
+        "restore",
+        "collection_restore",
+        "replica_verify",
+        "calibrate",
+        "register_artifacts",
+        "catalogue_adopt",
+    ):
+        result.add("subprocess")  # conditional codec/parity work, not every invocation
+    if base == "import":
+        result.add("output_write")
+    if base == "build_resume":
+        result -= {
+            "content_read",
+            "control_write",
+            "scratch_write",
+            "output_write",
+            "owned_cleanup",
+        }
+    if base == "snapshot_remove":
+        result.add("deletion")
+    if base == "staging_retire" and arguments.get("action", "retire") == "reclaim":
+        result.add("deletion")
+    if base == "history_compact":
+        result |= {"control_write", "output_write", "content_read", "owned_cleanup", "deletion"}
+    if base == "history_inspect":
+        result |= {"content_read", "metadata_read", "host_read_effects"}
+    if base in ("transport_write", "transport_read"):
+        result |= {"control_write", "output_write", "scratch_write", "owned_cleanup"}
+    if base == "tape_write":
+        result |= {"content_read", "control_write", "tape_write", "tape_motion"}
+    if base == "tape_capture":
+        result |= {"content_read", "control_write", "output_write", "tape_motion"}
+    if base == "replica_finalize":
+        result |= {"control_write", "output_write", "metadata_write"}
+    if base == "sample":
+        result |= {"control_write", "content_read", "scratch_write", "owned_cleanup"}
+    if base in ("job_submit", "job_pause", "job_cancel", "job_resume", "job_reconcile"):
+        result.add("control_write")
+    if action.startswith("preflight_"):
+        result -= {
+            "output_write",
+            "metadata_write",
+            "deletion",
+            "tape_write",
+            "tape_motion",
+            "control_write",
+        }
+        # Explicit live reviews can verify input bytes/use approved scratch,
+        # inspect native capabilities and query tape without target mutation.
+    return [
+        {
+            "code": code,
+            "label": EFFECTS[code][0],
+            "detail": EFFECTS[code][1],
+            "condition": "When the selected codec, preservation, parity or optional backend requires it"
+            if code == "subprocess" and GROUP[base] not in ("snapshot", "device", "tools")
+            else None,
+        }
+        for code in EFFECTS
+        if code in result
+    ]
+
+
+def _roles(action, arguments, workspace):
+    base = _base(action)
+    result = []
+
+    def add(role, path=None, reference=None, access="read"):
+        require(
+            len(result) < MAX_ROLES,
+            "EXPLANATION_LIMIT",
+            "Too many storage roles for one bounded explanation",
+        )
+        result.append(
+            {
+                "id": "resource-" + str(len(result) + 1),
+                "role": role,
+                "path": path,
+                "reference": reference,
+                "access": access,
+                "scope": "Selected path only; live identity and storage relationships are unobserved in passive details",
+            }
+        )
+
+    if workspace:
+        add("workspace", workspace, access="control")
+    if any(effect["code"] == "scratch_write" for effect in _effects(action, arguments)):
+        add("scratch", workspace, access="temporary-write-after-workspace-approval")
+    for field in ("root", "source", "input", "bundle", "image"):
+        if arguments.get(field):
+            add(
+                "source" if field in ("root", "source", "input") else "archive_source",
+                arguments[field],
+            )
+    for path in arguments.get("bundles", ()) or ():
+        add("archive_source", path)
+    if arguments.get("output"):
+        role = (
+            "staging"
+            if GROUP[base] == "build"
+            else "restore"
+            if GROUP[base] == "restore"
+            else "export"
+            if GROUP[base] in ("export", "history")
+            else "snapshot"
+            if base == "snapshot_create"
+            else "destination"
+        )
+        add(role, arguments["output"], access="write-after-current-approval")
+    if arguments.get("session"):
+        add("recovery-state", arguments["session"], access="write-after-current-approval")
+    if arguments.get("path"):
+        add(
+            "source" if base in ("storage_inspect", "history_inspect") else "destination",
+            arguments["path"],
+            access="read"
+            if base in ("storage_inspect", "history_inspect")
+            else "reviewed-operation",
+        )
+    if arguments.get("device"):
+        add(
+            "tape-write" if base == "tape_write" else "device",
+            arguments["device"],
+            access="write-after-current-approval"
+            if base == "tape_write"
+            else "read-and-disclosed-control",
+        )
+    for field, role in (
+        ("destination", "destination"),
+        ("pool_id", "staging"),
+        ("plan_id", "source-observations"),
+        ("replica_id", "replica"),
+    ):
+        if arguments.get(field):
+            add(role, reference=arguments[field], access="resolve-during-current-review")
+    return result
+
+
+def _relationships(roles):
+    """Preserve known lexical overlap in redacted reviews without stat calls."""
+    result = []
+    for index, left in enumerate(roles):
+        for right in roles[index + 1 :]:
+            first, second = left.get("path"), right.get("path")
+            if not first or not second or not os.path.isabs(first) or not os.path.isabs(second):
+                continue
+            try:
+                first, second = os.path.normpath(first), os.path.normpath(second)
+                common = os.path.commonpath((first, second))
+            except ValueError:
+                relation = "different_lexical_roots"
+            else:
+                relation = (
+                    "same_path"
+                    if first == second
+                    else "contains"
+                    if common == first
+                    else "within"
+                    if common == second
+                    else "separate_paths"
+                )
+            if relation in ("same_path", "contains", "within"):
+                require(
+                    len(result) < 512,
+                    "EXPLANATION_LIMIT",
+                    "Too many overlapping storage roles for one bounded explanation",
+                )
+                result.append(
+                    {
+                        "left": left["id"],
+                        "right": right["id"],
+                        "relation": relation,
+                        "basis": "lexical paths only; aliases, volumes and physical backing unobserved",
+                    }
+                )
+    return result
+
+
+def _parameters(action, arguments, supplied, resolved):
+    result = []
+    base = _base(action)
+    for key, value in sorted(arguments.items()):
+        entries = (
+            [("policy." + name, child) for name, child in sorted(value.items())]
+            if key == "policy" and isinstance(value, dict)
+            else [(key, value)]
+        )
+        for name, item in entries:
+            setting = (
+                ("defaults.plan." + name[7:])
+                if name.startswith("policy.")
+                else ("tools.everything." + {"es": "executable", "instance": "instance"}[name])
+                if base == "scan" and name in ("es", "instance")
+                else "defaults."
+                + (
+                    "build"
+                    if base in ("build", "staging_build", "staging_allocate")
+                    else "restore"
+                    if base in ("restore", "collection_restore")
+                    else base
+                )
+                + "."
+                + name
+            )
+            field = settings.BY_KEY.get(setting)
+            if setting in resolved["origins"]:
+                origin = {"job": "input", "workspace": "cached workspace", "default": "default"}[
+                    resolved["origins"][setting]
+                ]
+                default, reason = copy.deepcopy(field.default), field.description
+            else:
+                origin = "input" if key in supplied else "version default"
+                default = copy.deepcopy(DEFAULTS[base].get(key))
+                reason = "Explicit selection is preserved in the frozen invocation; current validation and approval still apply."
+            result.append(
+                {
+                    "name": name,
+                    "value": item,
+                    "display_value": json.dumps(item, ensure_ascii=True, sort_keys=True),
+                    "default": default,
+                    "origin": origin,
+                    "reason": reason,
+                    "changed": item != default,
+                }
+            )
+    return result
+
+
+def _selection(arguments, draft):
+    receipt = arguments.get("selection")
+    if receipt is not None:
+        return {
+            "kind": "RECEIPT",
+            "digest": receipt.get("digest"),
+            "plan_id": receipt.get("plan_id"),
+            "complete_input": True,
+            "live_verified": False,
+        }
+    if draft:
+        return {"kind": "UNRESOLVED_DRAFT", "complete_input": False, "live_verified": False}
+    if "packages" in arguments and arguments["packages"] is not None:
+        packages = arguments["packages"]
+        return {
+            "kind": "EXPLICIT_PACKAGES",
+            "count": len(packages),
+            "digest": hashlib.sha256(canonical(packages)).hexdigest(),
+            "complete_input": True,
+            "live_verified": False,
+        }
+    return {"kind": "ALL_IN_PLAN_OR_ARCHIVE", "complete_input": True, "live_verified": False}
+
+
+def _unsafe_controls(value):
+    # Shell text with invisible bidi/control characters must never look like an
+    # ordinary runnable command. JSON displays those characters as visible escapes.
+    return any(
+        ord(char) < 32
+        or 0x7F <= ord(char) < 0xA0
+        or ord(char) in (0x061C, 0x200E, 0x200F, 0x2028, 0x2029)
+        or 0x202A <= ord(char) <= 0x202E
+        or 0x2066 <= ord(char) <= 0x2069
+        for char in value
+    )
+
+
+def _contains_controls(value):
+    if isinstance(value, str):
+        return _unsafe_controls(value)
+    if isinstance(value, dict):
+        return any(
+            _contains_controls(key) or _contains_controls(item) for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_controls(item) for item in value)
+    return False
+
+
+def render_posix(argv):
+    require(
+        isinstance(argv, list)
+        and argv
+        and all(isinstance(value, str) and "\0" not in value for value in argv),
+        "COMMAND_ARGV",
+        "Command arguments must be a nonempty string array",
+    )
+    require(
+        not any(_unsafe_controls(value) for value in argv),
+        "COMMAND_CONTROL",
+        "Invisible control characters cannot be copied as shell text",
+    )
+    return " ".join(shlex.quote(value) for value in argv)
+
+
+def render_powershell(argv, *, legacy=False):
+    require(
+        isinstance(argv, list)
+        and argv
+        and all(isinstance(value, str) and "\0" not in value for value in argv),
+        "COMMAND_ARGV",
+        "Command arguments must be a nonempty string array",
+    )
+    require(
+        not any(_unsafe_controls(value) for value in argv),
+        "COMMAND_CONTROL",
+        "Invisible control characters cannot be copied as shell text",
+    )
+    # Legacy PowerShell's native binder drops empty arguments and reinterprets
+    # double quotes. We only claim the explicitly safe subset there; our frozen
+    # intent's base64 transport belongs to it. General argv uses PS >= 7.3.
+    if legacy:
+        require(
+            all(
+                value
+                and '"' not in value
+                and not (value.endswith("\\") and any(char.isspace() for char in value))
+                for value in argv
+            ),
+            "COMMAND_SHELL",
+            "This argv requires PowerShell 7.3 Standard argument passing",
+        )
+    text = "& " + " ".join("'" + value.replace("'", "''") + "'" for value in argv)
+    if legacy:
+        return text
+    return (
+        "& { if ($PSVersionTable.PSVersion -lt [version]'7.3') { throw 'PowerShell 7.3 or later is required for this command' }; $PSNativeCommandArgumentPassing = 'Standard'; "
+        + text
+        + " }"
+    )
+
+
+def _launcher():
+    # __file__ and interpreter identity are already loaded values. Do not stat
+    # or search PATH merely to display help. Installed and portable entry points
+    # import these exact shared modules.
+    if __package__ == "archivist" and os.path.basename(os.path.dirname(__file__)) != "source":
+        return [sys.executable, "-m", "archivist"]
+    return [
+        sys.executable,
+        os.path.join(os.path.dirname(os.path.dirname(__file__)), "archivist.py"),
+    ]
+
+
+def _intent(action, arguments, workspace, revision, protected_sources, source_policy):
+    value = {
+        "format": INTENT_FORMAT,
+        "version": __version__,
+        "host": sys.platform,
+        "action": action,
+        "workspace": workspace,
+        "arguments": arguments,
+        "settings_revision": revision,
+        "protected_sources": protected_sources or [],
+        "source_policy": {
+            "revision": source_policy["revision"],
+            "digest": hashlib.sha256(canonical(source_policy)).hexdigest(),
+        }
+        if source_policy is not None
+        else None,
+    }
+    value["digest"] = hashlib.sha256(canonical(value)).hexdigest()
+    return value
+
+
+def parse_intent(text, *, encoded=False):
+    """Validate a copied invocation before workspace review or any write.
+
+    The digest detects accidental edits, not author identity or human consent.
+    Nothing in this document is accepted as an approval, internal service hook,
+    arbitrary Python expression or shell command.
+    """
+    require(
+        isinstance(text, str) and 0 < len(text) <= 256 * 1024,
+        "INTENT_LIMIT",
+        "Frozen intent exceeds the input bound",
+    )
+    if encoded:
+        try:
+            text = base64.b64decode(text.encode("ascii"), altchars=b"-_", validate=True).decode(
+                "utf-8"
+            )
+        except (ValueError, UnicodeError):
+            raise_problem = "Frozen intent is not valid UTF-8 base64"
+            require(False, "INTENT_FORMAT", raise_problem)
+    require(
+        len(text.encode("utf-8")) <= 192 * 1024,
+        "INTENT_LIMIT",
+        "Frozen intent exceeds the decoded input bound",
+    )
+
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            require(key not in result, "INTENT_FORMAT", "Duplicate JSON field in frozen intent")
+            result[key] = value
+        return result
+
+    try:
+        value = json.loads(text, object_pairs_hook=pairs)
+    except (ValueError, RecursionError):
+        require(False, "INTENT_FORMAT", "Frozen intent is not a bounded JSON object")
+    require(isinstance(value, dict), "INTENT_FORMAT", "Frozen intent must be an object")
+    fields = {
+        "format",
+        "version",
+        "host",
+        "action",
+        "workspace",
+        "arguments",
+        "settings_revision",
+        "protected_sources",
+        "source_policy",
+        "digest",
+    }
+    require(set(value) == fields, "INTENT_FORMAT", "Frozen intent has missing or unknown fields")
+    _validate_json(value)
+    require(value["format"] == INTENT_FORMAT, "INTENT_FORMAT", "Unsupported frozen intent format")
+    require(
+        value["version"] == __version__,
+        "INTENT_VERSION",
+        "Frozen intent belongs to another application version; describe it again",
+    )
+    require(
+        value["host"] == sys.platform,
+        "INTENT_HOST",
+        "Frozen intent belongs to another host platform; reobserve and describe it on this host",
+    )
+    expected = hashlib.sha256(
+        canonical({key: item for key, item in value.items() if key != "digest"})
+    ).hexdigest()
+    require(
+        value["digest"] == expected,
+        "INTENT_DIGEST",
+        "Frozen intent changed; generate and review it again",
+    )
+    action = value["action"]
+    require(
+        isinstance(action, str)
+        and action in registry_actions()
+        and action not in ("job_submit", "job_lookup", "operation_explain"),
+        "INTENT_ACTION",
+        "This action cannot be invoked from copied intent",
+    )
+    _typed_arguments(action, value["arguments"])
+    require(
+        type(value["settings_revision"]) is int and value["settings_revision"] >= 0,
+        "INTENT_FORMAT",
+        "Invalid settings revision",
+    )
+    workspace = value["workspace"]
+    require(
+        isinstance(workspace, str)
+        and len(workspace) <= 4096
+        and os.path.isabs(workspace)
+        and not _unsafe_controls(workspace),
+        "INTENT_WORKSPACE",
+        "Frozen intent requires an explicit absolute control workspace",
+    )
+    protected = value["protected_sources"]
+    require(
+        isinstance(protected, list)
+        and len(protected) <= 256
+        and all(
+            isinstance(path, str)
+            and 0 < len(path) <= 4096
+            and os.path.isabs(path)
+            and not _unsafe_controls(path)
+            for path in protected
+        ),
+        "INTENT_PROTECTION",
+        "Invalid protected source assignment",
+    )
+    policy = value["source_policy"]
+    require(
+        policy is None
+        or (
+            isinstance(policy, dict)
+            and set(policy) == {"revision", "digest"}
+            and type(policy["revision"]) is int
+            and policy["revision"] >= 0
+            and isinstance(policy["digest"], str)
+            and len(policy["digest"]) == 64
+        ),
+        "INTENT_PROTECTION",
+        "Invalid source policy binding",
+    )
+    # Re-resolving a fully frozen configurable operation against even the
+    # built-in defaults must add/change nothing. Otherwise later saved defaults
+    # could alter a copied command before its fresh review.
+    if action in settings.CONFIGURABLE_ACTIONS:
+        resolved = settings.resolve_document(default_settings(), action, value["arguments"])[
+            "arguments"
+        ]
+        require(
+            resolved == value["arguments"],
+            "INTENT_INCOMPLETE",
+            "Frozen intent omits effective configurable values",
+        )
+    return value
+
+
+def _command(intent, blockers):
+    payload = json.dumps(intent, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+    encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
+    posix_argv = _launcher() + ["invoke", "--intent-json", payload]
+    powershell_argv = _launcher() + ["invoke", "--intent-base64", encoded]
+    alternatives = {}
+    for shell, argv in (("posix", posix_argv), ("powershell", powershell_argv)):
+        reason = None
+        try:
+            text = render_posix(argv) if shell == "posix" else render_powershell(argv, legacy=True)
+        except Exception as exc:
+            text, reason = (
+                "",
+                getattr(exc, "message", "Arguments cannot be represented safely in this shell"),
+            )
+        if len(text) > MAX_COMMAND_CHARS:
+            reason = "Complete intent exceeds the bounded copyable command; use explicit CLI inputs or a separately reviewed selection receipt export."
+        if blockers:
+            reason = "Resolve the displayed missing or incomplete inputs before copying a runnable invocation."
+        alternatives[shell] = {
+            "argv": argv,
+            "text": text,
+            "copyable": reason is None,
+            "reason": reason,
+            "shell": "POSIX sh"
+            if shell == "posix"
+            else "Windows PowerShell 5.1 / PowerShell 7 (base64 intent transport)",
+        }
+    chosen = alternatives["powershell" if os.name == "nt" else "posix"]
+    return {
+        **chosen,
+        "contains_local_paths": True,
+        "alternatives": alternatives,
+        "decoded_intent": intent,
+        "explanation": "This supported Archivist invoke command carries the complete version-bound effective inputs. It requests fresh workspace and operation approval when run; the encoded Windows form prevents native shell argument corruption.",
+    }
+
+
+def _redacted(explanation):
+    aliases = {}
+
+    def hide(value):
+        if isinstance(value, str):
+            if value in LITERAL_VALUES or value == "":
+                return value
+            if value not in aliases:
+                aliases[value] = "[value-" + str(len(aliases) + 1) + "]"
+            return aliases[value]
+        if isinstance(value, list):
+            return [hide(item) for item in value]
+        if isinstance(value, dict):
+            # Dynamic/user-supplied keys can themselves contain paths, tokens or
+            # filenames. A pair list preserves equality without leaking keys.
+            return [{"key": hide(key), "value": hide(item)} for key, item in sorted(value.items())]
+        return value
+
+    roles = [
+        {**role, "path": hide(role["path"]), "reference": hide(role["reference"])}
+        for role in explanation["roles"]
+    ]
+    return {
+        "format": FORMAT,
+        "version": __version__,
+        "action": explanation["action"],
+        "title": explanation["title"],
+        "status": explanation["status"],
+        "digest": explanation["digest"],
+        "mode": "redacted-review",
+        "executable": False,
+        "effects": explanation["effects"],
+        "procedure": explanation["procedure"],
+        "roles": roles,
+        "relationships": explanation["relationships"],
+        "parameters": [
+            {
+                "name": row["name"],
+                "value": hide(row["value"]),
+                "default": hide(row["default"]),
+                "origin": row["origin"],
+                "reason": row["reason"],
+                "changed": row["changed"],
+            }
+            for row in explanation["parameters"]
+        ],
+        "warnings": explanation["warnings"],
+        "blockers": explanation["blockers"],
+        "authority": explanation["authority"],
+        "interruption": explanation["interruption"],
+        "outcome": explanation["outcome"],
+        "privacy": {
+            "redacted": True,
+            "bounded": True,
+            "command_omitted": True,
+            "equal_values_keep_same_alias": True,
+            "storage_relationships": "Only explicit path equality is known; volume/backing relationships were not observed.",
+        },
+    }
+
+
+def describe(
+    action,
+    arguments=None,
+    *,
+    workspace=None,
+    settings_document=None,
+    previous_digest=None,
+    draft=None,
+    cwd=None,
+    protected_sources=None,
+    source_policy=None,
+):
+    require(
+        isinstance(action, str) and action in registry_actions() | frozenset(LIFECYCLES),
+        "ACTION",
+        "Unknown operation explanation",
+        action=action,
+    )
+    require(
+        previous_digest is None
+        or (
+            isinstance(previous_digest, str)
+            and len(previous_digest) == 64
+            and all(char in "0123456789abcdef" for char in previous_digest)
+        ),
+        "EXPLANATION_DIGEST",
+        "Previous explanation digest must be a SHA-256 identifier",
+    )
+    current_directory = cwd or os.getcwd()
+    if workspace is not None:
+        require(
+            isinstance(workspace, str) and "\0" not in workspace and len(workspace) <= 4096,
+            "ARGUMENTS",
+            "Choose a bounded workspace path",
+        )
+        workspace = os.path.normpath(
+            workspace if os.path.isabs(workspace) else os.path.join(current_directory, workspace)
+        )
+    if action in LIFECYCLES:
+        return describe_lifecycle(action, workspace=workspace)
+    supplied = copy.deepcopy(arguments if arguments is not None else {})
+    _typed_arguments(action, supplied)
+    supplied.pop("approval", None)  # Never expose even an ordinary review digest.
+    # Secret-bearing lookup/submission may be described, but cannot carry its
+    # secret into copy output or a reusable invocation.
+    withheld = {key for key in supplied if key in SECRET_FIELDS}
+    for key in withheld:
+        supplied.pop(key)
+    _validate_json(supplied)
+    require(
+        draft is None or isinstance(draft, dict), "ARGUMENTS", "Draft context must be an object"
+    )
+    _validate_json(draft or {})
+    require(
+        set(draft or {}) <= {"selection_scope", "source_snapshot_ids"},
+        "ARGUMENTS",
+        "Unknown draft context",
+    )
+    base = _base(action)
+    document = settings_document if settings_document is not None else default_settings()
+    effective = copy.deepcopy(DEFAULTS[base])
+    effective.update(supplied)
+    resolved = settings.resolve_document(document, action, effective)
+    if base == "settings_check":
+        scan_options = settings.resolve_document(document, "scan", effective)
+        for key in ("es", "instance", "timeout"):
+            resolved["arguments"][key] = scan_options["arguments"][key]
+        resolved["origins"] = scan_options["origins"]
+    frozen = _freeze_paths(action, resolved["arguments"], current_directory)
+    _validate_json(frozen)
+    blockers = [
+        {
+            "code": "MISSING_INPUT",
+            "message": "Choose " + key.replace("_", " ") + " before execution.",
+        }
+        for key in REQUIRED[base]
+        if frozen.get(key) is None or frozen.get(key) == "" or frozen.get(key) == []
+    ]
+    if base == "scan" and not (frozen.get("root") or frozen.get("filesystem_snapshot_id")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose a source directory or an owned filesystem snapshot.",
+            }
+        )
+    if base == "collection_restore" and not (frozen.get("output") or frozen.get("session")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose a new recovery output or an existing owned session.",
+            }
+        )
+    if base == "batch_copy" and not (frozen.get("manifest") or frozen.get("batch_id")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose an exact batch manifest or recorded batch.",
+            }
+        )
+    if draft:
+        blockers.append(
+            {
+                "code": "SELECTION_UNRESOLVED",
+                "message": "This form selection has not been resolved to a complete package list or frozen receipt. Details do not create one.",
+            }
+        )
+    if not workspace:
+        blockers.append(
+            {
+                "code": "WORKSPACE_UNASSIGNED",
+                "message": "Choose the control workspace before copying an executable operation.",
+            }
+        )
+    if settings_document is None and action in settings.CONFIGURABLE_ACTIONS:
+        blockers.append(
+            {
+                "code": "SETTINGS_UNOBSERVED",
+                "message": "Only built-in defaults are available; workspace settings have not been observed in this session.",
+            }
+        )
+    if withheld or base in ("job_submit", "operation_explain"):
+        blockers.append(
+            {
+                "code": "NO_COPY_AUTHORITY",
+                "message": "This control operation requires a fresh direct request; its secret or nested authority is not copied.",
+            }
+        )
+    if _contains_controls(frozen):
+        blockers.append(
+            {
+                "code": "INPUT_CONTROLS",
+                "message": "An input contains a control or bidirectional character. Inspect its visible escaped value and use an explicit supported input path; runnable shell copy is disabled.",
+            }
+        )
+    if any(isinstance(value, str) and value.startswith("~") for value in frozen.values()):
+        blockers.append(
+            {
+                "code": "PATH_UNRESOLVED",
+                "message": "Expand home-directory shorthand to an explicit path; passive details do not query home-directory records.",
+            }
+        )
+    effects = _effects(action, frozen)
+    warnings = []
+    if any(row["code"] == "deletion" for row in effects):
+        warnings.append(
+            {
+                "code": "DELETION_REVIEW",
+                "message": "This explicitly reviewed lifecycle operation can delete owned data; inspect the exact scope before approval.",
+            }
+        )
+    if any(row["code"] in ("device_control", "tape_motion", "tape_write") for row in effects):
+        warnings.append(
+            {
+                "code": "DEVICE_EFFECTS",
+                "message": "Device access can change counters or tape position. Experimental native support is Linux-only; physical hardware remains separately qualified.",
+            }
+        )
+    if frozen.get("discard_xattrs") or frozen.get("native_metadata") == "discard":
+        warnings.append(
+            {
+                "code": "METADATA_LOSS",
+                "message": "The selected recovery policy deliberately discards named native metadata.",
+            }
+        )
+    if base in ("snapshot_create", "snapshot_remove"):
+        warnings.append(
+            {
+                "code": "SOURCE_VOLUME_METADATA",
+                "message": "Snapshot creation/removal changes its containing filesystem; strict protected-source-media policy must refuse this on protected storage.",
+            }
+        )
+    selection = _selection(frozen, draft)
+    if source_policy is not None:
+        protected_sources = [item["root"] for item in source_policy["assignments"]]
+    intent = _intent(
+        action, frozen, workspace, resolved["settings_revision"], protected_sources, source_policy
+    )
+    digest = hashlib.sha256(canonical({"intent": intent, "draft": draft or {}})).hexdigest()
+    title = ("Review " if action.startswith("preflight_") else "") + base.replace(
+        "_", " "
+    ).capitalize()
+    preparation = operations.approval_action(action)
+    procedure = [
+        {"id": "step-" + str(index + 1), "title": title_, "detail": detail, "condition": None}
+        for index, (title_, detail) in enumerate(PROCEDURES[GROUP[base]])
+    ]
+    if action.startswith("preflight_"):
+        procedure = [
+            {
+                "id": "live-review",
+                "title": "Perform explicit live review",
+                "detail": "Inspect the selected identities, capabilities, scope and required input evidence for the named operation. This may use approved control/scratch and does not grant target-write permission.",
+                "condition": None,
+            }
+        ]
+    command = _command(intent, blockers)
+    roles = _roles(action, frozen, workspace)
+    result = {
+        "format": FORMAT,
+        "version": __version__,
+        "source": "Installed shared Application operation contract; no source checkout or executable was probed",
+        "action": action,
+        "title": title,
+        "mode": "describe",
+        "status": "STALE" if previous_digest and previous_digest != digest else "DRAFT",
+        "digest": digest,
+        "previous_digest": previous_digest,
+        "scope": {
+            "workspace": workspace,
+            "settings_revision": resolved["settings_revision"],
+            "settings_basis": "cached; may have changed in another process"
+            if settings_document is not None
+            else "built-in defaults only",
+            "selection": selection,
+            "live_observations": False,
+        },
+        "arguments": frozen,
+        "parameters": _parameters(action, frozen, supplied, resolved),
+        "roles": roles,
+        "relationships": _relationships(roles),
+        "effects": effects,
+        "warnings": warnings,
+        "blockers": blockers,
+        "procedure": procedure,
+        "command": command,
+        "native_commands": [
+            {
+                "kind": "internal",
+                "title": "Shared Python/SQLite/archive services",
+                "argv": None,
+                "condition": "The procedure runs through Application; no shell is used by the GUI.",
+                "copyable": False,
+            }
+        ]
+        + native_command_recipes.planned(action, frozen),
+        "authority": {
+            "workspace_required": True,
+            "operation_review_required": preparation is not None,
+            "preflight_action": preparation,
+            "grants_authority": False,
+            "default_media_access": "READ_ONLY",
+            "copied_intent_requires_fresh_review": True,
+        },
+        "interruption": {
+            "summary": "Cancellation is cooperative. Retain owned partial output and actual failure evidence; accepted stop requests do not prove the worker stopped.",
+            "retry": "Explicit device reconciliation; no automatic replay"
+            if operations.device_reconciliation_required(action)
+            else "Resolve current state and obtain a fresh review for continuation; no permanent write grant is retained.",
+        },
+        "outcome": {
+            "completion": "Only the actual operation result and required verification/publication evidence establish completion.",
+            "limits": "This passive description executes no procedure and proves no current media availability, hardware reliability or physical write protection.",
+        },
+        "privacy": {
+            "redacted": False,
+            "bounded": True,
+            "passive_io": "NONE",
+            "command_contains_local_paths": True,
+        },
+    }
+    redacted = _redacted(result)
+    summary = (
+        "# "
+        + title
+        + "\n\n"
+        + FORMAT
+        + " · "
+        + __version__
+        + " · "
+        + result["status"]
+        + "\n\nThis is a redacted explanation, not execution approval.\n\n## Effects\n\n"
+        + "\n".join("- " + row["label"] + ": " + row["detail"] for row in effects)
+        + "\n\n## Procedure\n\n"
+        + "\n".join(
+            str(index + 1) + ". " + row["title"] + ": " + row["detail"]
+            for index, row in enumerate(procedure)
+        )
+        + "\n\n## Selected values (redacted)\n\n"
+        + "\n".join(
+            "- "
+            + row["name"]
+            + " = "
+            + json.dumps(row["value"], ensure_ascii=True)
+            + " ("
+            + row["origin"]
+            + "). "
+            + row["reason"]
+            for row in redacted["parameters"]
+        )
+        + "\n\n"
+        + result["outcome"]["limits"]
+    )
+    result["copy"] = {
+        "command": command["text"] if command["copyable"] else None,
+        "summary": summary,
+        "structured": json.dumps(redacted, ensure_ascii=True, indent=2),
+    }
+    require(
+        len(canonical(result)) <= MAX_EXPLANATION_BYTES,
+        "EXPLANATION_LIMIT",
+        "Complete explanation exceeds its bounded response; narrow the request without truncating its selection",
+    )
+    return result
+
+
+def describe_lifecycle(action, *, workspace=None):
+    title, detail = LIFECYCLES[action]
+    value = {
+        "format": FORMAT,
+        "version": __version__,
+        "action": action,
+        "title": title,
+        "mode": "describe",
+        "status": "DRAFT",
+        "scope": {"workspace": workspace, "live_observations": False},
+        "arguments": {},
+        "parameters": [],
+        "roles": [],
+        "effects": [],
+        "warnings": [],
+        "blockers": [
+            {
+                "code": "LIFECYCLE_INTERFACE",
+                "message": "Use this lifecycle interface's own explicit controls; no generic invocation is supplied.",
+            }
+        ],
+        "procedure": [{"id": "lifecycle", "title": title, "detail": detail, "condition": None}],
+        "command": {
+            "argv": [],
+            "text": "",
+            "shell": None,
+            "copyable": False,
+            "reason": "Lifecycle-specific interface",
+            "alternatives": {},
+        },
+        "native_commands": [],
+        "authority": {"grants_authority": False},
+        "interruption": {"summary": detail, "retry": "Use the named lifecycle's current review."},
+        "outcome": {
+            "completion": "Observed lifecycle result only.",
+            "limits": "No execution or live readiness established.",
+        },
+        "privacy": {"redacted": True, "bounded": True, "passive_io": "NONE"},
+    }
+    value["digest"] = hashlib.sha256(
+        canonical({"action": action, "version": __version__})
+    ).hexdigest()
+    value["copy"] = {
+        "command": None,
+        "summary": title + "\n\n" + detail,
+        "structured": json.dumps(
+            {key: item for key, item in value.items() if key != "scope"},
+            ensure_ascii=True,
+            indent=2,
+        ),
+    }
+    return value

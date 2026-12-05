@@ -10,9 +10,17 @@ import time
 from pathlib import Path
 from . import __version__
 from .application import Application, diagnose_runtime
-from . import media_profiles, operations, preservation, recovery, storage_capabilities
+from . import (
+    media_profiles,
+    operations,
+    operation_explanation,
+    preservation,
+    recovery,
+    source_media,
+    storage_capabilities,
+)
 from .progress import ConsoleProgress
-from .util import Problem, bytes_value, json_read, require, sizes
+from .util import Problem, bytes_value, digest, json_read, require, sizes
 
 
 class JobOutcome(Problem):
@@ -62,6 +70,45 @@ def parser():
     sub = p.add_subparsers(dest="command")
     s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
     s.add_argument("name", nargs="?", help="Optional application operation name")
+    s = sub.add_parser(
+        "explain", help="Describe an operation without opening workspace, source, output or device"
+    )
+    s.add_argument("action", help="Shared Application action or lifecycle name")
+    s.add_argument(
+        "--arguments-json",
+        default="{}",
+        help="Inline JSON inputs; never a shell command or filename",
+    )
+    s.add_argument("--previous-digest", help="Mark changed material inputs as stale")
+    s = sub.add_parser(
+        "invoke", help="Run a complete copied intent through fresh ordinary approvals"
+    )
+    intent = s.add_mutually_exclusive_group(required=True)
+    intent.add_argument("--intent-json", help="Versioned complete frozen intent JSON")
+    intent.add_argument(
+        "--intent-base64", help="Base64 transport of the same JSON for legacy PowerShell"
+    )
+    source_policy = sub.add_parser(
+        "source-media", help="Review explicit whole-source-media protection assignments"
+    )
+    source_commands = source_policy.add_subparsers(dest="source_media_command", required=True)
+    source_commands.add_parser("show", help="Read the recorded protection policy")
+    s = source_commands.add_parser(
+        "set", help="Explicitly replace protected source assignments after current review"
+    )
+    targets = s.add_mutually_exclusive_group(required=True)
+    targets.add_argument(
+        "--source",
+        dest="roots",
+        action="append",
+        help="Protected existing source directory; repeat for each medium",
+    )
+    targets.add_argument(
+        "--clear",
+        action="store_true",
+        help="Explicitly remove all designations after current review",
+    )
+    s.add_argument("--revision", dest="expected_revision", required=True, type=int)
     history = sub.add_parser(
         "history", help="Review and export old progress detail before explicit compaction"
     )
@@ -800,9 +847,12 @@ def print_result(value, machine=False):
     print(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
 
 
-def approve_workspace(workspace, yes=False):
+def approve_workspace(workspace, yes=False, protected_sources=None):
     """Review without creating files; the constructor validates the accepted identity."""
-    review = Application.review_workspace(workspace)
+    review = Application.review_workspace(
+        workspace,
+        **({"protected_sources": protected_sources} if protected_sources is not None else {}),
+    )
     if not yes:
         print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
         require(
@@ -823,6 +873,12 @@ def approve_workspace(workspace, yes=False):
 def execute(argv):
     global_parser = argparse.ArgumentParser(add_help=False)
     global_parser.add_argument("--workspace")
+    global_parser.add_argument(
+        "--protect-source",
+        dest="protected_sources",
+        action="append",
+        help="Explicit source-media designation before first control write; repeat for each source",
+    )
     global_parser.add_argument("--json", action="store_true")
     global_parser.add_argument("--quiet", action="store_true")
     global_parser.add_argument("--yes", action="store_true")
@@ -844,6 +900,47 @@ def execute(argv):
         else:
             p.print_help()
             return
+    if command == "explain":
+        require(
+            len(args["arguments_json"]) <= operation_explanation.MAX_ARGUMENT_BYTES,
+            "EXPLANATION_LIMIT",
+            "Explanation inputs exceed the byte bound",
+        )
+        try:
+            arguments = json.loads(args["arguments_json"])
+        except (ValueError, RecursionError):
+            require(False, "ARGUMENTS", "Explanation inputs must be bounded JSON")
+        result = Application.describe_unopened(
+            args["action"],
+            arguments,
+            workspace=global_args.workspace,
+            previous_digest=args.get("previous_digest"),
+            protected_sources=global_args.protected_sources,
+        )
+        print_result(result, global_args.json)
+        return result
+    frozen_intent = None
+    if command == "invoke":
+        frozen_intent = operation_explanation.parse_intent(
+            args["intent_base64"] if args["intent_base64"] is not None else args["intent_json"],
+            encoded=args["intent_base64"] is not None,
+        )
+        require(
+            global_args.workspace is None
+            or os.path.abspath(global_args.workspace) == frozen_intent["workspace"],
+            "INTENT_WORKSPACE",
+            "The selected workspace differs from the copied intent",
+        )
+        global_args.workspace = frozen_intent["workspace"]
+        protected = frozen_intent["protected_sources"]
+        require(
+            global_args.protected_sources is None or global_args.protected_sources == protected,
+            "INTENT_PROTECTION",
+            "Explicit source assignments differ from the copied intent",
+        )
+        global_args.protected_sources = (
+            protected if protected or frozen_intent["source_policy"] is not None else None
+        )
     if command == "doctor":
         result = diagnose_runtime(global_args.workspace)
         print_result(result, global_args.json)
@@ -864,9 +961,16 @@ def execute(argv):
             workspace=global_args.workspace,
             port=args["port"],
             open_browser=not args["no_browser"],
+            **(
+                {"protected_sources": global_args.protected_sources}
+                if global_args.protected_sources is not None
+                else {}
+            ),
         )
     if command == "jobs" and args["job_command"] in ("pause", "cancel"):
-        approval = approve_workspace(global_args.workspace, explicit_yes)
+        approval = approve_workspace(
+            global_args.workspace, explicit_yes, global_args.protected_sources
+        )
         result = Application.request_job_control(
             global_args.workspace, args["job_id"], args["job_command"], workspace_approval=approval
         )
@@ -875,11 +979,66 @@ def execute(argv):
     if command == "jobs" and args["job_command"] in ("show", "follow", "events"):
         from .jobs import JobObserver
 
-        approval = approve_workspace(global_args.workspace, explicit_yes)
+        approval = approve_workspace(
+            global_args.workspace, explicit_yes, global_args.protected_sources
+        )
         app = JobObserver(global_args.workspace, workspace_approval=approval)
     else:
-        approval = approve_workspace(global_args.workspace, explicit_yes)
-        app = Application(global_args.workspace, workspace_approval=approval)
+        approval = approve_workspace(
+            global_args.workspace, explicit_yes, global_args.protected_sources
+        )
+        app = Application(
+            global_args.workspace,
+            workspace_approval=approval,
+            **(
+                {"protected_sources": global_args.protected_sources}
+                if global_args.protected_sources is not None
+                else {}
+            ),
+        )
+    if command == "invoke":
+        command, arguments = frozen_intent["action"], frozen_intent["arguments"]
+        if frozen_intent["source_policy"] is not None:
+            current_policy = source_media.read(app.workspace)
+            expected_policy = frozen_intent["source_policy"]
+            require(
+                current_policy["revision"] == expected_policy["revision"]
+                and digest(current_policy) == expected_policy["digest"],
+                "INTENT_PROTECTION",
+                "Source protection policy changed; generate and review a fresh invocation",
+            )
+        # No presentation text is evaluated, and no approval comes from the
+        # copied document. This is the same reviewed Application dispatch used
+        # by ordinary CLI commands and HTTP, with every effective value frozen.
+        with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+            preparation = operations.approval_action(command)
+            if preparation:
+                review = app.call(preparation, arguments, progress)
+                if not explicit_yes:
+                    print_result(review)
+                    require(
+                        sys.stdin.isatty(),
+                        "CONFIRMATION",
+                        "Review the copied operation and approve its current write targets",
+                    )
+                    require(
+                        input("Type YES to execute this exact operation: ").strip() == "YES",
+                        "NOT_APPROVED",
+                        "No write performed",
+                    )
+                arguments = {**arguments, "approval": review["approval"]}
+            result = app.call(command, arguments, progress)
+        print_result(result, global_args.json)
+        if command == "batch_copy" and result.get("execution_state") == "WAITING":
+            raise BatchOutcome(result)
+        return result
+    if command == "source-media":
+        if args.pop("source_media_command") == "show":
+            command, args = "source_media", {}
+        else:
+            command = "source_media_update"
+            if args.pop("clear", False):
+                args["roots"] = []
     if command == "jobs":
         observed_command = args["job_command"]
         completion_required = observed_command == "follow" or (

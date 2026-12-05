@@ -381,8 +381,16 @@ def update(store, changes, expected_revision, reset=(), commit=True):
 
 def resolve(store, action, arguments):
     """Resolve once; callers may persist this complete argument snapshot for a job."""
+    return resolve_document(read(store), action, arguments)
+
+
+def resolve_document(settings, action, arguments):
+    """Resolve against an already observed document without opening any resource.
+
+    Passive explanations use this same resolver with cached settings. The cache
+    is explicitly not a live workspace observation or an execution approval.
+    """
     require(isinstance(arguments, dict), "ARGUMENTS", "Operation arguments must be an object")
-    settings = read(store)
     result = copy.deepcopy(arguments)
     origins = {}
 

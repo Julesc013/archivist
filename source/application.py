@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import copy
 import os
 import shutil
 import sqlite3
@@ -37,6 +38,7 @@ from . import (
     transport_reader,
     observation_diff,
     operations,
+    operation_explanation,
     planning,
     preservation,
     recovery,
@@ -47,6 +49,7 @@ from . import (
     selections,
     settings as configuration,
     snapshots,
+    source_media,
     staging,
     storage_capabilities,
     workflow_review,
@@ -76,6 +79,9 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
     (
         "status",
         "operations",
+        "operation_explain",
+        "source_media",
+        "preflight_source_media_update",
         "sources",
         "scans",
         "scan_diff",
@@ -202,6 +208,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "set_preferences",
         "settings_update",
         "settings_reset",
+        "source_media_update",
         "export_inventory",
     )
 )
@@ -408,19 +415,58 @@ def diagnose_runtime(workspace=None):
 
 class Application:
     @staticmethod
-    def review_workspace(workspace=None):
+    def review_workspace(workspace=None, protected_sources=None):
         require_runtime()
-        return workspace_access.review(workspace or default_workspace())
+        return workspace_access.review(
+            workspace or default_workspace(), protected_sources=protected_sources
+        )
 
-    def __init__(self, workspace=None, *, workspace_approval=None):
+    def __init__(self, workspace=None, *, workspace_approval=None, protected_sources=None):
         require_runtime()
         sys.dont_write_bytecode = True
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         storage_capabilities.require_role(self.workspace, "workspace")
-        workspace_access.approve(self.workspace, workspace_approval)
+        workspace_access.approve(
+            self.workspace, workspace_approval, protected_sources=protected_sources
+        )
         with workspace_access.scope(self.workspace):
             self._initialize()
             self._control = workspace_access.rebind_created(self.workspace)
+            # Cache during the already approved bootstrap. Merely opening an
+            # Operation details panel must never open a Store or source path.
+            with Store(self.workspace, create=False) as store:
+                self._explanation_settings = configuration.read(store)
+            self._explanation_source_policy = source_media.read(self.workspace)
+
+    @staticmethod
+    def describe_unopened(
+        action,
+        arguments=None,
+        *,
+        workspace=None,
+        previous_digest=None,
+        draft=None,
+        protected_sources=None,
+    ):
+        return operation_explanation.describe(
+            action,
+            arguments,
+            workspace=str(workspace) if workspace is not None else None,
+            previous_digest=previous_digest,
+            draft=draft,
+            protected_sources=protected_sources,
+        )
+
+    def describe_operation(self, action, arguments=None, *, previous_digest=None, draft=None):
+        return operation_explanation.describe(
+            action,
+            arguments,
+            workspace=str(self.workspace),
+            settings_document=copy.deepcopy(self._explanation_settings),
+            previous_digest=previous_digest,
+            draft=draft,
+            source_policy=copy.deepcopy(self._explanation_source_policy),
+        )
 
     def _initialize(self):
         with locked(self.workspace / ".initialise.lock"):
@@ -448,9 +494,33 @@ class Application:
             return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
 
     def call(self, action, arguments=None, progress=None):
+        if action == "operation_explain":
+            args = arguments if arguments is not None else {}
+            require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
+            require(
+                set(args) <= {"action", "arguments", "previous_digest", "draft"},
+                "ARGUMENTS",
+                "Unknown explanation option",
+            )
+            return self.describe_operation(
+                args.get("action"),
+                args.get("arguments"),
+                previous_digest=args.get("previous_digest"),
+                draft=args.get("draft"),
+            )
         with workspace_access.scope(self.workspace), recovery.scratch_scope(self.workspace):
             with recovery.native_write_scope(write_access.require_write):
-                return self._call(action, arguments, progress)
+                result = self._call(action, arguments, progress)
+                if action in ("settings", "settings_update", "settings_reset"):
+                    self._explanation_settings = copy.deepcopy(result)
+                elif action == "status":
+                    self._explanation_settings = copy.deepcopy(result["operational_settings"])
+                elif action == "set_preferences":
+                    with Store(self.workspace, create=False) as store:
+                        self._explanation_settings = configuration.read(store)
+                if action in ("source_media", "source_media_update"):
+                    self._explanation_source_policy = copy.deepcopy(result)
+                return result
 
     def _call(self, action, arguments=None, progress=None):
         require(
@@ -516,7 +586,10 @@ class Application:
                             s, action, execution, raw if approval_action else None
                         )
                         with write_access.authorized_scope(
-                            access, access["approval"], control=self._control, protected=protected
+                            access,
+                            access["approval"],
+                            control=workspace_access.authority(self.workspace),
+                            protected=protected,
                         ):
                             result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)
@@ -556,6 +629,12 @@ class Application:
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        if action == "source_media":
+            return source_media.read(self.workspace)
+        if action == "preflight_source_media_update":
+            return source_media.review_update(
+                self.workspace, a.get("roots"), a.get("expected_revision")
+            )
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
@@ -924,6 +1003,10 @@ class Application:
         raise Problem("ACTION", "Unknown read operation")
 
     def _write(self, s, action, a, p):
+        if action == "source_media_update":
+            return source_media.update(
+                self.workspace, a.get("roots"), a.get("expected_revision"), a.get("approval")
+            )
         if action == "freeze_allocation":
             return allocation_freeze.run(s, progress=p, **a)
         if action == "settings_update":
