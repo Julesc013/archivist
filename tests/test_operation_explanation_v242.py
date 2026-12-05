@@ -5,11 +5,13 @@ import contextlib
 import copy
 import hashlib
 import json
+import ntpath
 import os
 import shutil
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture, ROOT
@@ -489,6 +491,65 @@ class ShellRoundTripTests(unittest.TestCase):
             for renderer in (explanation.render_posix, explanation.render_powershell):
                 with self.subTest(value=value, renderer=renderer), self.assertRaises(Problem):
                     renderer([sys.executable, value])
+
+
+class WindowsPathModelTests(unittest.TestCase):
+    """Exercise drive-dependent path grammar on every host without accessing it."""
+
+    def windows_os(self):
+        return mock.patch.object(
+            explanation, "os", SimpleNamespace(name="nt", path=ntpath, getcwd=lambda: r"C:\review")
+        )
+
+    def test_rooted_path_freezes_current_drive_but_drive_relative_path_stays_blocked(self):
+        with self.windows_os():
+            for path in (r"\source", "/source"):
+                self.assertEqual(explanation._absolute_path(path, r"C:\review"), r"C:\source")
+                self.assertFalse(explanation._fully_qualified_path(path))
+            self.assertEqual(explanation._absolute_path(r"D:source", r"C:\review"), r"D:source")
+            self.assertFalse(explanation._fully_qualified_path(r"D:source"))
+            self.assertEqual(
+                explanation._absolute_path(r"\source", r"\\server\share\review"),
+                r"\\server\share\source",
+            )
+            self.assertTrue(explanation._fully_qualified_path(r"\\server\share\source"))
+            self.assertTrue(explanation._fully_qualified_path(r"C:\source"))
+            values = explanation._freeze_paths(
+                "collection_restore",
+                {"bundles": [r"\archive"], "output": r"\restore"},
+                r"C:\review",
+            )
+            self.assertEqual(values, {"bundles": [r"C:\archive"], "output": r"C:\restore"})
+
+    def test_copied_intent_refuses_unfrozen_windows_drive_context_before_execution(self):
+        with self.windows_os():
+            valid = explanation._intent(
+                "verify", {"bundle": r"C:\archive"}, r"C:\control", 0, [], None
+            )
+            self.assertEqual(explanation.parse_intent(json.dumps(valid)), valid)
+            for field in ("source", "workspace", "protection"):
+                for path in (r"\relative-to-current-drive", r"C:relative-to-drive-directory"):
+                    value = copy.deepcopy(valid)
+                    if field == "source":
+                        value["arguments"]["bundle"] = path
+                    elif field == "workspace":
+                        value["workspace"] = path
+                    else:
+                        value["protected_sources"] = [path]
+                    value["digest"] = hashlib.sha256(
+                        canonical({key: item for key, item in value.items() if key != "digest"})
+                    ).hexdigest()
+                    with self.subTest(field=field, path=path), self.assertRaises(Problem):
+                        explanation.parse_intent(json.dumps(value))
+
+    def test_invoke_refuses_control_characters_even_in_manually_resealed_arguments(self):
+        workspace = os.path.abspath("control-model")
+        for character in ("\n", "\t", "\u202e"):
+            intent = explanation._intent(
+                "verify", {"bundle": os.path.abspath("archive" + character)}, workspace, 0, [], None
+            )
+            with self.subTest(character=character), self.assertRaises(Problem):
+                explanation.parse_intent(json.dumps(intent))
 
 
 if __name__ == "__main__":

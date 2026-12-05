@@ -1018,7 +1018,16 @@ def _absolute_path(value, cwd):
         os.name == "nt" and os.path.splitdrive(value)[0] and not os.path.isabs(value)
     ):
         return value
+    if os.name == "nt" and not os.path.splitdrive(value)[0] and value.startswith(("/", "\\")):
+        # On older supported Python versions ntpath.isabs('\\source') is true,
+        # but Windows still obtains its drive from the process cwd. Freeze that
+        # drive lexically now, without GetFullPathName or any path observation.
+        return os.path.normpath(os.path.join(cwd, value))
     return os.path.normpath(value if os.path.isabs(value) else os.path.join(cwd, value))
+
+
+def _fully_qualified_path(value):
+    return os.path.isabs(value) and (os.name != "nt" or bool(os.path.splitdrive(value)[0]))
 
 
 def _freeze_paths(action, arguments, cwd):
@@ -1381,7 +1390,7 @@ def _input_blockers(action, arguments):
             }
         )
     paths = [container[key] for container, key in _path_slots(action, arguments)]
-    if any(value and not os.path.isabs(value) for value in paths):
+    if any(value and not _fully_qualified_path(value) for value in paths):
         blockers.append(
             {
                 "code": "PATH_UNRESOLVED",
@@ -1607,6 +1616,11 @@ def parse_intent(text, *, encoded=False):
     )
     _typed_arguments(action, value["arguments"])
     require(
+        not _contains_controls(value["arguments"]),
+        "INTENT_INCOMPLETE",
+        "Frozen intent contains ambiguous control or direction characters",
+    )
+    require(
         not _input_blockers(action, value["arguments"]),
         "INTENT_INCOMPLETE",
         "Frozen intent is missing complete inputs or absolute host paths",
@@ -1620,7 +1634,7 @@ def parse_intent(text, *, encoded=False):
     require(
         isinstance(workspace, str)
         and len(workspace) <= 4096
-        and os.path.isabs(workspace)
+        and _fully_qualified_path(workspace)
         and not _unsafe_controls(workspace),
         "INTENT_WORKSPACE",
         "Frozen intent requires an explicit absolute control workspace",
@@ -1632,7 +1646,7 @@ def parse_intent(text, *, encoded=False):
         and all(
             isinstance(path, str)
             and 0 < len(path) <= 4096
-            and os.path.isabs(path)
+            and _fully_qualified_path(path)
             and not _unsafe_controls(path)
             for path in protected
         ),
@@ -1926,8 +1940,8 @@ def describe(
                 "message": "An input contains a control or bidirectional character. Inspect its visible escaped value and use an explicit supported input path; runnable shell copy is disabled.",
             }
         )
-    if (workspace and not os.path.isabs(workspace)) or any(
-        not isinstance(path, str) or not path or len(path) > 4096 or not os.path.isabs(path)
+    if (workspace and not _fully_qualified_path(workspace)) or any(
+        not isinstance(path, str) or not path or len(path) > 4096 or not _fully_qualified_path(path)
         for path in protected_sources or ()
     ):
         blockers.append(
