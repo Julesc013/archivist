@@ -50,6 +50,9 @@ subdirectories: `source`, `staging`, `replica`, and `scratch`. Put a few disposa
 files and a subdirectory in `source`. Leave `demo/control`, `demo/staging/archive-set`
 and `demo/restored` absent so Archivist can create them under review. Keep all
 these roles outside the source tree. Do not reuse an existing valuable directory.
+Choose either the GUI or CLI walkthrough for each fresh demo. To try both, use
+separate demo directories and substitute their paths; completed outputs are
+not intended to be overwritten.
 
 This tiny demonstration can use separate folders on one disk. It does **not**
 exercise whole-media exclusion or demonstrate independent failure domains. For

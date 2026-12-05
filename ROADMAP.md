@@ -65,8 +65,9 @@ Release gates must cover the exact patch source on Linux, Windows and both macOS
 architectures, the full browser/operator workflows, independent readers,
 native filesystems/extensions, scaling and distribution packaging. The
 [patch ledger](docs/validation/2.4.1-development.md) separates development checks
-from the [published receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json). No OS-wide disk lock, physical HBA/drive qualification
-or universal host/driver support is promised by an application guard.
+from the [published receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json).
+No OS-wide disk lock, physical HBA/drive qualification or universal host/driver
+support is promised by an application guard.
 
 ## 2.4.0 — published reliability and interoperability
 

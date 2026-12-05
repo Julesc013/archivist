@@ -46,14 +46,14 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
 ```sh
 python3 archivist.py doctor
 python3 archivist.py --help
-python3 archivist.py --workspace ./demo/control gui
 ```
 
 ### First archive in the GUI
 
-- **Prepare:** create a disposable source with a few files, a separate local
-  control workspace path and a staging directory outside the source. For real
-  valuable media, first read the [storage safety rules](#storage-safety).
+- **Prepare:** create `demo/source` with disposable files and `demo/staging`
+  outside it. Leave `demo/control` absent and launch
+  `python3 archivist.py --workspace ./demo/control gui`. For valuable media,
+  first read the [storage safety rules](#storage-safety).
 - **Sources:** review and approve the workspace, scan the chosen source, then
   inspect included files, exclusions and errors.
 - **Plan:** choose an observation, create a plan and review its packages and
@@ -70,8 +70,9 @@ Quit service** when finished.
 
 ### The same workflow using the CLI
 
-From a disposable `demo` folder layout with existing `source/` and `staging/`
-subdirectories, run these commands from the application directory. Replace
+From a fresh disposable `demo` folder layout with existing `source/` and
+`staging/` subdirectories, run these commands from the application directory.
+Use a different empty demo if you already ran the GUI walkthrough. Replace
 `SNAPSHOT_ID` and `PLAN_ID` with the actual IDs returned by the preceding commands.
 Review each requested approval; the commands do not automatically approve writes.
 

@@ -9,8 +9,8 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 ### Documentation
 
 - Replace release-specific README and startup text with a concise permanent
-  project landing page, task-oriented documentation index and verified CLI/GUI
-  quickstart, retaining historical release changes in this changelog.
+  project landing page, task-oriented documentation index, tested CLI walkthrough
+  and GUI quickstart, retaining historical release changes in this changelog.
 - Reconcile the architecture/module map, workspace schema and native metadata
   feature negotiation, and distinguish completed release gates from open work.
 - Record the published v2.4.2 receipt, downloadable asset checks and fresh local
@@ -23,8 +23,8 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 Focus: shared operation explanations, complete copied intent, explicit source-media
 protection and repaired native/browser qualification. The exact published receipt
 identifies the qualified commit, environments, skips and artifact hashes (see
-[the published qualification](docs/validation/v2.4.2.md)). This entry describes implementation; it does not promote an earlier checkpoint to
-release evidence. Archive formats, workspace schema and existing sealed readers
+[the published qualification](docs/validation/v2.4.2.md)). This entry describes
+implementation; it does not promote an earlier checkpoint to release evidence. Archive formats, workspace schema and existing sealed readers
 retain their interfaces.
 
 ### Added
