@@ -89,6 +89,42 @@ class PassiveExplanationTests(Fixture):
         with self.assertRaises(Problem):
             explanation.parse_intent(json.dumps(absent))
 
+    def test_incomplete_or_inconsistent_receipt_never_claims_complete_copy(self):
+        self.file("receipt-original", b"selected evidence")
+        plan = self.plan()
+        receipt = self.app.call("package_selection", {"plan_id": plan["id"], "criteria": {}})
+        values = [
+            {"format": receipt["format"], "package_count": 1},
+            {**receipt, "criteria": []},
+            {**receipt, "criteria": {"unknown": True}},
+            {**receipt, "package_count": True},
+            {**receipt, "matched_count": receipt["package_count"] + 1},
+            {**receipt, "plan_fingerprint": "not-an-immutable-plan"},
+            {**receipt, "plan_id": "a-different-plan"},
+            {**receipt, "unclassified": "extra"},
+        ]
+        for candidate in values:
+            candidate["selection_digest"] = hashlib.sha256(
+                canonical(
+                    {key: item for key, item in candidate.items() if key != "selection_digest"}
+                )
+            ).hexdigest()
+            with self.subTest(candidate=candidate), self.no_operational_io():
+                report = self.app.describe_operation(
+                    "build",
+                    {
+                        "plan_id": plan["id"],
+                        "output": str(self.base / "review-output"),
+                        "selection": candidate,
+                    },
+                )
+                self.assertFalse(report["command"]["copyable"])
+                self.assertFalse(report["scope"]["selection"]["complete_input"])
+                self.assertIsNone(report["scope"]["selection"]["count"])
+                self.assertIn("SELECTION_INCOMPLETE", {row["code"] for row in report["blockers"]})
+                with self.assertRaises(Problem):
+                    explanation.parse_intent(json.dumps(report["command"]["decoded_intent"]))
+
     def test_path_role_and_nested_input_bounds_refuse_without_resource_access(self):
         for arguments in ({"bundles": [str(self.source)] * 257, "output": str(self.base / "out")},):
             with self.no_operational_io(), self.assertRaises(Problem):

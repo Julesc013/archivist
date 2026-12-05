@@ -17,7 +17,7 @@ import shlex
 import sys
 
 from . import __version__, native_command_recipes, operations, settings
-from .util import canonical, require
+from .util import Problem, canonical, require
 
 FORMAT = "ArchivistOperationExplanation/1"
 INTENT_FORMAT = "ArchivistOperationIntent/1"
@@ -1304,17 +1304,88 @@ SELECTION_ACTIONS = frozenset(
 )
 
 
+def _complete_selection_receipt(receipt, action, arguments):
+    """Check immutable receipt structure without resolving any package rows."""
+    from . import selections
+
+    fields = {
+        "format",
+        "plan_id",
+        "plan_fingerprint",
+        "criteria",
+        "matched_count",
+        "package_count",
+        "metadata_count",
+        "source_count",
+        "snapshot_count",
+        "namespace_count",
+        "package_digest",
+        "selection_digest",
+    }
+    if not isinstance(receipt, dict) or set(receipt) != fields:
+        return False
+    if receipt["format"] != selections.FORMAT or len(canonical(receipt)) > selections.MAX_BYTES:
+        return False
+    if not isinstance(receipt["plan_id"], str) or not 0 < len(receipt["plan_id"]) <= 128:
+        return False
+    for key in ("plan_fingerprint", "package_digest", "selection_digest"):
+        value = receipt[key]
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)
+        ):
+            return False
+    counts = (
+        "matched_count",
+        "package_count",
+        "metadata_count",
+        "source_count",
+        "snapshot_count",
+        "namespace_count",
+    )
+    if any(type(receipt[key]) is not int or receipt[key] < 0 for key in counts):
+        return False
+    total = receipt["package_count"]
+    if not (
+        0 < receipt["matched_count"] <= total
+        and receipt["metadata_count"] <= total
+        and 0 < receipt["source_count"] <= receipt["snapshot_count"] <= total
+        and 0 < receipt["namespace_count"] <= receipt["snapshot_count"]
+    ):
+        return False
+    try:
+        normalized = selections.criteria(receipt["criteria"])
+    except Problem:
+        return False
+    if canonical(normalized) != canonical(receipt["criteria"]):
+        return False
+    expected_plan = arguments.get("expected_plan_id" if _base(action) == "copy" else "plan_id")
+    if expected_plan is not None and expected_plan != receipt["plan_id"]:
+        return False
+    return (
+        receipt["selection_digest"]
+        == hashlib.sha256(
+            canonical({key: item for key, item in receipt.items() if key != "selection_digest"})
+        ).hexdigest()
+    )
+
+
 def _selection(action, arguments, draft):
     if _base(action) not in SELECTION_ACTIONS:
         return None
     receipt = arguments.get("selection")
     if receipt is not None:
+        complete = (
+            _complete_selection_receipt(receipt, action, arguments)
+            and arguments.get("packages") is None
+        )
         return {
-            "kind": "RECEIPT",
+            "kind": "RECEIPT" if complete else "INCOMPLETE_RECEIPT",
             "digest": receipt.get("selection_digest"),
             "plan_id": receipt.get("plan_id"),
-            "count": receipt.get("package_count"),
-            "complete_input": True,
+            "count": receipt.get("package_count") if complete else None,
+            "complete_input": complete,
             "live_verified": False,
         }
     if draft:
@@ -1399,21 +1470,7 @@ def _input_blockers(action, arguments):
         )
     receipt = arguments.get("selection")
     if receipt is not None:
-        from .selections import FORMAT as selection_format, MAX_BYTES
-
-        token = receipt.get("selection_digest")
-        valid = (
-            receipt.get("format") == selection_format
-            and isinstance(token, str)
-            and len(token) == 64
-            and token
-            == hashlib.sha256(
-                canonical({key: item for key, item in receipt.items() if key != "selection_digest"})
-            ).hexdigest()
-            and len(canonical(receipt)) <= MAX_BYTES
-            and type(receipt.get("package_count")) is int
-            and receipt["package_count"] > 0
-        )
+        valid = _complete_selection_receipt(receipt, action, arguments)
         if not valid or arguments.get("packages") is not None:
             blockers.append(
                 {
