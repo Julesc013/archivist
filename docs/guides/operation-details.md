@@ -1,0 +1,196 @@
+# Inspect an operation before running it
+
+**Operation details** explains the current inputs, storage roles, possible
+effects and procedure without submitting the operation. It is available beside
+read, write and maintenance controls, in operation forms, and in grouped menus
+for recorded views, reports and job controls. The same explanation contract
+serves the browser and CLI; the browser does not run a shell underneath its
+buttons.
+
+Use this view before scanning an original disk, building into staging, copying
+an archive to a destination, restoring files or changing retained evidence. A
+description does not check that a disk is attached, that a filesystem supports
+the requested behavior, or that a tape is ready.
+
+## Description, current review and observed outcome
+
+| View | What it establishes | What it does not establish |
+|---|---|---|
+| **Draft explanation** | Selected inputs, cached settings, intended roles, conditional procedure and equivalent Archivist invocation | Current storage identity, capacity, content validity or write permission |
+| **Current operation review** | Explicit live preflight, named write targets and current evidence needed for a separate confirmation | Completion, a lasting disk unlock or physical write protection |
+| **Observed operation outcome** in Jobs | Retained dispatch milestones, native launch observations and actual job/result evidence | A complete syscall transcript, unobserved branch execution or hardware qualification |
+
+The distinction matters for reads as well as writes. A scan reads source files
+but records its inventory in the approved control workspace. Verification can
+use approved scratch for temporary indexes. Device observations can have
+physical effects, including changed counters or tape position. The effects list
+describes those consequences separately from payload writes.
+
+Opening or copying **Operation details** does not enqueue a job, run preflight,
+inspect storage, launch a helper or grant approval. The already approved service
+can continue polling, saving presentation preferences or running an existing job
+while the explanation is open. The details window does not pause that work.
+
+## Read the details window
+
+The window starts with its draft/current status and material warnings. Storage
+roles name selected paths and intended access. A compact effects list keeps the
+procedure readable; deletion, device/tape effects and possible host read side
+effects remain visible. **Complete effects, native steps and evidence** contains
+full effect descriptions, role scope limits, conditional native recipes,
+interruption guidance and explanation provenance.
+
+The numbered **Procedure** is followed by the **Equivalent Archivist command**.
+The command is generated from the complete effective inputs. It may be long;
+the code area scrolls without shortening the copied text. Native helper fragments
+are review-only recipes. Their executable identities, owned paths, descriptors
+and conditional branches still need ordinary execution checks.
+
+**Chosen values** shows the main changed values. Open **All resolved values and
+choice explanations** for every parameter, its resolved value, origin, default
+comparison and reason. Origins distinguish explicit inputs, cached workspace
+defaults and version defaults. Paths or labels containing invisible directional
+or control characters appear as visible escapes. Unsafe shell representations
+cannot be copied as executable commands.
+
+The window uses the existing modal rather than nesting another dialog. **Back
+to form** restores the same inputs and handler without running it. **Escape** or
+the close button closes the dialog and returns focus to its opening control.
+Tab focus stays within the open dialog. Longer procedures scroll within the
+available screen, including on narrow displays.
+
+## Copy for review or later invocation
+
+| Control | Contents | Intended use |
+|---|---|---|
+| **Copy command** | Exact local paths, complete effective arguments, version/platform binding and source-protection context | Inspect or later invoke the operation through Archivist's normal approval flow |
+| **Copy review summary** | Redacted Markdown describing effects, procedure and parameter choices | Share a readable review with another person or tool |
+| **Copy structured details** | Redacted, non-executable JSON with role relationships and parameter provenance | Compare or inspect the explanation programmatically |
+
+Copying places text on the clipboard; it does not send it to another app or
+person. When clipboard access is unavailable or denied, a read-only text area
+exposes the exact requested text for manual selection and copying. Redacted
+representations replace private strings and dynamic keys with stable aliases;
+equal values retain equal aliases. Counts, choices and the procedure can still
+be informative, so inspect the representation you intend to share.
+
+The executable command intentionally contains local paths and does not contain
+`--yes`, an approval value, a session token or an authorization grant. Running
+it later requires current workspace approval and, where applicable, the
+operation's current preflight and confirmation. The existing CLI's explicit
+unattended approval option is separate from copying a description.
+
+## What the copied command freezes
+
+The supported `invoke` command carries an `ArchivistOperationIntent/1` document.
+The POSIX representation uses quoted inline JSON. Windows PowerShell uses a
+base64 transport of that same JSON to avoid legacy native argument-binding
+changes to quotes and empty values. Base64 is transport encoding, not encryption.
+The GUI displays the representation selected for the service's current platform.
+
+The intent includes the application version, host platform, absolute control
+workspace, action, effective arguments, recorded settings revision and source
+protection context. Its digest detects changed content; it is not a signature
+and does not prove that someone approved it.
+
+An invocation for another Archivist version or host platform refuses. The host
+binding is the operating-system platform value, not a machine identity. Moving
+from a Windows planning laptop to a Linux tape workstation therefore requires a
+new description and current review on the Linux host. Paths, mounted filesystems,
+installed tools and media identities must be valid there.
+
+Effective configurable values are all included, so later saved defaults cannot
+silently change a copied operation. The settings revision supplies provenance;
+it is not a general requirement that every later workspace setting still have
+that revision. Operations that update settings keep their own expected-revision
+check. A copied source-media policy binding requires its revision and digest to
+match the current policy. A policy change requires a fresh description and review.
+
+Descriptions use cached control information. The GUI discards a description
+that returns after its inputs or workspace change and disables runnable copying
+when its tracked inputs, selection, settings revision or workspace become stale.
+Another process can change information not yet observed by this tab. Actual
+invocation performs the applicable current checks; a visible draft never means
+those checks already passed.
+
+## Complete selections and unavailable commands
+
+Details preserve the whole selected operation, including package IDs beyond the
+currently displayed page. An explicit package list remains complete. A frozen
+selection receipt stays a receipt and is revalidated by the real operation.
+Whole-plan or whole-archive scope is shown as such rather than being replaced
+with the current table page. An explicit empty package list is blocked from
+runnable copying because existing service operations can interpret it as all
+packages. Operations without a package-selection concept have no selection scope.
+
+A draft source-based selection may still need the backend to resolve all
+packages and required directory metadata. Opening details does not create that
+selection or write a receipt. It reports the unresolved draft and disables
+runnable command copying until a complete supported representation is available.
+Missing inputs, unobserved configurable defaults, unsafe control characters or
+an overlong command also prevent executable copying. The explanation never
+silently truncates a selection to make it fit.
+
+Workspace/service startup and shutdown, background activity and independent
+recovery helpers have lifecycle explanations. These describe the interface's
+procedure and do not provide a generic runnable invocation. Use their own
+explicit controls and current reviews. Workspace details preserve the selected
+candidate path and any explicit protected-source roots, but do not observe their
+storage identity or create the workspace.
+
+## CLI descriptions without opening a workspace
+
+`explain` takes a shared Application action and inline JSON inputs. It does not
+open the selected workspace, source, output or device. For example, on a POSIX
+shell:
+
+```sh
+python3 archivist.py --workspace /control/evidence explain verify \
+  --arguments-json '{"bundle":"/archives/checked-set"}' --json
+```
+
+These paths are examples. The command describes verification; it does not verify
+the archive or approve the workspace. `--arguments-json` is JSON text, not a
+filename or a shell command. `--previous-digest` can label materially changed
+inputs as stale against a prior explanation.
+
+A standalone `explain` call deliberately does not load saved workspace
+settings. Configurable operations such as scan, plan, build and restore therefore
+report built-in defaults as unobserved workspace settings and withhold runnable
+copying. An approved open application can describe cached settings it has
+already read. Current media readiness still requires separate live inspection.
+
+## Review what actually happened
+
+In **Jobs → Details and events**, the observed outcome separates executed,
+waiting, failed, uncertain and unobserved evidence. **Observed native launches**
+shows retained argument arrays, routing, launch state and observed return codes.
+It contains no runnable native copy control. Incomplete argument prefixes,
+omitted records and recording errors remain explicit. No retained native record
+does not prove that no child process ran.
+
+Use the actual result, publication and readback evidence to decide whether an
+archive operation completed. A process returning zero alone does not establish
+verified archive contents, tape durability, successful physical unload/reload or
+controller compatibility.
+
+## Storage and platform limits
+
+Descriptions explain application policy. They do not install filesystem
+drivers, remount original media read-only, set cartridge write protection or
+block writes by other programs. Reads on a writable filesystem can cause host
+metadata changes. The supported filesystem view depends on the OS, installed
+driver, mount options and preservation profile. Windows planning does not imply
+that Windows can access every filesystem attached to the Linux workstation.
+
+Protected source-media assignments and explicit output grants complement the
+host's protection. Unknown storage separation refuses under the protected-media
+policy. Native tape access remains the implemented experimental Linux adapter;
+SAS/FC hardware, bridges, drivers, drive firmware and physical media require
+their own evidence. No explanation or browser test establishes those properties.
+
+See the [operator workflow](operator.md),
+[filesystem support guide](filesystem-support.md),
+[sequential transport guide](sequential-transport.md),
+[write-authority contract](../specs/22-write-authority.md) and
+[operation-explanation contract](../specs/23-operation-explanations.md).

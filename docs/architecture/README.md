@@ -8,6 +8,8 @@ or `planner` Python package is installed.
 | Module | Responsibility |
 |---|---|
 | application.py | Shared operations, locking, orchestration and preflight boundary |
+| operation_explanation.py / native_command_recipes.py | Pure descriptions of complete effective intent, shell rendering, redacted copy and conditional native recipes shared with execution adapters |
+| execution_evidence.py | Bounded observed dispatch/native-launch evidence; no execution authority or inferred syscall trace |
 | compat.py | Runtime floor and verified SQLite connection/capability requirements |
 | store.py | Normalized SQLite schema, queries and working evidence |
 | schema.py | Versioned schema and verified pre-upgrade backup/transactional migration |
@@ -84,6 +86,13 @@ coordinator claims attempts; a separate durable stop journal allows cancellation
 while a payload holds a long database transaction. Process death leaves prior
 attempt evidence and requires explicit reconciliation. A job state never proves
 that a payload is valid, a medium is online or a native command had no effect.
+
+Operation details use a separate passive route over complete form inputs and
+cached settings/protection records. Describing and copying do not enter the
+workspace writer, run preflight or create a job. A copied version/platform-bound
+intent re-enters ordinary Application dispatch and fresh approvals when invoked.
+The current review and observed job outcome remain separate evidence layers; see
+the [operation-explanation contract](../specs/23-operation-explanations.md).
 
 Multi-staging placement records retain complete-package assignments and account
 for shared filesystems once. Accepted catalogue generations and immutable package
