@@ -126,6 +126,36 @@ class ExecutionEvidenceTests(unittest.TestCase):
         self.assertTrue(all(row["argv"] is None for row in rows))
         self.assertTrue(all(not row["copyable"] for row in recipes.planned("build", {})))
 
+    def test_recording_failure_preserves_primary_failure_and_is_visible_in_outcome(self):
+        p = Progress()
+        with mock.patch.object(evidence.Trace, "bind", side_effect=ValueError("observer failure")):
+            with self.assertRaisesRegex(Problem, "primary archive failure"):
+                with evidence.scope(p, "build"):
+                    evidence.bind_intent("build", {"plan": "selected"})
+                    raise Problem("PRIMARY", "primary archive failure")
+        outcome = evidence.outcome({"progress": p.state(), "state": "FAILED"})
+        self.assertEqual(outcome["recording_errors"], 1)
+        self.assertTrue(outcome["trace_available"])
+        self.assertTrue(outcome["trace_closed"])
+        self.assertEqual(outcome["steps"][-1]["state"], "failed")
+
+    def test_malformed_or_oversized_retained_trace_stays_unobserved(self):
+        trace = evidence.Trace("build").snapshot()
+        for progress in (
+            "old incompatible progress",
+            {"execution_trace": {"format": "ArchivistExecutionTrace/1"}},
+            {"execution_trace": dict(trace, stages="invalid")},
+            {"execution_trace": dict(trace, commands_omitted=-1)},
+            {"execution_trace": dict(trace, recording_errors=True)},
+            {"execution_trace": dict(trace, evidence_basis="x" * (192 * 1024))},
+        ):
+            with self.subTest(progress_type=type(progress).__name__):
+                result = evidence.outcome({"progress": progress, "state": "INTERRUPTED"})
+                self.assertFalse(result["trace_available"])
+                self.assertIsNone(result["trace_closed"])
+                self.assertEqual(result["steps"], [])
+                self.assertTrue(result["completion"]["uncertain"])
+
     def test_standalone_decoder_stays_free_of_application_imports(self):
         source = (ROOT / "source/recovery.py").read_text()
         self.assertNotIn("from .", source)

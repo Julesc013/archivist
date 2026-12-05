@@ -273,11 +273,37 @@ def run(argv, **kwargs):
     return result
 
 
+def _retained_trace(progress):
+    """Refuse malformed historical evidence instead of breaking job inspection.
+
+    A journal can outlive the code which emitted it. A format marker alone is
+    insufficient evidence that the required fields and size limits are valid.
+    """
+    trace = progress.get("execution_trace") if isinstance(progress, dict) else None
+    if not isinstance(trace, dict) or trace.get("format") != "ArchivistExecutionTrace/1":
+        return None
+    for key, maximum in (("stages", MAX_STAGES), ("native_commands", MAX_COMMANDS)):
+        rows = trace.get(key)
+        if not isinstance(rows, list) or len(rows) > maximum:
+            return None
+        if any(not isinstance(item, dict) for item in rows):
+            return None
+    for key in ("commands_omitted", "stages_omitted", "recording_errors"):
+        if type(trace.get(key, 0)) is not int or trace.get(key, 0) < 0:
+            return None
+    if not isinstance(trace.get("evidence_basis"), str) or type(trace.get("closed")) is not bool:
+        return None
+    try:
+        if len(canonical(trace)) > 192 * 1024:
+            return None
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return trace
+
+
 def outcome(row):
     """Project retained bounded evidence; never infer unrecorded branch success."""
-    trace = (row.get("progress") or {}).get("execution_trace")
-    if not isinstance(trace, dict) or trace.get("format") != "ArchivistExecutionTrace/1":
-        trace = None
+    trace = _retained_trace(row.get("progress"))
     result = row.get("result") if isinstance(row.get("result"), dict) else {}
     state = row.get("state", "UNKNOWN")
     return {
@@ -293,6 +319,9 @@ def outcome(row):
         "native_commands": copy.deepcopy(trace["native_commands"]) if trace else [],
         "commands_omitted": trace.get("commands_omitted", 0) if trace else 0,
         "steps_omitted": trace.get("stages_omitted", 0) if trace else 0,
+        "recording_errors": trace.get("recording_errors", 0) if trace else 0,
+        "trace_available": trace is not None,
+        "trace_closed": trace.get("closed") if trace else None,
         "unobserved_procedure_steps": True,
         "completion": {
             "job_state": state,

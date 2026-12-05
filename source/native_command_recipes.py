@@ -288,4 +288,15 @@ def planned(action, arguments):
                 "reason": "No mt/dd shell command runs. Read, write, filemark, reservation and motion effects follow the native adapter's reviewed state.",
             }
         )
+    if action.startswith("preflight_"):
+        for row in rows:
+            observes_snapshot = (
+                base in ("snapshot_create", "snapshot_remove") and row["kind"] == "native"
+            )
+            row["phase"] = "review observation" if observes_snapshot else "subsequent execution"
+            if not observes_snapshot:
+                row["condition"] = (
+                    "Shown for the subsequent operation after its own approval; this preflight does not execute this recipe. "
+                    + row["condition"]
+                )
     return rows
