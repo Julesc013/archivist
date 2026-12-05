@@ -193,6 +193,8 @@ def planned(action, arguments):
     if base == "scan" and a.get("backend") == "everything" or base == "settings_check":
         exe, instance = a.get("es") or "<resolved es.exe>", a.get("instance", "1.5a")
         root = a.get("root") or "<selected source root>"
+        timeout = a.get("timeout")
+        timeout = 5 if timeout is None else min(timeout, 5)
         add(
             "Everything client version",
             version(exe, es=True),
@@ -207,7 +209,7 @@ def planned(action, arguments):
         )
         add(
             "Bounded indexed query",
-            everything_query(exe, instance, root, 5),
+            everything_query(exe, instance, root, timeout),
             "If a source root is selected for readiness.",
             "At most one indexed result; bounded capture.",
         )

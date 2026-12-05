@@ -1008,6 +1008,24 @@ def _path_slots(action, arguments):
         value = arguments["es"]
         if os.path.isabs(value) or "/" in value or "\\" in value or value.startswith("~"):
             yield arguments, "es"
+    if operation == "drive_health" and arguments.get("device"):
+        value = arguments["device"]
+        # Tools also accept host-specific device tokens. Never reinterpret a
+        # bare token as a filename; unresolved tokens cannot be copied. Explicit
+        # path spellings are frozen without opening or discovering any device.
+        if os.name == "nt" and not os.path.splitdrive(value)[0] and value.startswith(("/", "\\")):
+            # A drive-less device spelling may be a tool-specific identifier,
+            # not a filesystem path on the current drive. Keep it unchanged.
+            return
+        if (
+            os.path.isabs(value)
+            or "/" in value
+            or "\\" in value
+            or value in (".", "..")
+            or value.startswith("~")
+            or (os.name == "nt" and os.path.splitdrive(value)[0])
+        ):
+            yield arguments, "device"
 
 
 def _absolute_path(value, cwd):
@@ -1033,7 +1051,19 @@ def _fully_qualified_path(value):
 def _freeze_paths(action, arguments, cwd):
     # No link resolution, home-directory query, executable search or stat.
     for container, key in _path_slots(action, arguments):
-        container[key] = _absolute_path(container[key], cwd)
+        if _base(action) == "drive_health" and key == "device":
+            value = container[key]
+            # The health adapter forwards the exact device spelling. Preserve
+            # parent/trailing components: lexical normalization could retarget
+            # a path through a symlink or turn a failing directory into a file.
+            if (
+                not value.startswith("~")
+                and not os.path.isabs(value)
+                and not (os.name == "nt" and os.path.splitdrive(value)[0])
+            ):
+                container[key] = os.path.join(cwd, value)
+        else:
+            container[key] = _absolute_path(container[key], cwd)
     return arguments
 
 
@@ -1042,6 +1072,10 @@ def _effects(action, arguments):
     result = set(GROUP_EFFECTS[GROUP[base]])
     if base in ("plan", "revise", "revert", "freeze_allocation"):
         result.add("control_write")
+    if base == "settings_resolve":
+        result.add("control_read")
+    if base == "staging_pool_save":
+        result |= {"metadata_read", "native_observation", "host_read_effects"}
     if base in ("duplicates", "recovery_find"):
         result |= {"scratch_write", "owned_cleanup"}
     if base in ("batch_plan", "staging_allocate", "collection_allocate") or (
@@ -1138,6 +1172,12 @@ def _roles(action, arguments, workspace):
 
     def add(role, path=None, reference=None, access="read"):
         require(
+            (path is None or isinstance(path, str))
+            and (reference is None or isinstance(reference, str)),
+            "ARGUMENTS",
+            "Storage paths and references must be strings",
+        )
+        require(
             len(result) < MAX_ROLES,
             "EXPLANATION_LIMIT",
             "Too many storage roles for one bounded explanation",
@@ -1165,6 +1205,56 @@ def _roles(action, arguments, workspace):
             )
     for path in arguments.get("bundles", ()) or ():
         add("archive_source", path)
+    if base == "transport_write":
+        for item in arguments.get("media", ()) or ():
+            if item.get("path"):
+                add(
+                    "destination",
+                    item["path"],
+                    reference=item.get("volume_id") or item.get("id"),
+                    access="write-after-current-approval",
+                )
+    if base == "source_media_update":
+        for path in arguments.get("roots", ()) or ():
+            add("protected_source", path, access="excluded-from-writes-after-reviewed-designation")
+    if base == "batch_plan":
+        for item in arguments.get("copies", ()) or ():
+            if item.get("bundle") or item.get("catalogue_id"):
+                add("archive_source", item.get("bundle"), reference=item.get("catalogue_id"))
+            if item.get("destination"):
+                add(
+                    "destination",
+                    reference=item["destination"],
+                    access="resolve-during-current-review",
+                )
+    if base == "batch_copy" and arguments.get("manifest"):
+        items = arguments["manifest"].get("items", [])
+        require(isinstance(items, list), "ARGUMENTS", "Batch items must contain objects")
+        for item in items:
+            require(isinstance(item, dict), "ARGUMENTS", "Batch items must contain objects")
+            intent, destination = item.get("intent", {}), item.get("destination", {})
+            require(
+                isinstance(intent, dict) and isinstance(destination, dict),
+                "ARGUMENTS",
+                "Batch source and destination bindings must be objects",
+            )
+            if intent.get("bundle") or intent.get("catalogue_id"):
+                add("archive_source", intent.get("bundle"), reference=intent.get("catalogue_id"))
+            if destination.get("id"):
+                add(
+                    "destination",
+                    reference=destination["id"],
+                    access="resolve-during-current-review",
+                )
+    if base == "staging_pool_save":
+        for item in arguments.get("members", ()) or ():
+            require(isinstance(item, dict), "ARGUMENTS", "Staging members must contain objects")
+            if item.get("destination_id"):
+                add(
+                    "staging",
+                    reference=item["destination_id"],
+                    access="resolve-during-current-review",
+                )
     if arguments.get("output"):
         role = (
             "staging"
@@ -1466,6 +1556,18 @@ def _input_blockers(action, arguments):
             {
                 "code": "PATH_UNRESOLVED",
                 "message": "Expand home or drive-relative shorthand to an explicit absolute path; passive details do not query home-directory records.",
+            }
+        )
+    if (
+        base == "drive_health"
+        and arguments.get("device")
+        and arguments["device"] not in paths
+        and not _fully_qualified_path(arguments["device"])
+    ):
+        blockers.append(
+            {
+                "code": "DEVICE_UNRESOLVED",
+                "message": "The device spelling may be a tool-specific token or a relative filename. Use an explicit absolute device path before copying; passive details do not guess device mappings.",
             }
         )
     receipt = arguments.get("selection")
@@ -1869,7 +1971,7 @@ def _redacted(explanation):
             "bounded": True,
             "command_omitted": True,
             "equal_values_keep_same_alias": True,
-            "storage_relationships": "Only explicit path equality is known; volume/backing relationships were not observed.",
+            "storage_relationships": "Only explicit lexical path equality and containment are known; aliases and volume/backing relationships were not observed.",
         },
     }
 

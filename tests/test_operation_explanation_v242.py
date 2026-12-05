@@ -11,13 +11,22 @@ import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from archivist import application, operation_explanation as explanation
+from approval_helpers import approved_call
+from archivist import (
+    acquisition,
+    application,
+    health,
+    operation_explanation as explanation,
+    staging,
+)
 from archivist.application import Application
 from archivist.store import Store
+from archivist.tooling import ToolResult
 from archivist.util import Problem, canonical
 
 
@@ -290,6 +299,269 @@ class PassiveExplanationTests(Fixture):
         self.assertEqual(roles[0]["path"], roles[1]["path"])
         self.assertFalse(shared["executable"])
         self.assertNotIn("argv", shared)
+
+    def test_nested_transport_media_overlap_survives_redacted_review_without_io(self):
+        archive = str(self.base / "private-nested-archive")
+        output = os.path.join(archive, "private-output")
+        with self.no_operational_io():
+            report = self.app.describe_operation(
+                "transport_write",
+                {
+                    "bundles": [archive],
+                    "media": [{"id": "private-medium", "path": output, "capacity": 1000000}],
+                },
+            )
+        source = next(row for row in report["roles"] if row["role"] == "archive_source")
+        target = next(row for row in report["roles"] if row["role"] == "destination")
+        self.assertEqual((source["path"], target["path"]), (archive, output))
+        self.assertEqual(target["reference"], "private-medium")
+        self.assertEqual(target["access"], "write-after-current-approval")
+        shared = json.loads(report["copy"]["structured"])
+        self.assertIn(
+            (source["id"], target["id"], "contains"),
+            {(row["left"], row["right"], row["relation"]) for row in shared["relationships"]},
+        )
+        for text in (report["copy"]["summary"], report["copy"]["structured"]):
+            self.assertNotIn(str(self.base), text)
+            self.assertNotIn("private-", text)
+
+    def test_nested_protection_roots_disclose_control_overlap_without_observation(self):
+        with self.no_operational_io():
+            report = self.app.describe_operation(
+                "source_media_update", {"roots": [str(self.workspace)], "expected_revision": 0}
+            )
+        shared = json.loads(report["copy"]["structured"])
+        workspace = next(row for row in shared["roles"] if row["role"] == "workspace")
+        protected = next(row for row in shared["roles"] if row["role"] == "protected_source")
+        self.assertEqual(workspace["path"], protected["path"])
+        self.assertEqual(protected["access"], "excluded-from-writes-after-reviewed-designation")
+        self.assertIn(
+            (workspace["id"], protected["id"], "same_path"),
+            {(row["left"], row["right"], row["relation"]) for row in shared["relationships"]},
+        )
+        self.assertFalse(report["scope"]["live_observations"])
+        self.assertNotIn(str(self.workspace), report["copy"]["structured"])
+
+    def test_batch_and_staging_references_are_disclosed_without_live_resolution(self):
+        self.file("original", b"small owned archive")
+        archive = self.build()["path"]
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "owned disk"}
+        )["id"]
+        copies = [{"bundle": archive, "destination": destination}]
+        manifest = self.app.call("batch_plan", {"copies": copies})["manifest"]
+        with self.no_operational_io():
+            planned = self.app.describe_operation("batch_plan", {"copies": copies})
+            copied = self.app.describe_operation("batch_copy", {"manifest": manifest})
+            pool = self.app.describe_operation(
+                "staging_pool_save",
+                {"label": "owned pool", "members": [{"destination_id": destination}]},
+            )
+        for report in (planned, copied):
+            with self.subTest(action=report["action"]):
+                source = next(row for row in report["roles"] if row["role"] == "archive_source")
+                target = next(row for row in report["roles"] if row["role"] == "destination")
+                self.assertEqual(source["path"], archive)
+                self.assertEqual(target["reference"], destination)
+                self.assertIsNone(target["path"])
+                self.assertEqual(target["access"], "resolve-during-current-review")
+                self.assertNotIn(destination, report["copy"]["structured"])
+        self.assertEqual(copied["arguments"]["manifest"], manifest)
+        member = next(row for row in pool["roles"] if row["role"] == "staging")
+        self.assertEqual(member["reference"], destination)
+        self.assertIsNone(member["path"])
+        self.assertEqual(member["access"], "resolve-during-current-review")
+
+    def test_malformed_nested_roles_refuse_cleanly_without_io(self):
+        cases = (
+            ("batch_plan", {"copies": [{"catalogue_id": {}, "destination": ["d"]}]}),
+            ("batch_copy", {"manifest": {"items": [{"intent": {"bundle": ["archive"]}}]}}),
+            ("batch_copy", {"manifest": {"items": [None]}}),
+            ("staging_pool_save", {"label": "pool", "members": ["destination"]}),
+        )
+        for action, arguments in cases:
+            with self.subTest(action=action), self.no_operational_io(), self.assertRaises(Problem):
+                self.app.describe_operation(action, arguments)
+
+    def test_staging_pool_effects_match_actual_destination_and_native_inspection(self):
+        destination = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "owned disk"}
+        )["id"]
+        arguments = {"label": "owned pool", "members": [{"destination_id": destination}]}
+        with mock.patch.object(
+            staging.destinations, "check_destination", wraps=staging.destinations.check_destination
+        ) as marker, mock.patch.object(
+            staging.storage_capabilities,
+            "inspect_path",
+            wraps=staging.storage_capabilities.inspect_path,
+        ) as native:
+            with self.no_operational_io():
+                report = self.app.describe_operation("staging_pool_save", arguments)
+            marker.assert_not_called()
+            native.assert_not_called()
+            self.app.call("staging_pool_save", arguments)
+        marker.assert_called_once()
+        staging_calls = [call for call in native.call_args_list if call[0][1] == "staging"]
+        self.assertEqual(len(staging_calls), 1)
+        self.assertEqual(staging_calls[0][0][0], self.base / "disk" / "Archivist-staging")
+        self.assertTrue(
+            {
+                "control_read",
+                "control_write",
+                "metadata_read",
+                "native_observation",
+                "host_read_effects",
+            }
+            <= {row["code"] for row in report["effects"]}
+        )
+
+    def test_settings_resolution_discloses_its_actual_control_read_but_preview_is_passive(self):
+        arguments = {"action": "scan", "arguments": {"root": str(self.source)}}
+        with mock.patch.object(
+            application.configuration, "read", wraps=application.configuration.read
+        ) as read:
+            with self.no_operational_io():
+                report = self.app.describe_operation("settings_resolve", arguments)
+            read.assert_not_called()
+            self.app.call("settings_resolve", arguments)
+        read.assert_called_once()
+        self.assertIn("control_read", {row["code"] for row in report["effects"]})
+
+    def test_copied_health_path_keeps_the_selected_fixture_after_cwd_changes(self):
+        review, later = self.base / "review", self.base / "later"
+        review.mkdir()
+        later.mkdir()
+        selected, other = review / "chosen-device", later / "chosen-device"
+        selected.write_bytes(b"original selected fixture")
+        other.write_bytes(b"different fixture")
+        with self.no_operational_io():
+            report = explanation.describe(
+                "drive_health",
+                {"device": "./chosen-device", "tool": "sg_logs"},
+                workspace=str(self.workspace),
+                cwd=str(review),
+                settings_document=explanation.default_settings(),
+            )
+            parsed = explanation.parse_intent(json.dumps(report["command"]["decoded_intent"]))
+        self.assertTrue(report["command"]["copyable"], report["blockers"])
+        frozen = os.path.join(str(review), "./chosen-device")
+        self.assertEqual(parsed["arguments"]["device"], frozen)
+        observed = []
+
+        def run(argv, **kwargs):
+            # Model the adapter opening only an ordinary fixture, never a device.
+            observed.append(Path(argv[-1]).read_bytes())
+            empty_hash = hashlib.sha256(b"").hexdigest()
+            return ToolResult(tuple(argv), 0, "", "", empty_hash, empty_hash, 0)
+
+        previous = os.getcwd()
+        try:
+            os.chdir(later)
+            with mock.patch.object(
+                health, "_capability", return_value={"status": "AVAILABLE", "path": "sg_logs"}
+            ), mock.patch.object(health, "run_tool", side_effect=run):
+                result = self.app.call("drive_health", parsed["arguments"])
+        finally:
+            os.chdir(previous)
+        self.assertEqual(result["status"], "OBSERVED")
+        self.assertEqual(result["evidence"]["argv"][-1], frozen)
+        self.assertEqual(observed, [b"original selected fixture"])
+        self.assertEqual(other.read_bytes(), b"different fixture")
+
+    def test_ambiguous_health_identifiers_are_preserved_but_not_runnable(self):
+        for device in ("chosen-device", "pd0", "~/chosen-device"):
+            with self.subTest(device=device), self.no_operational_io():
+                report = self.app.describe_operation("drive_health", {"device": device})
+                self.assertEqual(report["arguments"]["device"], device)
+                self.assertFalse(report["command"]["copyable"])
+                self.assertIsNone(report["copy"]["command"])
+                self.assertTrue(
+                    {"DEVICE_UNRESOLVED", "PATH_UNRESOLVED"}
+                    & {row["code"] for row in report["blockers"]}
+                )
+                with self.assertRaises(Problem):
+                    explanation.parse_intent(json.dumps(report["command"]["decoded_intent"]))
+        intent = explanation._intent(
+            "drive_health", {"device": "./chosen-device"}, str(self.workspace), 0, [], None
+        )
+        with self.no_operational_io(), self.assertRaises(Problem):
+            explanation.parse_intent(json.dumps(intent))
+
+    def test_health_path_freezing_preserves_link_parent_and_trailing_components(self):
+        review, actual = self.base / "review", self.base / "actual"
+        review.mkdir()
+        actual.mkdir()
+        (actual / "child").mkdir()
+        (actual / "chosen-device").write_bytes(b"selected through link parent")
+        (review / "chosen-device").write_bytes(b"different lexical parent")
+        try:
+            (review / "link").symlink_to(actual / "child", target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("Owned directory symlink unavailable: " + str(exc))
+        for spelling in ("./link/../chosen-device", "./chosen-device/"):
+            with self.subTest(spelling=spelling), self.no_operational_io():
+                report = explanation.describe(
+                    "drive_health",
+                    {"device": spelling, "tool": "sg_logs"},
+                    workspace=str(self.workspace),
+                    cwd=str(review),
+                    settings_document=explanation.default_settings(),
+                )
+                frozen = report["arguments"]["device"]
+                self.assertEqual(frozen, os.path.join(str(review), spelling))
+                self.assertTrue(report["command"]["copyable"], report["blockers"])
+            if spelling.endswith("/"):
+                with self.assertRaises(OSError):
+                    with open(frozen, "rb"):
+                        pass
+            else:
+                self.assertEqual(Path(frozen).read_bytes(), b"selected through link parent")
+
+    def test_everything_recipe_timeout_matches_actual_readiness_adapter(self):
+        executable = self.base / "model-es.exe"
+        executable.write_bytes(b"inert executable placeholder; never launched")
+        for selected_timeout, effective in ((1, 1), (5, 5), (12, 5)):
+            arguments = {
+                "root": str(self.source),
+                "es": str(executable),
+                "timeout": selected_timeout,
+            }
+            with self.subTest(timeout=selected_timeout), self.no_operational_io():
+                report = self.app.describe_operation("settings_check", arguments)
+                scan = self.app.describe_operation("scan", {**arguments, "backend": "everything"})
+            calls = []
+
+            def run(argv, **kwargs):
+                calls.append((list(argv), kwargs["timeout"]))
+                stdout = "1.5.0.0\n"
+                return ToolResult(
+                    tuple(argv),
+                    0,
+                    stdout,
+                    "",
+                    hashlib.sha256(stdout.encode()).hexdigest(),
+                    hashlib.sha256(b"").hexdigest(),
+                    0,
+                )
+
+            with mock.patch.object(
+                acquisition, "sys", SimpleNamespace(platform="win32")
+            ), mock.patch.object(acquisition, "run_tool", side_effect=run):
+                actual = self.app.call("settings_check", arguments)
+            self.assertEqual(actual["status"], "AVAILABLE_WITH_UNPROVEN_COVERAGE")
+            self.assertEqual(
+                [timeout for _, timeout in calls], [effective, effective, effective + 1]
+            )
+            actual_argv = actual["queries"][-1]["argv"]
+            self.assertEqual(actual_argv[actual_argv.index("-timeout") + 1], str(effective * 1000))
+            for described in (report, scan):
+                recipe = next(
+                    row
+                    for row in described["native_commands"]
+                    if row["title"] == "Bounded indexed query"
+                )
+                self.assertEqual(recipe["argv"], actual_argv)
+                self.assertFalse(recipe["copyable"])
 
     def test_approval_and_lookup_secrets_never_enter_copy_fields(self):
         marker = "do-not-disclose-approval"
@@ -577,6 +849,27 @@ class WindowsPathModelTests(unittest.TestCase):
                     ).hexdigest()
                     with self.subTest(field=field, path=path), self.assertRaises(Problem):
                         explanation.parse_intent(json.dumps(value))
+
+    def test_health_device_spellings_do_not_guess_current_drive_or_token_mappings(self):
+        with self.windows_os():
+            for spelling in (r".\selected-device", "./selected-device"):
+                arguments = explanation._freeze_paths(
+                    "drive_health", {"device": spelling}, r"C:\review"
+                )
+                self.assertEqual(arguments["device"], ntpath.join(r"C:\review", spelling))
+                self.assertEqual(explanation._input_blockers("drive_health", arguments), [])
+            for spelling in (r"\\.\PhysicalDrive0", r"C:\selected-device"):
+                arguments = explanation._freeze_paths(
+                    "drive_health", {"device": spelling}, r"C:\review"
+                )
+                self.assertEqual(arguments["device"], spelling)
+                self.assertEqual(explanation._input_blockers("drive_health", arguments), [])
+            for spelling in ("pd0", "/dev/sda", r"\selected-device", r"C:selected-device"):
+                arguments = explanation._freeze_paths(
+                    "drive_health", {"device": spelling}, r"C:\review"
+                )
+                self.assertEqual(arguments["device"], spelling)
+                self.assertTrue(explanation._input_blockers("drive_health", arguments))
 
     def test_invoke_refuses_control_characters_even_in_manually_resealed_arguments(self):
         workspace = os.path.abspath("control-model")

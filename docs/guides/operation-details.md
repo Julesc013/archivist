@@ -112,6 +112,11 @@ that revision. Operations that update settings keep their own expected-revision
 check. A copied source-media policy binding requires its revision and digest to
 match the current policy. A policy change requires a fresh description and review.
 
+Explicit health-device paths also retain their working-directory meaning without
+probing the device. Parent and trailing components keep their original spelling.
+Ambiguous tool-specific tokens remain visible but do not offer executable copying;
+select an explicit supported absolute path when a copyable command is needed.
+
 Descriptions use cached control information. The GUI discards a description
 that returns after its inputs or workspace change and disables runnable copying
 when its tracked inputs, selection, settings revision or workspace become stale.
