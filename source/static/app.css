@@ -1062,3 +1062,49 @@ textarea:focus { outline:2px solid #175caa; outline-color:var(--accent); outline
   .operation-dialog button { white-space:normal; text-align:left; }
   .operation-dialog .table-scroll { max-width:100%; }
 }
+
+/* Consistent groups and quieter optional controls keep the active archive task prominent. */
+.view-head { margin-bottom:16px; }
+.view > section.panel, .view > details.optional-panel { margin-top:16px; }
+.toolbar { align-items:flex-end; }
+.toolbar > button, .toolbar > .row-actions-menu { align-self:flex-end; }
+.toolbar > h2, .toolbar > h3, .toolbar > strong { align-self:center; }
+.empty { padding:12px 8px; text-align:left; }
+.optional-panel > .toolbar { margin-top:12px; }
+.optional-panel > .toolbar > .end { margin-left:0; }
+.optional-panel > p { margin:8px 0; }
+#filesystem-snapshots { margin-bottom:16px; }
+.table-actions { align-items:center; }
+.table-actions > .primary { font-weight:600; }
+details.row-actions-menu { display:inline-block; position:relative; padding:0; margin:0 6px 6px 0; border:0; background:transparent; }
+details.row-actions-menu > summary { min-height:32px; padding:5px 10px; border:1px solid var(--rule); border-radius:var(--radius); font-weight:400; white-space:nowrap; }
+details.row-actions-menu[open] > summary { margin-bottom:8px; }
+.row-actions-list { display:flex; flex-direction:column; align-items:stretch; min-width:160px; }
+.row-actions-list > button { margin:0 0 4px; text-align:left; }
+.danger { color:var(--danger); }
+#jobs-list { border-top:1px solid var(--rule); }
+.job-card { padding:12px 0; border:0; border-bottom:1px solid var(--rule); border-radius:0; background:transparent; }
+.job-card > .toolbar { margin-bottom:0; }
+.job-card p { margin:4px 0; }
+.job-card .job-heading h2 { font-size:14px; }
+.job-card .job-identity, .job-card .job-facts { font-size:12px; }
+.job-card .job-progress-bar { width:100%; height:6px; }
+.job-card .job-actions > button { margin-bottom:4px; }
+@supports(display:grid) {
+  .job-card { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); column-gap:24px; align-items:start; }
+  .job-heading { grid-column:1; grid-row:1; }
+  .job-actions { grid-column:2; grid-row:1 / span 3; justify-content:flex-end; }
+  .job-identity, .job-facts { grid-column:1; }
+  .job-progress, .job-progress-bar, .job-evidence, .job-wait, .job-error { grid-column:1 / -1; }
+}
+.activity-idle .progress-scope, .activity-idle progress, .activity-idle #task-path { display:none; }
+body.compact-activity main { padding-bottom:100px; }
+@media(max-width:700px) {
+  .job-card { display:block; }
+  .job-card .job-actions { justify-content:flex-start; margin-top:8px; }
+  body.compact-activity main { padding-bottom:150px; }
+  .workflow > button { margin-bottom:4px; }
+  button { white-space:normal; }
+  .toolbar > .grow { min-width:0; }
+  .view-head { align-items:flex-start; }
+}
