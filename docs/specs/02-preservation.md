@@ -52,8 +52,11 @@ recreates a missing directory during read-only reconciliation.
 
 **PRES-03.** This profile does not preserve ACLs, xattrs, NTFS ADS, EFS, link
 relationships, sparse allocation, ownership semantics or complete filesystem
-images. Such features require separately qualified profiles. A successful scan
-does not establish properties its acquisition backend cannot observe.
+images. These are limits of the baseline profile, not all optional profiles.
+The selected Apple resource-fork and Windows ADS profiles are specified in
+[spec 18](18-native-metadata-streams.md); their native/portable/discard policies
+remain explicit. Further metadata requires separately qualified profiles. A
+successful scan does not establish properties its acquisition backend cannot observe.
 
 **PRES-04.** A live scan/build is not a point-in-time snapshot. Build checks the
 recorded source identity, size and modification time and hashes bytes actually

@@ -7,16 +7,26 @@ The V2 product version does not rename stored formats: `AP20Archive/1`,
 remain recognizable. The internal journal identifier
 `ArchivePlannerKitTransaction/1` also remains unchanged. `.ap20` is an
 evidence-transfer suffix, not an archive
-payload format. SQLite application ID `0x41503230`, user_version 1 remain in use.
+payload format. SQLite retains application ID `0x41503230`; the current
+workspace schema uses `user_version=4`, with earlier supported workspace schemas
+handled by verified migration and import ([spec 13](13-workspace-evolution.md)).
+Software versions, archive format identifiers and workspace schemas are distinct.
 Compatibility means accepting valid supported data, not continuing to accept
 contradictory or malformed data that an earlier validator missed.
 
-Archivist 2.1 additionally reads/writes `AP20Archive/2` and `AP20Package/2` when
-required features change the reader's obligations. `required_features` is a
-unique list exactly matching the declared profile/parity/publication options:
-`posix-user-xattrs-v1`, `par2-sidecars-v1` and, for a mounted-LTFS archive copy,
-`exclusive-copy-v1`. Unknown, omitted or contradictory requirements fail closed.
-Default sets without these requirements keep format 1. Existing workspace,
+Archivist reads and writes `AP20Archive/2` and `AP20Package/2` when required
+features change the reader's obligations. `required_features` is a unique list
+exactly matching the declared preservation, parity and publication options:
+
+- `posix-user-xattrs-v1` for the bounded POSIX user-attribute profile;
+- `apple-forks-v1` or `windows-ads-v1`, together with `native-streams-v1`, for
+  the corresponding explicit [native metadata profile](18-native-metadata-streams.md);
+- `par2-sidecars-v1` when parity is declared;
+- `exclusive-copy-v1` for a mounted-LTFS archive publication (archive envelope
+  only, with its required copy approval identity and sealed helper capability).
+
+Unknown, omitted or contradictory requirements fail closed. Default sets without
+these requirements keep format 1. Existing workspace,
 replica and transfer identifiers do not change because an archive opts into an
 extension. A package can remain format 1 inside a format-2 publication envelope.
 
@@ -39,8 +49,10 @@ Receipts seal manifest and encoded payload bytes; manifest rows seal file conten
 Changing a helper MUST be reported before copying or resuming, not blessed by a
 fresh checksum list. The helper is never executed by kit validation.
 
-An extended receipt also seals required PAR2 sidecars. Extended manifests carry
-bounded canonical user-attribute records and their excluded-name ledger. The
+An extended receipt seals every required object, including declared PAR2
+sidecars and native-stream objects. User-attribute manifests carry bounded
+canonical records and their excluded-name ledger. Native-stream manifests use
+the separate closure and descriptor contract in [spec 18](18-native-metadata-streams.md). The
 format-2 reader validates the declared PAX interpretation, including exact raw
 attribute bytes; ignoring an unknown PAX key cannot satisfy a required profile.
 

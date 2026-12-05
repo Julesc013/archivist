@@ -7,7 +7,8 @@ or `planner` Python package is installed.
 
 | Module | Responsibility |
 |---|---|
-| application.py | Shared operations, locking, orchestration and preflight boundary |
+| __init__.py | Product/package version and format compatibility constants |
+| application.py / operations.py | Shared operations, locking, orchestration, preflight and common review policies |
 | operation_explanation.py / native_command_recipes.py | Pure descriptions of complete effective intent, shell rendering, redacted copy and conditional native recipes shared with execution adapters |
 | execution_evidence.py | Bounded observed dispatch/native-launch evidence; no execution authority or inferred syscall trace |
 | workspace_access.py / write_access.py / write_policy.py | Explicit control and operation-scoped writable targets, protected inputs, identity checks and guarded mutation authority |
@@ -16,15 +17,18 @@ or `planner` Python package is installed.
 | store.py | Normalized SQLite schema, queries and working evidence |
 | schema.py | Versioned schema and verified pre-upgrade backup/transactional migration |
 | settings.py / acquisition.py | Typed atomic defaults, effective argument resolution and explicit indexed-source readiness/coverage |
-| jobs.py | Durable intent, attempts/events, one local coordinator, separate stop journal and reviewed reconciliation |
+| jobs.py / job_schema.py | Durable intent, attempts/events, one local coordinator, shared schema, separate stop journal and reviewed reconciliation |
+| diagnostics.py | Bounded allowlisted support reports, separate from private job intent and live device probes |
+| history_maintenance.py | Reviewed verified export and bounded progress-history compaction |
 | volumes.py | Stable medium records, observed attachments and same-endpoint rotation |
 | contracts.py | Runtime-checked page/measurement records; isolated strict typing scope |
 | analytics.py | Verified compression history, no-source-read profile allowances and duplicate coverage |
 | review.py | Bounded plan/media JSON and escaped offline HTML; guarded export |
 | path_cache.py | Disposable LRU path caches with finite entry/scalar-byte budgets |
-| inventory.py | Filesystem/Everything observations, reconciliation and issues |
+| inventory.py / traversal.py | Filesystem/Everything observations, reconciliation, issues and bounded spillable traversal frontier |
 | observation_diff.py | Bounded comparison of immutable observations of the same source |
 | planning.py | Deterministic grouping, exact-once membership, immutable revisions and allocation |
+| selections.py / allocation_freeze.py | Immutable checked package-selection receipts and exact allocation handoff, never approval |
 | capacity.py | Explicit package/kit/staging byte accounting |
 | artifacts.py | Source guards, encoders, committed package builds and archive-set publication |
 | build_service.py / build_history.py | Shared verified-build orchestration and durable accepted catalogue/receipt anchors |
@@ -32,15 +36,16 @@ or `planner` Python package is installed.
 | retention.py | Explicit owned quarantine, undo and policy-bound journalled reclaim |
 | build_rebind.py | Explicit full-readback staging reconnect with a recoverable marker/catalogue-location journal |
 | workflow_review.py | Checked continuation options from owned build markers and sealed catalogues |
-| storage_capabilities.py / storage_probe.py | Read-only storage observations and an approved owned write exercise using shared standalone primitives |
+| storage_capabilities.py / native_storage.py / storage_probe.py | Read-only storage and allocation-pool observations, separate authorization and capacity identity, approved owned write exercise |
 | media_profiles.py / content_signatures.py | Sourced native-capacity references and bounded advisory header hints |
 | kit_publication.py | Staged recovery-kit transaction/journal and interrupted-update handling |
-| ltfs_publication.py | Explicit exclusive-copy ownership, checked prefix retry and commit-last publication |
-| preservation.py / parity.py | Optional bounded user-xattr capture and standard PAR2 sidecars |
+| ltfs_publication.py / ltfs_lifecycle.py | Explicit exclusive-copy ownership, checked prefix retry, commit-last publication and index/detach/remount evidence |
+| preservation.py / parity.py | Explicit logical, user-attribute and native metadata profiles; standard PAR2 sidecars |
 | snapshots.py / snapshot_ioctl.py | Owned Btrfs snapshot lifecycle and narrowly qualified Linux identity-bound deletion ABI |
 | health.py / tooling.py | Explicit device observations and bounded optional subprocess lifecycle |
 | replicas.py | Separate marker-bound verification events and history |
-| destinations.py | Registered disk/experimental LTFS roots, copy/readback and replica reconciliation |
+| destinations.py / destination_repair.py | Registered disk/experimental LTFS roots, copy/readback, replica reconciliation and reviewed empty-registration correction |
+| archive_catalogues.py / batches.py | Verified external/offline catalogue evidence and immutable multi-target replication with per-target readback |
 | recovery.py | Standalone parser, path checks, seals, decoder, validation and extraction |
 | recovery_commands.py | Capability-aware verification/restore argv shared by plan review and generated README/HTML; historical interfaces retained |
 | collection_restore.py | Owned multi-set recovery session, verified coverage and final no-replace publication |

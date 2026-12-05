@@ -27,8 +27,11 @@ Run focused behavioral regressions for the change, then the relevant CI gates.
 and `npm run check:syntax` check browser syntax; `npm test` tests UI state handling.
 Development dependencies are optional and are not application dependencies.
 
-Keep `CHANGELOG.md` factual; put unfinished work in `TODO.md` and sequencing in
-`ROADMAP.md`. Record the exact environment, commit, failures and skips for claimed
+Keep `README.md` an evergreen project landing page and succinct first-archive
+entry point; use `docs/README.md` to navigate the maintained guides and contracts.
+Keep release-specific changes in `CHANGELOG.md` and exact-source records in
+`docs/validation/`. Put unfinished work and stable acceptance IDs in `TODO.md` and
+sequencing in `ROADMAP.md`. Record the exact environment, commit, failures and skips for claimed
 qualification. Historical evidence is never proof of a newer build. Real hardware
 claims require hardware evidence.
 
