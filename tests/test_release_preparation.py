@@ -11,6 +11,7 @@ from unittest import mock
 
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
+from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
 from test_tutorial_builder import synthetic_operation_details, synthetic_tutorial_images
 
 
@@ -875,6 +876,8 @@ class ReleasePreparationTests(unittest.TestCase):
             },
         )
         (root / "CHANGELOG.md").write_text("## [" + __version__ + "]\nFixture release.\n")
+        write_adversarial_evidence(inputs, commit, __version__)
+        write_cross_host_evidence(inputs, commit, __version__)
         return inputs, commit
 
     def test_changed_distribution_is_rejected_before_assets_are_created(self):
@@ -915,6 +918,22 @@ class ReleasePreparationTests(unittest.TestCase):
                 inputs, commit = self.fixture(root)
                 (inputs / job / "native-validation.json").unlink()
                 with self.assertRaisesRegex(ValueError, "matrix is incomplete"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_new_attack_and_cross_host_evidence_cannot_be_omitted(self):
+        for relative in (
+            "extension-adversarial/adversarial.json",
+            "extension-cross-host-linux/cross-host.json",
+            "extension-cross-host-corpus-win32/cross-host-win32.zip",
+        ):
+            with self.subTest(evidence=relative), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                (inputs / relative).unlink()
+                with self.assertRaises(ValueError):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
@@ -1656,6 +1675,8 @@ class ReleasePreparationTests(unittest.TestCase):
                     "additional-filesystems",
                     "scaling",
                     "scan-topology",
+                    "adversarial",
+                    "cross-host",
                 }
                 | {
                     "native-filesystems-" + host
@@ -1663,6 +1684,11 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
             )
             out = root / "out"
+            self.assertEqual(receipt["extension_qualifications"]["cross-host"]["cells"], 30)
+            with zipfile.ZipFile(out / "qualification-evidence.zip") as retained:
+                for host in ("linux", "win32", "darwin"):
+                    name = "extension-cross-host-corpus-" + host + "/cross-host-" + host + ".zip"
+                    self.assertEqual(retained.read(name), (inputs / name).read_bytes())
             self.assertEqual(len(list(out.iterdir())), 8)
             tutorial = receipt["tutorial"]
             self.assertEqual(tutorial["source_commit"], commit)

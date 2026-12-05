@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
+from scripts.patch_release_support import adversarial_evidence, cross_host_evidence
 from scripts.release_support import operation_details_evidence, workspace_permission_evidence
 
 REQUIRED_NATIVE_JOBS = frozenset(
@@ -1316,6 +1317,19 @@ def extension_evidence(inputs, commit):
             "sha256": sha256(paths[0]),
             "checks": len(names) if minimum_checks else len(row["runs"]),
         }
+        if name == "btrfs":
+            result[name]["source_media_protection"] = {
+                key: protection.get(key)
+                for key in (
+                    "state",
+                    "same_volume_control_refusal",
+                    "snapshot_write_refusal",
+                    "source_payload_unchanged",
+                    "output_not_created",
+                    "reason",
+                    "physical_hardware_qualified",
+                )
+            }
     additional = list((inputs / "extension-filesystems").rglob("additional-filesystems.json"))
     require(len(additional) == 1, "Expected exactly one additional-filesystems report")
     result["additional-filesystems"] = {
@@ -1458,6 +1472,8 @@ def prepare(inputs, output, commit, run_url):
         require(row.get("isolated_launcher") == "PASS", "Portable launcher check failed")
     require(len({row.get("archive") for row in checks}) == 2, "Duplicate portable check")
     extensions = extension_evidence(inputs, commit)
+    extensions["adversarial"] = adversarial_evidence(inputs, commit, __version__)
+    extensions["cross-host"] = cross_host_evidence(inputs, commit, __version__)
     assets = []
     for row in portable["artifacts"]:
         path = qualified / "dist" / row["file"]
@@ -1537,7 +1553,10 @@ def prepare(inputs, output, commit, run_url):
         output / "qualification-evidence.zip", "x", zipfile.ZIP_DEFLATED
     ) as archive:
         for path in sorted(inputs.rglob("*")):
-            if path.is_file() and path.suffix in (".json", ".log", ".png"):
+            corpus_input = path.suffix == ".zip" and path.relative_to(inputs).parts[0].startswith(
+                "extension-cross-host-corpus-"
+            )
+            if path.is_file() and (path.suffix in (".json", ".log", ".png") or corpus_input):
                 require(not path.is_symlink(), "Linked qualification input")
                 archive.write(path, path.relative_to(inputs).as_posix())
     seal = "".join(sha256(path) + "  " + path.name + "\n" for path in sorted(output.iterdir()))
