@@ -364,7 +364,7 @@ function operationExplanation(report, options = {}) {
     const commandCopy = button('Copy command', () => copyOperationText(report.copy.command, panel, 'Command copied. Local paths are included.', true));
     commandCopy.disabled = command.copyable !== true || typeof report.copy.command !== 'string' || report.status === 'STALE';
     const commandHeading = el('div', undefined, 'toolbar'); commandHeading.append(el('h3', 'Equivalent Archivist command'), commandCopy);
-    commandBox.append(commandHeading, el('p', shell, 'muted'), code, el('p', command.copyable ? 'Contains exact local paths. Running this command still requires the current workspace and operation approvals.' : command.reason || 'Review information only. Missing inputs or an unsupported shell prevent runnable copying.', command.copyable ? 'muted' : 'review-note'));
+    commandBox.append(commandHeading, el('p', shell, 'muted'), code, el('p', command.copyable ? 'Contains exact local paths. ' + (command.explanation || 'Running this command still requires the current workspace and operation approvals.') : command.reason || 'Review information only. Missing inputs or an unsupported shell prevent runnable copying.', command.copyable ? 'muted' : 'review-note'));
     panel.append(commandBox);
     const parameters = report.parameters || [];
     if (parameters.length) {
@@ -378,7 +378,9 @@ function operationExplanation(report, options = {}) {
     for (const item of report.native_commands || []) {
         advanced.append(el('h4', item.title || (item.kind === 'internal' ? 'Performed internally by Archivist' : 'Native child process')));
         if (item.condition) advanced.append(el('p', item.condition, 'muted'));
-        if (item.argv) advanced.append(el('pre', JSON.stringify(item.argv, null, 2)), el('p', 'Native fragment for review only; the Archivist command supplies the required guards.', 'muted'));
+        if (item.argv) advanced.append(el('pre', JSON.stringify(item.argv.map(operationVisible), null, 2)), el('p', 'Native fragment for review only; the Archivist command supplies the required guards.', 'muted'));
+        if (item.routing) advanced.append(el('p', operationVisible(item.routing), 'muted'));
+        if (item.reason) advanced.append(el('p', operationVisible(item.reason), 'muted'));
     }
     if (report.interruption) advanced.append(el('p', [report.interruption.summary, report.interruption.retry].filter(Boolean).join(' ')));
     if (report.outcome) advanced.append(el('p', [report.outcome.completion, report.outcome.limits].filter(Boolean).join(' ')));
