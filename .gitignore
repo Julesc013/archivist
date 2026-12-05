@@ -26,3 +26,6 @@ release-notes.md
 .qualification-tools/
 extension-validation/
 
+# Owned cross-host qualification inputs and outputs are retained as CI artifacts.
+cross-host-corpus/
+cross-host-inputs/

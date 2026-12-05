@@ -488,6 +488,16 @@ class ReleasePreparationTests(unittest.TestCase):
                 "format": "ArchivistBtrfsQualification/1",
                 "success": True,
                 "cleanup_complete": True,
+                "source_media_protection": {
+                    "format": "ArchivistSourceMediaNativeCheck/1",
+                    "state": "PASS",
+                    "source_payload_unchanged": True,
+                    "output_not_created": True,
+                    "physical_hardware_qualified": False,
+                    "same_volume_control_refusal": "SOURCE_MEDIA_PROTECTED",
+                    "snapshot_write_refusal": "SOURCE_MEDIA_PROTECTED",
+                    "observation": {"volume": "btrfs:synthetic-parser-fixture"},
+                },
                 "checks": [
                     {"name": "native fixture check " + str(i), "status": "PASS"} for i in range(12)
                 ],

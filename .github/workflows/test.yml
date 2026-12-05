@@ -326,8 +326,81 @@ jobs:
           path: extension-validation/
           if-no-files-found: error
 
+  adversarial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Exercise bounded seeded inputs and selected critical guard mutants
+        run: python scripts/check_adversarial.py --output extension-validation/adversarial.json --seed 2422026 --cases 128 --require-clean
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-adversarial
+          path: extension-validation/
+          if-no-files-found: error
+
+  cross-host-corpus:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, host: linux}
+          - {os: windows-2022, host: win32}
+          - {os: macos-15, host: darwin}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Seal a tiny native corpus in owned temporary storage
+        run: python scripts/qualify_cross_host.py create --output cross-host-corpus/cross-host-${{ matrix.host }}.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-cross-host-corpus-${{ matrix.host }}
+          path: cross-host-corpus/
+          if-no-files-found: error
+
+  cross-host-restore:
+    needs: [cross-host-corpus]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, host: linux}
+          - {os: windows-2022, host: win32}
+          - {os: macos-15, host: darwin}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Fetch all three exact-source corpora from this workflow only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ github.run_id }}" --dir cross-host-inputs --pattern 'extension-cross-host-corpus-*'
+      - name: Restore every source host with the trusted standalone reader
+        run: python scripts/qualify_cross_host.py verify --inputs cross-host-inputs --output extension-validation/cross-host.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: extension-cross-host-${{ matrix.host }}
+          path: extension-validation/
+          if-no-files-found: error
+
   release-evidence-rehearsal:
-    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, filesystems, native-filesystems, scaling]
+    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, filesystems, native-filesystems, scaling, adversarial, cross-host-restore]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

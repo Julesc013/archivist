@@ -1101,6 +1101,31 @@ def extension_evidence(inputs, commit):
                 and row.get("cleanup_complete") is True,
                 "Btrfs native qualification or owned-fixture cleanup is incomplete",
             )
+            protection = row.get("source_media_protection", {})
+            known = protection.get("state") == "PASS"
+            require(
+                protection.get("format") == "ArchivistSourceMediaNativeCheck/1"
+                and protection.get("state") in ("PASS", "SKIP")
+                and protection.get("source_payload_unchanged") is True
+                and protection.get("output_not_created") is True
+                and protection.get("physical_hardware_qualified") is False
+                and protection.get("same_volume_control_refusal")
+                == ("SOURCE_MEDIA_PROTECTED" if known else "SOURCE_MEDIA_UNKNOWN")
+                and (
+                    (
+                        protection.get("snapshot_write_refusal") == "SOURCE_MEDIA_PROTECTED"
+                        and isinstance(protection.get("observation"), dict)
+                        and str(protection["observation"].get("volume", "")).startswith("btrfs:")
+                    )
+                    if known
+                    else (
+                        isinstance(protection.get("reason"), dict)
+                        and protection["reason"].get("code") == "SOURCE_MEDIA_UNKNOWN"
+                        and protection.get("snapshot_write_refusal") is None
+                    )
+                ),
+                "Btrfs source-media observation/refusal evidence is missing or unsafe",
+            )
         elif name == "ltfs":
             finalization = row.get("index_finalization", {})
             detached = row.get("detachment_observation", {})
