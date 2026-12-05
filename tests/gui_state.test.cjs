@@ -171,6 +171,23 @@ async function check(name, fn) {
         const h = harness(); h.respond(() => explanation('verify', { title: '<img src=x onerror=alert(1)>', command: { text: '<unresolved>', shell: 'unsupported', copyable: false, reason: 'Complete selection required.' }, blockers: [{ code: 'SELECTION_UNRESOLVED', message: 'Complete selection required.' }], copy: { command: null, summary: 'redacted', structured: '{}' } }));
         await h.api.showOperationDetails('verify', { bundle: '/archive/private' }); const panel = h.node('dialog-body').children[0]; assert.equal(panel.operationParts.commandCopy.disabled, true); assert.equal(h.node('dialog-title').textContent, '<img src=x onerror=alert(1)>'); assert.equal(descendants(panel, 'IMG').length, 0); assert.equal(posted(h, 'verify').length, 0);
     });
+    await check('Compact explanation keeps destructive and physical read effects outside disclosures', async () => {
+        const h = harness(), material = ['deletion', 'device_control', 'tape_motion', 'tape_write', 'host_read_effects'];
+        const panel = h.api.operationExplanation(explanation('tape_write', { scope: { selection: null }, effects: material.map(code => ({ code, label: code, detail: 'Material effect: ' + code })), blockers: [{ code: 'MISSING', message: 'No current write authority.' }] }));
+        const visibleText = panel.children.filter(child => typeof child !== 'string' && child.tagName !== 'DETAILS').map(child => child.textContent).join(' ');
+        for (const code of material) assert(visibleText.includes('Material effect: ' + code));
+        assert(visibleText.includes('No current write authority.')); assert(!visibleText.includes('Selection:')); assert.equal(h.requests.length, 0);
+    });
+    await check('Sampling and batch abandonment can be described without running either operation', async () => {
+        const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
+        h.respond((url, options) => explanation(JSON.parse(options.body).action));
+        await h.node('sample-codec').onclick(); await h.node('dialog-operation-details').onclick();
+        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001' });
+        assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
+        h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
+        assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { batch_id: 'batch-one' });
+        assert.equal(posted(h, 'batch_cancel').length, 0); assert.equal(h.requests.length, 2);
+    });
     await check('Scan details capture the complete form with explicit false and do not scan or inspect storage', async () => {
         const h = harness(); h.respond(() => explanation('scan')); h.api.newScan();
         input(h, 'Source directory').value = '/offline/source'; input(h, 'Label (optional)').value = 'Originals';
@@ -196,7 +213,7 @@ async function check(name, fn) {
     await check('Current approval review includes the common procedure while describe carries no approval', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ approval:'current-secret', write_targets:[{path:'/stage/new',role:'staging',scope:'subtree'}] }));
         await h.api.reviewAndRun('build', { plan_id:'plan-one',output:'/stage/new',parity_percent:0 });
-        const call=h.requests.find(item=>item.url==='/api/describe'); assert(call); assert.equal(JSON.parse(call.options.body).arguments.approval,undefined); assert(h.node('dialog-body').textContent.includes('Procedure')); assert(h.node('dialog-body').textContent.includes('Current capacity, identities and complete review evidence')); assert.equal(h.node('dialog-submit').hidden,false); assert.equal(posted(h,'build').length,0);
+        const call=h.requests.find(item=>item.url==='/api/describe'); assert(call); assert.equal(JSON.parse(call.options.body).arguments.approval,undefined); assert(h.node('dialog-body').textContent.includes('Procedure')); assert(h.node('dialog-body').textContent.includes('Current capacity, identities and complete review evidence')); assert.equal(h.node('dialog-submit').hidden,false); assert.equal(posted(h,'build').length,0); assert.equal(h.document.activeElement,h.node('dialog-close'));
     });
     await check('Initial source-media designation is explicit and any edit invalidates workspace review', async () => {
         const h = harness(); h.respond(url => { assert(url.startsWith('/api/workspace-review?')); const query=new URL(url,'http://localhost').searchParams; assert.deepEqual(JSON.parse(query.get('protected_sources')),['/original/disk','/original/trailing ']); return {approval:'workspace-current',write_targets:[]}; });
