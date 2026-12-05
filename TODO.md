@@ -1,15 +1,14 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. **2.4.2** implements operation
-transparency and hardening on top of 2.4.1's explicit control-workspace and
-per-operation write permission, verified recovery, native metadata, archive
-fleet and maintenance workflows. [ROADMAP.md](ROADMAP.md) defines scope; the
-[2.4 acceptance map](docs/validation/2.4-acceptance.md) retains the N24 requirements
-and the [patch ledger](docs/validation/2.4.2-development.md) records recovery,
-repairs and qualification. Published [v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
-qualifies its own exact commit and cannot qualify the patch. The
-[validation record](docs/validation/README.md) retains evidence and environment
-details; test counts are read from the reports instead of duplicated here.
+This is the canonical acceptance and open-work backlog. The stable **v2.4.2**
+[tag and release](docs/validation/v2.4.2.md) are published; all required
+software release gates passed for that exact source. The
+[2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
+interrupted candidates and repairs. The [2.4 acceptance map](docs/validation/2.4-acceptance.md)
+retains earlier N24 requirements. [ROADMAP.md](ROADMAP.md) sequences the work;
+[validation](docs/validation/README.md) owns executed evidence and test counts.
+The historical acceptance rows below retain stable IDs and required conditions;
+qualification must be repeated for every subsequent release source.
 
 **Implemented** means the code and a relevant regression are present. It does
 not imply every native or hardware combination passed. **Gate** requires retained
@@ -17,14 +16,28 @@ execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
 
+## Active work after v2.4.2
+
+The tagged software release is complete; the following items are **open** and
+must not be represented as successful hardware or future-feature qualification.
+
+| Priority | Work | Acceptance / boundary |
+|---|---|---|
+| P0/P1 | Reproducible correctness, recovery, safety, UI and performance regressions | Fix reported failures with bounded fixtures and rerun the relevant gates; retain source/readback and historical helper contracts. No specific unresolved software failure is asserted without evidence. |
+| P1 | Windows client/laptop workflow (N242-023) | Named client OS, filesystem, shell, ordinary-user scan/plan/details/export. Server CI does not establish this. |
+| P1 conditional | Physical tape and target-media qualification (N242-024, AP-022) | Named HBA/drive/firmware/driver/cartridge, finalization, reload and independent readback; use an owned test medium. |
+| P1 conditional | Additional host, network, durability and usability evidence (AP-025) | Named storage/driver and real interruption/locking/assistive/operator cases; retain unavailable or skipped outcomes. |
+| P2 | Deferred capabilities | Additional preservation/snapshot profiles, parallel scheduling, dedicated sequential staging, spanning/libraries/encryption require separate contracts and evidence. |
+
 ## 2.4.2 operation transparency and hardening
 
 The [accepted implementation plan](docs/plans/2.4/operation-transparency-2.4.2.md)
 and [development ledger](docs/validation/2.4.2-development.md) govern this patch.
 Implementation and exact-source qualification are recorded separately.
-Implemented rows have code and focused regressions; the final release receipt
-is required for native qualification. Conditional host/hardware rows remain
-NOT_PERFORMED and block their associated support claim.
+Implemented rows have code and focused regressions; the required software
+gates passed on the [published v2.4.2 source](docs/validation/v2.4.2.md). Their
+acceptance criteria remain required for later releases. Conditional host/hardware
+rows remain NOT_PERFORMED and block only their associated support claim.
 
 | Requirement | Priority and state | Acceptance requirement |
 |---|---|---|
@@ -48,14 +61,14 @@ NOT_PERFORMED and block their associated support claim.
 | N242-018 Generated state/parser coverage | P1 required — Implemented; exact-source gate | Bounded seeded state/grammar campaigns run with recorded corpus/seeds/results and regression retention; no claim of exhaustive coverage |
 | N242-019 Critical guard mutations | P1 required — Implemented; exact-source gate | Every selected high-risk mutant is detected or investigated with an explicit resolution; no hidden surviving approval/source/readback mutation |
 | N242-020 Actual execution evidence | P1 required — Implemented; exact-source gate | Planned, conditional, executed, skipped and uncertain steps stay distinct; outcome evidence links to the reviewed intent with bounded storage |
-| N242-021 Exact native matrix | P1 required — Release gate; exact receipt required | Final source passes existing native Python, browser, filesystem, extension, packaging and evidence gates; previous-version results do not qualify it |
+| N242-021 Exact native matrix | P1 required — Passed for v2.4.2; repeat for new source | Final source passes existing native Python, browser, filesystem, extension, packaging and evidence gates; previous-version results do not qualify it |
 | N242-022 Cross-host preservation | P1 required — Implemented; exact-source gate | Selected Linux/Windows/macOS golden-corpus paths preserve bytes and declared metadata or report explicit policy loss/refusal; old helpers unchanged |
 | N242-023 Windows client workflow | P1 conditional claim — NOT_PERFORMED; conditional claim | Actual named client/laptop report covers ordinary-user scan/plan/details/export with its OS/shell/filesystem versions; Server CI is not substituted |
 | N242-024 Physical tape workflow | P1 conditional claim — NOT_PERFORMED; conditional claim | Actual named HBA/drive/cartridge and reload/readback evidence; independent-drive recovery only where performed; otherwise NOT_PERFORMED |
 | N242-025 Performance and boundedness | P1 required — Implemented; exact-source gate | Explanation work is bounded by selected metadata, not source tree size; no surprise hashing/probing; existing scan/queue/evidence limits preserved |
 | N242-026 Safe qualification harness | P0 — Implemented; exact-source gate | Explicit owned scratch/images, caps, no arbitrary device arguments, cleanup identity checks and reported leftover resources |
 | N242-027 Compatibility | P0 — Implemented; exact-source gate | Python 3.8/SQLite floor and ES5/ES2017 contracts preserved; no undocumented archive/workspace/reader changes; new descriptor version negotiated |
-| N242-028 Release truth | P0 — Release gate; exact receipt required | Changelog/tutorial/support matrix match implemented coverage and exact receipt; artifacts hash correctly; prior tags/artifacts remain untouched |
+| N242-028 Release truth | P0 — Passed for v2.4.2; repeat for new source | Changelog/tutorial/support matrix match implemented coverage and exact receipt; artifacts hash correctly; prior tags/artifacts remain untouched |
 
 ## 2.4.1 write-authority acceptance
 
@@ -63,7 +76,8 @@ The [accepted patch plan](docs/plans/2.4/write-protection-2.4.1.md) and
 [write-authority contract](docs/specs/22-write-authority.md) define this work.
 Implemented safeguards are distinct from observed native qualification. The
 patch ledger retains interim failures and passing checks without promoting them
-to exact-source release evidence.
+to exact-source release evidence. The [published v2.4.1 receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json)
+records that release's completed software gates.
 
 | ID | Priority | Implementation state | Acceptance requirement |
 |---|---|---|---|
@@ -71,7 +85,7 @@ to exact-source release evidence.
 | N241-002 | P0 | Implemented; final native gates required | Every application operation has temporary exact-path/role/object/storage-bound write authority; source/archive roots override grants; wrong kinds, links, unapproved siblings and stale descriptors refuse before mutation. Newly created roots are pinned and later calls require current review. |
 | N241-003 | P0 | Implemented; final independent-reader gates required | Registration and all external exports/imports are reviewed; scratch is explicitly selected; immutable SQLite inspection creates no source sidecars and rejects observable live journals; current standalone restore/transport/capture helpers require output consent. |
 | N241-004 | P0 | Implemented software guards; physical hardware NOT_PERFORMED | Linux inspection/capture uses read-only descriptors with no writable fallback; payload/filemark writes require a write session. Named SAS/FC HBA, drive, driver and cartridge qualification remains separate. |
-| N241-005 | P0 gate | Required before publication | Exact 2.4.1 native OS/Python matrix, four browser paths with workspace workflow and 33 images, extensions, filesystems, scaling, distributions and release-evidence rehearsal all pass. No earlier-version report closes this gate. |
+| N241-005 | P0 gate | Published; see exact receipt | Exact 2.4.1 native OS/Python matrix, four browser paths with workspace workflow and 33 images, extensions, filesystems, scaling, distributions and release-evidence rehearsal all pass. No earlier-version report closes this gate. |
 
 The application cannot establish universal OS/hardware read-only protection.
 Independent source mounts/write blockers and cartridge write protection remain
@@ -203,9 +217,12 @@ bounded features. Unqualified hardware and conditional extensions remain open.
 - **Physical Dell/LTO-7 qualification:** exact model/HBA/driver/firmware/media,
   first pilot copy, finalization, unload/reload and independent readback. Requires
   the actual connected hardware; software fixtures cover a different boundary.
-- **Additional preservation profiles:** ACLs, NTFS ADS/EFS, ownership, hard links,
-  sparse extents and additional xattr namespaces. Baseline logical files are not
-  a filesystem image, and these need explicit reader/restore contracts.
+- **Additional preservation profiles:** ACLs, EFS/key custody, ownership, hard
+  links, sparse extents and additional xattr namespaces remain outside existing
+  profiles. Selected Apple forks/Windows ADS are already implemented as
+  [native metadata profiles](docs/specs/18-native-metadata-streams.md), not a
+  filesystem image or complete metadata capture. Wider scope needs its own
+  reader/restore contract.
 - **Other snapshot adapters:** VSS/APFS/LVM/ZFS and multi-volume application
   consistency. Btrfs's existing single-subvolume adapter does not imply these.
 - **Additional tape scope:** whole-group transport and an experimental native
@@ -254,7 +271,7 @@ must satisfy the release gate even when an earlier candidate passed.
 | AP-042 | P1 | Separate replica readback/remount/independent verification events | Implemented; marker identity and evidence retained; operator context is not hardware proof |
 | AP-043 | P2 | Bounded optional device observations | Implemented; no TapeAlert reads, mode changes, self-tests or inferred reliability; physical devices unqualified |
 | AP-044 | P2 | Owned Linux Btrfs read-only subvolume snapshots | Implemented; native snapshot/identity/cleanup gate required for every publication; no nested subvolumes or cross-root atomicity |
-| AP-045 | P2 | Opt-in bounded POSIX `user.*` xattrs, source-change checks and independent restore | Implemented; native GNU TAR oracle is part of applicable platform tests; ACLs/ADS/other namespaces unsupported |
+| AP-045 | P2 | Opt-in bounded POSIX `user.*` xattrs, source-change checks and independent restore | Implemented; native GNU TAR oracle is part of applicable platform tests; ACLs/ADS/other namespaces are outside this profile; selected ADS has its separate native profile |
 | AP-046 | P2 | PAR2 sidecars, measured capacity and corrupt-copy repair exercises | Implemented; requires external `par2`; repair is explicit on a disposable copy |
 | AP-030 | P2 | Extension feature negotiation, safety and failure contracts | Implemented in specs 02–08; required features fail closed |
 | AP-047 | P2 | Raw-tape/spanning/library state and recovery design | Spec 09 now has whole-group transport/readers and an experimental Linux device adapter; intra-artifact spanning and robotics remain unimplemented |
@@ -299,8 +316,9 @@ plan before an implementation claim.
 - Extend checked boundary types only where they clarify an actual interface.
 - Qualify additional snapshot adapters (VSS/APFS/LVM/ZFS) separately, including
   privilege, ownership, nested storage and consistency semantics.
-- Define additional preservation profiles for ACLs/ADS or other metadata using
-  explicit required features; do not silently widen the baseline profile.
+- Define additional preservation profiles for ACLs, ownership, EFS and other
+  unsupported metadata using explicit required features; do not silently widen
+  the baseline or claim full native fidelity from the selected ADS/fork profiles.
 - Execute the physical LTFS worksheet on named drives, drivers and cartridges,
   then retain reload/independent-drive readback evidence before changing status.
 - Extend the experimental native tape adapter only with named native/physical

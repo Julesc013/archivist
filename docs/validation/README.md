@@ -1,29 +1,30 @@
-# Archivist 2.4.2 qualification
+# Archivist qualification and release evidence
 
-The current patch adds passive operation details, frozen copied intent, explicit
-source-media assignments and observed execution evidence. Its
-[development ledger](2.4.2-development.md) preserves interim failed and passing
-checks and identifies pending qualification; a version number is not evidence
-of a successful release run.
+Coverage follows **the exact source and artifact**, not just the product version.
+A configured gate, successful local test group or earlier candidate cannot
+qualify changed source. The release receipt binds source commit, workflow,
+observed runtime/host environments, skips, retained evidence and artifact hashes.
 
-For a published **v2.4.2**, the authoritative records are its
-[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.2/release-receipt.json),
-[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.2/qualification-evidence.zip),
-[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.2/archivist-2.4.2-tutorial.zip)
-and `SHA256SUMS`. They bind the exact source commit, successful workflow,
-observed environments and distribution/tutorial digests. A configured gate,
-local test group or earlier candidate cannot qualify changed source.
+## Published release records
 
-The [operation-explanation contract](../specs/23-operation-explanations.md),
-[write-authority contract](../specs/22-write-authority.md) and
-[N242 acceptance items](../../TODO.md#242-operation-transparency-and-hardening) define the
-patch. The [2.4 requirement-to-evidence map](2.4-acceptance.md) retains every N24
-item and deferred scope. The historical [2.4 development ledger](2.4-development.md)
-retains its original checkpoints; [published v2.4.1 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json)
-and [published v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
-qualifies its own source. Earlier published evidence is preserved separately in
-[v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md), [v2.1.0](v2.1.0.md) and
-[v2.0.0](v2.0.0.md). Those reports qualify their own sources.
+- [v2.4.2 — published qualification](v2.4.2.md): completed exact-source matrix,
+  checked public assets, local rechecks and remaining limits. The immutable
+  [release](https://github.com/Julesc013/archivist/releases/tag/v2.4.2) contains the
+  [receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.2/release-receipt.json),
+  qualification ZIP, SHA256SUMS and offline tutorial.
+- [v2.4.1 receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json)
+  and [v2.4.0 receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+  describe their own tagged sources.
+- Earlier published records: [v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md),
+  [v2.1.0](v2.1.0.md) and [v2.0.0](v2.0.0.md).
+
+The [2.4.2 development ledger](2.4.2-development.md),
+[2.4.1 ledger](2.4.1-development.md) and [2.4 ledger](2.4-development.md)
+retain their original interim observations and failures. The
+[2.4 acceptance map](2.4-acceptance.md), [root acceptance backlog](../../TODO.md)
+and [public contracts](../specs/README.md) define scope and deferred work.
+Admit reports only for the source they actually describe. Moving later
+repository documentation does not requalify or replace published assets.
 
 ## Required exact-source gates
 
@@ -43,8 +44,9 @@ qualifies its own source. Earlier published evidence is preserved separately in
 | Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
 | Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |
 
-The machine-readable gate definitions live in `scripts/prepare_release.py` and
-`.github/workflows/test.yml`. This table explains their scope; it does not replace
+The machine-readable gate definitions live in
+[`scripts/prepare_release.py`](../../scripts/prepare_release.py) and
+[the CI workflow](../../.github/workflows/test.yml). This table explains their scope; it does not replace
 their recorded execution results. Native skips retain a reason and do not count
 as executed passes. Modeled metadata/failure tests do not replace native API
 observations.
@@ -55,7 +57,7 @@ From an extracted successful Chromium artifact:
 
 ```sh
 python scripts/build_tutorial.py --input /path/to/browser-chromium/native \
-  --output /path/to/new/archivist-2.4.2-tutorial.zip --source-commit EXACT_COMMIT
+  --output /path/to/new/archivist-tutorial.zip --source-commit EXACT_COMMIT
 ```
 
 The output must be new. Missing or changed screenshots, dirty/different source
@@ -112,7 +114,7 @@ Release preparation verifies clean exact-source reports and qualified artifact
 hashes before publication. Public assets are checked against the retained
 checksums and distribution evidence. Existing published versions are not replaced.
 
-The 2.4 signing decision retains SHA-256 checksums and GitHub workflow/release
+The current signing decision retains SHA-256 checksums and GitHub workflow/release
 provenance. No publisher-key signature or independent attestation is asserted;
 an unsigned checksum file is an integrity comparison, not independent publisher
 authentication. The receipt records the source and executed workflow so that the

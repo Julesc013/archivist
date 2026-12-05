@@ -4,12 +4,26 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [Unreleased]
+
+### Documentation
+
+- Replace release-specific README and startup text with a concise permanent
+  project landing page, task-oriented documentation index and verified CLI/GUI
+  quickstart, retaining historical release changes in this changelog.
+- Reconcile the architecture/module map, workspace schema and native metadata
+  feature negotiation, and distinguish completed release gates from open work.
+- Record the published v2.4.2 receipt, downloadable asset checks and fresh local
+  software checks in [the qualification record](docs/validation/v2.4.2.md).
+  These documentation-only follow-ups do not change the published tag,
+  distributions, application behavior or archive formats.
+
 ## [2.4.2] — 2026-12-05
 
 Focus: shared operation explanations, complete copied intent, explicit source-media
 protection and repaired native/browser qualification. The exact published receipt
-identifies the qualified commit, environments, skips and artifact hashes. This
-entry describes implementation; it does not promote an earlier checkpoint to
+identifies the qualified commit, environments, skips and artifact hashes (see
+[the published qualification](docs/validation/v2.4.2.md)). This entry describes implementation; it does not promote an earlier checkpoint to
 release evidence. Archive formats, workspace schema and existing sealed readers
 retain their interfaces.
 

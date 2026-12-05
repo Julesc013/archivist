@@ -5,7 +5,24 @@ Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist
 owns observed results. This roadmap defines deliverables and boundaries, not
 unverified dates or tests.
 
-## 2.4.2 — operation transparency and hardening
+## Current direction
+
+The published stable baseline is [v2.4.2](docs/validation/v2.4.2.md), with its
+immutable release artifacts and passing exact-source software qualification.
+Current development and documentation may move beyond that tagged commit.
+
+- **First:** maintain correctness, recovery, permission boundaries and usability
+  through reproducible fixes and reviewed patches; retain valid on-media readers.
+- **Then:** expand evidence on actual client systems and named storage/tape
+  hardware without turning CI fixtures into physical-support promises.
+- **Separately:** add compatible capabilities only with accepted contracts and
+  independent verification. Incompatible public contracts require a major-version
+  decision. No unverified release date or hardware availability is promised.
+
+See [active work in TODO](TODO.md#active-work-after-v242) and the maintenance and
+conditional-extension scope below.
+
+## 2.4.2 — published operation transparency and hardening
 
 The [accepted plan](docs/plans/2.4/operation-transparency-2.4.2.md) is implemented as a shared,
 passive explanation for current actions, frozen copyable CLI intent, accessible
@@ -19,15 +36,16 @@ integrated. Bounded adversarial campaigns, native cross-host corpora and the
 complete retained release matrix gate publication. Root/operator/specification
 guidance and the generated tutorial describe those interfaces. Current approval,
 no-replace, readback, historical readers and Python/SQLite/browser floors remain
-part of the contract. The exact published receipt, rather than this implementation
-status, establishes completed native qualification.
+part of the contract. The [published qualification record](docs/validation/v2.4.2.md)
+binds the completed software gates and artifacts to the release source; the
+implementation summary is not a substitute for that receipt.
 
 This patch does not add autonomous scheduling, permanent media grants, missing
 filesystem drivers, native Windows/macOS tape or physical hardware qualification.
 Unknown protection or host capability stays explicit and fails closed where the
 requested operation requires it. Existing published tags and assets stay immutable.
 
-## 2.4.1 — explicit storage write authority
+## 2.4.1 — published explicit storage write authority
 
 The [patch plan](docs/plans/2.4/write-protection-2.4.1.md) tightens the archival
 safety boundary without replacing published 2.4.0 assets or sealed archive
@@ -47,7 +65,7 @@ Release gates must cover the exact patch source on Linux, Windows and both macOS
 architectures, the full browser/operator workflows, independent readers,
 native filesystems/extensions, scaling and distribution packaging. The
 [patch ledger](docs/validation/2.4.1-development.md) separates development checks
-from these final results. No OS-wide disk lock, physical HBA/drive qualification
+from the [published receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json). No OS-wide disk lock, physical HBA/drive qualification
 or universal host/driver support is promised by an application guard.
 
 ## 2.4.0 — published reliability and interoperability
