@@ -8,17 +8,23 @@ is never represented by a unique fabricated disk ID.
 from __future__ import annotations
 
 import os
+import hashlib
+import itertools
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import stat
+import struct
 import sys
+import uuid
 
 from . import native_storage, recovery
 from .util import Problem, no_links, require, root_identity
 
 MAX_DOMAINS = 64
+BTRFS_IOC_FS_INFO = 0x8400941F
+BTRFS_FS_INFO_SIZE = 1024
 
 
 def _bounded_text(path, maximum=4096):
@@ -65,7 +71,7 @@ def _linux_backing(device, *, sys_root=Path("/sys"), seen=None, depth=0):
         facts = recovery.filesystem_facts(backing_path.parent)
         return _linux_backing(facts.get("volume_id"), sys_root=sys_root, seen=seen, depth=depth + 1)
     slaves = node / "slaves"
-    children = list(slaves.iterdir()) if slaves.is_dir() else []
+    children = list(itertools.islice(slaves.iterdir(), MAX_DOMAINS + 1)) if slaves.is_dir() else []
     require(
         len(children) <= MAX_DOMAINS, "SOURCE_MEDIA_UNKNOWN", "Storage topology exceeds its bound"
     )
@@ -86,7 +92,20 @@ def _linux_backing(device, *, sys_root=Path("/sys"), seen=None, depth=0):
         "SOURCE_MEDIA_UNKNOWN",
         "The selected virtual block device has no observed backing media",
     )
-    return ["linux-block:" + device]
+    identities = {"linux-block:" + device}
+    # FC/SAS multipath can expose one LUN through different block numbers.
+    # Compare reported media identifiers as well as the local OS namespace;
+    # controller/HBA ancestry is deliberately not a media identifier.
+    for name in ("wwid", "device/wwid", "device/serial"):
+        observed = node / name
+        if observed.is_file():
+            value = _bounded_text(observed)
+            if value:
+                category = "serial" if name.endswith("serial") else "wwid"
+                identities.add(
+                    "linux-" + category + ":" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+                )
+    return sorted(identities)
 
 
 def _windows_backing(facts):
@@ -191,6 +210,61 @@ def _windows_backing(facts):
         )
     finally:
         close(handle)
+
+
+def _btrfs_backing(path, *, sys_root=Path("/sys")):
+    import fcntl
+    import platform
+
+    # UAPI linux/btrfs.h: struct btrfs_ioctl_fs_info_args is 1024 bytes;
+    # max_id/num_devices precede the 16-byte filesystem UUID. This ioctl reads
+    # metadata through an O_RDONLY directory descriptor and changes no flags.
+    require(
+        platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64"),
+        "SOURCE_MEDIA_UNKNOWN",
+        "Btrfs strict inspection needs a qualified ioctl ABI",
+    )
+    descriptor = os.open(
+        path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        result = bytearray(BTRFS_FS_INFO_SIZE)
+        fcntl.ioctl(descriptor, BTRFS_IOC_FS_INFO, result, True)
+        _maximum, count = struct.unpack_from("=QQ", result)
+        require(
+            1 <= count <= MAX_DOMAINS,
+            "SOURCE_MEDIA_UNKNOWN",
+            "Btrfs device membership exceeds its bound",
+        )
+        ident = str(uuid.UUID(bytes=bytes(result[16:32])))
+        members = list(
+            itertools.islice(
+                (sys_root / "fs" / "btrfs" / ident / "devices").iterdir(), MAX_DOMAINS + 1
+            )
+        )
+        require(
+            len(members) == count,
+            "SOURCE_MEDIA_UNKNOWN",
+            "Btrfs native membership and sysfs disagree; missing or replacing devices cannot establish separation",
+        )
+        backing = set()
+        for member in members:
+            backing.update(_linux_backing(_bounded_text(member / "dev"), sys_root=sys_root))
+        require(
+            1 <= len(backing) <= MAX_DOMAINS,
+            "SOURCE_MEDIA_UNKNOWN",
+            "Btrfs backing domains exceed their bound",
+        )
+        again = bytearray(BTRFS_FS_INFO_SIZE)
+        fcntl.ioctl(descriptor, BTRFS_IOC_FS_INFO, again, True)
+        require(
+            bytes(again[:32]) == bytes(result[:32]),
+            "SOURCE_MEDIA_CHANGED",
+            "Btrfs membership changed during inspection",
+        )
+        return "btrfs:" + ident, sorted(backing)
+    finally:
+        os.close(descriptor)
 
 
 def _darwin_info(target):
@@ -316,14 +390,15 @@ def observe(path, *, device=False):
             "Required shared-pool identity is unavailable",
         )
         if sys.platform.startswith("linux"):
-            # Multi-device Btrfs/ZFS need complete device membership, which the
-            # generic mount observation alone does not establish.
             require(
-                driver not in ("btrfs", "zfs"),
+                driver != "zfs",
                 "SOURCE_MEDIA_UNKNOWN",
-                "Strict backing separation for multi-device Btrfs/ZFS needs a qualified membership observer",
+                "Strict backing separation for ZFS needs a qualified device-membership observer",
             )
-            backing = _linux_backing(volume)
+            if driver == "btrfs":
+                volume, backing = _btrfs_backing(ancestor)
+            else:
+                backing = _linux_backing(volume)
         elif os.name == "nt":
             volume, backing = _windows_backing(facts)
         elif sys.platform == "darwin":

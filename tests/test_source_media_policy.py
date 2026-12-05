@@ -9,6 +9,8 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import struct
+import uuid
 from unittest import mock
 
 from archivist import source_media, source_media_native, workspace_access, write_access
@@ -284,6 +286,44 @@ class SourceMediaPolicyTests(unittest.TestCase):
                 lambda: write_access.source_policy_publication(self.control).__enter__(),
             )
 
+    def test_nested_grant_cannot_discard_a_parent_protected_volume(self):
+        control = self.approve_control([str(self.source)])
+        unbound = write_access.review_targets(
+            [{"path": str(self.source_disk / "unrelated-folder"), "role": "restore"}]
+        )
+        with write_access.authorized_scope(control, control["approval"]):
+            self.assert_code(
+                "SOURCE_MEDIA_PROTECTED",
+                lambda: write_access.authorized_scope(unbound, unbound["approval"]).__enter__(),
+            )
+        self.assertFalse((self.source_disk / "unrelated-folder").exists())
+
+    def test_narrowed_scope_cannot_publish_policy_while_parent_has_media_authority(self):
+        control = self.approve_control([str(self.source)])
+        access = self.targets(self.output)
+        with write_access.authorized_scope(access, access["approval"], control=control):
+            with write_access.authorized_scope(control, control["approval"]):
+                self.assert_code(
+                    "WRITE_ACCESS_REQUIRED",
+                    lambda: write_access.source_policy_publication(self.control).__enter__(),
+                )
+
+    def test_policy_publication_preserves_primary_failure_when_watch_cleanup_fails(self):
+        self.approve_control()
+        review = source_media.review_update(self.control, [str(self.source)], 0)
+        with workspace_access.scope(self.control):
+            with mock.patch.object(
+                source_media, "atomic_json", side_effect=OSError("primary write fault")
+            ):
+                with mock.patch.object(
+                    write_access,
+                    "refresh_source_policy_watch",
+                    side_effect=RuntimeError("secondary watch fault"),
+                ):
+                    with self.assertRaisesRegex(OSError, "primary write fault") as caught:
+                        source_media.update(self.control, [str(self.source)], 0, review["approval"])
+        self.assertEqual(caught.exception.source_policy_watch_error, "secondary watch fault")
+
 
 class SourceMediaNativeModels(unittest.TestCase):
     def test_linux_partition_and_mapper_resolve_common_disk_without_hba_keys(self):
@@ -316,6 +356,56 @@ class SourceMediaNativeModels(unittest.TestCase):
             self.assertEqual(
                 source_media_native._linux_backing("8:16", sys_root=root), ["linux-block:8:16"]
             )
+            (disk / "device" / "wwid").write_text("naa.same-scsi-lun\n")
+            (other / "device" / "wwid").write_text("naa.same-scsi-lun\n")
+            self.assertTrue(
+                set(source_media_native._linux_backing("8:1", sys_root=root))
+                & set(source_media_native._linux_backing("8:16", sys_root=root))
+            )
+
+    @unittest.skipUnless(os.name == "posix", "The Btrfs ioctl model uses POSIX fcntl")
+    def test_btrfs_reads_exact_membership_and_refuses_missing_or_changed_devices(self):
+        import fcntl
+
+        with tempfile.TemporaryDirectory(prefix="archivist-btrfs-model-") as temporary:
+            root = Path(temporary)
+            identifier = uuid.UUID("01234567-89ab-cdef-0123-456789abcdef")
+            devices = root / "fs" / "btrfs" / str(identifier) / "devices"
+            devices.mkdir(parents=True)
+            for name, number in (("disk-a", "8:1"), ("disk-b", "8:2")):
+                member = devices / name
+                member.mkdir()
+                (member / "dev").write_text(number + "\n")
+            flags = []
+            real_open = os.open
+
+            def opened(path, flag, *args, **kwargs):
+                flags.append(flag)
+                return real_open(path, flag, *args, **kwargs)
+
+            def inspected(descriptor, request, target, mutate):
+                self.assertEqual(request, source_media_native.BTRFS_IOC_FS_INFO)
+                self.assertEqual(len(target), 1024)
+                self.assertTrue(mutate)
+                struct.pack_into("=QQ", target, 0, 2, 2)
+                target[16:32] = identifier.bytes
+
+            with mock.patch.object(fcntl, "ioctl", side_effect=inspected):
+                with mock.patch.object(
+                    source_media_native,
+                    "_linux_backing",
+                    side_effect=lambda number, **_: ["block:" + number],
+                ):
+                    with mock.patch.object(source_media_native.os, "open", side_effect=opened):
+                        volume, backing = source_media_native._btrfs_backing(root, sys_root=root)
+                    self.assertEqual(volume, "btrfs:" + str(identifier))
+                    self.assertEqual(backing, ["block:8:1", "block:8:2"])
+                    self.assertTrue(all(flag & os.O_ACCMODE == os.O_RDONLY for flag in flags))
+                    (devices / "disk-b" / "dev").unlink()
+                    (devices / "disk-b").rmdir()
+                    with self.assertRaises(Problem) as caught:
+                        source_media_native._btrfs_backing(root, sys_root=root)
+                    self.assertEqual(caught.exception.code, "SOURCE_MEDIA_UNKNOWN")
 
     def test_unknown_native_backing_never_becomes_an_independent_domain(self):
         for invalid in (None, "", "unknown", "../8:0", "8:0\nother"):

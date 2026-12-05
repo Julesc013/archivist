@@ -237,7 +237,7 @@ def validate_binding(value):
 def current_assignments(policy):
     document = validate(policy)
     for item in document["assignments"]:
-        root = no_links(Path(item["root"]))
+        root = no_links(Path(item["root"]), missing_ok=True)
         require(
             root.is_dir(),
             "SOURCE_MEDIA_UNKNOWN",

@@ -416,13 +416,20 @@ def authorized_scope(review, approval, *, control=None, protected=()):
     )
     with _inspection():
         policy_watches = list(previous["policy_watches"]) if previous is not None else []
+        media_policies = list(previous["source_media_policies"]) if previous is not None else []
         for grant in (review, control):
             if grant is not None and grant.get("source_media_policy") is not None:
-                bound = grant["source_media_policy"]
-                watched = source_media.validate_binding(bound)
-                source_media.require_targets(external + controls, bound["policy"])
-                if watched not in policy_watches:
-                    policy_watches.append(watched)
+                bound = json.loads(canonical(grant["source_media_policy"]))
+                if bound not in media_policies:
+                    media_policies.append(bound)
+        # Narrowing the current grants cannot discard a containing scope's
+        # protected volumes. This includes control-only parent scopes, before
+        # any source pathname has been registered in the workspace database.
+        for bound in media_policies:
+            watched = source_media.validate_binding(bound)
+            source_media.require_targets(external + controls, bound["policy"])
+            if watched not in policy_watches:
+                policy_watches.append(watched)
         protected_paths = tuple(no_links(Path(path), missing_ok=True) for path in protected)
         # Source identities are observed once per scope, sharing ancestor reads.
         # Each mutation then needs only its own current ancestry, not a native
@@ -446,6 +453,9 @@ def authorized_scope(review, approval, *, control=None, protected=()):
         "protected_native_ancestors": frozenset(protected_ancestors),
         "observed": observed,
         "policy_watches": policy_watches,
+        "source_media_policies": media_policies,
+        "media_authority_active": bool(previous and previous["media_authority_active"])
+        or any(item["role"] not in ("workspace", "scratch") for item in external + controls),
     }
     try:
         yield {"format": FORMAT, "approval": approval, "targets": json.loads(canonical(external))}
@@ -469,6 +479,7 @@ def source_policy_publication(workspace):
     root = str(no_links(Path(workspace)))
     require(
         scope is not None
+        and not scope["media_authority_active"]
         and scope["targets"]
         and all(
             item["role"] in ("workspace", "scratch") and within(Path(item["path"]), Path(root))
@@ -482,13 +493,22 @@ def source_policy_publication(workspace):
         previous is None, "WRITE_ACCESS_REQUIRED", "Nested source-policy publication is not allowed"
     )
     _local.publishing_policy = root
+    primary = None
     try:
         yield
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
         _local.publishing_policy = previous
         # Even a partial publication changes the watch. Its malformed/missing
         # document will fail the next scope instead of silently dropping policy.
-        refresh_source_policy_watch(root)
+        try:
+            refresh_source_policy_watch(root)
+        except BaseException as secondary:
+            if primary is None:
+                raise
+            primary.source_policy_watch_error = str(secondary)
 
 
 def refresh_source_policy_watch(workspace):
