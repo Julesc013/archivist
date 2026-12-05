@@ -50,6 +50,8 @@ from . import (
     settings as configuration,
     snapshots,
     source_media,
+    execution_evidence,
+    native_command_recipes,
     staging,
     storage_capabilities,
     workflow_review,
@@ -255,8 +257,8 @@ def diagnose_runtime(workspace=None):
     exe = shutil.which("zstd")
     if exe:
         try:
-            version = subprocess.run(
-                [exe, "--version"], capture_output=True, text=True, timeout=5
+            version = execution_evidence.run(
+                native_command_recipes.version(exe), capture_output=True, text=True, timeout=5
             ).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -508,19 +510,24 @@ class Application:
                 previous_digest=args.get("previous_digest"),
                 draft=args.get("draft"),
             )
-        with workspace_access.scope(self.workspace), recovery.scratch_scope(self.workspace):
-            with recovery.native_write_scope(write_access.require_write):
-                result = self._call(action, arguments, progress)
-                if action in ("settings", "settings_update", "settings_reset"):
-                    self._explanation_settings = copy.deepcopy(result)
-                elif action == "status":
-                    self._explanation_settings = copy.deepcopy(result["operational_settings"])
-                elif action == "set_preferences":
-                    with Store(self.workspace, create=False) as store:
-                        self._explanation_settings = configuration.read(store)
-                if action in ("source_media", "source_media_update"):
-                    self._explanation_source_policy = copy.deepcopy(result)
-                return result
+        p = progress or Progress()
+        with execution_evidence.scope(p, action):
+            with workspace_access.scope(self.workspace), recovery.scratch_scope(self.workspace):
+                with recovery.native_write_scope(
+                    write_access.require_write
+                ), recovery.native_command_scope(execution_evidence.start):
+                    result = self._call(action, arguments, p)
+                    if action in ("settings", "settings_update", "settings_reset"):
+                        self._explanation_settings = copy.deepcopy(result)
+                    elif action == "status":
+                        self._explanation_settings = copy.deepcopy(result["operational_settings"])
+                    elif action == "set_preferences":
+                        with Store(self.workspace, create=False) as store:
+                            self._explanation_settings = configuration.read(store)
+                    if action in ("source_media", "source_media_update"):
+                        self._explanation_source_policy = copy.deepcopy(result)
+                    execution_evidence.returned(result)
+                    return result
 
     def _call(self, action, arguments=None, progress=None):
         require(
@@ -538,6 +545,7 @@ class Application:
                 )
         operations.require_approval(action, args)
         if action in jobs.READ_ACTIONS | jobs.CONTROL_ACTIONS:
+            execution_evidence.bind_intent(action, args)
             return jobs.dispatch(self, action, args)
         p = progress or Progress()
         if action in READ_ACTIONS:
@@ -549,6 +557,7 @@ class Application:
                 )
                 with p.sqlite(s.db):
                     call_args, selection = selections.arguments(s, action, effective, p)
+                    execution_evidence.bind_intent(action, call_args)
                     result = self._read(s, action, call_args, p)
                     if action.startswith("preflight_") and action[10:] in operations.APPROVALS:
                         result = write_policy.public_review(s, action[10:], call_args, result)
@@ -562,6 +571,7 @@ class Application:
                 try:
                     with p.sqlite(s.db):
                         call_args, selection = selections.arguments(s, action, args, p)
+                        execution_evidence.bind_intent(action, call_args)
                         execution = dict(call_args)
                         approval_action = operations.approval_action(action)
                         if approval_action:
@@ -576,6 +586,7 @@ class Application:
                                 "APPROVAL",
                                 "Write target or operation changed; review and approve again",
                             )
+                            execution_evidence.stage("current_approval_validated")
                             if action in write_policy.NEW_APPROVALS:
                                 execution.pop("approval", None)
                             else:
@@ -591,6 +602,7 @@ class Application:
                             control=workspace_access.authority(self.workspace),
                             protected=protected,
                         ):
+                            execution_evidence.stage("scoped_write_authority_entered")
                             result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)
                     s.finish(op, result=result)

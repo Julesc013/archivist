@@ -182,7 +182,16 @@ def make_server(app=None, port=8765, *, workspace=None):
                             "WORKSPACE",
                             "Choose a workspace directory",
                         )
-                        return self.reply(Application.review_workspace(candidate))
+                        protection = {}
+                        if "protected_sources" in q:
+                            raw = q["protected_sources"][0]
+                            require(
+                                len(raw) <= 65536,
+                                "REQUEST_SIZE",
+                                "Source-media assignment is too large",
+                            )
+                            protection["protected_sources"] = json.loads(raw)
+                        return self.reply(Application.review_workspace(candidate, **protection))
                 if path == "/api/tasks":
                     return self.reply(tasks.list(workspace_generation=generation))
                 if path.startswith("/api/task/"):
@@ -218,6 +227,34 @@ def make_server(app=None, port=8765, *, workspace=None):
                 body = json.loads(self.rfile.read(n))
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
+                if self.path == "/api/describe":
+                    # The pure path is available before workspace approval. It
+                    # must never call Application.call, preflight or Tasks.submit.
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                        require(
+                            set(body) <= {"action", "arguments", "previous_digest", "draft"},
+                            "ARGUMENTS",
+                            "Unknown operation description fields",
+                        )
+                        options = {
+                            "previous_digest": body.get("previous_digest"),
+                            "draft": body.get("draft"),
+                        }
+                        if tasks.app is None:
+                            result = Application.describe_unopened(
+                                body.get("action"),
+                                body.get("arguments", {}),
+                                workspace=str(tasks.workspace),
+                                **options,
+                            )
+                        else:
+                            result = tasks.app.describe_operation(
+                                body.get("action"),
+                                body.get("arguments", {}),
+                                **options,
+                            )
+                        return self.reply(result)
                 if self.path == "/api/task":
                     extra = (
                         {"idempotency_key": body["idempotency_key"]}
@@ -258,8 +295,13 @@ def make_server(app=None, port=8765, *, workspace=None):
                                 "Choose an existing supported workspace",
                             )
                         next_generation = secrets.token_urlsafe(24)
+                        protection = (
+                            {"protected_sources": body["protected_sources"]}
+                            if "protected_sources" in body
+                            else {}
+                        )
                         replacement = Application(
-                            candidate, workspace_approval=body.get("approval")
+                            candidate, workspace_approval=body.get("approval"), **protection
                         )
                         result = replacement.call("status")
                         result["workspace_generation"] = next_generation
