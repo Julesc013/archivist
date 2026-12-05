@@ -85,6 +85,7 @@ function harness(options = {}) {
             if (!respond) return new Promise(() => {});
             requests.push({ url, options });
             if (respondRaw) return respondRaw(url, options);
+            if (url === '/api/describe' && respondWork) { const value = JSON.parse(options.body); return { ok: true, status: 200, json: async () => ({ format: 'ArchivistOperationExplanation/1', version: 'test', action: value.action, status: 'DRAFT', digest: 'fixture-digest', effects: [], procedure: [], roles: [], parameters: [], command: { copyable: false, text: 'Fixture representation', reason: 'Fixture has no shell renderer.' }, copy: { command: null, summary: 'redacted fixture', structured: '{}' } }) }; }
             let value;
             const submission = url === '/api/task' ? JSON.parse(options.body) : null;
             if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'package_selection', 'freeze_allocation'].includes(submission.action))) {
@@ -169,6 +170,33 @@ async function check(name, fn) {
     await check('Incomplete command rendering stays non-runnable and treats archive labels as text', async () => {
         const h = harness(); h.respond(() => explanation('verify', { title: '<img src=x onerror=alert(1)>', command: { text: '<unresolved>', shell: 'unsupported', copyable: false, reason: 'Complete selection required.' }, blockers: [{ code: 'SELECTION_UNRESOLVED', message: 'Complete selection required.' }], copy: { command: null, summary: 'redacted', structured: '{}' } }));
         await h.api.showOperationDetails('verify', { bundle: '/archive/private' }); const panel = h.node('dialog-body').children[0]; assert.equal(panel.operationParts.commandCopy.disabled, true); assert.equal(h.node('dialog-title').textContent, '<img src=x onerror=alert(1)>'); assert.equal(descendants(panel, 'IMG').length, 0); assert.equal(posted(h, 'verify').length, 0);
+    });
+    await check('Scan details capture the complete form with explicit false and do not scan or inspect storage', async () => {
+        const h = harness(); h.respond(() => explanation('scan')); h.api.newScan();
+        input(h, 'Source directory').value = '/offline/source'; input(h, 'Label (optional)').value = 'Originals';
+        await h.node('dialog-operation-details').onclick();
+        assert.equal(h.requests.length, 1); const body = JSON.parse(h.requests[0].options.body); assert.equal(body.action, 'scan');
+        assert.equal(body.arguments.root, '/offline/source'); assert.equal(body.arguments.label, 'Originals'); assert.equal(body.arguments.hash_files, false); assert.equal(body.arguments.cross_mounts, false); assert.equal(body.arguments.timeout, 1800); assert.equal(body.arguments.backend, 'filesystem');
+        assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => item.url.includes('storage_inspect')).length, 0);
+    });
+    await check('Build description preserves every selected package and does not freeze a selection or run preflight', async () => {
+        const h = harness(); h.api.S.plan = 'plan-one'; h.respond(() => explanation('build')); h.api.buildDialog();
+        input(h, 'Staging output directory').value = '/stage/new'; input(h, 'Build scope').value = 'packages';
+        const ids = Array.from({length: 1001}, (_, i) => 'P' + String(i + 1).padStart(6, '0')); input(h, 'Build package IDs').value = ids.join(',');
+        await h.node('dialog-operation-details').onclick(); const body = JSON.parse(h.requests[0].options.body);
+        assert.deepEqual(body.arguments.packages, ids); assert.equal(body.arguments.parity_percent, 0); assert.equal(body.arguments.accept_exclusions, false); assert.equal(body.arguments.preservation, 'logical-files-v1');
+        assert.equal(h.requests.length, 1); assert.equal(posted(h, 'package_selection').length, 0); assert.equal(posted(h, 'preflight_build').length, 0);
+    });
+    await check('Source-scoped build description marks unresolved closure without substituting the visible package page', async () => {
+        const h = harness(); h.api.S.plan = 'plan-one'; h.respond(url => url === '/api/describe' ? explanation('build', { command: { copyable: false, text: 'Incomplete', reason: 'Selection unresolved' }, copy: { command: null, summary: 'redacted', structured: '{}' } }) : { sources: [{label: 'Source A', root:'/source/A', snapshot_id:'scan-a'}, {label:'Source B', root:'/source/B', snapshot_id:'scan-b'}] });
+        h.api.buildDialog(); const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0](); input(h, 'Build source scan-b').checked = true;
+        await h.node('dialog-operation-details').onclick(); const call = h.requests.find(item => item.url === '/api/describe'), body = JSON.parse(call.options.body);
+        assert.deepEqual(body.draft, { selection_scope: 'sources', source_snapshot_ids:['scan-b'] }); assert.equal(body.arguments.packages, undefined); assert.equal(body.arguments.selection, undefined); assert.equal(posted(h, 'package_selection').length, 0); assert.equal(h.node('dialog-body').children[0].operationParts.commandCopy.disabled, true);
+    });
+    await check('Current approval review includes the common procedure while describe carries no approval', async () => {
+        const h = harness(); h.respond(baseRead); h.respondWork(() => ({ approval:'current-secret', write_targets:[{path:'/stage/new',role:'staging',scope:'subtree'}] }));
+        await h.api.reviewAndRun('build', { plan_id:'plan-one',output:'/stage/new',parity_percent:0 });
+        const call=h.requests.find(item=>item.url==='/api/describe'); assert(call); assert.equal(JSON.parse(call.options.body).arguments.approval,undefined); assert(h.node('dialog-body').textContent.includes('Procedure')); assert(h.node('dialog-body').textContent.includes('Current capacity, identities and complete review evidence')); assert.equal(h.node('dialog-submit').hidden,false); assert.equal(posted(h,'build').length,0);
     });
     await check('The common permission review distinguishes application scope from an OS lock', async () => {
         const h = harness(), panel = h.api.writeTargetsReview({ write_targets: [{ path: '/stage/new-set', role: 'staging', anchor: '/stage', scope: 'subtree', read_only: false, storage_identity: { volume: 'fixture-one' } }, { path: '/tape', role: 'destination', anchor: '/tape', scope: 'subtree', read_only: null }] });
