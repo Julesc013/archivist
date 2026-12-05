@@ -345,10 +345,38 @@ def _native_refusal(process, destination, profile):
         recovery.APPLE_PROFILE: "Apple forks require native macOS APIs; choose portable or discard recovery explicitly",
         recovery.WINDOWS_PROFILE: "Windows ADS require native Windows APIs; choose portable or discard recovery explicitly",
     }[profile]
+    # The trusted standalone CLI prints its write-location review before the
+    # final diagnostic, even for an incompatible native host. Accept that one
+    # documented JSON prelude, never arbitrary text containing a refusal.
+    prelude, separator, diagnostic = process.stderr.strip().rpartition("\n")
+    try:
+        review = _json(prelude.encode("utf-8"))
+    except Problem:
+        review = None
+    require(
+        isinstance(review, dict)
+        and set(review)
+        == {"scratch", "scratch_identity", "restore", "archive_read_only", "os_read_only_changed"}
+        and isinstance(review["scratch"], str)
+        and isinstance(review["scratch_identity"], dict)
+        and isinstance(review["archive_read_only"], str)
+        and review["os_read_only_changed"] is False
+        and isinstance(review["restore"], dict)
+        and review["restore"].get("format") == "ArchivistRecoveryWriteApproval/1"
+        and review["restore"].get("archive") == review["archive_read_only"]
+        and review["restore"].get("output") == str(destination)
+        and review["restore"].get("role") == "restore",
+        "CROSS_REFUSAL",
+        "Native refusal must follow the standalone CLI's exact write-location review",
+    )
     require(
         process.returncode == 1
+        and not process.stdout.strip()
         and not destination.exists()
-        and process.stderr.strip() == "ERROR: " + reason,
+        and not destination.is_symlink()
+        and not list(destination.parent.glob("." + destination.name + ".partial-*"))
+        and separator
+        and diagnostic == "ERROR: " + reason,
         "CROSS_REFUSAL",
         "Incompatible native metadata must give its specific refusal before publication",
     )

@@ -18,13 +18,15 @@ import zipfile
 from archivist import __version__, recovery
 from archivist.util import Problem, canonical
 from scripts import qualify_cross_host as cross
+from test_core import Fixture
+import test_native_metadata
 
 
 class CrossHostCorpusBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="archivist-cross-attacks-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.commit = "a" * 40
         helper = b"not executed by extraction"
         self.body = helper
@@ -206,6 +208,17 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
 
     def test_native_compatibility_refusal_requires_exact_reason_and_no_publication(self):
         destination = self.root / "output"
+        bundle, scratch = self.root / "archive", self.root / "scratch"
+        bundle.mkdir()
+        scratch.mkdir()
+        review = {
+            "scratch": str(scratch),
+            "scratch_identity": recovery.directory_identity(scratch),
+            "restore": recovery.write_review(bundle, destination),
+            "archive_read_only": str(bundle),
+            "os_read_only_changed": False,
+        }
+        prelude = json.dumps(review, indent=2) + "\n"
         for profile, reason in (
             (
                 recovery.APPLE_PROFILE,
@@ -216,12 +229,30 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
                 "Windows ADS require native Windows APIs; choose portable or discard recovery explicitly",
             ),
         ):
-            process = subprocess.CompletedProcess([], 1, "", "ERROR: " + reason + "\n")
+            diagnostic = "ERROR: " + reason + "\n"
+            process = subprocess.CompletedProcess([], 1, "", prelude + diagnostic)
             self.assertEqual(cross._native_refusal(process, destination, profile)["state"], "PASS")
             for bad in (
-                subprocess.CompletedProcess([], 1, "", "ERROR: unsupported checksum"),
+                subprocess.CompletedProcess([], 1, "", prelude + "ERROR: unsupported checksum"),
                 subprocess.CompletedProcess([], 2, "", process.stderr),
                 subprocess.CompletedProcess([], 0, "", process.stderr),
+                subprocess.CompletedProcess([], 1, '{"state":"RESTORED_VERIFIED"}', process.stderr),
+                subprocess.CompletedProcess([], 1, "", diagnostic),
+                subprocess.CompletedProcess([], 1, "", "unexpected text\n" + process.stderr),
+                subprocess.CompletedProcess([], 1, "", process.stderr + "unexpected text\n"),
+                subprocess.CompletedProcess([], 1, "", "{}\n" + diagnostic),
+                subprocess.CompletedProcess(
+                    [],
+                    1,
+                    "",
+                    json.dumps({**review, "os_read_only_changed": True}) + "\n" + diagnostic,
+                ),
+                subprocess.CompletedProcess(
+                    [],
+                    1,
+                    "",
+                    prelude.replace(str(destination), str(self.root / "other")) + diagnostic,
+                ),
             ):
                 with self.subTest(profile=profile, stderr=bad.stderr, returncode=bad.returncode):
                     with self.assertRaises(Problem):
@@ -230,6 +261,11 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 cross._native_refusal(process, destination, profile)
             destination.rmdir()
+            partial = self.root / ".output.partial-unexpected"
+            partial.mkdir()
+            with self.assertRaises(Problem):
+                cross._native_refusal(process, destination, profile)
+            partial.rmdir()
 
     def test_independent_metadata_oracle_reports_loss_without_claiming_fidelity(self):
         fixture = self.manifest["entries"][0]["fixture"]
@@ -240,6 +276,60 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         self.assertEqual(oracle["fields_checked"], 2)
         self.assertEqual(oracle["state"], "DEGRADED")
         self.assertTrue(oracle["mismatches"])
+
+
+class CrossHostStandaloneRefusalTests(Fixture):
+    # Synthetic sealed native metadata exercises the real isolated reader CLI;
+    # this does not claim native capture or native API qualification.
+    bundle = test_native_metadata.NativeMetadataFormatTests.bundle
+    tar_bytes = test_native_metadata.NativeMetadataFormatTests.tar_bytes
+    reseal = test_native_metadata.NativeMetadataFormatTests.reseal
+    native_bundle = test_native_metadata.NativeMetadataFormatTests.native_bundle
+    write_row = test_native_metadata.NativeMetadataFormatTests.write_row
+
+    def test_actual_isolated_reader_refusal_includes_review_and_qualifies(self):
+        profile = recovery.WINDOWS_PROFILE if sys.platform != "win32" else recovery.APPLE_PROFILE
+        bundle = self.native_bundle(profile)
+        destination = self.base / "refused-output"
+        original = {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in bundle.iterdir()
+            if path.is_file()
+        }
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(bundle / "RESTORE.py"),
+                str(bundle),
+                "--to",
+                str(destination),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                "--permissions",
+                "--native-metadata",
+                "native",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
+        self.assertTrue(process.stderr.startswith("{\n"), process.stderr)
+        self.assertEqual(
+            cross._native_refusal(process, destination, profile)["outcome"],
+            "EXPLICIT_NATIVE_REFUSAL",
+        )
+        self.assertEqual(
+            original,
+            {
+                path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in bundle.iterdir()
+                if path.is_file()
+            },
+        )
 
 
 @unittest.skipUnless(
