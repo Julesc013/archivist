@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
-from . import recovery, write_access
+from . import recovery, source_media, write_access
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder
 from .recovery import publish_new
@@ -100,6 +100,7 @@ def check_database(db):
 
 
 def export_workspace(store, output, progress):
+    source_media.require_transfer_supported(store.root)
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
     for src in store.rows("SELECT root FROM sources"):

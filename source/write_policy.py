@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import write_access
+from . import source_media, write_access
 from .recovery import path_is_within
 from .util import digest, disjoint, no_links, require
 
@@ -52,6 +52,8 @@ def protected_paths(store, action, arguments, raw=None):
 
 def output_review(store, action, arguments, progress):
     require(action in NEW_APPROVALS - {"destination"}, "ACTION", "Unknown output review")
+    if action == "export":
+        source_media.require_transfer_supported(store.root)
     require(
         isinstance(arguments.get("output"), str) and arguments["output"],
         "WRITE_TARGET",
@@ -186,7 +188,7 @@ def access_review(store, action, arguments, raw):
         "history_compact",
     ):
         file(arguments["output"], create=action in ("export", "export_inventory"))
-    elif action not in ("replica_verify", "destination_repair"):
+    elif action not in ("replica_verify", "destination_repair", "source_media_update"):
         require(
             False, "WRITE_POLICY", "No write policy is defined for this operation", action=action
         )
@@ -208,7 +210,9 @@ def access_review(store, action, arguments, raw):
                 "A source or archive input cannot receive write authority",
                 source=source,
             )
-    return write_access.review_targets(targets)
+    return write_access.review_targets(
+        targets, source_media_policy=source_media.binding(store.root)
+    )
 
 
 def approval(raw, access):
@@ -224,4 +228,5 @@ def public_review(store, action, arguments, raw):
         "default_media_access": "READ_ONLY",
         "write_authority_lifetime": "THIS_OPERATION_ONLY",
         "os_read_only_changed": False,
+        "source_protection": access["source_media_policy"]["policy"],
     }

@@ -1,0 +1,327 @@
+"""Protected-source volume policy; native observations are explicitly modeled.
+
+All writes use owned temporary regular files. These models test enforcement and
+failure ordering, not physical disks or native topology qualification.
+"""
+
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from archivist import source_media, source_media_native, workspace_access, write_access
+from archivist.util import Problem, root_identity
+
+
+class SourceMediaPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="archivist-source-media-")
+        self.root = Path(self.temporary.name).resolve()
+        self.control = self.root / "control-disk" / "workspace"
+        self.control.parent.mkdir()
+        self.source_disk = self.root / "source-disk"
+        self.source_disk.mkdir()
+        self.source = self.source_disk / "original"
+        self.source.mkdir()
+        self.original = self.source / "original.bin"
+        self.original.write_bytes(b"archive original must remain unchanged")
+        self.output = self.root / "output-disk"
+        self.output.mkdir()
+        self.native = mock.patch.object(source_media_native, "observe", side_effect=self.observe)
+        self.native.start()
+
+    def tearDown(self):
+        self.native.stop()
+        workspace_access.revoke(self.control)
+        self.temporary.cleanup()
+
+    def observe(self, path, *, device=False):
+        path = Path(path)
+        current = path
+        while not current.exists():
+            current = current.parent
+        domain = (
+            "source"
+            if path == self.source_disk or self.source_disk in path.parents
+            else "control"
+            if self.control.parent == path or self.control.parent in path.parents
+            else "output"
+        )
+        return {
+            "platform": "model-host",
+            "volume": domain,
+            "backing": ["model-disk:" + domain],
+            "pool": None,
+            "driver": "model-native",
+            "kind": "tape" if device else "filesystem",
+            "node": root_identity(current),
+        }
+
+    def approve_control(self, roots=None):
+        review = workspace_access.review(self.control, protected_sources=roots)
+        workspace_access.approve(self.control, review["approval"], protected_sources=roots)
+        with workspace_access.scope(self.control):
+            self.control.mkdir()
+        workspace_access.rebind_created(self.control)
+        return workspace_access.authority(self.control)
+
+    def targets(self, path, role="destination", **options):
+        return write_access.review_targets(
+            [{"path": str(path), "role": role, **options}],
+            source_media_policy=source_media.binding(self.control),
+        )
+
+    def assert_code(self, code, action):
+        with self.assertRaises(Problem) as caught:
+            action()
+        self.assertEqual(caught.exception.code, code)
+        self.assertEqual(self.original.read_bytes(), b"archive original must remain unchanged")
+
+    def test_workspace_review_declares_media_without_creating_control_files(self):
+        review = workspace_access.review(self.control, protected_sources=[str(self.source)])
+        self.assertFalse(self.control.exists())
+        self.assertEqual(review["source_protection"]["assignments"][0]["root"], str(self.source))
+        self.assertFalse(review["source_protection"]["os_read_only_changed"])
+        self.assertEqual(list(self.source.iterdir()), [self.original])
+
+    def test_same_source_volume_control_refuses_before_creation(self):
+        self.assert_code(
+            "SOURCE_MEDIA_PROTECTED",
+            lambda: workspace_access.review(
+                self.source_disk / "workspace", protected_sources=[str(self.source)]
+            ),
+        )
+        self.assertFalse((self.source_disk / "workspace").exists())
+
+    def test_initial_approval_persists_policy_and_permanent_marker(self):
+        control = self.approve_control([str(self.source)])
+        policy = source_media.read(self.control)
+        self.assertEqual(policy["revision"], 1)
+        self.assertEqual(policy, control["source_media_policy"]["policy"])
+        self.assertEqual(
+            (self.control / source_media.MARKER).read_bytes(), source_media.MARKER_BYTES
+        )
+        self.assertFalse(control["source_media_policy"]["pending_initial"])
+        with workspace_access.scope(self.control):
+            (self.control / "control-evidence").write_bytes(b"approved")
+
+    def test_empty_legacy_designation_is_explicit_and_does_not_create_sidecars(self):
+        self.approve_control()
+        self.assertEqual(source_media.read(self.control), source_media.empty())
+        self.assertEqual(list(self.control.iterdir()), [])
+
+    def test_every_write_role_refuses_a_sibling_on_the_source_volume(self):
+        self.approve_control([str(self.source)])
+        for role in write_access.WRITE_ROLES:
+            with self.subTest(role=role):
+                self.assert_code(
+                    "SOURCE_MEDIA_PROTECTED",
+                    lambda: self.targets(self.source_disk / (role + "-output"), role),
+                )
+        self.assert_code(
+            "WRITE_ACCESS_REQUIRED",
+            lambda: self.targets(self.source_disk / "future", "future-write-role"),
+        )
+        self.assertEqual(list(self.source_disk.iterdir()), [self.source])
+
+    def test_distinct_volume_on_shared_backing_or_pool_refuses(self):
+        self.approve_control([str(self.source)])
+        original = self.observe
+        for shared in ("backing", "pool"):
+
+            def observe(path, *, device=False):
+                value = original(path, device=device)
+                if shared == "backing" and Path(path) == self.output:
+                    value["backing"] = ["model-disk:source"]
+                if shared == "pool":
+                    value["pool"] = "shared-pool"
+                return value
+
+            if shared == "pool":
+                policy = source_media.read(self.control)
+                policy["assignments"][0]["identity"]["pool"] = "shared-pool"
+                with mock.patch.object(source_media_native, "observe", side_effect=observe):
+                    self.assert_code(
+                        "SOURCE_MEDIA_PROTECTED",
+                        lambda: source_media.require_targets(
+                            [{"path": str(self.output), "role": "restore"}], policy
+                        ),
+                    )
+            else:
+                with mock.patch.object(source_media_native, "observe", side_effect=observe):
+                    self.assert_code("SOURCE_MEDIA_PROTECTED", lambda: self.targets(self.output))
+
+    def test_distinct_observed_media_can_write_only_approved_target(self):
+        control = self.approve_control([str(self.source)])
+        access = self.targets(self.output)
+        with write_access.authorized_scope(access, access["approval"], control=control):
+            (self.output / "copy").write_bytes(b"allowed on separate observed media")
+            self.assert_code(
+                "WRITE_ACCESS_REQUIRED",
+                lambda: (self.source_disk / "outside-source-subtree").write_bytes(b"forbidden"),
+            )
+        self.assertEqual(self.original.read_bytes(), b"archive original must remain unchanged")
+
+    def test_missing_or_changed_source_refuses_without_downgrade(self):
+        self.approve_control([str(self.source)])
+        original = self.observe
+
+        def changed(path, *, device=False):
+            result = original(path, device=device)
+            if Path(path) == self.source:
+                result["volume"] = "replacement"
+            return result
+
+        with mock.patch.object(source_media_native, "observe", side_effect=changed):
+            self.assert_code("SOURCE_MEDIA_CHANGED", lambda: self.targets(self.output))
+        moved = self.source_disk / "temporarily-detached"
+        self.source.rename(moved)
+        try:
+            with self.assertRaises(Problem):
+                self.targets(self.output)
+            self.assertEqual(
+                source_media.read(self.control)["assignments"][0]["root"], str(self.source)
+            )
+        finally:
+            moved.rename(self.source)
+
+    def test_deleting_policy_after_designation_refuses_next_startup(self):
+        self.approve_control([str(self.source)])
+        (self.control / source_media.FILENAME).unlink()
+        self.assert_code("SOURCE_MEDIA_POLICY", lambda: workspace_access.review(self.control))
+        self.assertTrue((self.control / source_media.MARKER).exists())
+
+    def test_marker_before_policy_failure_never_restores_empty_default(self):
+        self.approve_control()
+        review = source_media.review_update(self.control, [str(self.source)], 0)
+        with workspace_access.scope(self.control), mock.patch.object(
+            source_media, "atomic_json", side_effect=OSError("injected policy publication failure")
+        ):
+            with self.assertRaisesRegex(OSError, "injected policy publication failure"):
+                source_media.update(self.control, [str(self.source)], 0, review["approval"])
+        self.assertTrue((self.control / source_media.MARKER).exists())
+        self.assert_code("SOURCE_MEDIA_POLICY", lambda: source_media.read(self.control))
+
+    def test_explicit_change_invalidates_old_review_and_cannot_reuse_old_revision(self):
+        self.approve_control([str(self.source)])
+        old = self.targets(self.output)
+        review = source_media.review_update(self.control, [], 1)
+        with workspace_access.scope(self.control):
+            source_media.update(self.control, [], 1, review["approval"])
+        self.assertEqual(source_media.read(self.control)["revision"], 2)
+        self.assert_code(
+            "SOURCE_MEDIA_CHANGED",
+            lambda: write_access.authorized_scope(old, old["approval"]).__enter__(),
+        )
+        self.assert_code(
+            "SOURCE_MEDIA_STALE", lambda: source_media.review_update(self.control, [], 1)
+        )
+        with workspace_access.scope(self.control):
+            (self.control / "current").write_bytes(b"yes")
+        self.assertTrue((self.control / source_media.MARKER).exists())
+
+    def test_opening_flags_never_replace_existing_designation(self):
+        self.approve_control([str(self.source)])
+        self.assert_code(
+            "SOURCE_MEDIA_STALE",
+            lambda: workspace_access.review(self.control, protected_sources=[]),
+        )
+        self.assertEqual(source_media.read(self.control)["revision"], 1)
+
+    def test_concurrent_policy_replacement_blocks_active_and_nested_writes(self):
+        control = self.approve_control([str(self.source)])
+        access = self.targets(self.output)
+
+        def replace():
+            path = self.control / source_media.FILENAME
+            temporary = path.with_suffix(".replacement")
+            temporary.write_bytes(path.read_bytes())
+            os.replace(temporary, path)
+
+        with write_access.authorized_scope(access, access["approval"], control=control):
+            actor = threading.Thread(target=replace)
+            actor.start()
+            actor.join()
+            self.assert_code(
+                "SOURCE_MEDIA_CHANGED", lambda: (self.output / "no").write_bytes(b"no")
+            )
+            empty = write_access.review_targets([])
+            with write_access.authorized_scope(empty, empty["approval"], control=control):
+                self.assert_code(
+                    "SOURCE_MEDIA_CHANGED", lambda: (self.control / "also-no").write_bytes(b"no")
+                )
+        self.assertFalse((self.output / "no").exists())
+
+    def test_full_workspace_transfer_refuses_instead_of_dropping_policy(self):
+        self.approve_control([str(self.source)])
+        self.assert_code(
+            "SOURCE_MEDIA_TRANSFER", lambda: source_media.require_transfer_supported(self.control)
+        )
+
+    def test_bounded_and_unambiguous_policy_parser(self):
+        self.approve_control([str(self.source)])
+        path = self.control / source_media.FILENAME
+        saved = path.read_bytes()
+        for malicious in (
+            b'{"revision":1,"revision":2}',
+            b"x" * (source_media.MAX_BYTES + 1),
+            b"[]",
+            b"{bad",
+        ):
+            with self.subTest(size=len(malicious)):
+                path.write_bytes(malicious)
+                self.assert_code("SOURCE_MEDIA_POLICY", lambda: source_media.read(self.control))
+        path.write_bytes(saved)
+
+    def test_source_policy_cannot_be_published_from_external_grant(self):
+        control = self.approve_control([str(self.source)])
+        access = self.targets(self.output)
+        with write_access.authorized_scope(access, access["approval"], control=control):
+            self.assert_code(
+                "WRITE_ACCESS_REQUIRED",
+                lambda: write_access.source_policy_publication(self.control).__enter__(),
+            )
+
+
+class SourceMediaNativeModels(unittest.TestCase):
+    def test_linux_partition_and_mapper_resolve_common_disk_without_hba_keys(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-sysfs-model-") as temporary:
+            root = Path(temporary)
+            disk = root / "devices" / "same-hba" / "disk-a"
+            disk.mkdir(parents=True)
+            (disk / "device").mkdir()
+            (disk / "dev").write_text("8:0\n")
+            first, second = disk / "part1", disk / "part2"
+            mapping = root / "dev" / "block"
+            mapping.mkdir(parents=True)
+            (mapping / "8:0").symlink_to(disk, target_is_directory=True)
+            for number, path in (("8:1", first), ("8:2", second)):
+                path.mkdir()
+                (path / "partition").write_text("1\n")
+                (path / "dev").write_text(number + "\n")
+                (mapping / number).symlink_to(path, target_is_directory=True)
+            self.assertEqual(
+                source_media_native._linux_backing("8:1", sys_root=root), ["linux-block:8:0"]
+            )
+            self.assertEqual(
+                source_media_native._linux_backing("8:2", sys_root=root), ["linux-block:8:0"]
+            )
+            other = root / "devices" / "same-hba" / "disk-b"
+            other.mkdir()
+            (other / "device").mkdir()
+            (other / "dev").write_text("8:16\n")
+            (mapping / "8:16").symlink_to(other, target_is_directory=True)
+            self.assertEqual(
+                source_media_native._linux_backing("8:16", sys_root=root), ["linux-block:8:16"]
+            )
+
+    def test_unknown_native_backing_never_becomes_an_independent_domain(self):
+        for invalid in (None, "", "unknown", "../8:0", "8:0\nother"):
+            with self.subTest(value=invalid), self.assertRaises(Problem):
+                source_media_native._linux_backing(invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -149,6 +149,16 @@ def _apfs(facts):
         "volume_query_target": target,
         "mounted_device": device,
         "volume_device": volume.get("DeviceIdentifier"),
+        # Read-only source-media protection can separately resolve these exact
+        # native stores to their containing disks. Capacity consumers continue
+        # to use the container UUID, never a guessed physical topology.
+        "physical_stores": [
+            item.get("DeviceIdentifier")
+            for item in container.get("PhysicalStores", [])
+            if isinstance(item, dict)
+        ]
+        if isinstance(container.get("PhysicalStores", []), list)
+        else None,
         "issues": [],
     }
 

@@ -20,7 +20,7 @@ import sys
 import threading
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import recovery
+from . import recovery, source_media
 from .util import Problem, canonical, digest, no_links, require, root_identity, within
 
 
@@ -227,7 +227,7 @@ def _target(value):
     return result
 
 
-def review_targets(targets):
+def review_targets(targets, *, source_media_policy=None):
     """Observe exact requested writable roots without creating or unlocking anything.
 
     ``directory`` grants its subtree, ``file`` one pathname, ``device`` one
@@ -246,7 +246,24 @@ def review_targets(targets):
     keys = [(value["path"], value["role"], value["kind"]) for value in observed]
     require(len(keys) == len(set(keys)), "WRITE_ACCESS_REQUIRED", "Duplicate write target")
     document = {"format": FORMAT, "targets": observed}
+    if source_media_policy is not None:
+        with _inspection():
+            source_media.validate_binding(source_media_policy)
+            source_media.require_targets(observed, source_media_policy["policy"])
+        document["source_media_policy"] = source_media_policy
     return {**document, "approval": digest(document)}
+
+
+def bind_source_policy(review, policy):
+    """Retain an approved control path while applying its current source policy."""
+    _review(review, review.get("approval"))
+    require(
+        all(item["role"] in ("workspace", "scratch") for item in review["targets"]),
+        "WRITE_ACCESS_REQUIRED",
+        "Only control authority can be rebound to a source policy",
+    )
+    document = {"format": FORMAT, "targets": review["targets"], "source_media_policy": policy}
+    return {**review, **document, "approval": digest(document)}
 
 
 def _review(value, approval=None):
@@ -259,7 +276,10 @@ def _review(value, approval=None):
         "A current write-access review is required",
     )
     # Detach the active grant from caller-owned mutable dictionaries.
-    document = json.loads(canonical({"format": FORMAT, "targets": value["targets"]}))
+    document = {"format": FORMAT, "targets": value["targets"]}
+    if "source_media_policy" in value:
+        document["source_media_policy"] = value["source_media_policy"]
+    document = json.loads(canonical(document))
     expected = digest(document)
     require(
         isinstance(approval, str) and approval == expected and value.get("approval") == expected,
@@ -395,6 +415,14 @@ def authorized_scope(review, approval, *, control=None, protected=()):
         set(previous["protected_native_ancestors"]) if previous is not None else set()
     )
     with _inspection():
+        policy_watches = list(previous["policy_watches"]) if previous is not None else []
+        for grant in (review, control):
+            if grant is not None and grant.get("source_media_policy") is not None:
+                bound = grant["source_media_policy"]
+                watched = source_media.validate_binding(bound)
+                source_media.require_targets(external + controls, bound["policy"])
+                if watched not in policy_watches:
+                    policy_watches.append(watched)
         protected_paths = tuple(no_links(Path(path), missing_ok=True) for path in protected)
         # Source identities are observed once per scope, sharing ancestor reads.
         # Each mutation then needs only its own current ancestry, not a native
@@ -417,6 +445,7 @@ def authorized_scope(review, approval, *, control=None, protected=()):
         "protected_native_roots": frozenset(protected_roots),
         "protected_native_ancestors": frozenset(protected_ancestors),
         "observed": observed,
+        "policy_watches": policy_watches,
     }
     try:
         yield {"format": FORMAT, "approval": approval, "targets": json.loads(canonical(external))}
@@ -426,6 +455,56 @@ def authorized_scope(review, approval, *, control=None, protected=()):
 
 def active():
     return getattr(_local, "scope", None) is not None
+
+
+@contextlib.contextmanager
+def source_policy_publication(workspace):
+    """A control-only scope may atomically publish a reviewed protection policy.
+
+    Policy files themselves change during this bounded publication. All target,
+    source-path and mounted-volume checks stay active. No external writer can
+    use the publication interval to escape its policy watch.
+    """
+    scope = getattr(_local, "scope", None)
+    root = str(no_links(Path(workspace)))
+    require(
+        scope is not None
+        and scope["targets"]
+        and all(
+            item["role"] in ("workspace", "scratch") and within(Path(item["path"]), Path(root))
+            for item in scope["targets"]
+        ),
+        "WRITE_ACCESS_REQUIRED",
+        "Source-media policy publication requires control-only authority",
+    )
+    previous = getattr(_local, "publishing_policy", None)
+    require(
+        previous is None, "WRITE_ACCESS_REQUIRED", "Nested source-policy publication is not allowed"
+    )
+    _local.publishing_policy = root
+    try:
+        yield
+    finally:
+        _local.publishing_policy = previous
+        # Even a partial publication changes the watch. Its malformed/missing
+        # document will fail the next scope instead of silently dropping policy.
+        refresh_source_policy_watch(root)
+
+
+def refresh_source_policy_watch(workspace):
+    scope = getattr(_local, "scope", None)
+    require(
+        scope is not None
+        and all(item["role"] in ("workspace", "scratch") for item in scope["targets"]),
+        "WRITE_ACCESS_REQUIRED",
+        "Only a control-only operation can refresh a policy watch",
+    )
+    root = str(no_links(Path(workspace)))
+    current = source_media.watch(root)
+    for watched in scope["policy_watches"]:
+        if watched["workspace"] == root:
+            watched.clear()
+            watched.update(current)
 
 
 def _native_stream_owner(value, platform, *, descriptor=False):
@@ -590,6 +669,9 @@ def require_write(path, role=None, *, directory=None, action="write"):
     if scope is None:
         _error("No operation has approved write access", path)
     with _inspection():
+        for watched in scope["policy_watches"]:
+            if watched["workspace"] != getattr(_local, "publishing_policy", None):
+                source_media.check_watch(watched)
         candidate = _path(path, directory, action)
         for protected in scope["protected"]:
             if within(candidate, protected) or (
