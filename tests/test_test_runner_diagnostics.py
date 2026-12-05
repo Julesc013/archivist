@@ -352,16 +352,24 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                 self.assertFalse(workers[0].is_alive())
 
     def test_stall_interval_must_be_positive_and_finite(self):
-        for value in ("0", "-1", "nan", "inf", "-inf", "invalid"):
+        invalid = dict.fromkeys(
+            ("0", "-1", "nan", "inf", "-inf", "invalid"),
+            "stall seconds must be positive and finite",
+        )
+        self.assertEqual(
+            run_tests.positive_seconds(str(threading.TIMEOUT_MAX)), threading.TIMEOUT_MAX
+        )
+        invalid[str(threading.TIMEOUT_MAX + 1)] = "stall seconds exceed this platform's maximum"
+        for value, diagnostic in invalid.items():
             with self.subTest(value=value):
                 result = subprocess.run(
-                    [sys.executable, str(RUNNER), "--stall-seconds=" + value],
+                    [sys.executable, str(RUNNER), "--stall-seconds=" + value, "--help"],
                     capture_output=True,
                     text=True,
                     timeout=15,
                 )
                 self.assertEqual(result.returncode, 2)
-                self.assertIn("stall seconds must be positive and finite", result.stderr)
+                self.assertIn(diagnostic, result.stderr)
 
     def test_real_repeated_stalls_identify_cases_preserve_results_and_cancel(self):
         with tempfile.TemporaryDirectory(prefix="archivist-runner-stall-") as temporary:

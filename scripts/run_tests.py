@@ -166,6 +166,10 @@ def positive_seconds(value):
         raise argparse.ArgumentTypeError("stall seconds must be positive and finite") from None
     if not math.isfinite(seconds) or seconds <= 0:
         raise argparse.ArgumentTypeError("stall seconds must be positive and finite")
+    if seconds > threading.TIMEOUT_MAX:
+        raise argparse.ArgumentTypeError(
+            "stall seconds exceed this platform's maximum of %s" % threading.TIMEOUT_MAX
+        )
     return seconds
 
 
