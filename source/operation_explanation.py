@@ -1032,6 +1032,14 @@ def _absolute_path(value, cwd):
     if value is None or value == "":
         return value
     require(isinstance(value, str), "ARGUMENTS", "Filesystem argument must be a string")
+    if (
+        os.name == "nt"
+        and value.replace("/", "\\").startswith("\\\\")
+        and not _fully_qualified_path(value)
+    ):
+        # An incomplete UNC/namespace prefix is not a current-drive path.
+        # Preserve it for the blocker even when older splitdrive returns no drive.
+        return value
     if value.startswith("~") or (
         os.name == "nt" and os.path.splitdrive(value)[0] and not os.path.isabs(value)
     ):
@@ -1045,7 +1053,32 @@ def _absolute_path(value, cwd):
 
 
 def _fully_qualified_path(value):
-    return os.path.isabs(value) and (os.name != "nt" or bool(os.path.splitdrive(value)[0]))
+    if os.name != "nt":
+        return os.path.isabs(value)
+    # ntpath.isabs changed across supported Python versions: older versions
+    # reject complete UNC/device roots, while newer ones admit incomplete UNC
+    # prefixes. Qualify roots lexically without consulting the current drive.
+    path = value.replace("/", "\\")
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
+        device_namespace = path[2] == "."
+        tail = path[4:]
+        if tail[:4].upper() == "UNC\\":
+            path = "\\\\" + tail[4:]
+        else:
+            if tail[1:2] == ":":
+                return tail[0] in letters and (
+                    tail[2:3] == "\\" or (device_namespace and len(tail) == 2)
+                )
+            root = tail.partition("\\")[0]
+            return root not in ("", ".", "..") and root.upper() != "UNC" and ":" not in root
+    if path.startswith("\\\\"):
+        server, separator, tail = path[2:].partition("\\")
+        share = tail.partition("\\")[0]
+        return (
+            bool(separator) and server not in ("", ".", "..", "?") and share not in ("", ".", "..")
+        )
+    return len(path) >= 3 and path[0] in letters and path[1:3] == ":\\"
 
 
 def _freeze_paths(action, arguments, cwd):

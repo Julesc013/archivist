@@ -804,10 +804,29 @@ class ShellRoundTripTests(unittest.TestCase):
 class WindowsPathModelTests(unittest.TestCase):
     """Exercise drive-dependent path grammar on every host without accessing it."""
 
-    def windows_os(self):
+    def windows_os(self, isabs=None):
+        path = ntpath
+        if isabs is not None:
+            path = SimpleNamespace(**vars(ntpath))
+            path.isabs = isabs
         return mock.patch.object(
-            explanation, "os", SimpleNamespace(name="nt", path=ntpath, getcwd=lambda: r"C:\review")
+            explanation, "os", SimpleNamespace(name="nt", path=path, getcwd=lambda: r"C:\review")
         )
+
+    def isabs_models(self):
+        # Python 3.8-3.10 test the tail after splitting the drive, so complete
+        # UNC/device roots have an empty tail and are not considered absolute.
+        def floor_isabs(value):
+            return value.replace("/", "\\").startswith("\\\\?\\") or ntpath.splitdrive(value)[
+                1
+            ].startswith(("/", "\\"))
+
+        # Python 3.13+ also stopped treating a single leading slash as absolute.
+        def recent_isabs(value):
+            prefix = value[:3].replace("/", "\\")
+            return prefix.startswith("\\\\") or prefix[1:3] == ":\\"
+
+        return (("floor", floor_isabs), ("recent", recent_isabs), ("native", ntpath.isabs))
 
     def test_rooted_path_freezes_current_drive_but_drive_relative_path_stays_blocked(self):
         with self.windows_os():
@@ -849,6 +868,98 @@ class WindowsPathModelTests(unittest.TestCase):
                     ).hexdigest()
                     with self.subTest(field=field, path=path), self.assertRaises(Problem):
                         explanation.parse_intent(json.dumps(value))
+
+    def test_complete_windows_roots_survive_supported_isabs_dispatch_without_io(self):
+        spellings = (
+            r"C:\selected-device",
+            r"\\server\share",
+            "//server/share",
+            r"\\.\PhysicalDrive0",
+            r"\\.\C:",
+            r"\\.\C:\selected-device",
+            r"\\?\C:\selected-device",
+            r"\\?\UNC\server\share",
+        )
+        for model, isabs in self.isabs_models():
+            with self.windows_os(isabs):
+                for spelling in spellings:
+                    with self.subTest(
+                        model=model, spelling=spelling
+                    ), PassiveExplanationTests.no_operational_io(self):
+                        arguments = explanation._freeze_paths(
+                            "drive_health", {"device": spelling}, r"C:\review"
+                        )
+                        self.assertEqual(arguments["device"], spelling)
+                        self.assertTrue(explanation._fully_qualified_path(spelling))
+                        self.assertEqual(explanation._input_blockers("drive_health", arguments), [])
+                        intent = explanation._intent(
+                            "drive_health", arguments, r"C:\control", 0, [], None
+                        )
+                        self.assertEqual(explanation.parse_intent(json.dumps(intent)), intent)
+
+    def test_incomplete_windows_roots_never_acquire_cwd_or_copied_authority(self):
+        spellings = (
+            r"\server",
+            r"C:relative",
+            r"\\server",
+            "\\\\server\\",
+            r"\\server\\share",
+            "\\\\",
+            r"\\?",
+            "\\\\?\\",
+            r"\\?\UNC",
+            r"\\?\UNC\server",
+            r"\\?\UNC\\share",
+            r"\\?\C:",
+            r"\\?\C:relative",
+            r"\\?\..",
+            r"\\.",
+            "\\\\.\\",
+            r"\\.\C:relative",
+            r"\\.\..",
+        )
+        for model, isabs in self.isabs_models():
+            with self.windows_os(isabs):
+                for spelling in spellings:
+                    with self.subTest(
+                        model=model, spelling=spelling
+                    ), PassiveExplanationTests.no_operational_io(self):
+                        arguments = explanation._freeze_paths(
+                            "drive_health", {"device": spelling}, r"C:\review"
+                        )
+                        self.assertEqual(arguments["device"], spelling)
+                        self.assertFalse(explanation._fully_qualified_path(spelling))
+                        self.assertTrue(explanation._input_blockers("drive_health", arguments))
+                        if spelling.startswith("\\\\"):
+                            # Incomplete UNC spellings must not become ordinary
+                            # rooted paths when older splitdrive returns no drive.
+                            with mock.patch.object(
+                                explanation.os.path, "splitdrive", return_value=("", spelling)
+                            ), mock.patch.object(
+                                explanation.os.path,
+                                "join",
+                                side_effect=AssertionError("Guessed cwd"),
+                            ):
+                                self.assertEqual(
+                                    explanation._absolute_path(spelling, r"C:\review"), spelling
+                                )
+                        for field in ("source", "workspace", "protection"):
+                            intent = explanation._intent(
+                                "verify", {"bundle": r"C:\archive"}, r"C:\control", 0, [], None
+                            )
+                            if field == "source":
+                                intent["arguments"]["bundle"] = spelling
+                            elif field == "workspace":
+                                intent["workspace"] = spelling
+                            else:
+                                intent["protected_sources"] = [spelling]
+                            intent["digest"] = hashlib.sha256(
+                                canonical(
+                                    {key: item for key, item in intent.items() if key != "digest"}
+                                )
+                            ).hexdigest()
+                            with self.subTest(field=field), self.assertRaises(Problem):
+                                explanation.parse_intent(json.dumps(intent))
 
     def test_health_device_spellings_do_not_guess_current_drive_or_token_mappings(self):
         with self.windows_os():

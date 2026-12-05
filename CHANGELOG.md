@@ -58,9 +58,12 @@ retain their interfaces.
   contradictory success output and partial publication remain failures.
 - Copied explicit health-device paths retain their target across working-directory
   changes, including parent/trailing components; ambiguous device tokens stay
-  visible but non-copyable. Nested transport outputs, protected roots and
-  batch/staging references appear in storage relationships. Staging inspection,
-  settings reads and Everything readiness timeouts now match their actual adapters.
+  visible but non-copyable. Windows device and UNC-root classification is
+  consistent across supported Python versions, with incomplete and drive-relative
+  namespace spellings remaining non-copyable. Nested transport outputs,
+  protected roots and batch/staging references appear in storage relationships.
+  Staging inspection, settings reads and Everything readiness timeouts now match
+  their actual adapters.
 - Reviewed GUI retry drains pending preference writes before starting a new
   attempt, retains accepted job identity across status polling, and keeps pause
   and cancellation independent. Lost/ambiguous retry responses defer autosave
