@@ -12,6 +12,10 @@ The [qualification record](docs/validation/README.md) identifies the evidence;
 a development checkout is not qualified merely by its version. Published 2.4.0
 assets and existing sealed archive readers remain unchanged.
 
+The [2.4.2 implementation plan](docs/plans/2.4/operation-transparency-2.4.2.md)
+and [development ledger](docs/validation/2.4.2-development.md) track the next patch;
+its pending checks do not change the released qualification above.
+
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
 Archivist inventories directory trees, keeps related folders together where
