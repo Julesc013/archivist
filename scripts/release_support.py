@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path, PurePosixPath
 import shutil
 
@@ -28,6 +29,104 @@ def workspace_permission_evidence(report):
         raise ValueError(
             "Native browser workspace_permission_workflow evidence is incomplete or violates its boundary"
         )
+    return workflow
+
+
+def operation_details_evidence(report):
+    """Validate passive details, actual browser copy handlers and bounded reflow.
+
+    The controlled clipboard adapters and CSS viewport exercise are explicit;
+    neither represents native clipboard permission UX or native browser zoom.
+    """
+    workflow = report.get("operation_details_workflow")
+    expected = {
+        "passive_no_task_submission": True,
+        "source_payloads_unchanged": True,
+        "workspace_authority_granted": False,
+        "exact_command_copy": True,
+        "redacted_summary_copy": True,
+        "redacted_structured_copy": True,
+        "clipboard_fallback_selectable": True,
+        "stale_cached_revision_disables_command": True,
+        "form_retained": True,
+        "keyboard_focus_contained": True,
+    }
+    if (
+        not isinstance(workflow, dict)
+        or workflow.get("status") != "PASS"
+        or any(workflow.get(key) is not value for key, value in expected.items())
+        or not isinstance(workflow.get("clipboard_success_and_denial"), str)
+        or "Controlled adapters" not in workflow["clipboard_success_and_denial"]
+        or not isinstance(workflow.get("zoom_method"), str)
+        or "Native browser zoom was not invoked or qualified" not in workflow["zoom_method"]
+    ):
+        raise ValueError(
+            "Native browser operation_details_workflow evidence is incomplete or misstates its method"
+        )
+    geometries = workflow.get("geometries")
+    required = {(1366, 768), (683, 384), (320, 700)}
+    if not isinstance(geometries, list) or len(geometries) != len(required):
+        raise ValueError("Operation details reflow evidence is incomplete")
+    observed = set()
+    for item in geometries:
+        keys = (
+            "width",
+            "height",
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "body_scroll_width",
+            "body_client_width",
+            "page_scroll_width",
+            "device_pixel_ratio",
+        )
+        if not isinstance(item, dict) or any(
+            type(item.get(key)) not in (int, float) or not math.isfinite(item[key]) for key in keys
+        ):
+            raise ValueError("Operation details geometry is malformed")
+        size = (item["width"], item["height"])
+        if (
+            size not in required
+            or size in observed
+            or not -1 <= item["left"] < item["right"] <= item["width"] + 1
+            or not -1 <= item["top"] < item["bottom"] <= item["height"] + 1
+            or item["page_scroll_width"] > item["width"] + 1
+            or not 0 < item["body_scroll_width"] <= item["body_client_width"] + 1
+            or item["device_pixel_ratio"] <= 0
+        ):
+            raise ValueError("Operation details reflow overflows or omits a required viewport")
+        observed.add(size)
+    contrasts = workflow.get("contrast_pairs")
+    pairs = {
+        (theme, foreground, background)
+        for theme in ("light", "dark")
+        for foreground, background in (
+            [
+                (fg, bg)
+                for fg in ("ink", "muted", "danger", "warning", "good", "accent")
+                for bg in ("surface", "bg")
+            ]
+            + [("accent-ink", "accent")]
+        )
+    }
+    if not isinstance(contrasts, list) or len(contrasts) != len(pairs):
+        raise ValueError("Operation details theme contrast evidence is incomplete")
+    observed = set()
+    for item in contrasts:
+        if not isinstance(item, dict):
+            raise ValueError("Operation details contrast is malformed")
+        key = (item.get("theme"), item.get("foreground"), item.get("background"))
+        ratio = item.get("ratio")
+        if (
+            key not in pairs
+            or key in observed
+            or type(ratio) not in (float, int)
+            or not math.isfinite(ratio)
+            or not 4.5 <= ratio <= 21.001
+        ):
+            raise ValueError("Operation details theme contrast is incomplete or below 4.5:1")
+        observed.add(key)
     return workflow
 
 

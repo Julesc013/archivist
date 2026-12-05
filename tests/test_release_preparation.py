@@ -11,7 +11,7 @@ from unittest import mock
 
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
-from test_tutorial_builder import synthetic_tutorial_images
+from test_tutorial_builder import synthetic_operation_details, synthetic_tutorial_images
 
 
 def synthetic_additional_filesystems(commit, core):
@@ -177,6 +177,7 @@ class ReleasePreparationTests(unittest.TestCase):
                 "user_xattrs_requested": True,
                 "failure": None,
                 "javascript_errors": [],
+                "operation_details_workflow": synthetic_operation_details(),
                 "screenshots": synthetic_tutorial_images(
                     inputs / ("browser-" + engine) / ("fallback" if fallback else "native")
                 ),

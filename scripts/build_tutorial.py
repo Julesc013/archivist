@@ -19,13 +19,14 @@ import struct
 import zipfile
 
 if __package__:
-    from .release_support import workspace_permission_evidence
+    from .release_support import operation_details_evidence, workspace_permission_evidence
 else:
-    from release_support import workspace_permission_evidence
+    from release_support import operation_details_evidence, workspace_permission_evidence
 
 
 WORKFLOWS = (
     "workspace_permission_workflow",
+    "operation_details_workflow",
     "settings_workflow",
     "durable_jobs_workflow",
     "source_observation_workflow",
@@ -82,6 +83,9 @@ REQUIRED_IMAGES = {
     "tutorial-30-batch-review.png",
     "tutorial-31-batch-complete.png",
     "tutorial-32-history-compaction.png",
+    "tutorial-33-operation-details.png",
+    "tutorial-34-operation-details-narrow.png",
+    "tutorial-35-operation-copy-review.png",
 }
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -131,6 +135,7 @@ def load_evidence(input_directory, source_commit):
         if not isinstance(report.get(key), dict) or report[key].get("status") != "PASS":
             raise ValueError("Missing passing browser workflow: " + key)
     workspace_permission_evidence(report)
+    operation_details_evidence(report)
     images = report.get("screenshots")
     if not isinstance(images, list) or not len(REQUIRED_IMAGES) <= len(images) <= 64:
         raise ValueError("Tutorial requires a bounded complete screenshot inventory")

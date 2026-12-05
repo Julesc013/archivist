@@ -12,6 +12,52 @@ import zlib
 from scripts import build_tutorial
 
 
+def synthetic_operation_details():
+    """Parser fixtures only; these values are not native browser observations."""
+    return {
+        "status": "PASS",
+        "passive_no_task_submission": True,
+        "source_payloads_unchanged": True,
+        "workspace_authority_granted": False,
+        "exact_command_copy": True,
+        "redacted_summary_copy": True,
+        "redacted_structured_copy": True,
+        "clipboard_success_and_denial": "Controlled adapters in synthetic parser fixture",
+        "clipboard_fallback_selectable": True,
+        "stale_cached_revision_disables_command": True,
+        "form_retained": True,
+        "keyboard_focus_contained": True,
+        "zoom_method": "Native browser zoom was not invoked or qualified; synthetic parser fixture.",
+        "geometries": [
+            {
+                "width": width,
+                "height": height,
+                "left": 1,
+                "right": width - 1,
+                "top": 1,
+                "bottom": height - 1,
+                "body_scroll_width": width - 4,
+                "body_client_width": width - 4,
+                "page_scroll_width": width,
+                "device_pixel_ratio": 1,
+            }
+            for width, height in ((1366, 768), (683, 384), (320, 700))
+        ],
+        "contrast_pairs": [
+            {"theme": theme, "foreground": foreground, "background": background, "ratio": 5.0}
+            for theme in ("light", "dark")
+            for foreground, background in (
+                [
+                    (fg, bg)
+                    for fg in ("ink", "muted", "danger", "warning", "good", "accent")
+                    for bg in ("surface", "bg")
+                ]
+                + [("accent-ink", "accent")]
+            )
+        ],
+    }
+
+
 def synthetic_tutorial_images(root):
     """Write test-only PNG parser fixtures, never native browser evidence."""
 
@@ -56,6 +102,7 @@ class TutorialBuilderTests(unittest.TestCase):
             "browser": "synthetic",
             "screenshots": synthetic_tutorial_images(root),
             **{key: {"status": "PASS"} for key in build_tutorial.WORKFLOWS},
+            "operation_details_workflow": synthetic_operation_details(),
             "workspace_permission_workflow": {
                 "status": "PASS",
                 "startup_created_workspace": False,
