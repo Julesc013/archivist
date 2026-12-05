@@ -190,6 +190,7 @@ def main():
     preference_ordering = {"status": "NOT_RUN"}
     workspace_binding = {"status": "NOT_RUN"}
     workspace_permission_workflow = {"status": "NOT_RUN"}
+    operation_details_workflow = {"status": "NOT_RUN"}
     multi_source_staging = {"status": "NOT_RUN"}
     staging_reconnect = {"status": "NOT_RUN"}
     media_copy_handoff = {"status": "NOT_RUN"}
@@ -360,6 +361,28 @@ def main():
                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                             }
                         )
+
+                    def open_disclosure(selector):
+                        disclosure = page.locator(selector)
+                        expect(disclosure).to_be_visible(timeout=30000)
+                        if not disclosure.evaluate("node => node.open"):
+                            disclosure.locator(":scope > summary").click()
+
+                    def open_review_evidence():
+                        summary = page.get_by_text(
+                            "Current capacity, identities and complete review evidence", exact=True
+                        )
+                        expect(summary).to_be_visible(timeout=30000)
+                        disclosure = summary.locator("..")
+                        if not disclosure.evaluate("node => node.open"):
+                            summary.click()
+
+                    def click_build_action(name, row=None):
+                        owner = row if row is not None else page.locator("#build-rows")
+                        control = owner.get_by_role("button", name=name, exact=True).first
+                        if not control.is_visible():
+                            control.locator("xpath=ancestor::details[1]/summary").click()
+                        control.click()
 
                     errors = []
                     submitted_actions = []
@@ -561,6 +584,229 @@ def main():
                     )
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+                    # Operation details are a passive projection of the exact form,
+                    # independently of the live inspection and scan which follow.
+                    before_details_actions = list(submitted_actions)
+
+                    def source_signature():
+                        return {
+                            item.relative_to(source).as_posix(): {
+                                "size": item.stat().st_size,
+                                "mtime_ns": item.stat().st_mtime_ns,
+                                "mode": item.stat().st_mode,
+                                "sha256": hashlib.sha256(item.read_bytes()).hexdigest(),
+                            }
+                            for item in source.rglob("*")
+                            if item.is_file()
+                        }
+
+                    original_signature = source_signature()
+                    page.locator("#dialog-operation-details").click()
+                    expect(page.locator(".operation-status")).to_contain_text("Draft explanation")
+                    expect(page.locator("#dialog-submit")).to_be_hidden()
+                    expect(page.locator("#dialog-close")).to_be_focused()
+                    operation_report = page.evaluate(
+                        "operationDetailsState.panel.operationParts.report"
+                    )
+                    assert operation_report["format"] == "ArchivistOperationExplanation/1"
+                    assert operation_report["action"] == "scan"
+                    assert operation_report["arguments"]["root"] == str(source)
+                    assert operation_report["arguments"]["hash_files"] is True
+                    assert operation_report["authority"]["grants_authority"] is False
+                    assert operation_report["privacy"]["passive_io"] == "NONE"
+                    assert operation_report["command"]["copyable"] is True
+                    assert "--yes" not in operation_report["command"]["argv"]
+                    page.locator("#dialog-close").focus()
+                    page.keyboard.press("Shift+Tab")
+                    expect(page.locator("#dialog-cancel")).to_be_focused()
+                    page.keyboard.press("Tab")
+                    expect(page.locator("#dialog-close")).to_be_focused()
+                    # Controlled clipboard adapters exercise the actual browser
+                    # click handlers, success notice and denied-permission fallback.
+                    page.evaluate("""() => {
+                        window.__detailsCopied = [];
+                        window.__detailsClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+                        Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{ writeText: async text => { window.__detailsCopied.push(text); } } });
+                    }""")
+                    page.get_by_role("button", name="Copy command", exact=True).click()
+                    expect(page.locator(".operation-copy-status")).to_contain_text("Command copied")
+                    assert (
+                        page.evaluate("window.__detailsCopied[0]")
+                        == operation_report["copy"]["command"]
+                    )
+                    page.get_by_role("button", name="Copy review summary", exact=True).click()
+                    expect(page.locator(".operation-copy-status")).to_contain_text(
+                        "Redacted review summary copied"
+                    )
+                    copied_summary = page.evaluate("window.__detailsCopied[1]")
+                    assert copied_summary == operation_report["copy"]["summary"]
+                    assert (
+                        str(source) not in copied_summary
+                        and str(app.workspace) not in copied_summary
+                    )
+                    page.get_by_role("button", name="Copy structured details", exact=True).click()
+                    expect(page.locator(".operation-copy-status")).to_contain_text(
+                        "Redacted structured details copied"
+                    )
+                    copied_structured = page.evaluate("window.__detailsCopied[2]")
+                    assert copied_structured == operation_report["copy"]["structured"]
+                    assert json.loads(copied_structured)["privacy"]["redacted"] is True
+                    assert (
+                        str(source) not in copied_structured
+                        and str(app.workspace) not in copied_structured
+                    )
+                    geometries = []
+                    for width, height in ((1366, 768), (683, 384), (320, 700)):
+                        page.set_viewport_size({"width": width, "height": height})
+                        page.evaluate("document.querySelector('#dialog').scrollTop = 0")
+                        geometry = page.locator("#dialog").evaluate("""node => {
+                            const r=node.getBoundingClientRect(), body=document.querySelector('#dialog-body');
+                            return { width:innerWidth, height:innerHeight, left:r.left, right:r.right,
+                                top:r.top, bottom:r.bottom, scroll_height:node.scrollHeight,
+                                client_height:node.clientHeight, body_scroll_width:body.scrollWidth,
+                                body_client_width:body.clientWidth, page_scroll_width:document.documentElement.scrollWidth,
+                                device_pixel_ratio:devicePixelRatio };
+                        }""")
+                        assert geometry["left"] >= -1 and geometry["right"] <= width + 1, geometry
+                        assert geometry["top"] >= -1 and geometry["bottom"] <= height + 1, geometry
+                        assert geometry["page_scroll_width"] <= width + 1, geometry
+                        assert geometry["body_scroll_width"] <= geometry["body_client_width"] + 1, (
+                            geometry
+                        )
+                        page.locator("#dialog-close").focus()
+                        expect(page.locator("#dialog-close")).to_be_in_viewport()
+                        geometries.append(geometry)
+                        if width == 1366:
+                            screenshot(
+                                "tutorial-33-operation-details.png",
+                                "Inspect an operation before any scan",
+                                "The passive explanation shows source/control roles, effects, procedure and the equivalent guarded CLI. Describing and copying do not submit a job or grant write authority. The input here is a disposable synthetic source.",
+                            )
+                        if width == 320:
+                            screenshot(
+                                "tutorial-34-operation-details-narrow.png",
+                                "Read operation details on a narrow screen",
+                                "At 320 CSS pixels the same details reflow inside one bounded dialog. Long operations may scroll; material warnings and exact copy text remain available.",
+                            )
+                    page.set_viewport_size({"width": 1440, "height": 1000})
+                    # Measure normal text tokens in both shipped themes, rather
+                    # than assuming the existing palette passes contrast.
+                    old_appearance = page.evaluate(
+                        "document.documentElement.getAttribute('data-appearance')"
+                    )
+                    contrasts = []
+
+                    def luminance(color):
+                        if re.fullmatch(r"#[0-9a-fA-F]{3}", color):
+                            color = "#" + "".join(character * 2 for character in color[1:])
+                        assert re.fullmatch(r"#[0-9a-fA-F]{6}", color), color
+                        values = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+                        linear = [
+                            value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                            for value in values
+                        ]
+                        return sum(
+                            weight * value
+                            for weight, value in zip((0.2126, 0.7152, 0.0722), linear)
+                        )
+
+                    for theme in ("light", "dark"):
+                        colors = page.evaluate(
+                            """theme => {
+                            document.documentElement.setAttribute('data-appearance',theme);
+                            const css=getComputedStyle(document.documentElement), result={};
+                            ['ink','muted','danger','warning','good','accent','accent-ink','surface','bg'].forEach(key=>result[key]=css.getPropertyValue('--'+key).trim()); return result;
+                        }""",
+                            theme,
+                        )
+                        pairs = [
+                            (foreground, background)
+                            for foreground in (
+                                "ink",
+                                "muted",
+                                "danger",
+                                "warning",
+                                "good",
+                                "accent",
+                            )
+                            for background in ("surface", "bg")
+                        ] + [("accent-ink", "accent")]
+                        for foreground, background in pairs:
+                            high, low = sorted(
+                                (luminance(colors[foreground]), luminance(colors[background])),
+                                reverse=True,
+                            )
+                            ratio = (high + 0.05) / (low + 0.05)
+                            assert ratio >= 4.5, (theme, foreground, background, ratio)
+                            contrasts.append(
+                                {
+                                    "theme": theme,
+                                    "foreground": foreground,
+                                    "background": background,
+                                    "ratio": round(ratio, 3),
+                                }
+                            )
+                    page.evaluate(
+                        "value => { if(value===null) document.documentElement.removeAttribute('data-appearance'); else document.documentElement.setAttribute('data-appearance',value); }",
+                        old_appearance,
+                    )
+                    page.evaluate(
+                        "Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('Fixture clipboard permission denied');}}})"
+                    )
+                    page.get_by_role("button", name="Copy review summary", exact=True).click()
+                    fallback = page.get_by_label("Selectable copy text", exact=True)
+                    expect(fallback).to_be_visible()
+                    expect(fallback).to_have_value(operation_report["copy"]["summary"])
+                    expect(fallback).to_be_focused()
+                    screenshot(
+                        "tutorial-35-operation-copy-review.png",
+                        "Copy a redacted review for another person",
+                        "The review summary omits local paths and authority. When clipboard permission is denied, the exact text remains selectable; nothing is sent to another service.",
+                    )
+                    assert list(submitted_actions) == before_details_actions
+                    assert source_signature() == original_signature
+                    # A controlled cached-revision change exercises the displayed
+                    # stale state; backend stale authority is tested separately.
+                    old_revision = page.evaluate("S.status.operational_settings.revision")
+                    page.evaluate(
+                        "S.status.operational_settings.revision++; operationDetailsCurrent()"
+                    )
+                    expect(
+                        page.get_by_role("button", name="Copy command", exact=True)
+                    ).to_be_disabled()
+                    expect(page.locator(".operation-status")).to_contain_text("Stale explanation")
+                    page.evaluate(
+                        "revision=>{S.status.operational_settings.revision=revision;}", old_revision
+                    )
+                    page.evaluate(
+                        """() => { if(window.__detailsClipboard) Object.defineProperty(navigator,'clipboard',window.__detailsClipboard); else delete navigator.clipboard; }"""
+                    )
+                    page.get_by_role("button", name="Back to form", exact=True).click()
+                    expect(page.get_by_label("Source directory", exact=True)).to_have_value(
+                        str(source)
+                    )
+                    expect(page.locator("#dialog-operation-details")).to_be_focused()
+                    expect(page.locator("#dialog-submit")).to_be_visible()
+                    operation_details_workflow = {
+                        "status": "PASS",
+                        "passive_no_task_submission": True,
+                        "source_payloads_unchanged": True,
+                        "workspace_authority_granted": False,
+                        "exact_command_copy": True,
+                        "redacted_summary_copy": True,
+                        "redacted_structured_copy": True,
+                        "clipboard_success_and_denial": "Controlled adapters exercised actual native-browser click handlers",
+                        "clipboard_fallback_selectable": True,
+                        "stale_cached_revision_disables_command": True,
+                        "form_retained": True,
+                        "keyboard_focus_contained": True,
+                        "geometries": geometries,
+                        "zoom_method": "683x384 CSS viewport exercises the reflow area of a 1366x768 screen at 200% zoom. Native browser zoom was not invoked or qualified; device pixel ratio is recorded separately.",
+                        "contrast_pairs": contrasts,
+                    }
+                    passed(
+                        "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout"
+                    )
                     page.get_by_role("button", name="Inspect storage", exact=True).click()
                     expect(page.locator("#dialog-body .storage-observation")).to_contain_text(
                         "Storage observations", timeout=15000
@@ -1004,6 +1250,7 @@ def main():
                     )
                     passed("New staging path inspection distinguishes its existing ancestor")
                     page.get_by_role("button", name="Review build", exact=True).click()
+                    open_review_evidence()
                     expect(
                         page.get_by_role(
                             "heading", name="Staging · retained archive set", exact=True
@@ -1048,13 +1295,13 @@ def main():
                     staging = base / "Reconnected staging" / "archive-set"
                     staging.parent.mkdir()
                     original_staging.rename(staging)
-                    page.get_by_role("button", name="Continue build…", exact=True).first.click()
+                    click_build_action("Continue build…")
                     expect(page.locator("#notice")).to_have_class(
                         re.compile(r"(^|\s)error(\s|$)"), timeout=15000
                     )
                     expect(page.locator("#dialog")).not_to_be_visible()
                     builds_before_reconnect = submitted_actions.count("build")
-                    page.get_by_role("button", name="Reconnect staging…", exact=True).first.click()
+                    click_build_action("Reconnect staging…")
                     expect(
                         page.get_by_label("Current staging archive-set directory", exact=True)
                     ).to_have_value(str(original_staging))
@@ -1062,6 +1309,7 @@ def main():
                         str(staging)
                     )
                     page.get_by_role("button", name="Review reconnection", exact=True).click()
+                    open_review_evidence()
                     expect(
                         page.get_by_role(
                             "heading", name="Staging directory to reconnect", exact=True
@@ -1133,7 +1381,7 @@ def main():
                     passed(
                         "Explicit staging reconnect verifies a relocated partial set before continuation"
                     )
-                    page.get_by_role("button", name="Continue build…", exact=True).first.click()
+                    click_build_action("Continue build…")
                     expect(page.get_by_label("Staging output directory", exact=True)).to_have_value(
                         str(staging), timeout=15000
                     )
@@ -1146,6 +1394,7 @@ def main():
                     page.get_by_label("Build scope", exact=True).select_option("sources")
                     page.get_by_label("Build source " + second_scan, exact=True).check()
                     page.get_by_role("button", name="Review build", exact=True).click()
+                    open_review_evidence()
                     page.get_by_role("button", name="Confirm build", exact=True).click()
                     expect(page.locator("#notice")).to_have_text(
                         re.compile(r"^build: COMPLETE"), timeout=30000
@@ -1198,7 +1447,7 @@ def main():
                         )
                     page.get_by_role("button", name="3 Archive", exact=True).click()
                     page.wait_for_selector("#build-rows button")
-                    page.get_by_role("button", name="Calibrate…", exact=True).first.click()
+                    click_build_action("Calibrate…")
                     page.get_by_role("button", name="Verify and calibrate", exact=True).click()
                     expect(page.locator("#calibration-result")).to_contain_text(
                         "Compression evidence recorded", timeout=30000
@@ -1217,6 +1466,7 @@ def main():
                         str(base / "disk"), timeout=15000
                     )
                     page.get_by_role("button", name="Review registration", exact=True).click()
+                    open_review_evidence()
                     page.get_by_role(
                         "button", name="Confirm destination registration", exact=True
                     ).click()
@@ -1252,6 +1502,7 @@ def main():
                     expect(page.locator("#dialog-body")).to_contain_text("Frozen package selection")
                     expect(page.locator("#dialog-body")).to_contain_text("Selection SHA-256:")
                     page.get_by_role("button", name="Review copy", exact=True).click()
+                    open_review_evidence()
                     expect(
                         page.get_by_role(
                             "heading", name="Final destination · this replica", exact=True
@@ -1388,6 +1639,7 @@ def main():
                         "Synthetic GUI context declaration; no physical remount performed"
                     )
                     page.get_by_role("button", name="Review verification", exact=True).click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "GUI-DISK-001", timeout=15000
                     )
@@ -1464,6 +1716,7 @@ def main():
                         "portable"
                     )
                     page.get_by_role("button", name="Review restoration…", exact=True).click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "Keep a portable metadata export"
                     )
@@ -1547,12 +1800,14 @@ def main():
                         )
                         page.get_by_label("Label", exact=True).fill("Staging disk " + str(number))
                         page.get_by_role("button", name="Review registration", exact=True).click()
+                        open_review_evidence()
                         page.get_by_role(
                             "button", name="Confirm destination registration", exact=True
                         ).click()
                         expect(page.locator("#destination-list")).to_contain_text(
                             "Staging disk " + str(number), timeout=15000
                         )
+                    open_disclosure("#staging-pools")
                     page.locator("#new-staging-pool").click()
                     page.get_by_label("Staging pool label", exact=True).fill(
                         "Workshop staging pool"
@@ -1614,6 +1869,7 @@ def main():
                                 "offline or changed"
                             )
                         page.get_by_role("button", name="Review pool build", exact=True).click()
+                        open_review_evidence()
                         expect(page.locator("#dialog-title")).to_have_text(
                             "Review staging pool build", timeout=15000
                         )
@@ -1736,6 +1992,7 @@ def main():
                         "Collection native metadata recovery", exact=True
                     ).select_option("portable")
                     page.locator("#collection-review").click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
                     )
@@ -1767,6 +2024,7 @@ def main():
                     pool_roots[0].rename(detached_set)
                     page.locator("#collection-roots").fill(str(pool_roots[1]))
                     page.locator("#collection-review").click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review collection restoration", timeout=15000
                     )
@@ -1843,6 +2101,7 @@ def main():
                     page.get_by_label("Image 1 capacity (bytes)", exact=True).fill("10000000")
                     page.get_by_label("Image 1 reserve (bytes)", exact=True).fill("1000")
                     page.get_by_role("button", name="Review images", exact=True).click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review transport image creation", timeout=30000
                     )
@@ -1921,6 +2180,7 @@ def main():
                         str(recovered_groups)
                     )
                     page.get_by_role("button", name="Review recovery", exact=True).click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review transport image recovery", timeout=30000
                     )
@@ -2000,7 +2260,7 @@ def main():
                     original_build_row = page.locator("#build-rows tr").filter(
                         has_text=str(staging)
                     )
-                    original_build_row.get_by_role("button", name="Retention…", exact=True).click()
+                    click_build_action("Retention…", original_build_row)
                     page.get_by_label("Minimum qualifying independent copies", exact=True).fill("1")
                     original_replica = next(
                         row for row in app.call("replicas") if Path(row["path"]) == replicas[0]
@@ -2041,6 +2301,7 @@ def main():
                         page.get_by_role("button", name="3 Archive", exact=True).click()
                         page.get_by_role("button", name="Verify copy…", exact=True).first.click()
                         page.get_by_role("button", name="Review verification", exact=True).click()
+                        open_review_evidence()
                         page.get_by_role(
                             "button", name="Confirm replica verification", exact=True
                         ).click()
@@ -2058,6 +2319,7 @@ def main():
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.
                     page.get_by_role("button", name="3 Archive", exact=True).click()
+                    open_disclosure("#archive-catalogues")
                     page.locator("#adopt-catalogue").click()
                     page.get_by_label("Archive directory to catalogue", exact=True).fill(
                         str(staging)
@@ -2105,6 +2367,7 @@ def main():
                             "Fleet target " + str(index + 1)
                         )
                         page.get_by_role("button", name="Review registration", exact=True).click()
+                        open_review_evidence()
                         page.get_by_role(
                             "button", name="Confirm destination registration", exact=True
                         ).click()
@@ -2139,6 +2402,7 @@ def main():
                             page.get_by_role("button", name="Add copy target", exact=True).click()
                         before_batch_copies = submitted_actions.count("batch_copy")
                         page.get_by_role("button", name="Plan and review batch", exact=True).click()
+                        open_review_evidence()
                         expect(page.locator("#dialog-title")).to_have_text(
                             "Review replication batch", timeout=30000
                         )
@@ -2154,6 +2418,7 @@ def main():
                         page.get_by_role(
                             "button", name="Confirm replication batch", exact=True
                         ).click()
+                        open_disclosure("#archive-fleet")
                         expect(page.locator("#batch-title")).to_contain_text(
                             "PARTIAL", timeout=30000
                         )
@@ -2180,6 +2445,7 @@ def main():
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review replication batch", timeout=30000
                     )
+                    open_review_evidence()
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "2 ready · 0 waiting · 0 failed"
                     )
@@ -2245,6 +2511,7 @@ def main():
                         "1"
                     )
                     page.get_by_role("button", name="Review history compaction", exact=True).click()
+                    open_review_evidence()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Review progress history compaction", timeout=30000
                     )
@@ -2311,6 +2578,7 @@ def main():
                     assert page.evaluate(
                         "document.documentElement.scrollWidth <= window.innerWidth+1"
                     )
+                    open_disclosure("#staging-pools")
                     page.locator("#new-staging-pool").click()
                     expect(page.locator("#dialog-title")).to_have_text(
                         "Create staging pool", timeout=15000
@@ -2553,6 +2821,7 @@ def main():
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
                         "workspace_permission_workflow": workspace_permission_workflow,
+                        "operation_details_workflow": operation_details_workflow,
                         "multi_source_staging": multi_source_staging,
                         "staging_reconnect": staging_reconnect,
                         "media_copy_handoff": media_copy_handoff,
