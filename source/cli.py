@@ -870,6 +870,17 @@ def approve_workspace(workspace, yes=False, protected_sources=None):
     return review["approval"]
 
 
+def _require_intent_policy(intent, workspace):
+    expected = intent["source_policy"]
+    if expected is not None:
+        current = source_media.read(workspace)
+        require(
+            current["revision"] == expected["revision"] and digest(current) == expected["digest"],
+            "INTENT_PROTECTION",
+            "Source protection policy changed; generate and review a fresh invocation",
+        )
+
+
 def execute(argv):
     global_parser = argparse.ArgumentParser(add_help=False)
     global_parser.add_argument("--workspace")
@@ -933,6 +944,8 @@ def execute(argv):
         global_args.protected_sources = (
             protected if protected or frozen_intent["source_policy"] is not None else None
         )
+        # A policy mismatch already known here must not create control files.
+        _require_intent_policy(frozen_intent, global_args.workspace)
     if command == "doctor":
         result = diagnose_runtime(global_args.workspace)
         print_result(result, global_args.json)
@@ -990,15 +1003,7 @@ def execute(argv):
         )
     if command == "invoke":
         command, arguments = frozen_intent["action"], frozen_intent["arguments"]
-        if frozen_intent["source_policy"] is not None:
-            current_policy = source_media.read(app.workspace)
-            expected_policy = frozen_intent["source_policy"]
-            require(
-                current_policy["revision"] == expected_policy["revision"]
-                and digest(current_policy) == expected_policy["digest"],
-                "INTENT_PROTECTION",
-                "Source protection policy changed; generate and review a fresh invocation",
-            )
+        _require_intent_policy(frozen_intent, app.workspace)
         # No presentation text is evaluated, and no approval comes from the
         # copied document. This is the same reviewed Application dispatch used
         # by ordinary CLI commands and HTTP, with every effective value frozen.

@@ -1848,7 +1848,14 @@ def describe(
         _validate_json(protected_sources)
         protected_sources = [_absolute_path(path, current_directory) for path in protected_sources]
     if action in LIFECYCLES:
-        return describe_lifecycle(action, workspace=workspace)
+        return describe_lifecycle(
+            action,
+            arguments,
+            workspace=workspace,
+            protected_sources=protected_sources,
+            previous_digest=previous_digest,
+            cwd=current_directory,
+        )
     supplied = copy.deepcopy(arguments if arguments is not None else {})
     _typed_arguments(action, supplied)
     supplied.pop("approval", None)  # Never expose even an ordinary review digest.
@@ -2103,8 +2110,105 @@ def describe(
     return result
 
 
-def describe_lifecycle(action, *, workspace=None):
+def describe_lifecycle(
+    action,
+    arguments=None,
+    *,
+    workspace=None,
+    protected_sources=None,
+    previous_digest=None,
+    cwd=None,
+):
     title, detail = LIFECYCLES[action]
+    supplied = copy.deepcopy(arguments if arguments is not None else {})
+    require(isinstance(supplied, dict), "ARGUMENTS", "Lifecycle inputs must be an object")
+    _validate_json(supplied)
+    values, roles, parameters, effects, warnings = {}, [], [], [], []
+    if action in ("workspace", "workspace_open"):
+        require(
+            set(supplied) <= {"path", "protected_sources"},
+            "ARGUMENTS",
+            "Unknown workspace lifecycle input",
+        )
+        chosen = supplied.get("path", workspace)
+        require(
+            chosen is None or isinstance(chosen, str),
+            "ARGUMENTS",
+            "Workspace choice must be a path string",
+        )
+        workspace = _absolute_path(chosen, cwd or os.getcwd())
+        sources = supplied.get("protected_sources", protected_sources or [])
+        require(
+            isinstance(sources, list)
+            and len(sources) < MAX_ROLES
+            and all(isinstance(path, str) and bool(path) for path in sources),
+            "ARGUMENTS",
+            "Protected source choices must be a bounded explicit path list",
+        )
+        sources = [_absolute_path(path, cwd or os.getcwd()) for path in sources]
+        values = {"path": workspace, "protected_sources": sources}
+        for name, value in values.items():
+            parameters.append(
+                {
+                    "name": name,
+                    "value": value,
+                    "display_value": json.dumps(value, ensure_ascii=True),
+                    "default": None if name == "path" else [],
+                    "origin": "input" if name in supplied else "current lifecycle context",
+                    "reason": "Explicit lifecycle choice; its identity and suitability require the separate current workspace review.",
+                    "changed": name in supplied,
+                }
+            )
+        if workspace:
+            roles.append(
+                {
+                    "id": "resource-1",
+                    "role": "workspace",
+                    "path": workspace,
+                    "reference": None,
+                    "access": "control-write-after-current-workspace-approval",
+                    "scope": "Selected path only; no live identity was observed by these details.",
+                }
+            )
+        for path in sources:
+            roles.append(
+                {
+                    "id": "resource-" + str(len(roles) + 1),
+                    "role": "protected_source",
+                    "path": path,
+                    "reference": None,
+                    "access": "excluded-from-writes-after-reviewed-designation",
+                    "scope": "Requested protection only. The separate current review must observe volume and backing relationships before designation.",
+                }
+            )
+        effects = [
+            {
+                "code": code,
+                "label": EFFECTS[code][0],
+                "detail": EFFECTS[code][1],
+                "condition": "During separate workspace review or approved initialization; never while opening these details",
+            }
+            for code in (
+                "metadata_read",
+                "native_observation",
+                "control_read",
+                "control_write",
+                "scratch_write",
+            )
+        ]
+        warnings.append(
+            {
+                "code": "WORKSPACE_REVIEW_REQUIRED",
+                "message": "The selected workspace and source designations are draft inputs. Opening these details performs no identity checks, creates no workspace and changes no protection policy.",
+            }
+        )
+        if _contains_controls(values):
+            warnings.append(
+                {
+                    "code": "AMBIGUOUS_DISPLAY",
+                    "message": "A selected path contains control or direction characters. Inspect the escaped values and correct the path before its current review.",
+                }
+            )
     value = {
         "format": FORMAT,
         "version": __version__,
@@ -2113,11 +2217,12 @@ def describe_lifecycle(action, *, workspace=None):
         "mode": "describe",
         "status": "DRAFT",
         "scope": {"workspace": workspace, "live_observations": False},
-        "arguments": {},
-        "parameters": [],
-        "roles": [],
-        "effects": [],
-        "warnings": [],
+        "arguments": values,
+        "parameters": parameters,
+        "roles": roles,
+        "relationships": _relationships(roles),
+        "effects": effects,
+        "warnings": warnings,
         "blockers": [
             {
                 "code": "LIFECYCLE_INTERFACE",
@@ -2143,15 +2248,30 @@ def describe_lifecycle(action, *, workspace=None):
         "privacy": {"redacted": True, "bounded": True, "passive_io": "NONE"},
     }
     value["digest"] = hashlib.sha256(
-        canonical({"action": action, "version": __version__})
+        canonical(
+            {"action": action, "version": __version__, "workspace": workspace, "arguments": values}
+        )
     ).hexdigest()
+    if previous_digest is not None and previous_digest != value["digest"]:
+        value["status"] = "STALE"
+    redacted = _redacted(value)
     value["copy"] = {
         "command": None,
-        "summary": title + "\n\n" + detail,
-        "structured": json.dumps(
-            {key: item for key, item in value.items() if key != "scope"},
-            ensure_ascii=True,
-            indent=2,
+        "summary": title
+        + "\n\n"
+        + detail
+        + "\n\n"
+        + "\n".join(row["message"] for row in warnings)
+        + "\n\nSelected values (redacted):\n"
+        + "\n".join(
+            row["name"] + " = " + json.dumps(row["value"], ensure_ascii=True)
+            for row in redacted["parameters"]
         ),
+        "structured": json.dumps(redacted, ensure_ascii=True, indent=2),
     }
+    require(
+        len(canonical(value)) <= MAX_EXPLANATION_BYTES,
+        "EXPLANATION_LIMIT",
+        "Lifecycle explanation exceeds its bounded response",
+    )
     return value

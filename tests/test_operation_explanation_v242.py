@@ -127,6 +127,41 @@ class PassiveExplanationTests(Fixture):
         self.assertEqual(result["scope"]["settings_basis"], "built-in defaults only")
         self.assertFalse(result["command"]["copyable"])
 
+    def test_workspace_lifecycle_preserves_edited_choices_without_observation_or_share_leak(self):
+        chosen = self.base / "private-edited-workspace"
+        source = self.base / "private-protected-original"
+        with self.no_operational_io():
+            first = self.app.describe_operation(
+                "workspace", {"path": str(chosen), "protected_sources": [str(source)]}
+            )
+            changed = self.app.describe_operation(
+                "workspace",
+                {"path": str(chosen), "protected_sources": []},
+                previous_digest=first["digest"],
+            )
+        self.assertEqual(first["scope"]["workspace"], str(chosen))
+        self.assertEqual(first["arguments"]["protected_sources"], [str(source)])
+        self.assertEqual([row["role"] for row in first["roles"]], ["workspace", "protected_source"])
+        self.assertEqual(changed["status"], "STALE")
+        self.assertEqual(changed["arguments"]["protected_sources"], [])
+        self.assertFalse(first["command"]["copyable"])
+        self.assertFalse(first["scope"]["live_observations"])
+        for text in (first["copy"]["summary"], first["copy"]["structured"]):
+            self.assertNotIn("private-edited", text)
+            self.assertNotIn("private-protected", text)
+        self.assertFalse(chosen.exists())
+        self.assertFalse(source.exists())
+
+    def test_workspace_lifecycle_refuses_malformed_inputs_passively(self):
+        for values in (
+            {"path": {}},
+            {"protected_sources": "source"},
+            {"protected_sources": [1]},
+            {"secret": "value"},
+        ):
+            with self.subTest(values=values), self.no_operational_io(), self.assertRaises(Problem):
+                self.app.describe_operation("workspace", values)
+
     def test_false_zero_empty_and_cached_origins_use_shared_resolution(self):
         self.app.call(
             "settings_update",
