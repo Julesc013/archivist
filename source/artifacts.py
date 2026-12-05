@@ -1,6 +1,8 @@
 """Stream PAX archives, commit verified packages, and publish portable catalogues."""
 
 from __future__ import annotations
+
+from . import execution_evidence
 import contextlib
 import gzip
 import hashlib
@@ -24,7 +26,7 @@ from . import (
     storage_probe,
 )
 from . import preservation as preservation_profiles
-from . import recovery, recovery_commands
+from . import recovery, recovery_commands, native_command_recipes
 from .planning import Policy, finalize
 from .util import (
     Problem,
@@ -100,8 +102,8 @@ def encoded_writer(path, codec, level, progress=None):
                     "ZSTD_MISSING",
                     "Install zstd or explicitly choose plain TAR/gzip; no silent substitution",
                 )
-                proc = subprocess.Popen(
-                    [exe, "-q", "-" + str(level), "-T2", "--check", "-c"],
+                proc = execution_evidence.start(
+                    native_command_recipes.zstd_encode(exe, level),
                     stdin=subprocess.PIPE,
                     stdout=raw,
                     stderr=errors,

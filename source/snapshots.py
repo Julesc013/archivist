@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import snapshot_ioctl
 from .tooling import run_tool
+from . import native_command_recipes
 from .util import (
     Problem,
     atomic_json,
@@ -81,7 +82,7 @@ def _query(argv, progress=None, timeout=30, *, write_targets=()):
 
 def _filesystem(path, tools, progress=None):
     result = _query(
-        [tools["findmnt"], "--json", "--target", str(path), "--output", "FSTYPE,UUID,OPTIONS"],
+        native_command_recipes.filesystem_query(tools["findmnt"], path),
         progress,
     )
     try:
@@ -108,7 +109,7 @@ def _filesystem(path, tools, progress=None):
 
 
 def _subvolume(path, tools, progress=None):
-    result = _query([tools["btrfs"], "subvolume", "show", "--", str(path)], progress)
+    result = _query(native_command_recipes.subvolume_query(tools["btrfs"], path), progress)
     fields = {}
     for line in result.stdout.splitlines():
         if ":" in line:
@@ -146,7 +147,9 @@ def _subvolume(path, tools, progress=None):
 
 
 def _no_nested(path, tools, progress=None):
-    result = _query([tools["btrfs"], "subvolume", "list", "-o", "--", str(path)], progress)
+    result = _query(
+        native_command_recipes.subvolume_query(tools["btrfs"], path, nested=True), progress
+    )
     require(
         not result.stdout.strip(),
         "SNAPSHOT_NESTED",
@@ -421,7 +424,7 @@ def create(store, source, output, progress, approval):
             progress.check()
         require(not root.exists(), "SNAPSHOT_CONFLICT", "Snapshot output already exists")
         result = _query(
-            [tools["btrfs"], "subvolume", "snapshot", "-r", "--", review["source"], str(root)],
+            native_command_recipes.snapshot_create(tools["btrfs"], review["source"], root),
             progress,
             timeout=300,
             write_targets=(root,),

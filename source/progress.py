@@ -32,6 +32,7 @@ class Progress:
         self.last_emit = 0.0
         self.overall = None
         self.package = None
+        self.execution_trace = None
 
     def check(self):
         with self.lock:
@@ -205,6 +206,8 @@ class Progress:
                     "worker_finished": self.finished is not None,
                 },
             }
+            if self.execution_trace is not None:
+                state["execution_trace"] = self.execution_trace.snapshot()
             if not include_events:
                 state["events_omitted"] = True
             return state

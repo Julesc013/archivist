@@ -1,6 +1,8 @@
 """Streaming acquisition and normalized evidence. Index observations are not snapshots."""
 
 from __future__ import annotations
+
+from . import execution_evidence
 from . import recovery
 import csv
 import datetime as dt
@@ -10,7 +12,6 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -759,30 +760,9 @@ def import_efu(store, source, root, label, progress, source_id=None, provenance=
 
 
 def es_arguments(exe, root, target, instance="1.5a"):
-    args = [
-        str(exe),
-        "-n",
-        "4294967295",
-        "-size-format",
-        "1",
-        "-date-format",
-        "2",
-        "-timeout",
-        "60000",
-        "-no-highlight",
-        "-header",
-        "-no-footer",
-        "-no-pause",
-        "-size",
-        "-attributes",
-        "-date-created",
-        "-date-modified",
-        "-export-efu",
-        str(target),
-    ]
-    if instance:
-        args += ["-instance", instance]
-    return args + ["-path", str(root)]
+    from .native_command_recipes import everything_export
+
+    return everything_export(exe, root, target, instance)
 
 
 def scan_everything(
@@ -821,7 +801,7 @@ def scan_everything(
 
             if write_access.active():
                 write_access.require_write(target)
-            process = subprocess.Popen(args, stdout=errors, stderr=errors, shell=False)
+            process = execution_evidence.start(args, stdout=errors, stderr=errors, shell=False)
             try:
                 while process.poll() is None:
                     progress.check()

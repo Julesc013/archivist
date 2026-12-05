@@ -14,6 +14,7 @@ import shutil
 from typing import Optional
 
 from .tooling import run_tool
+from . import native_command_recipes
 from .util import Problem, now, require
 
 
@@ -24,7 +25,9 @@ def _capability(tool: str, progress=None) -> dict:
     if not path:
         return {**base, "status": "UNAVAILABLE", "reason": "Optional executable is not installed"}
     try:
-        result = run_tool([path, "--version"], timeout=5, progress=progress, output_limit=16384)
+        result = run_tool(
+            native_command_recipes.version(path), timeout=5, progress=progress, output_limit=16384
+        )
     except Problem as exc:
         if exc.code == "CANCELLED":
             raise
@@ -104,21 +107,7 @@ def inspect(
     if capability["status"] != "AVAILABLE":
         return {**record, "status": capability["status"]}
     executable = capability["path"]
-    if tool == "smartctl":
-        argv = [executable, "--json", "--info"]
-        argv.append("--log=tapedevstat" if tape else "--health")
-        if device_type:
-            argv.extend(["--device", device_type])
-        argv.extend(["--", device])
-    else:
-        argv = [
-            executable,
-            "--readonly",
-            "--page=0x14" if tape else "--page=0x2f",
-            "--maxlen=65532",
-            "--",
-            device,
-        ]
+    argv = native_command_recipes.device_observation(executable, tool, device, tape, device_type)
     try:
         result = run_tool(argv, timeout=timeout, progress=progress, output_limit=262144)
     except Problem as exc:

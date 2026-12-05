@@ -1,6 +1,8 @@
 """Explicit bounded compression experiments; no extension-based savings guarantees."""
 
 from __future__ import annotations
+
+from . import execution_evidence
 import gzip
 import hashlib
 import json
@@ -10,12 +12,13 @@ import subprocess
 import time
 from pathlib import Path
 from .artifacts import source_check
+from . import native_command_recipes
 from .content_signatures import inspect_prefix
 from .util import canonical, now, regular_source, require, uid
 
 
 def run_codec(arguments, payload, progress):
-    proc = subprocess.Popen(
+    proc = execution_evidence.start(
         arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     started = time.monotonic()
@@ -137,18 +140,16 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
         progress.update(len(results))
     exe = shutil.which("zstd")
     if exe:
-        version = subprocess.run(
-            [exe, "--version"], capture_output=True, text=True, timeout=10
+        version = execution_evidence.run(
+            native_command_recipes.version(exe), capture_output=True, text=True, timeout=10
         ).stdout.strip()
         for level in (1, 3, 6):
             progress.check()
             start = time.perf_counter()
-            encoded = run_codec(
-                [exe, "-q", "-" + str(level), "-T2", "--check", "-c"], data, progress
-            )
+            encoded = run_codec(native_command_recipes.zstd_encode(exe, level), data, progress)
             encode = time.perf_counter() - start
             start = time.perf_counter()
-            decoded = run_codec([exe, "-q", "-d", "-c", "--memory=512MB"], encoded, progress)
+            decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
             decode = time.perf_counter() - start
             require(
                 hashlib.sha256(decoded).hexdigest() == original,

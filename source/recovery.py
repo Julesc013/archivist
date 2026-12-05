@@ -76,6 +76,21 @@ class RecoveryError(Exception):
 
 _scratch_root = contextvars.ContextVar("archivist_recovery_scratch", default=None)
 _native_write_check = contextvars.ContextVar("archivist_native_write_check", default=None)
+_native_command_starter = contextvars.ContextVar("archivist_native_command_starter", default=None)
+
+
+@contextlib.contextmanager
+def native_command_scope(starter):
+    """Optional in-process evidence hook; the sealed reader stays independent."""
+    token = _native_command_starter.set(starter)
+    try:
+        yield
+    finally:
+        _native_command_starter.reset(token)
+
+
+def decoder_arguments(executable):
+    return [str(executable), "-q", "-d", "-c", "--memory=512MB"]
 
 
 @contextlib.contextmanager
@@ -2398,8 +2413,8 @@ def decoded(path, codec, tar_bytes):
             elif codec == "zstd":
                 exe = shutil.which("zstd")
                 check(exe is not None, "zstd is required to decode this archive")
-                proc = subprocess.Popen(
-                    [exe, "-q", "-d", "-c", "--memory=512MB"],
+                proc = (_native_command_starter.get() or subprocess.Popen)(
+                    decoder_arguments(exe),
                     stdin=raw,
                     stdout=subprocess.PIPE,
                     stderr=errors,

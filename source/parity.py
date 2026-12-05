@@ -6,6 +6,8 @@ performs automatic repair, or replaces the archive's SHA-256 verification.
 
 from __future__ import annotations
 
+from . import native_command_recipes
+
 import re
 import shutil
 import os
@@ -43,22 +45,7 @@ def create(folder, artifact, manifest, relative_folder, percent, progress, *, ex
         return []
     executable = shutil.which("par2")
     progress.phase("Create PAR2 recovery data")
-    args = [
-        executable,
-        "create",
-        "-q",
-        "-q",
-        "-m256",
-        "-t2",
-        "-T1",
-        "-b2000",
-        "-r" + str(percent),
-        "-n1",
-        "--",
-        "recovery.par2",
-        artifact.name,
-        manifest.name,
-    ]
+    args = native_command_recipes.par2_create(executable, percent, artifact.name, manifest.name)
     for path in extra_paths:
         require(
             no_links(path).parent == no_links(folder) and path.name == "native-streams.bin",
@@ -102,7 +89,7 @@ def create(folder, artifact, manifest, relative_folder, percent, progress, *, ex
         )
     progress.phase("Verify PAR2 recovery data")
     result = run_tool(
-        [executable, "verify", "-q", "-q", "-m256", "-t2", "-T1", "--", "recovery.par2"],
+        native_command_recipes.par2_verify(executable),
         cwd=folder,
         timeout=86400,
         progress=progress,

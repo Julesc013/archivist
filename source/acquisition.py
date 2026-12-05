@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .tooling import run_tool
+from . import native_command_recipes
 from .util import Problem, now, require
 
 
@@ -55,10 +56,10 @@ def everything(es="", instance="1.5a", root=None, timeout=5, progress=None):
     record["executable"] = executable
     if not executable or not Path(executable).is_file():
         return {**record, "status": "UNAVAILABLE", "reason": "Configured es.exe was not found"}
-    prefix = [str(executable)] + (["-instance", instance] if instance else [])
+    prefix = native_command_recipes.everything_prefix(executable, instance)
     try:
         for name, argv in (
-            ("es", [str(executable), "-version"]),
+            ("es", native_command_recipes.version(executable, es=True)),
             ("everything", prefix + ["-get-everything-version"]),
         ):
             result = run_tool(argv, timeout=timeout, output_limit=16384, progress=progress)
@@ -87,17 +88,7 @@ def everything(es="", instance="1.5a", root=None, timeout=5, progress=None):
                 }
             # A bounded successful search is useful IPC evidence, not a coverage test.
             result = run_tool(
-                prefix
-                + [
-                    "-timeout",
-                    str(int(timeout * 1000)),
-                    "-n",
-                    "1",
-                    "-no-pause",
-                    "-no-highlight",
-                    "-path",
-                    str(root),
-                ],
+                native_command_recipes.everything_query(executable, instance, root, timeout),
                 timeout=timeout + 1,
                 output_limit=16384,
                 progress=progress,

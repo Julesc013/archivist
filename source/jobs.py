@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 from .progress import Progress
-from . import operations, workspace_access
+from . import operations, workspace_access, execution_evidence
 from .store import Store, default_workspace
 from .util import (
     Problem,
@@ -615,11 +615,19 @@ class Journal:
     @staticmethod
     def compact(row):
         value = dict(row)
-        for key in ("arguments", "settings_origins", "result", "attempts", "steps"):
+        for key in (
+            "arguments",
+            "settings_origins",
+            "result",
+            "attempts",
+            "steps",
+            "operation_outcome",
+        ):
             value.pop(key, None)
         progress = dict(value.get("progress") or {})
         progress["events"] = []
         progress["events_omitted"] = True
+        progress.pop("execution_trace", None)
         value["progress"] = progress
         return value
 
@@ -646,6 +654,7 @@ class Journal:
                 row["steps"] = steps[:100]
             if row["state"] in ACTIVE:
                 self.overlay_observation(row)
+            row["operation_outcome"] = execution_evidence.outcome(row)
             return row
 
     def lookup(self, idempotency_key):

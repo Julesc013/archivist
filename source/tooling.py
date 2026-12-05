@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import execution_evidence
+
 import hashlib
 import os
 import subprocess
@@ -106,7 +108,7 @@ def run_tool(
             if write_access.active():
                 for target in write_targets:
                     write_access.require_write(target)
-        process = subprocess.Popen(
+        process = execution_evidence.start(
             list(argv),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
