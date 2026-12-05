@@ -452,7 +452,9 @@ class ReviewAndSearchTests(Fixture):
             ):
                 result = review.plan_review(store, plan["id"])
         self.assertEqual(result["plan"]["id"], plan["id"])
-        self.assertTrue(result["recovery_commands"]["available"])
+        self.assertFalse(result["recovery_commands"]["available"])
+        self.assertFalse(result["recovery_commands"]["runnable"])
+        self.assertIn("--scratch", result["recovery_commands"]["verify_argv"])
         self.assertIn("--package", result["recovery_commands"]["restore_argv"])
 
     def test_review_html_escapes_labels_and_folders_and_embeds_no_script(self):

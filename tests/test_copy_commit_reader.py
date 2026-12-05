@@ -204,7 +204,8 @@ class HelperCapabilityTests(Fixture):
         self.assertEqual(recovery.format_features(index, "Archive"), recovery.BASE_PROFILE)
         readme = (bundle / "README.txt").read_text(encoding="utf-8")
         catalogue = (bundle / "ARCHIVE.html").read_text(encoding="utf-8")
-        self.assertIn("--scratch EXISTING_SCRATCH_DIRECTORY --yes", catalogue)
+        self.assertIn("--scratch EXISTING_SCRATCH_DIRECTORY", catalogue)
+        self.assertNotIn("--yes", catalogue)
         scratch = self.standalone_scratch()
         output = self.base / "documented-output"
         replacements = {
@@ -224,7 +225,8 @@ class HelperCapabilityTests(Fixture):
             self.assertEqual(tokens[0], "python")
             process = subprocess.run(
                 [sys.executable, "-I", "-S"]
-                + [replacements.get(token, token) for token in tokens[1:]],
+                + [replacements.get(token, token) for token in tokens[1:]]
+                + ["--yes"],  # The owned test explicitly approves this invocation.
                 capture_output=True,
                 text=True,
                 timeout=30,

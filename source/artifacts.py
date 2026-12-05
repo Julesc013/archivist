@@ -24,7 +24,7 @@ from . import (
     storage_probe,
 )
 from . import preservation as preservation_profiles
-from . import recovery
+from . import recovery, recovery_commands
 from .planning import Policy, finalize
 from .util import (
     Problem,
@@ -1227,20 +1227,22 @@ def publish_bundle(
         # Updating the application does not silently upgrade that helper's bytes.
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
-    explicit_writes = recovery.WRITE_APPROVAL_CAPABILITY in index.get("helper_capabilities", [])
-    recovery_steps = (
-        "2. Verify: python RESTORE.py . --scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
-        "3. Restore to a NEW directory: python RESTORE.py . --to NEW_DIRECTORY "
-        "--scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
-        "   Replace the placeholders with your selected paths. Scratch must already\n"
-        "   exist on ordinary local storage, separate from archive and output; it\n"
-        "   cannot contain either location or be inside either one. Verification\n"
-        "   also writes temporary indexes in scratch. --yes approves these exact\n"
-        "   locations for this invocation; omit it for an interactive YES prompt.\n"
-        if explicit_writes
-        else "2. Verify: python RESTORE.py .\n"
-        "3. Restore to a NEW directory: python RESTORE.py . --to /path/to/new-folder\n"
-    )
+    commands, verify_command, restore_command = recovery_commands.guidance(index)
+    if commands["available"]:
+        recovery_steps = (
+            "2. Verify: " + verify_command + "\n"
+            "3. Restore to a NEW directory: " + restore_command + "\n"
+        )
+    else:
+        recovery_steps = "2. Reader interface: " + commands["reason"] + "\n"
+    if commands.get("interface") == recovery.WRITE_APPROVAL_CAPABILITY:
+        recovery_steps += (
+            "   Replace all placeholders with your selected paths. Scratch must already\n"
+            "   exist on ordinary local storage, separate from archive and output; it\n"
+            "   cannot contain either location or be inside either one. Verification\n"
+            "   also writes temporary indexes in scratch. Review the locations and\n"
+            "   type YES at the reader prompt. This example supplies no approval.\n"
+        )
     readme = (
         "ARCHIVIST — PORTABLE ARCHIVE SET\n\n"
         "1. Keep ARCHIVE.json, package receipts, manifests and payloads together.\n"

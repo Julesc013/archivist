@@ -6,7 +6,7 @@ import html
 import os
 from pathlib import Path
 
-from . import recovery
+from . import recovery, recovery_commands
 from .util import fsync_dir
 
 
@@ -57,20 +57,20 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
         out.write(
             "<h2>Verify and recover</h2><p>Current Archivist readers support Python 3.8 or newer; a preserved older reader keeps its documented requirement. Run these commands from this folder. Install the zstd command when .tar.zst payloads are present.</p>"
         )
-        if recovery.WRITE_APPROVAL_CAPABILITY in index.get("helper_capabilities", []):
+        commands, verify_command, restore_command = recovery_commands.guidance(index)
+        if commands["available"]:
             out.write(
-                "<pre><code>python RESTORE.py . --scratch EXISTING_SCRATCH_DIRECTORY --yes\n"
-                "python RESTORE.py . --to NEW_DIRECTORY "
-                "--scratch EXISTING_SCRATCH_DIRECTORY --yes</code></pre>"
-                "<p>Replace the placeholders with your chosen paths. Scratch must already exist "
-                "on ordinary local storage and be separate from both this archive and restored "
-                "output: neither may contain the other. Verification also writes temporary "
-                "indexes there. --yes approves the selected locations for this invocation; "
-                "omit it for interactive review requiring YES.</p>"
+                "<pre><code>" + esc(verify_command) + "\n" + esc(restore_command) + "</code></pre>"
             )
         else:
+            out.write("<p>" + esc(commands["reason"]) + "</p>")
+        if commands.get("interface") == recovery.WRITE_APPROVAL_CAPABILITY:
             out.write(
-                "<pre><code>python RESTORE.py .\npython RESTORE.py . --to NEW_DIRECTORY</code></pre>"
+                "<p>Replace every placeholder with your chosen path. Scratch must already exist "
+                "on ordinary local storage and be separate from both this archive and restored "
+                "output: neither may contain the other. Verification also writes temporary "
+                "indexes there. Review the locations and type YES at the reader's prompt. "
+                "No approval is supplied by this example.</p>"
             )
         out.write(
             "<p>The output directory must be new. Use the included helper's --help and retain its sealed bytes. Keep ARCHIVE.json, SHA256SUMS, RESTORE.py, package receipts, manifests and payloads together. A payload package and its source directory-metadata packages form the full metadata-preserving recovery selection.</p>"

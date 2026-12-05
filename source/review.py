@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from . import analytics, capacity, planning, recovery
+from . import analytics, capacity, planning, recovery, recovery_commands
 from .progress import Progress
 from .store import Store
 from .util import (
@@ -25,26 +25,9 @@ from .util import (
 )
 
 
-def _commands(bundle: str | None, packages: list[str], *, complete: bool) -> dict[str, Any]:
+def _commands(bundle, packages, *, complete, index=None):
     root = str(Path(bundle).absolute()) if bundle else "ARCHIVE_SET"
-    helper = str(Path(root) / "RESTORE.py")
-    # A bounded export must never quietly turn a truncated list into an exact
-    # executable selection. argv is portable data, not shell-interpolated code.
-    if not complete or not packages:
-        return {
-            "available": False,
-            "reason": "Review the complete nonempty selection before generating commands",
-        }
-    verify = ["python", helper, root]
-    for ident in packages:
-        verify.extend(["--package", ident])
-    return {
-        "available": True,
-        "verify_argv": verify,
-        "restore_argv": [*verify, "--to", "NEW_RESTORE_DIRECTORY"],
-        "placeholders": ["NEW_RESTORE_DIRECTORY"] + ([] if bundle else ["ARCHIVE_SET"]),
-        "instruction": "Replace placeholders and use the installed Python executable; arguments are not a shell command",
-    }
+    return recovery_commands.commands(index, root=root, packages=packages, complete=complete)
 
 
 def plan_review(
@@ -65,6 +48,14 @@ def plan_review(
     """
     page, p = analytics.Page(limit, offset), progress or Progress()
     plan = store.need("plans", plan_id)
+    # Explicit plan review may read the named kit metadata. This is separate
+    # from the effect-free Operation details projection and never executes it.
+    index = recovery.validate_kit(bundle)["index"] if bundle else None
+    require(
+        index is None or index.get("plan_id") == plan_id,
+        "REVIEW_ARCHIVE",
+        "The selected archive does not belong to this plan",
+    )
     require(
         media is None or (isinstance(media, list) and 1 <= len(media) <= 64),
         "REVIEW_MEDIA",
@@ -126,7 +117,9 @@ def plan_review(
                     "package_count": len(ids),
                     "packages_omitted": len(ids) - len(shown),
                     "selection_complete": len(ids) == len(shown),
-                    "recovery_commands": _commands(bundle, shown, complete=len(ids) == len(shown)),
+                    "recovery_commands": _commands(
+                        bundle, shown, complete=len(ids) == len(shown), index=index
+                    ),
                 }
             )
             placements.append(item)
@@ -188,7 +181,9 @@ def plan_review(
             "includes_metadata_dependencies": selection_complete,
             "scope": "Packages on this review page plus their directory metadata; other plan pages are excluded",
         },
-        "recovery_commands": _commands(bundle, selected[:1000], complete=selection_complete),
+        "recovery_commands": _commands(
+            bundle, selected[:1000], complete=selection_complete, index=index
+        ),
         "estimation": {
             key: estimates[key]
             for key in (
