@@ -178,6 +178,11 @@ async function check(name, fn) {
         for (const code of material) assert(visibleText.includes('Material effect: ' + code));
         assert(visibleText.includes('No current write authority.')); assert(!visibleText.includes('Selection:')); assert.equal(h.requests.length, 0);
     });
+    await check('Role references preserve selected identities instead of showing only generated resource IDs', async () => {
+        const h = harness(), panel = h.api.operationExplanation(explanation('copy', { roles: [{ id: 'resource-1', role: 'destination', path: null, reference: 'destination-explicit-001', access: 'resolve-during-current-review' }, { id: 'resource-2', role: 'scratch', path: '/approved-control', access: 'temporary-write-after-workspace-approval' }] }));
+        const roles = descendants(panel, 'DL')[0];
+        assert(roles.textContent.includes('destination-explicit-001')); assert(roles.textContent.includes('Resolved during current review')); assert(roles.textContent.includes('Temporary writes need workspace approval')); assert(!roles.textContent.includes('resource-1')); assert.equal(h.requests.length, 0);
+    });
     await check('Sampling and batch abandonment can be described without running either operation', async () => {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
         h.respond((url, options) => explanation(JSON.parse(options.body).action));

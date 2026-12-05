@@ -328,6 +328,12 @@ function operationVisible(value) {
     return String(value === undefined || value === null ? '' : value).replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, character => '\\u' + ('0000' + character.charCodeAt(0).toString(16)).slice(-4));
 }
 function explanationMessage(value) { return operationVisible(typeof value === 'string' ? value : value && (value.message || value.detail || value.label || value.code) || ''); }
+function operationRoleLabel(role) {
+    return ({ workspace: 'Control workspace', scratch: 'Working scratch', source: 'Source', archive_source: 'Archive input', protected_source: 'Protected source', staging: 'Staging output', restore: 'Restore output', export: 'Export output', snapshot: 'Snapshot', destination: 'Destination', replica: 'Recorded copy', device: 'Device', 'recovery-state': 'Recovery state', 'tape-write': 'Tape output', 'source-observations': 'Recorded sources' })[role] || operationVisible(role);
+}
+function operationAccessLabel(access) {
+    return ({ read: 'Read only', control: 'Control writes need workspace approval', 'temporary-write-after-workspace-approval': 'Temporary writes need workspace approval', 'write-after-current-approval': 'Writes need current approval', 'reviewed-operation': 'Access checked at current review', 'read-and-disclosed-control': 'Read and disclosed device control', 'resolve-during-current-review': 'Resolved during current review', 'control-write-after-current-workspace-approval': 'Control writes need current workspace approval', 'excluded-from-writes-after-reviewed-designation': 'Write exclusion needs reviewed designation' })[access] || operationVisible(access);
+}
 function operationExplanation(report, options = {}) {
     const panel = el('section', undefined, 'operation-explanation'), status = el('p', (options.current ? 'Current operation review' : report.status === 'STALE' ? 'Stale explanation' : 'Draft explanation') + ' · ' + report.action.replace(/_/g, ' '), 'operation-status');
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
@@ -341,7 +347,7 @@ function operationExplanation(report, options = {}) {
     if (consequences.children.length) panel.append(consequences);
     if ((report.roles || []).length) {
         const roles = el('dl', undefined, 'operation-roles');
-        for (const role of report.roles) roles.append(el('dt', operationVisible(role.role || role.id)), el('dd', operationVisible([role.path || role.id, role.access].filter(Boolean).join(' · '))));
+        for (const role of report.roles) roles.append(el('dt', operationRoleLabel(role.role || role.id)), el('dd', operationVisible([role.path || role.reference || role.id, operationAccessLabel(role.access)].filter(Boolean).join(' · '))));
         panel.append(roles);
     }
     const effects = el('ul', undefined, 'operation-effects');
@@ -373,7 +379,7 @@ function operationExplanation(report, options = {}) {
         const all = el('details'); all.append(el('summary', 'All resolved values and choice explanations (' + parameters.length + ')'), reportTable(['Parameter', 'Resolved value', 'Origin', 'Reason'], rows(parameters))); panel.append(all);
     }
     const advanced = el('details'); advanced.append(el('summary', 'Complete effects, native steps and evidence'));
-    if ((report.roles || []).length) advanced.append(el('h4', 'Role scope and identity limits'), reportTable(['Role', 'Path or reference', 'Access', 'Scope'], report.roles.map(role => [operationVisible(role.role || role.id), operationVisible(role.path || role.id), operationVisible(role.access), operationVisible(role.scope)])));
+    if ((report.roles || []).length) advanced.append(el('h4', 'Role scope and identity limits'), reportTable(['Role', 'Path or reference', 'Access', 'Scope'], report.roles.map(role => [operationVisible(role.role || role.id), operationVisible(role.path || role.reference || role.id), operationVisible(role.access), operationVisible(role.scope)])));
     if (report.effects.length) advanced.append(el('h4', 'Complete effects'), reportTable(['Effect', 'Detail', 'Condition'], report.effects.map(effect => [operationVisible(effect.label || effect.code), operationVisible(effect.detail), operationVisible(effect.condition)])));
     for (const item of report.native_commands || []) {
         advanced.append(el('h4', item.title || (item.kind === 'internal' ? 'Performed internally by Archivist' : 'Native child process')));
