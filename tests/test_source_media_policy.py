@@ -308,6 +308,10 @@ class SourceMediaPolicyTests(unittest.TestCase):
                     "WRITE_ACCESS_REQUIRED",
                     lambda: write_access.source_policy_publication(self.control).__enter__(),
                 )
+                self.assert_code(
+                    "WRITE_ACCESS_REQUIRED",
+                    lambda: write_access.refresh_source_policy_watch(self.control),
+                )
 
     def test_policy_publication_preserves_primary_failure_when_watch_cleanup_fails(self):
         self.approve_control()
@@ -439,6 +443,19 @@ class SourceMediaNativeModels(unittest.TestCase):
 
 
 class NativeSourceMediaObservation(unittest.TestCase):
+    def test_native_observer_tool_failure_is_explicit_unknown_separation(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-native-media-") as temporary:
+            root = Path(temporary).resolve()
+            with mock.patch.object(
+                source_media_native.native_storage,
+                "allocation_pool",
+                side_effect=Problem("TOOL_TIMEOUT", "injected native observation timeout"),
+            ):
+                with self.assertRaises(Problem) as caught:
+                    source_media_native.observe(root)
+            self.assertEqual(caught.exception.code, "SOURCE_MEDIA_UNKNOWN")
+            self.assertEqual(caught.exception.detail["reason"]["code"], "TOOL_TIMEOUT")
+
     def test_native_same_volume_workspace_never_acquires_authority(self):
         with tempfile.TemporaryDirectory(prefix="archivist-native-media-") as temporary:
             root = Path(temporary).resolve()

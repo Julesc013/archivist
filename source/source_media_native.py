@@ -414,7 +414,14 @@ def observe(path, *, device=False):
             "Strict device separation is available only for an identified Linux tape device",
         )
         number = "%s:%s" % (os.major(value.st_rdev), os.minor(value.st_rdev))
-        node = (Path("/sys/dev/char") / number).resolve(strict=True)
+        try:
+            node = (Path("/sys/dev/char") / number).resolve(strict=True)
+        except OSError as exc:
+            raise Problem(
+                "SOURCE_MEDIA_UNKNOWN",
+                "The selected tape device has no observable native identity",
+                path=str(requested),
+            ) from exc
         require(
             "scsi_tape" in node.parts and re.fullmatch(r"n?st[0-9]+[lma]?", node.name) is not None,
             "SOURCE_MEDIA_UNKNOWN",
@@ -489,6 +496,15 @@ def observe(path, *, device=False):
             "kind": "filesystem",
             "node": before,
         }
+    except Problem as exc:
+        if exc.code in ("SOURCE_MEDIA_UNKNOWN", "SOURCE_MEDIA_CHANGED"):
+            raise
+        raise Problem(
+            "SOURCE_MEDIA_UNKNOWN",
+            "Native source-media observation did not complete",
+            path=str(requested),
+            reason=exc.record(),
+        ) from exc
     except (OSError, ValueError, TypeError) as exc:
         raise Problem(
             "SOURCE_MEDIA_UNKNOWN",

@@ -515,6 +515,7 @@ def refresh_source_policy_watch(workspace):
     scope = getattr(_local, "scope", None)
     require(
         scope is not None
+        and not scope["media_authority_active"]
         and all(item["role"] in ("workspace", "scratch") for item in scope["targets"]),
         "WRITE_ACCESS_REQUIRED",
         "Only a control-only operation can refresh a policy watch",
