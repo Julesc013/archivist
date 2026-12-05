@@ -104,7 +104,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -872,6 +872,51 @@ async function check(name, fn) {
         const completed = h.api.durabilityEvidence({ durability: { level: 'POST_REMOUNT_READBACK' } }); assert(completed.textContent.includes('Post-remount readback recorded'));
         h.respond(() => ({ total: 2, rows: [{ kind: 'replica_finalize', state: 'FAILED', error: { message: 'Read-only LTFS mount' }, arguments: {} }, { kind: 'replica_detached', state: 'COMPLETE', result: { state: 'REPLICA_DETACHED_OBSERVED' }, arguments: {} }] }));
         await h.api.replicaHistory('replica-ltfs'); assert(h.node('dialog-body').textContent.includes('Index finalization')); assert(h.node('dialog-body').textContent.includes('Read-only LTFS mount')); assert(h.node('dialog-body').textContent.includes('Previous mount absence observed'));
+    });
+    await check('Archive refresh preserves an unchanged replica control through a pending click', async () => {
+        const h = harness(), replica = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
+        h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();
+        const rows = h.node('replica-rows'), row = rows.children[0], verify = descendants(row, 'BUTTON').find(item => item.textContent === 'Verify copy…');
+        verify.focus();
+        h.respond(url => readAction(url) === 'replicas' ? new Promise(resolve => { release = resolve; }) : baseRead(url));
+        const refreshing = h.api.archiveView(); release([{ ...replica }]); await refreshing;
+        assert(rows.children[0] === row, 'An unchanged read must not detach the row between pointer down and pointer up');
+        assert(rows.contains(verify)); assert(h.document.activeElement === verify);
+        await verify.listeners.click[0](); assert.equal(h.node('dialog-title').textContent, 'Verify recorded copy'); assert.equal(input(h, 'Current replica directory').value, replica.path);
+        assert.equal(h.requests.filter(item => item.url === '/api/task').length, 0);
+    });
+    await check('Replica controls refresh changed records and adapter bindings and discard removed rows', async () => {
+        const h = harness(), replica = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' };
+        h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();
+        const rows = h.node('replica-rows'), original = rows.children[0];
+        h.api.S.replicas = [{ ...replica, path: '/reconnected/set', state: 'VERIFIED' }]; h.api.renderReplicas();
+        assert(rows.children[0] !== original); assert(!rows.contains(original)); assert(rows.textContent.includes('VERIFIED'));
+        await descendants(rows, 'BUTTON').find(item => item.textContent === 'Verify copy…').listeners.click[0](); assert.equal(input(h, 'Current replica directory').value, '/reconnected/set'); h.api.closeDialog();
+        const diskRow = rows.children[0]; h.api.S.destinations = [{ id: 'disk', kind: 'ltfs' }]; h.api.renderReplicas();
+        assert(rows.children[0] !== diskRow); assert(descendants(rows, 'BUTTON').some(item => item.textContent === 'LTFS lifecycle…'));
+        const mountedRow = rows.children[0], current = h.api.S.replicas; h.api.S.replicas = []; h.api.renderReplicas();
+        assert.equal(descendants(rows, 'BUTTON').length, 0); assert(rows.textContent.includes('No stored copies'));
+        h.api.S.replicas = current; h.api.renderReplicas(); assert(rows.children[0] !== mountedRow, 'Removed rows must leave the displayed-row cache');
+    });
+    await check('Replica controls cannot carry an unchanged record across a confirmed workspace transition', async () => {
+        const h = harness(), replica = { id: 'same-copy-id', path: '/disk/set', state: 'COMPLETE' };
+        h.api.S.replicas = [replica]; h.api.renderReplicas(); const original = h.node('replica-rows').children[0];
+        h.respond(url => url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
+        await h.api.activateWorkspace('/next', 'workspace-review'); assert.equal(h.node('replica-rows').children.length, 0);
+        h.api.S.replicas = [{ ...replica }]; h.api.renderReplicas(); assert(h.node('replica-rows').children[0] !== original);
+    });
+    await check('A late archive response cannot restore old replica controls after a newer read or workspace switch', async () => {
+        for (const switchWorkspace of [false, true]) {
+            const h = harness(), old = { id: 'same-copy-id', path: '/old/set', state: 'COMPLETE' }, current = { ...old, path: '/current/set' }; let release, reads = 0;
+            h.api.S.replicas = [old]; h.api.renderReplicas();
+            h.respond(url => url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : readAction(url) === 'replicas' ? ++reads === 1 ? new Promise(resolve => { release = resolve; }) : [{ ...current }] : baseRead(url));
+            const stale = h.api.archiveView();
+            if (switchWorkspace) await h.api.activateWorkspace('/next', 'workspace-review');
+            await h.api.archiveView(); const row = h.node('replica-rows').children[0];
+            release([{ ...old }]); await stale;
+            assert.equal(h.api.S.replicas[0].path, current.path); assert(h.node('replica-rows').children[0] === row);
+            await descendants(row, 'BUTTON').find(item => item.textContent === 'Verify copy…').listeners.click[0](); assert.equal(input(h, 'Current replica directory').value, current.path);
+        }
     });
     await check('LTFS lifecycle controls are absent for ordinary disk replicas and refuse an unchanged mount', async () => {
         const h = harness(), disk = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set' }, tape = { id: 'ltfs-copy', destination_id: 'ltfs', path: '/ltfs/set' };

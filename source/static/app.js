@@ -16,6 +16,7 @@ const scanSummaryCache = new Map();
 let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
 const jobCards = new Map();
+const replicaRowViews = new Map();
 let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
@@ -1865,13 +1866,26 @@ function renderBuilds() {
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
 }
 function renderReplicas() {
-    const rows = clear($('replica-rows'));
+    const rows = $('replica-rows'), desired = [], ids = new Set();
     for (const r of S.replicas) {
-        const row = el('tr'), state = el('td'), actions = el('td'); state.append(badge(r.state));
-        if (S.destinations.some(destination => destination.id === r.destination_id && destination.kind === 'ltfs')) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
-        actions.append(button('Verify copy…', () => replicaVerifyDialog(r)), button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
-        row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions); rows.append(row);
+        const ltfs = S.destinations.some(destination => destination.id === r.destination_id && destination.kind === 'ltfs');
+        const key = JSON.stringify([workspaceVersion, workspaceGeneration, r, ltfs]);
+        let rendered = replicaRowViews.get(r.id);
+        // An archive refresh can finish between pointer down and pointer up.
+        // Keep unchanged controls attached, but never retain an old record or binding.
+        if (!rendered || rendered.key !== key) {
+            const row = el('tr'), state = el('td'), actions = el('td'); state.append(badge(r.state));
+            if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
+            actions.append(button('Verify copy…', () => replicaVerifyDialog(r)), button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
+            row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions);
+            rendered = { row, key }; replicaRowViews.set(r.id, rendered);
+        }
+        ids.add(r.id); desired.push(rendered.row);
     }
+    for (const id of replicaRowViews.keys()) if (!ids.has(id)) replicaRowViews.delete(id);
+    const retained = new Set(desired);
+    for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
+    desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
@@ -2802,7 +2816,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         workspaceVersion++;
         S.status = null;
         appearancePending = false;
-        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;

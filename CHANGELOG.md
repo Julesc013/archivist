@@ -67,6 +67,9 @@ retain their interfaces.
   until confirmed workspace reconnect without automatically replaying work.
   Reconnect browser checks assert initial focus
   before deliberately opening lower evidence disclosures.
+- Archive refresh retains unchanged replica controls so a pending native click
+  still reaches its verification dialog. Changed records or action bindings are
+  rebuilt, removed rows are discarded and workspace changes invalidate the cache.
 
 ### Qualification and limits
 
