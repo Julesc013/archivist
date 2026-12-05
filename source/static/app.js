@@ -19,7 +19,7 @@ const jobCards = new Map();
 let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
-const jobControls = new Set();
+const jobControls = new Set(), unconfirmedResumes = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
 let workspaceVersion = 0;
 function beginRead(key) { readVersions[key] = (readVersions[key] || 0) + 1; return { version: readVersions[key], workspace: workspaceVersion }; }
@@ -466,20 +466,23 @@ let pendingSubmissions = 0, preferenceFailure = null, workspaceSwitching = false
 function preferenceDiagnostic(error, workspace) {
     if (workspace !== workspaceVersion) return;
     preferenceFailure = error ? { code: error.code || 'PREFERENCES', message: error.message, unconfirmed: !error.status } : null;
+    renderPreferenceDiagnostic();
+}
+function renderPreferenceDiagnostic() {
     const state = $('preference-state');
-    state.hidden = !preferenceFailure;
-    state.textContent = preferenceFailure ? 'Settings not saved · see Activity' : '';
-    state.title = preferenceFailure ? preferenceFailure.message : '';
+    state.hidden = !preferenceFailure && !unconfirmedResumes.size;
+    state.textContent = unconfirmedResumes.size ? 'Settings autosave paused · retry unconfirmed' : preferenceFailure ? 'Settings not saved · see Activity' : '';
+    state.title = unconfirmedResumes.size ? 'A retry response was not confirmed. Check Jobs, then explicitly reconnect the workspace before settings autosave resumes. No retry was repeated.' : preferenceFailure ? preferenceFailure.message : '';
 }
 function schedulePreferences() {
     clearTimeout(preferenceTimer);
     preferenceTimer = null;
-    if (!preferencePending || preferenceWrite || pendingSubmissions || workspaceSwitching || S.active || serviceStopped) return;
+    if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
     preferenceTimer = setTimeout(savePreferences, 350);
 }
 function savePreferences() {
     preferenceTimer = null;
-    if (!preferencePending || preferenceWrite || pendingSubmissions || workspaceSwitching || S.active || serviceStopped) return;
+    if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
     preferencePending = false;
     const workspace = workspaceVersion;
     const values = { view: S.view, selected_plan: S.plan, selected_snapshot: S.scan };
@@ -785,16 +788,47 @@ function renderJobs() {
 async function controlJob(id, action) {
     if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
     if (jobControls.has(id)) throw new Error('A control request for this job is still in flight.');
-    const workspace = workspaceVersion; jobControls.add(id); renderJobs();
+    if (action === 'resume' && unconfirmedResumes.has(id)) throw new Error('The previous retry is unconfirmed. Check Jobs and reconnect the workspace before retrying again; settings autosave remains paused.');
+    if (action === 'resume' && unconfirmedResumes.size >= 64) throw new Error('Unconfirmed retries reached their bounded limit. Check Jobs and reconnect the workspace.');
+    const workspace = workspaceVersion, restarting = action === 'resume'; jobControls.add(id); renderJobs();
+    // A reviewed retry starts payload work just like a new submission. Drain
+    // our own preference writer before requeueing, while pause/cancel retain
+    // their independent stop path and never wait for a preference request.
+    if (restarting) { pendingSubmissions++; clearTimeout(preferenceTimer); preferenceTimer = null; }
     try {
+        if (restarting) {
+            if (preferenceWrite) await preferenceWrite;
+            if (serviceStopped || workspaceSwitching || workspace !== workspaceVersion) throw new Error('Workspace changed before retry. Reopen the recovery review in the active workspace.');
+            beginRead('job-status'); unconfirmedResumes.add(id);
+        }
         let result;
         try { result = await request('/api/job-control', { id, action }); }
-        catch (error) { if (!error.status) throw new Error('The control request could not be confirmed. Refresh Jobs before retrying; it may already have been accepted. ' + error.message); throw error; }
+        catch (error) {
+            // Only named pre-admission refusals prove no retry was queued.
+            // Generic I/O errors can occur after a durable queue transition.
+            const refused = error.status >= 400 && error.status < 500 && ['TOKEN', 'HOST', 'ORIGIN', 'WORKSPACE_CHANGED', 'CLOSED', 'JOB', 'JOB_CONTROL', 'JOB_ACTIVE', 'JOB_REVIEW', 'JOB_CHANGED', 'QUEUE_FULL'].includes(error.code);
+            if (restarting && refused) unconfirmedResumes.delete(id);
+            if (restarting && !refused) throw new Error('The retry request could not be confirmed and may already have been accepted. Check Jobs, then reconnect the workspace; settings autosave remains paused until reconnect. No retry was repeated. ' + error.message);
+            if (!error.status) throw new Error('The control request could not be confirmed. Refresh Jobs before retrying; it may already have been accepted. ' + error.message);
+            throw error;
+        }
         if (workspace !== workspaceVersion) return result;
         if (action === 'pause' || action === 'cancel') notice('Job ' + action + ' requested. Current recorded state: ' + String(result.state || 'unknown') + '. A running worker stops only at a safe checkpoint.');
-        else if (action === 'resume') notice('A new attempt was queued after recovery checks. Existing completed artifacts remain subject to verification.');
+        else if (restarting) {
+            if (!result || !['QUEUED', 'RUNNING'].includes(result.state)) throw new Error('The retry response did not confirm a queued attempt. Check Jobs and reconnect the workspace; settings autosave remains paused.');
+            unconfirmedResumes.delete(id);
+            // Ignore a status response started before this accepted transition.
+            // Keep the known queued identity until a current poll observes it;
+            // otherwise autosave can reopen the writer lane before polling.
+            beginRead('job-status');
+            if (['QUEUED', 'RUNNING'].includes(result.state)) S.active = id;
+            notice('A new attempt was queued after recovery checks. Existing completed artifacts remain subject to verification.');
+        }
         await openJobs(jobOffset); schedulePolling(0); return result;
-    } finally { jobControls.delete(id); if (workspace === workspaceVersion) renderJobs(); }
+    } finally {
+        if (restarting) { pendingSubmissions--; renderPreferenceDiagnostic(); schedulePreferences(); }
+        jobControls.delete(id); if (workspace === workspaceVersion) renderJobs();
+    }
 }
 async function reviewJobRetry(id) {
     const workspace = workspaceVersion, report = await controlJob(id, 'reconcile');
@@ -2768,7 +2802,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         workspaceVersion++;
         S.status = null;
         appearancePending = false;
-        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
@@ -2866,10 +2900,11 @@ function schedulePolling(delay) {
 }
 async function polling() {
     if (pollingBusy || serviceStopped || workspaceSwitching) return;
-    const generation = workspaceGeneration;
+    const generation = workspaceGeneration, ticket = beginRead('job-status');
+    const current = () => !serviceStopped && !workspaceSwitching && generation === workspaceGeneration && currentRead('job-status', ticket);
     pollingBusy = true;
     try {
-        const rows = await request('/api/tasks'); if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        const rows = await request('/api/tasks'); if (!current()) return;
         const details = new Map(), tracked = new Set(waitingTasks.keys());
         if (S.active) tracked.add(S.active);
         // A bounded history page is not an active-job membership list. Resolve
@@ -2878,16 +2913,18 @@ async function polling() {
             let record;
             try { record = await request('/api/task/' + encodeURIComponent(id)); }
             catch (error) {
+                if (!current()) return;
                 if (!['NOT_FOUND', 'JOB'].includes(error.code)) throw error;
                 const waiter = waitingTasks.get(id);
                 if (waiter) { waitingTasks.delete(id); waiter.reject(new Error('The service could not find durable job ' + id + '. Review the workspace and operation evidence before retrying. No operation was resubmitted.')); }
                 if (S.active === id) S.active = null;
                 return;
             }
+            if (!current()) return;
             if (!record || record.id !== id) throw new Error('The service could not confirm tracked job ' + id + '. Existing work remains pending.');
             details.set(id, record); rows.push(record);
         }));
-        if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        if (!current()) return;
         S.tasks = rows;
         if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
         const stale = rows.some(record => record.durable_status_stale);
@@ -2901,6 +2938,7 @@ async function polling() {
             if (!task) continue;
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
+            if (!current()) return;
             if (detail.details_incomplete || detail.durable_status_stale) { $('connection-state').textContent = 'Connected · completion awaiting durable details'; continue; }
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state)) continue;
             waitingTasks.delete(id);
@@ -2911,7 +2949,7 @@ async function polling() {
             }
         }
     } catch (error) {
-        if (serviceStopped || workspaceSwitching || generation !== workspaceGeneration) return;
+        if (!current()) return;
         if (error.code === 'TOKEN' || error.code === 'HOST' || error.code === 'ORIGIN') {
             serviceStopped = true;
             $('connection-state').textContent = 'Session changed · reload this page';
@@ -2923,6 +2961,7 @@ async function polling() {
         $('connection-state').title = error.message;
     } finally {
         pollingBusy = false;
+        schedulePreferences();
         schedulePolling(S.active || waitingTasks.size ? 750 : 2500);
     }
 }

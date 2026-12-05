@@ -393,11 +393,16 @@ def main():
 
                     errors = []
                     submitted_actions = []
+                    submitted_controls = []
                     page.on("pageerror", lambda e: errors.append(str(e)))
 
                     def observe_submission(request):
                         if request.url == origin + "/api/task" and request.method == "POST":
                             submitted_actions.append(json.loads(request.post_data)["action"])
+                        elif (
+                            request.url == origin + "/api/job-control" and request.method == "POST"
+                        ):
+                            submitted_controls.append(json.loads(request.post_data)["action"])
 
                     page.on("request", observe_submission)
                     page.add_init_script(
@@ -897,9 +902,24 @@ def main():
                     job_card = page.locator(".job-card").filter(has_text=paused["id"])
                     expect(job_card).to_contain_text("PAUSED", timeout=15000)
                     assert app.call("job", {"job_id": paused["id"]})["state"] == "PAUSED"
+                    # A retry must drain the same autosave writer as new work.
+                    # Hold a real preferences operation so this is deterministic
+                    # across engines rather than a timer-dependent contention.
+                    app.hold_preferences.set()
+                    appearance = page.get_by_label("Appearance", exact=True)
+                    appearance.select_option(
+                        "light" if appearance.input_value() == "dark" else "dark"
+                    )
+                    assert app.preferences_started.wait(10), "Retry preferences write did not start"
                     job_card.get_by_role("button", name="Review recovery…", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("frozen arguments")
                     page.get_by_role("button", name="Retry this job", exact=True).click()
+                    page.wait_for_timeout(100)
+                    assert submitted_controls.count("resume") == 0, (
+                        "Retry was submitted while preferences held the writer lock"
+                    )
+                    assert app.call("job", {"job_id": paused["id"]})["attempt_count"] == 1
+                    app.release_preferences.set()
                     expect(job_card).to_contain_text("COMPLETE", timeout=15000)
                     job_card.get_by_role("button", name="Details and events", exact=True).click()
                     expect(page.locator("#job-attempts")).to_contain_text("PAUSED")
@@ -918,6 +938,7 @@ def main():
                         "job_id": paused["id"],
                         "pause_acknowledged": True,
                         "reviewed_retry": True,
+                        "retry_drained_preferences": True,
                         "attempts": 2,
                         "same_frozen_arguments": True,
                     }
@@ -1077,6 +1098,8 @@ def main():
                     )
                     # Reproduce the observed preference/task lock overlap without
                     # mocking either API response or weakening the backend lock.
+                    app.preferences_started.clear()
+                    app.release_preferences.clear()
                     app.hold_preferences.set()
                     page.get_by_label("Appearance", exact=True).select_option("light")
                     assert app.preferences_started.wait(10), "Settings write did not start"
@@ -1316,6 +1339,14 @@ def main():
                         str(staging)
                     )
                     page.get_by_role("button", name="Review reconnection", exact=True).click()
+                    # Check the initial review focus before opening evidence.
+                    # Clicking its lower summary intentionally scrolls the
+                    # dialog and moves focus to that native disclosure.
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review staging reconnection"
+                    )
+                    expect(page.locator("#dialog-title")).to_be_in_viewport()
+                    expect(page.locator("#dialog-close")).to_be_focused()
                     open_review_evidence()
                     expect(
                         page.get_by_role(
@@ -1324,8 +1355,6 @@ def main():
                     ).to_be_visible(timeout=15000)
                     expect(page.locator("#dialog-body")).to_contain_text(str(original_staging))
                     expect(page.locator("#dialog-body")).to_contain_text(str(staging))
-                    expect(page.locator("#dialog-title")).to_be_in_viewport()
-                    expect(page.locator("#dialog-close")).to_be_focused()
                     assert submitted_actions.count("rebind_build") == 0
                     assert (staging / "BUILD.json").read_bytes() == original_marker
                     assert next(

@@ -549,6 +549,7 @@ def browser_evidence(row, engine, *, fallback=False):
         "durable_jobs_workflow": {
             "pause_acknowledged": True,
             "reviewed_retry": True,
+            "retry_drained_preferences": True,
             "same_frozen_arguments": True,
         },
         "source_observation_workflow": {

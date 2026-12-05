@@ -1207,6 +1207,127 @@ async function check(name, fn) {
         await h.api.reviewJobRetry('job-one'); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }]); assert(h.node('dialog-body').textContent.includes('Owned partial verified'));
         await submit(h); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }, { id: 'job-one', action: 'resume' }]); assert(h.node('notice').textContent.includes('new attempt'));
     });
+    await check('Reviewed retry drains preferences and keeps the writer lane until current job status arrives', async () => {
+        const h = harness(), controls = [];
+        let releasePreference, releaseResume, resumeStarted, preferenceCalls = 0;
+        const resuming = new Promise(resolve => { resumeStarted = resolve; });
+        const progress = { phase: 'Ready', done: 0, total: null, unit: 'items', elapsed_seconds: 0, idle_seconds: 0, events: [] };
+        const job = { id: 'job-one', action: 'scan', state: 'PAUSED', progress };
+        h.respond((url, options) => {
+            if (url === '/api/preferences') { preferenceCalls++; return preferenceCalls === 1 ? new Promise(resolve => { releasePreference = resolve; }) : {}; }
+            if (url === '/api/job-control') { controls.push(JSON.parse(options.body)); resumeStarted(); return new Promise(resolve => { releaseResume = resolve; }); }
+            if (url === '/api/tasks' || readAction(url) === 'jobs') return [job];
+            return baseRead(url);
+        });
+        h.api.prefs(); flushPreferences(h);
+        const pending = h.api.controlJob(job.id, 'resume');
+        h.api.prefs(); flushPreferences(h);
+        assert.equal(controls.length, 0, 'No retry may enter the worker while preferences own the writer lock');
+        releasePreference({}); await resuming;
+        h.api.prefs(); flushPreferences(h); assert.equal(preferenceCalls, 1);
+        job.state = 'QUEUED'; releaseResume(job); await pending;
+        assert.equal(h.api.S.active, job.id, 'The accepted queue identity is tracked before the next status poll');
+        h.api.prefs(); flushPreferences(h); assert.equal(preferenceCalls, 1);
+        job.state = 'COMPLETE'; await h.api.polling(); await flushPreferences(h);
+        assert.equal(preferenceCalls, 2, 'Coalesced preferences can save after observed completion');
+        assert.deepEqual(controls, [{ id: job.id, action: 'resume' }]);
+    });
+    await check('An older status poll cannot erase an accepted retry and reopen preference writes', async () => {
+        const h = harness(); let releaseStatus, preferences = 0;
+        const progress = { phase: 'Paused', done: 0, total: null, unit: 'items', elapsed_seconds: 0, idle_seconds: 0, events: [] };
+        const oldJob = { id: 'job-one', action: 'scan', state: 'PAUSED', progress };
+        h.respond(url => {
+            if (url === '/api/tasks') return new Promise(resolve => { releaseStatus = resolve; });
+            if (url === '/api/job-control') return { ...oldJob, state: 'QUEUED' };
+            if (url === '/api/preferences') { preferences++; return {}; }
+            return readAction(url) === 'jobs' ? [] : baseRead(url);
+        });
+        const poll = h.api.polling();
+        await h.api.controlJob(oldJob.id, 'resume');
+        releaseStatus([oldJob]); await poll;
+        assert.equal(h.api.S.active, oldJob.id);
+        h.api.prefs(); flushPreferences(h); assert.equal(preferences, 0);
+    });
+    await check('An older missing-job detail cannot erase a retry accepted during that lookup', async () => {
+        const h = harness(); let releaseDetail, detailStarted, preferences = 0;
+        const reading = new Promise(resolve => { detailStarted = resolve; });
+        h.respondRaw(async url => {
+            if (url === '/api/task/job-one') { detailStarted(); return new Promise(resolve => { releaseDetail = () => resolve({ ok: false, status: 404, json: async () => ({ error: { code: 'JOB', message: 'Old missing-job result' } }) }); }); }
+            if (url === '/api/preferences') preferences++;
+            return { ok: true, status: 200, json: async () => url === '/api/job-control' ? { state: 'QUEUED' } : [] };
+        });
+        h.api.S.active = 'job-one'; const poll = h.api.polling(); await reading;
+        await h.api.controlJob('job-one', 'resume'); releaseDetail(); await poll;
+        assert.equal(h.api.S.active, 'job-one');
+        h.api.prefs(); flushPreferences(h); assert.equal(preferences, 0);
+    });
+    await check('Pause and cancellation bypass an in-flight preference write', async () => {
+        for (const action of ['pause', 'cancel']) {
+            const h = harness(); let releasePreference;
+            h.respond(url => url === '/api/preferences' ? new Promise(resolve => { releasePreference = resolve; }) : url === '/api/job-control' ? { state: 'RUNNING' } : []);
+            h.api.prefs(); flushPreferences(h);
+            await h.api.controlJob('job-one', action);
+            assert.equal(h.requests.filter(row => row.url === '/api/job-control').length, 1);
+            releasePreference({});
+        }
+    });
+    await check('Lost or ambiguous retry responses pause autosave without replay and keep stop controls available', async () => {
+        for (const mode of ['lost', 'ambiguous-http']) {
+            const h = harness(), controls = []; let preferences = 0;
+            const oldJob = { id: 'job-one', action: 'scan', state: 'PAUSED', progress: { phase: 'Paused', done: 0, total: null, unit: 'items', elapsed_seconds: 0, idle_seconds: 0, events: [] } };
+            h.respondRaw(async (url, options) => {
+                let value = [];
+                if (url === '/api/job-control') {
+                    const control = JSON.parse(options.body); controls.push(control);
+                    if (control.action === 'resume') {
+                        if (mode === 'lost') throw new Error('Fixture lost response after committed retry');
+                        return { ok: false, status: 400, json: async () => ({ error: { code: 'OSError', message: 'Fixture failed after queue commit' } }) };
+                    }
+                    value = { state: 'RUNNING' };
+                } else if (url === '/api/preferences') { preferences++; value = {}; }
+                else if (url === '/api/tasks' || readAction(url) === 'jobs') value = [oldJob];
+                return { ok: true, status: 200, json: async () => value };
+            });
+            h.api.prefs();
+            await assert.rejects(h.api.controlJob(oldJob.id, 'resume'), /settings autosave remains paused until reconnect/);
+            await flushPreferences(h); assert.equal(preferences, 0);
+            await h.api.polling(); h.api.prefs(); await flushPreferences(h); assert.equal(preferences, 0, 'An unchanged stopped row cannot resolve a possibly delayed mutation');
+            assert(h.node('preference-state').textContent.includes('retry unconfirmed')); assert(h.node('preference-state').title.includes('reconnect'));
+            await assert.rejects(h.api.controlJob(oldJob.id, 'resume'), /previous retry is unconfirmed/);
+            await h.api.controlJob(oldJob.id, 'pause'); await h.api.controlJob(oldJob.id, 'cancel');
+            assert.deepEqual(controls.map(row => row.action), ['resume', 'pause', 'cancel']);
+        }
+    });
+    await check('A definite retry refusal releases autosave without replaying the request', async () => {
+        const h = harness(); let preferences = 0, resumes = 0;
+        h.respondRaw(async url => {
+            if (url === '/api/job-control') { resumes++; return { ok: false, status: 400, json: async () => ({ error: { code: 'JOB_REVIEW', message: 'Approval changed before admission' } }) }; }
+            if (url === '/api/preferences') preferences++;
+            return { ok: true, status: 200, json: async () => ({}) };
+        });
+        h.api.prefs(); await assert.rejects(h.api.controlJob('job-one', 'resume'), /JOB_REVIEW/);
+        await flushPreferences(h);
+        assert.equal(preferences, 1); assert.equal(resumes, 1); assert.equal(h.node('preference-state').hidden, true);
+    });
+    await check('Unconfirmed retry autosave clears only after the server confirms a workspace reconnect', async () => {
+        const h = harness(); let preferences = 0, releaseSwitch, switchStarted;
+        h.respond(url => { if (url === '/api/job-control') throw new Error('Lost retry response'); if (url === '/api/preferences') { preferences++; return {}; } return baseRead(url); });
+        h.api.prefs(); await assert.rejects(h.api.controlJob('job-one', 'resume'), /reconnect/);
+        h.respondRaw(async url => url === '/api/workspace' ? { ok: false, status: 400, json: async () => ({ error: { code: 'BUSY', message: 'A current worker owns this workspace' } }) } : { ok: true, status: 200, json: async () => baseRead(url) });
+        await assert.rejects(h.api.activateWorkspace('/next', 'reviewed'), /BUSY/);
+        assert(h.node('preference-state').textContent.includes('retry unconfirmed')); h.api.prefs(); await flushPreferences(h); assert.equal(preferences, 0);
+        const switching = new Promise(resolve => { switchStarted = resolve; });
+        h.respondRaw(async url => {
+            if (url === '/api/workspace') { switchStarted(); return new Promise(resolve => { releaseSwitch = () => resolve({ ok: true, status: 200, json: async () => ({ workspace_generation: 'confirmed-new-binding' }) }); }); }
+            if (url === '/api/preferences') preferences++;
+            return { ok: true, status: 200, json: async () => baseRead(url) };
+        });
+        const pending = h.api.activateWorkspace('/next', 'reviewed'); await switching;
+        assert(h.node('preference-state').textContent.includes('retry unconfirmed'));
+        releaseSwitch(); await pending;
+        assert.equal(h.node('preference-state').hidden, true);
+        h.api.prefs(); await flushPreferences(h); assert.equal(preferences, 1);
+    });
     await check('Failed reconciliation exposes the reason and provides no executable retry', async () => {
         const h = harness(); h.respond(url => url === '/api/job-control' ? { may_retry: false, guidance: 'Destination identity changed; request a new preflight.' } : []);
         await h.api.reviewJobRetry('job-one'); assert(h.node('dialog-body').textContent.includes('Destination identity changed')); assert.equal(h.node('dialog-submit').hidden, true); assert.equal(h.requests.filter(r => r.url === '/api/job-control').length, 1);

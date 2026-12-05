@@ -235,6 +235,7 @@ class ReleasePreparationTests(unittest.TestCase):
                     "job_id": "synthetic-paused-job",
                     "pause_acknowledged": True,
                     "reviewed_retry": True,
+                    "retry_drained_preferences": True,
                     "attempts": 2,
                     "same_frozen_arguments": True,
                 },
@@ -1070,6 +1071,30 @@ class ReleasePreparationTests(unittest.TestCase):
                     row[section][key] = value
                     with self.assertRaisesRegex(ValueError, section):
                         prepare_release.browser_evidence(row, "chromium")
+
+    def test_every_browser_requires_observed_retry_preference_ordering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, _ = self.fixture(Path(temporary))
+            for engine, mode in (
+                ("chromium", "native"),
+                ("firefox", "native"),
+                ("webkit", "native"),
+                ("chromium", "fallback"),
+            ):
+                path = inputs / ("browser-" + engine) / mode / "gui-validation.json"
+                original = path.read_text()
+                for value in (None, False, 1):
+                    with self.subTest(engine=engine, mode=mode, value=value):
+                        row = json.loads(original)
+                        workflow = row["durable_jobs_workflow"]
+                        if value is None:
+                            del workflow["retry_drained_preferences"]
+                        else:
+                            workflow["retry_drained_preferences"] = value
+                        with self.assertRaisesRegex(ValueError, "durable_jobs_workflow"):
+                            prepare_release.browser_evidence(
+                                row, engine, fallback=mode == "fallback"
+                            )
 
     def test_tutorial_inputs_are_checked_for_every_engine_before_output_creation(self):
         for directory in (
