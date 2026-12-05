@@ -79,6 +79,8 @@ retain their interfaces.
   result formatting, subtests and cleanup; the thread is joined between cases.
   Surfaced diagnostic errors remain errors alongside the original outcomes.
   Sampling requires interpreter progress; external timeouts still bound hangs.
+  The test runner rejects intervals above the platform wait limit before running
+  the suite. Previously, an oversized interval could mark a passing test as an error.
 
 ### Qualification and limits
 
