@@ -498,7 +498,22 @@ class PassiveExplanationTests(Fixture):
             (review / "link").symlink_to(actual / "child", target_is_directory=True)
         except (OSError, NotImplementedError) as exc:
             self.skipTest("Owned directory symlink unavailable: " + str(exc))
+
+        def native_read(path):
+            try:
+                # Preserve the raw spelling, including its trailing separator.
+                with open(path, "rb") as stream:
+                    return "READ", stream.read()
+            except OSError as error:
+                return "ERROR", type(error), error.errno
+
         for spelling in ("./link/../chosen-device", "./chosen-device/"):
+            previous = os.getcwd()
+            try:
+                os.chdir(review)
+                selected = native_read(spelling)
+            finally:
+                os.chdir(previous)
             with self.subTest(spelling=spelling), self.no_operational_io():
                 report = explanation.describe(
                     "drive_health",
@@ -510,12 +525,17 @@ class PassiveExplanationTests(Fixture):
                 frozen = report["arguments"]["device"]
                 self.assertEqual(frozen, os.path.join(str(review), spelling))
                 self.assertTrue(report["command"]["copyable"], report["blockers"])
+            self.assertEqual(native_read(frozen), selected)
             if spelling.endswith("/"):
-                with self.assertRaises(OSError):
-                    with open(frozen, "rb"):
-                        pass
+                self.assertTrue(frozen.endswith("/"))
+                if os.name != "nt":
+                    self.assertEqual(selected[0], "ERROR")
             else:
-                self.assertEqual(Path(frozen).read_bytes(), b"selected through link parent")
+                self.assertEqual(selected[0], "READ")
+                # POSIX walks the symlink before '..'; Win32 normalizes the
+                # parent component first. Both must retain their native target.
+                if os.name != "nt":
+                    self.assertEqual(selected[1], b"selected through link parent")
 
     def test_everything_recipe_timeout_matches_actual_readiness_adapter(self):
         executable = self.base / "model-es.exe"

@@ -207,7 +207,9 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "CROSS_HELPER")
 
     def test_native_compatibility_refusal_requires_exact_reason_and_no_publication(self):
-        destination = self.root / "output"
+        # JSON escaping must not make the wrong-destination attack a no-op on
+        # any host (Windows paths also contain escaped backslashes).
+        destination = self.root / "output-\u2603"
         bundle, scratch = self.root / "archive", self.root / "scratch"
         bundle.mkdir()
         scratch.mkdir()
@@ -219,6 +221,10 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
             "os_read_only_changed": False,
         }
         prelude = json.dumps(review, indent=2) + "\n"
+        wrong_destination = copy.deepcopy(review)
+        wrong_destination["restore"]["output"] = str(self.root / "other")
+        wrong_destination_prelude = json.dumps(wrong_destination, indent=2) + "\n"
+        self.assertNotEqual(wrong_destination_prelude, prelude)
         for profile, reason in (
             (
                 recovery.APPLE_PROFILE,
@@ -251,7 +257,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
                     [],
                     1,
                     "",
-                    prelude.replace(str(destination), str(self.root / "other")) + diagnostic,
+                    wrong_destination_prelude + diagnostic,
                 ),
             ):
                 with self.subTest(profile=profile, stderr=bad.stderr, returncode=bad.returncode):
@@ -261,7 +267,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 cross._native_refusal(process, destination, profile)
             destination.rmdir()
-            partial = self.root / ".output.partial-unexpected"
+            partial = self.root / ("." + destination.name + ".partial-unexpected")
             partial.mkdir()
             with self.assertRaises(Problem):
                 cross._native_refusal(process, destination, profile)
