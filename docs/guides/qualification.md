@@ -222,7 +222,9 @@ and a PASS label without the required evidence cannot substitute for this gate.
 
 `prepare_release.py` consumes same-run downloaded artifacts. It requires exact
 commit/version matches for the native tests, browsers, fallback, portable and
-Python package checks, and all four extension reports. It verifies native check
+Python package checks, native Everything/Btrfs/LTFS/filesystem/scaling reports,
+the bounded adversarial campaign and all cross-host producer/consumer evidence.
+It verifies native check
 coverage, Btrfs cleanup, LTFS scope, million-entry counts/query/RSS/cache/frozen
 source evidence, actual distribution hashes and current changelog presence.
 Missing/stale/failed evidence blocks asset assembly. The helper requires all 19 native artifact identities and complete named browser

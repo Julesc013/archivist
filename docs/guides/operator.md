@@ -255,7 +255,7 @@ directory on ordinary local storage, separate from both the archive set and new
 restore output. Neither location may be an ancestor or descendant of scratch.
 Verification also needs permission to write temporary indexes there; it never
 uses the source/archive directory or an implicitly discovered system temp path.
-For helpers shipped with 2.4.1, these unattended examples explicitly approve the
+For helpers shipped with 2.4.1 or 2.4.2, these unattended examples explicitly approve the
 chosen locations:
 
 ```sh

@@ -105,9 +105,11 @@ another worker attempt. It keeps the accepted job identity until current status
 arrives, while pause and cancel remain available independently. If the retry
 response is lost or ambiguous, it does not send the retry again or treat a stale
 paused row as proof that nothing happened. **Settings autosave paused · retry
-unconfirmed** means preference changes remain deferred: inspect Jobs, then
-explicitly reconnect the workspace to obtain a confirmed binding. A failed
-reconnect leaves the hold in place. Resolve running work through the existing
+unconfirmed** means preference changes remain deferred: inspect Jobs, then choose
+**File → Open workspace…**, enter the current workspace path, select **Review
+workspace**, and **Approve control workspace** to obtain a confirmed binding.
+Ordinary Refresh or an automatic polling reconnection does not clear this hold.
+A failed workspace reconnect leaves it in place. Resolve running work through the existing
 pause/cancel/recovery controls before a workspace change that the server refuses.
 
 If an interrupted intent must be replaced, explicitly Cancel it before submitting
