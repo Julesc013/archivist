@@ -372,6 +372,11 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                 self.assertIn(diagnostic, result.stderr)
 
     def test_real_repeated_stalls_identify_cases_preserve_results_and_cancel(self):
+        for sample_delay in (0, 0.4):
+            with self.subTest(sample_delay=sample_delay):
+                self._assert_real_repeated_stalls(sample_delay)
+
+    def _assert_real_repeated_stalls(self, sample_delay):
         with tempfile.TemporaryDirectory(prefix="archivist-runner-stall-") as temporary:
             root = Path(temporary)
             tests = root / "tests"
@@ -382,13 +387,14 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                     import sys
                     import time
                     import unittest
+                    from __main__ import wait_for_samples
 
                     class Cases(unittest.TestCase):
                         def test_1_slow_pass(self):
-                            time.sleep(0.35)
+                            wait_for_samples(self.id())
 
                         def test_2_slow_failure(self):
-                            time.sleep(0.35)
+                            wait_for_samples(self.id())
                             self.fail("intentional owned failure")
 
                         def test_3_error(self):
@@ -420,10 +426,26 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                     import atexit
                     import importlib.util
                     import sys
+                    import threading
                     import time
                     from pathlib import Path
 
-                    runner_path, fixture_path, report_path, stages_path = sys.argv[1:]
+                    runner_path, fixture_path, report_path, stages_path, sample_delay = sys.argv[1:]
+                    sample_delay = float(sample_delay)
+                    samples = threading.Condition()
+                    completed_samples = 0
+
+                    def wait_for_samples(label):
+                        with samples:
+                            baseline = completed_samples
+                            ready = samples.wait_for(
+                                lambda: completed_samples - baseline >= 2, timeout=5)
+                            count = completed_samples - baseline
+                        if not ready:
+                            raise AssertionError(
+                                "Timed out waiting for two completed real stack dumps: " + label)
+                        sys.stderr.write("COMPLETED_REAL_DUMPS " + label + " " + str(count) + "\\n")
+                        sys.stderr.flush()
 
                     def stage(name):
                         with open(stages_path, "a", encoding="utf-8") as output:
@@ -445,6 +467,21 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                     runner = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(runner)
                     stage("runner-import-complete")
+                    original_dump = runner.faulthandler.dump_traceback
+
+                    def completed_dump(*args, **kwargs):
+                        global completed_samples
+                        # Model scheduling/output delay after the Timeout header.
+                        if sample_delay:
+                            time.sleep(sample_delay)
+                        original_dump(*args, **kwargs)
+                        # A header is not a completed sample. Acknowledge only
+                        # after the actual synchronous stack traversal returns.
+                        with samples:
+                            completed_samples += 1
+                            samples.notify_all()
+
+                    runner.faulthandler.dump_traceback = completed_dump
                     runner.ROOT = Path(fixture_path)
                     runner.unittest.defaultTestLoader.discover = observed(
                         "suite-discovery", runner.unittest.defaultTestLoader.discover)
@@ -485,6 +522,7 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
                     str(root),
                     str(report),
                     str(stages),
+                    str(sample_delay),
                 ],
                 report=report,
                 stages=stages,
@@ -499,13 +537,34 @@ class TestRunnerDiagnosticsTests(unittest.TestCase):
             self.assertEqual(
                 [item["status"] for item in data["tests"]], ["PASS", "FAIL", "ERROR", "SKIP"]
             )
+            self.assertEqual(
+                data["unittest_outcomes"],
+                {
+                    "failures": 1,
+                    "errors": 1,
+                    "skipped": 1,
+                    "expected_failures": 0,
+                    "unexpected_successes": 0,
+                },
+            )
+            for index, message in (
+                (1, "intentional owned failure"),
+                (2, "intentional owned error"),
+            ):
+                self.assertIn(message, data["tests"][index]["outcomes"][0]["traceback"])
             for method in ("test_1_slow_pass", "test_2_slow_failure"):
                 start = child.stderr.index(method)
                 stop = child.stderr.index("GAP_START", start)
                 active = child.stderr[start:stop]
                 self.assertGreaterEqual(active.count("Timeout ("), 2, active)
                 self.assertIn("test_owned_stall.py", active)
-                self.assertIn("in " + method, active)
+                self.assertGreaterEqual(active.count("in " + method), 2, active)
+                completion = "COMPLETED_REAL_DUMPS test_owned_stall.Cases." + method + " "
+                acknowledgments = [
+                    line for line in active.splitlines() if line.startswith(completion)
+                ]
+                self.assertEqual(len(acknowledgments), 1, active)
+                self.assertGreaterEqual(int(acknowledgments[0][len(completion) :]), 2)
             gaps = child.stderr.split("GAP_START ")[1:]
             self.assertEqual(len(gaps), 4)
             for gap in gaps:
