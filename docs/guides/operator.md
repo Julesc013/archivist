@@ -36,6 +36,67 @@ bypass changed identities, overlap checks, read-only mounts or other preflight
 refusals. An unattended command without approval refuses before opening the
 workspace for writes.
 
+## Preserve source media explicitly
+
+Recorded-source folder protection and whole-media assignments have different
+scope. Folder protection prevents Archivist writes to known original paths and
+observed aliases. A whole-media assignment additionally prevents every writable
+Archivist role from sharing the source's observed volume or backing storage.
+Choose control workspace, scratch, staging and recovery locations on separately
+observed storage. Another directory or partition on the same observed disk is
+insufficient.
+
+For a new workspace, expand **Preserve source media before opening the workspace**
+and enter existing original source directories, one per line. Review both these
+assignments and the workspace before confirmation. The CLI equivalent is:
+
+```sh
+python3 archivist.py --workspace /control/evidence \
+  --protect-source /media/original-a --protect-source /media/original-b gui
+```
+
+The paths are examples and need actual independent storage. Native inspection
+uses the selected roots, not a device-wide discovery pass. Linux follows observed
+block, partition, dependency and supported Btrfs identities; Windows observes
+volume disk extents; macOS observes disk/APFS physical-store relationships.
+Hidden controller topology, unsupported virtual/network storage or unavailable
+identity cannot establish independence. Required unknown separation refuses with
+an explanation; it does not silently fall back to folder-only protection.
+
+An existing workspace without assignments keeps its prior folder protection.
+Adding assignments is an explicit change through **Settings → Preserve source
+media → Review protected source media…**, or through these CLI operations:
+
+```sh
+python3 archivist.py --workspace /control/evidence source-media show
+python3 archivist.py --workspace /control/evidence source-media set \
+  --revision CURRENT_REVISION --source /media/original-a --source /media/original-b
+```
+
+Replace `CURRENT_REVISION` with the integer returned by `show`. `set` replaces the
+complete assignment list after current workspace and operation confirmation;
+repeat `--source` for every retained root. Explicit `--clear` replaces the list
+with an empty one and also requires the current revision and review. It does not
+remove ordinary recorded-source folder protection. A workspace-opening
+`--protect-source` flag cannot silently replace an existing policy.
+
+The policy retains observed identities and a revision. Its presence marker makes
+missing or interrupted policy storage an error, not permission to drop existing
+protection. Changed/offline paths cannot authorize overlap. Native observations
+remain OS-visible storage evidence rather than proof about hidden RAID members,
+independent power or hardware write locks. Btrfs snapshot creation/removal changes
+filesystem metadata and refuses when it would mutate designated source media.
+
+## Inspect the operation before confirmation
+
+Use **Operation details** to inspect full effective values, chosen paths, effects
+and conditional steps. Opening the view does not perform the operation or its
+live preflight. **Copy command** preserves supported complete intent without an
+approval token; the two review-copy controls redact private strings. Incomplete
+or unsafe executable representations remain unavailable. The
+[details guide](operation-details.md) explains staleness, shell/platform binding,
+clipboard fallback and the distinction between planned and observed work.
+
 ## Assign each write destination deliberately
 
 Every application write starts with no authority outside the approved control

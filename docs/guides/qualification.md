@@ -40,6 +40,44 @@ optional native-dialog fallback. Console errors, completed steps and screenshots
 are retained in the evidence artifact. Browser binaries are qualification tools,
 not shipped runtime assets.
 
+## Bounded adversarial and cross-host checks
+
+The release campaign operates on owned temporary copies and a deterministic
+typed-input corpus. Run it from a clean committed checkout:
+
+```sh
+python scripts/check_adversarial.py --output extension-validation/adversarial.json \
+  --seed 2422026 --cases 128 --require-clean
+```
+
+All thirteen baseline oracles must pass unchanged, and all seven named guard
+mutations must be detected. The report retains unresolved failures, exact source,
+seed/corpus digest, resource bounds, protected fixture identity and cleanup.
+Developer-only partial campaigns cannot qualify a release. Changing source
+during the campaign fails its final provenance check.
+
+Cross-host qualification creates native inputs on Linux, Windows and macOS from
+the same clean source commit, then feeds all three retained producer artifacts to
+each native consumer. Example commands on the relevant host are:
+
+```sh
+python scripts/qualify_cross_host.py create --output cross-host-corpus/cross-host-HOST.zip
+python scripts/qualify_cross_host.py verify --inputs cross-host-inputs \
+  --output extension-validation/cross-host.json
+```
+
+Replace `HOST` with `linux`, `win32` or `darwin` for that producer. A consumer's
+input directory must contain the complete three producer artifacts from the same
+commit; one locally generated corpus alone is insufficient. Preserve each ZIP
+and adjacent producer receipt. The configured workflow downloads only its own
+artifacts, and release preparation retains and hashes the original bytes.
+
+The thirty policy/scenario cells distinguish verified restore, native metadata,
+explicit portable/discard representations and exact unsupported-host refusal.
+Recorded ordinary mode/time differences remain visible. `--allow-dirty` is for
+development diagnosis only and cannot satisfy publication. No corpus operation
+uses the operator's original media or qualifies a physical tape drive.
+
 ## Pinned native tool acquisition
 
 [`qualification-tools.json`](../../scripts/qualification-tools.json) is the

@@ -11,6 +11,14 @@ cells. A configured cell is not a passing result. In particular, the additional
 Linux report distinguishes `PASS`, `FAIL` and `UNAVAILABLE` for each format.
 Missing tools or kernel support do not count as successful native tests.
 
+Explicit [source-media protection](operator.md#preserve-source-media-explicitly)
+also checks observed volume/backing separation for every writable role. This is
+independent of whether a filesystem is readable: an unsupported or unavailable
+backing topology may prevent strict protected-media operation even when ordinary
+mounted files are accessible. The cross-host corpus gate tests selected archive
+bytes and metadata policies; it does not make one OS natively mount another OS's
+filesystem or qualify an unseen controller.
+
 ## Inspect the path and choose its role
 
 ```sh

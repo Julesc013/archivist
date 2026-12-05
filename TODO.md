@@ -1,12 +1,12 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical current backlog. **2.4.2** is the accepted operation
-transparency and hardening patch in development. Released **2.4.1** adds explicit control-workspace
-and per-operation write permission to 2.4's recovery, native metadata, archive
+This is the canonical current backlog. **2.4.2** implements operation
+transparency and hardening on top of 2.4.1's explicit control-workspace and
+per-operation write permission, verified recovery, native metadata, archive
 fleet and maintenance workflows. [ROADMAP.md](ROADMAP.md) defines scope; the
 [2.4 acceptance map](docs/validation/2.4-acceptance.md) retains the N24 requirements
-and the [patch ledger](docs/validation/2.4.1-development.md) records this safety
-update. Published [v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+and the [patch ledger](docs/validation/2.4.2-development.md) records recovery,
+repairs and qualification. Published [v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
 qualifies its own exact commit and cannot qualify the patch. The
 [validation record](docs/validation/README.md) retains evidence and environment
 details; test counts are read from the reports instead of duplicated here.
@@ -21,39 +21,41 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 
 The [accepted implementation plan](docs/plans/2.4/operation-transparency-2.4.2.md)
 and [development ledger](docs/validation/2.4.2-development.md) govern this patch.
-All items start open; implementation and exact-source qualification are recorded
-separately. Conditional host/hardware rows block their associated support claim.
+Implementation and exact-source qualification are recorded separately.
+Implemented rows have code and focused regressions; the final release receipt
+is required for native qualification. Conditional host/hardware rows remain
+NOT_PERFORMED and block their associated support claim.
 
 | Requirement | Priority and state | Acceptance requirement |
 |---|---|---|
-| N242-001 Helper command correctness | P1 required  Open | Trusted new and historical helper fixtures execute emitted verify/restore argv; scratch and profile flags match capabilities; unknown interfaces are not assumed |
-| N242-002 Complete operation inventory | P1 required  Open | Every registered action, GUI action and bootstrap/service/reader surface has an explanation or explicit internal mapping; CI fails when an unclassified action appears |
-| N242-003 One resolved intent | P0  Open | Equivalent CLI/GUI/HTTP/job inputs yield equal canonical arguments, full selection closure, defaults and continuation recipe |
-| N242-004 Explicit effects | P0  Open | All source/control/scratch/output/metadata/cleanup/device effects appear in the contract; unknown effects cannot default to safe/read-only |
-| N242-005 Passive description | P0  Open | Describing/copying does not initialize workspaces, open devices, start tools/probes/jobs or grant authority; any control read is declared |
-| N242-006 Correct native/internal representation | P0  Open | Actual subprocess seams are covered; internal work is labelled; native descriptor templates are not called standalone runnable commands |
-| N242-007 Frozen copied meaning | P0  Open | Every material effective value is explicit or bound to a supported frozen receipt; later default/cwd changes cannot silently change the represented intent |
-| N242-008 Shell correctness | P0  Open | Qualified shell echo fixtures receive the exact intended argv for accepted inputs; unsupported/deceptive forms are safely refused or JSON-only |
-| N242-009 Approval unchanged | P0  Open | Copy/export/description creates no token or grant; no automatic `--yes`, privilege elevation, force remount or device guessing |
-| N242-010 Staleness enforced | P0  Open | Input/settings/selection/workspace/device/tool changes invalidate material review; delayed UI responses cannot re-enable stale execution; backend rechecks remain |
-| N242-011 Safe sharing | P0  Open | Bounded default-redacted output contains no credentials/tokens/source contents/unapproved paths; anonymous target relationships remain reviewable |
-| N242-012 Accessible details | P1 required  Open | Keyboard, Escape/focus return, copy failure, fallback modal, zoom/narrow and long-error fixtures work; Copy never submits |
-| N242-013 Consistent UI hierarchy | P1 required  Open | Primary/secondary/danger actions, form alignment, compact job/empty states and selected-item detail preserve all existing workflows |
-| N242-014 Protection granularity | P0  Open | UI distinguishes path, volume and independent OS/device protection; no whole-medium claim without an implemented explicit policy and native evidence |
-| N242-015 Strict source-media policy | P0 conditional claim  Open | Known protected-volume/backing overlaps refuse; required unknown separation refuses; no implicit policy downgrade; historical-workspace transition is explicit |
-| N242-016 Protected data invariants | P0  Open | Adversarial source/target/alias/descriptor tests leave protected and unselected fixtures unchanged and prevent unauthorized creation/publication |
-| N242-017 Failure and restart correctness | P0  Open | Fault schedules and process-exit tests retain primary error, valid ownership and truthful incomplete state; no automatic uncertain replay |
-| N242-018 Generated state/parser coverage | P1 required  Open | Bounded seeded state/grammar campaigns run with recorded corpus/seeds/results and regression retention; no claim of exhaustive coverage |
-| N242-019 Critical guard mutations | P1 required  Open | Every selected high-risk mutant is detected or investigated with an explicit resolution; no hidden surviving approval/source/readback mutation |
-| N242-020 Actual execution evidence | P1 required  Open | Planned, conditional, executed, skipped and uncertain steps stay distinct; outcome evidence links to the reviewed intent with bounded storage |
-| N242-021 Exact native matrix | P1 required  Open | Final source passes existing native Python, browser, filesystem, extension, packaging and evidence gates; previous-version results do not qualify it |
-| N242-022 Cross-host preservation | P1 required  Open | Selected Linux/Windows/macOS golden-corpus paths preserve bytes and declared metadata or report explicit policy loss/refusal; old helpers unchanged |
-| N242-023 Windows client workflow | P1 conditional claim  Open | Actual named client/laptop report covers ordinary-user scan/plan/details/export with its OS/shell/filesystem versions; Server CI is not substituted |
-| N242-024 Physical tape workflow | P1 conditional claim  Open | Actual named HBA/drive/cartridge and reload/readback evidence; independent-drive recovery only where performed; otherwise NOT_PERFORMED |
-| N242-025 Performance and boundedness | P1 required  Open | Explanation work is bounded by selected metadata, not source tree size; no surprise hashing/probing; existing scan/queue/evidence limits preserved |
-| N242-026 Safe qualification harness | P0  Open | Explicit owned scratch/images, caps, no arbitrary device arguments, cleanup identity checks and reported leftover resources |
-| N242-027 Compatibility | P0  Open | Python 3.8/SQLite floor and ES5/ES2017 contracts preserved; no undocumented archive/workspace/reader changes; new descriptor version negotiated |
-| N242-028 Release truth | P0  Open | Changelog/tutorial/support matrix match implemented coverage and exact receipt; artifacts hash correctly; prior tags/artifacts remain untouched |
+| N242-001 Helper command correctness | P1 required — Implemented; exact-source gate | Trusted new and historical helper fixtures execute emitted verify/restore argv; scratch and profile flags match capabilities; unknown interfaces are not assumed |
+| N242-002 Complete operation inventory | P1 required — Implemented; exact-source gate | Every registered action, GUI action and bootstrap/service/reader surface has an explanation or explicit internal mapping; CI fails when an unclassified action appears |
+| N242-003 One resolved intent | P0 — Implemented; exact-source gate | Equivalent CLI/GUI/HTTP/job inputs yield equal canonical arguments, full selection closure, defaults and continuation recipe |
+| N242-004 Explicit effects | P0 — Implemented; exact-source gate | All source/control/scratch/output/metadata/cleanup/device effects appear in the contract; unknown effects cannot default to safe/read-only |
+| N242-005 Passive description | P0 — Implemented; exact-source gate | Describing/copying does not initialize workspaces, open devices, start tools/probes/jobs or grant authority; any control read is declared |
+| N242-006 Correct native/internal representation | P0 — Implemented; exact-source gate | Actual subprocess seams are covered; internal work is labelled; native descriptor templates are not called standalone runnable commands |
+| N242-007 Frozen copied meaning | P0 — Implemented; exact-source gate | Every material effective value is explicit or bound to a supported frozen receipt; later default/cwd changes cannot silently change the represented intent |
+| N242-008 Shell correctness | P0 — Implemented; exact-source gate | Qualified shell echo fixtures receive the exact intended argv for accepted inputs; unsupported/deceptive forms are safely refused or JSON-only |
+| N242-009 Approval unchanged | P0 — Implemented; exact-source gate | Copy/export/description creates no token or grant; no automatic `--yes`, privilege elevation, force remount or device guessing |
+| N242-010 Staleness enforced | P0 — Implemented; exact-source gate | Input/settings/selection/workspace/device/tool changes invalidate material review; delayed UI responses cannot re-enable stale execution; backend rechecks remain |
+| N242-011 Safe sharing | P0 — Implemented; exact-source gate | Bounded default-redacted output contains no credentials/tokens/source contents/unapproved paths; anonymous target relationships remain reviewable |
+| N242-012 Accessible details | P1 required — Implemented; exact-source gate | Keyboard, Escape/focus return, copy failure, fallback modal, zoom/narrow and long-error fixtures work; Copy never submits |
+| N242-013 Consistent UI hierarchy | P1 required — Implemented; exact-source gate | Primary/secondary/danger actions, form alignment, compact job/empty states and selected-item detail preserve all existing workflows |
+| N242-014 Protection granularity | P0 — Implemented; exact-source gate | UI distinguishes path, volume and independent OS/device protection; no whole-medium claim without an implemented explicit policy and native evidence |
+| N242-015 Strict source-media policy | P0 conditional claim — Implemented; exact-source gate | Known protected-volume/backing overlaps refuse; required unknown separation refuses; no implicit policy downgrade; historical-workspace transition is explicit |
+| N242-016 Protected data invariants | P0 — Implemented; exact-source gate | Adversarial source/target/alias/descriptor tests leave protected and unselected fixtures unchanged and prevent unauthorized creation/publication |
+| N242-017 Failure and restart correctness | P0 — Implemented; exact-source gate | Fault schedules and process-exit tests retain primary error, valid ownership and truthful incomplete state; no automatic uncertain replay |
+| N242-018 Generated state/parser coverage | P1 required — Implemented; exact-source gate | Bounded seeded state/grammar campaigns run with recorded corpus/seeds/results and regression retention; no claim of exhaustive coverage |
+| N242-019 Critical guard mutations | P1 required — Implemented; exact-source gate | Every selected high-risk mutant is detected or investigated with an explicit resolution; no hidden surviving approval/source/readback mutation |
+| N242-020 Actual execution evidence | P1 required — Implemented; exact-source gate | Planned, conditional, executed, skipped and uncertain steps stay distinct; outcome evidence links to the reviewed intent with bounded storage |
+| N242-021 Exact native matrix | P1 required — Release gate; exact receipt required | Final source passes existing native Python, browser, filesystem, extension, packaging and evidence gates; previous-version results do not qualify it |
+| N242-022 Cross-host preservation | P1 required — Implemented; exact-source gate | Selected Linux/Windows/macOS golden-corpus paths preserve bytes and declared metadata or report explicit policy loss/refusal; old helpers unchanged |
+| N242-023 Windows client workflow | P1 conditional claim — NOT_PERFORMED; conditional claim | Actual named client/laptop report covers ordinary-user scan/plan/details/export with its OS/shell/filesystem versions; Server CI is not substituted |
+| N242-024 Physical tape workflow | P1 conditional claim — NOT_PERFORMED; conditional claim | Actual named HBA/drive/cartridge and reload/readback evidence; independent-drive recovery only where performed; otherwise NOT_PERFORMED |
+| N242-025 Performance and boundedness | P1 required — Implemented; exact-source gate | Explanation work is bounded by selected metadata, not source tree size; no surprise hashing/probing; existing scan/queue/evidence limits preserved |
+| N242-026 Safe qualification harness | P0 — Implemented; exact-source gate | Explicit owned scratch/images, caps, no arbitrary device arguments, cleanup identity checks and reported leftover resources |
+| N242-027 Compatibility | P0 — Implemented; exact-source gate | Python 3.8/SQLite floor and ES5/ES2017 contracts preserved; no undocumented archive/workspace/reader changes; new descriptor version negotiated |
+| N242-028 Release truth | P0 — Release gate; exact receipt required | Changelog/tutorial/support matrix match implemented coverage and exact receipt; artifacts hash correctly; prior tags/artifacts remain untouched |
 
 ## 2.4.1 write-authority acceptance
 
@@ -263,7 +265,8 @@ must satisfy the release gate even when an earlier candidate passed.
 
 - Run the full required workflow on the final commit: native OS/Python matrix,
   three browser engines plus fallback, syntax/lint/narrow typing, portable and
-  Python package checks, and Everything/Btrfs/LTFS/scaling extension jobs.
+  Python package checks, Everything/Btrfs/LTFS/scaling extension jobs, the bounded adversarial campaign,
+  and all cross-host corpus producers/consumers.
 - Inspect failures and capability skips. A native integration report must identify
   the exact commit/product version and complete its owned-fixture cleanup.
 - Run the read-only release-evidence rehearsal against actual same-run artifacts
@@ -272,7 +275,7 @@ must satisfy the release gate even when an earlier candidate passed.
   stale or incomplete extension evidence, mismatched distribution bytes and a
   missing current changelog entry before assembling assets.
 - Require every current browser workflow, including first-workspace approval,
-  and all 33 actual clean-source screenshot
+  and the complete current clean-source screenshot inventory and
   hashes on Chromium, its dialog fallback, Firefox and WebKit. Build the offline
   tutorial from that run and bind its bytes and input report in the receipt.
 - Review final release notes and support statements against those reports.

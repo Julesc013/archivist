@@ -1,20 +1,26 @@
 # Archivist
 
-**2.4.1 — explicit write permission for archival workflows.**
+**2.4.2 — inspect operations, preserve copied intent and protect source media.**
 
-This patch requires approval of the control workspace before its first write,
-then a separate current review for each media-writing operation. Sources and
-archive inputs never gain write authority through those reviews. Temporary
-indexes use explicitly assigned scratch, and Linux tape inspection/capture
-opens read-only descriptors. The verified recovery, native metadata, archive
-duplication and offline catalogue workflows introduced in 2.4 remain available.
-The [qualification record](docs/validation/README.md) identifies the evidence;
-a development checkout is not qualified merely by its version. Published 2.4.0
-assets and existing sealed archive readers remain unchanged.
+**Operation details** shows effective inputs, storage roles, possible effects,
+the procedure and a supported CLI invocation before work starts. Describing or
+copying an action performs no new operational I/O and grants no permission.
+The CLI and browser share the same application operations. Jobs retain bounded
+observations of actual execution, separately from the planned procedure.
 
-The [2.4.2 implementation plan](docs/plans/2.4/operation-transparency-2.4.2.md)
-and [development ledger](docs/validation/2.4.2-development.md) track the next patch;
-its pending checks do not change the released qualification above.
+Explicit source-media assignments extend recorded-source folder protection to
+the observed volume and backing storage, including separation from the control
+workspace and scratch. Unknown required separation refuses. Current workspace
+and operation approvals, verified recovery, native metadata, archive duplication
+and offline catalogues remain part of the workflow.
+
+Read the [operation-details guide](docs/guides/operation-details.md),
+[accepted plan](docs/plans/2.4/operation-transparency-2.4.2.md) and
+[development ledger](docs/validation/2.4.2-development.md). The
+[qualification record](docs/validation/README.md) identifies exact-source evidence;
+a development checkout is not qualified merely by its version. Existing sealed
+archive readers and earlier published releases remain valid under their recorded
+interfaces.
 
 [Repository](https://github.com/Julesc013/archivist) · [Releases](https://github.com/Julesc013/archivist/releases) · [Changelog](CHANGELOG.md) · [TODO](TODO.md) · [Roadmap](ROADMAP.md)
 
@@ -68,6 +74,42 @@ read-only mount or independent hardware write blocker before scanning; use
 cartridge write protection for tape read/capture work. Unknown protection facts
 stay unknown. See the [write-authority contract](docs/specs/22-write-authority.md)
 and [operator workflow](docs/guides/operator.md).
+
+### Protect the source's observed storage
+
+Before approving a new workspace, expand **Preserve source media before opening
+the workspace** and enter the original source directories, one per line. On the
+CLI, repeat `--protect-source PATH` before the command. The control workspace and
+every writable role must be separate from those observed source volumes and
+backing devices. A sibling folder or another partition on the same observed disk
+does not establish separation.
+
+Existing workspaces retain their recorded-source folder protection; whole-media
+assignments are explicit. Use **Settings → Preserve source media** or
+`source-media show` / `source-media set` to review and change the versioned policy.
+Removing an assignment needs a separate current review. Unknown topology remains
+unknown, and saved assignments cannot silently disappear after an interrupted
+policy write. See the [operator instructions](docs/guides/operator.md#preserve-source-media-explicitly)
+for commands, transition behavior and native observation limits.
+
+### Inspect, copy and compare operations
+
+Open **Operation details** beside an action or within its form. Copy the complete
+Archivist invocation for local use, or choose the redacted summary/structured
+details for sharing. Commands freeze supported effective values and paths; they
+contain no approval token or automatic `--yes`. Missing inputs, unresolved
+selections, unsafe shell text and unobserved configurable settings disable
+executable copying. A later invocation still requires current review.
+
+```sh
+python3 archivist.py --workspace /control/evidence explain verify \
+  --arguments-json '{"bundle":"/archives/checked-set"}' --json
+```
+
+This example describes verification without opening the workspace or archive.
+**Jobs → Details and events** shows the observed outcome and bounded native launch
+records. Those observations identify what was retained; they are not a complete
+system-call transcript or physical-media qualification.
 
 ## What changes in 2.4
 
@@ -316,7 +358,7 @@ Mounted Linux LTFS requires explicit opt-in and its own
 Every newly built set includes `ARCHIVE.json`, `ARCHIVE.html`, `SHA256SUMS`,
 `README.txt`, `RESTORE.py`, package receipts, compressed JSONL member manifests,
 and `.tar`, `.tar.gz` or `.tar.zst` payloads. Open the HTML catalogue offline.
-For a helper shipped with 2.4.1, select an existing local scratch directory
+For a helper shipped with 2.4.1 or 2.4.2, select an existing local scratch directory
 separate from the archive and output, then run from the archive-set directory:
 
 ```sh

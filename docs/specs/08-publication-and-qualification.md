@@ -153,3 +153,30 @@ Both rehearsal and publication collect explicitly named input artifact families;
 neither consumes rehearsal outputs or a copied/generated evidence archive as
 input. Publication depends on rehearsal success, repeats preparation, and still
 requires an intentional `main` push containing `[release]`.
+
+**REL-06.** The 2.4.2 browser gate additionally requires passive operation details,
+complete copying/redaction, stale-context handling, responsive dialogs and the
+current screenshot inventory. Reviewed job retry MUST demonstrate that the real
+preferences writer is drained before the second attempt is submitted. A copied
+procedure is not observed execution evidence. Every engine and fallback still
+runs the full retained operator workflows.
+
+**REL-07.** Three native producers (Linux, Windows and macOS) seal bounded source
+corpora, and each of the three consumers independently restores all source-host
+inputs with the trusted current standalone reader. Release preparation requires
+all original corpus ZIP bytes, producer receipts, hashes, exact clean stable
+source, ten unique policy/scenario cells per consumer, twenty-six verified
+restores and four precise native incompatibility refusals. Byte/native metadata
+oracles, deliberate portable/discard policies, ordinary metadata differences and
+cleanup remain distinct. A refusal transcript includes the reader's actual
+write-location review and exact error; unrelated failure is not a passing
+compatibility refusal. These are selected software interoperability cells, not
+universal filesystem or hardware qualification.
+
+**REL-08.** The bounded adversarial report must contain the configured 128 seeded
+typed-input outcomes, thirteen unchanged passing baseline oracles and all seven
+named critical guard mutations detected by those oracles. Missing, surviving,
+unresolved, relabeled or differently sourced results refuse assembly. Reports
+retain corpus digest, seed, resource bounds, protected-original identity,
+source remeasurement and checked owned-scratch removal. The campaign never
+accepts arbitrary device targets and is not a claim of exhaustive testing.

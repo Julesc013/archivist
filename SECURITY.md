@@ -31,6 +31,22 @@ maintained interpreter and platform; see the [compatibility guide](docs/guides/c
 
 ## Local browser interface
 
+Operation explanations are passive projections and cannot confer execution
+authority. Copied Archivist commands contain exact local paths and frozen intent;
+they intentionally omit approvals and automatic `--yes`. Redacted summary and
+structured review copies are separate from those local commands and from private
+workspace/progress-history exports. Actual native launch records may contain
+private paths; ordinary support diagnostics exclude those records even when
+progress paths are explicitly enabled.
+
+The explicit source-media policy extends folder exclusions to observed source
+volume/backing storage. Unknown required separation refuses. Its presence marker
+prevents a missing policy file from silently disabling protection; reviewed
+revision-bound changes are the supported way to replace assignments. This policy
+does not observe hidden controller storage, sandbox other programs or change
+OS/hardware write protection. See the
+[write-authority contract](docs/specs/22-write-authority.md).
+
 The server binds to loopback and uses an ephemeral token, Host/Origin and
 cross-site request checks, an explicit asset map, CSP, no-store, nosniff and
 no-referrer. There is no network dependency in the operator workflow. Another

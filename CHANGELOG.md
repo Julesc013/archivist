@@ -4,6 +4,81 @@ Changes to Archivist are recorded here by product version. Archive format,
 workspace schema and operation-contract versions are separate. Release evidence
 and actual test environments are recorded in [docs/validation](docs/validation/README.md).
 
+## [2.4.2] — 2026-12-05
+
+Focus: shared operation explanations, complete copied intent, explicit source-media
+protection and repaired native/browser qualification. The exact published receipt
+identifies the qualified commit, environments, skips and artifact hashes. This
+entry describes implementation; it does not promote an earlier checkpoint to
+release evidence. Archive formats, workspace schema and existing sealed readers
+retain their interfaces.
+
+### Added
+
+- **Operation details** for registered actions and lifecycle surfaces, served by
+  the same passive backend for CLI and GUI. It explains full effective inputs,
+  parameter origins, storage roles/relationships, effects, conditional procedure,
+  native recipes, approval requirements and completion evidence without new
+  operational I/O, preflight, job submission or authority.
+- `explain` and guarded `invoke` CLI adapters. Copyable intents bind version,
+  host, workspace, complete selection, effective settings and source-protection
+  context. Supported paths are frozen lexically; explicit false/zero values
+  survive. POSIX quoting and Windows PowerShell JSON transport preserve arguments.
+  Incomplete/unsafe/unobserved scope disables executable copying, and invocation
+  still obtains current ordinary approval.
+- Exact local command copying plus separately redacted Markdown and JSON review
+  copies, keyboard/focus handling, selectable clipboard fallback, stale-response
+  rejection and narrow/zoom layout evidence. Commands omit approval values and
+  automatic `--yes`; native recipe fragments remain non-runnable.
+- Explicit source-media assignments before workspace creation or through reviewed
+  revisioned policy updates. Every writable role retains observed volume/backing
+  exclusions; required unknown separation refuses. A durable presence marker
+  prevents interrupted/missing policy storage from silently dropping protection.
+  Existing workspaces retain folder protection until additional assignments are
+  explicitly made.
+- Bounded observed execution milestones and native launches in job outcomes,
+  with incomplete/omitted/error evidence retained. Private paths remain local;
+  support diagnostics exclude native argument arrays and execution traces.
+- Three native source-corpus producers and three independent restore consumers,
+  with thirty policy/scenario cells and retained corpus hashes. A deterministic
+  128-case input campaign and seven critical guard mutations are release gates,
+  alongside the existing native, browser, filesystem, scaling and package checks.
+
+### Corrected
+
+- Generated recovery commands now share one capability-aware builder. Current
+  readers receive explicit scratch arguments, historical trusted readers keep
+  their original interfaces, and unknown/incomplete descriptions cannot claim a
+  runnable command. Helper discovery never executes supplied archive code.
+- macOS source-media inspection reads the actual `WholeDisk` plist field and
+  validates physical-store identity. Release evidence accepts only verified
+  standard macOS root aliases while retaining arbitrary-link refusals.
+- Cross-host incompatibility qualification accepts the real reader's bounded
+  write-review prelude followed by its precise refusal; unrelated failures,
+  contradictory success output and partial publication remain failures.
+- Reviewed GUI retry drains pending preference writes before starting a new
+  attempt, retains accepted job identity across status polling, and keeps pause
+  and cancellation independent. Lost/ambiguous retry responses defer autosave
+  until confirmed workspace reconnect without automatically replaying work.
+  Reconnect browser checks assert initial focus
+  before deliberately opening lower evidence disclosures.
+
+### Qualification and limits
+
+Release preparation binds clean exact source, all required current reports,
+original corpus bytes, the offline screenshot tutorial and checksummed assets.
+Intel macOS gets scheduling headroom after a measured 58.63-minute core suite;
+the per-case watchdog and every assertion remain unchanged. The
+[development ledger](docs/validation/2.4.2-development.md) retains the interrupted
+candidate's failures and subsequent repairs.
+
+The policy is an application guard, not an OS/hardware write blocker. Hidden or
+unsupported storage topology remains unknown. Physical HBA/drive/cartridge,
+independent-drive and Windows client-laptop qualification are NOT_PERFORMED;
+Windows Server CI and file-backed LTFS cannot substitute for them. Native tape
+remains experimental Linux support. No missing filesystem driver, autonomous
+scheduler, encryption, robotic library or permanent media grant is added.
+
 ## [2.4.1] — 2026-12-04
 
 Focus: explicit storage write authority, including control workspaces and

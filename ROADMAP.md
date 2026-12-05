@@ -7,18 +7,20 @@ unverified dates or tests.
 
 ## 2.4.2 — operation transparency and hardening
 
-The [accepted plan](docs/plans/2.4/operation-transparency-2.4.2.md) adds a shared,
+The [accepted plan](docs/plans/2.4/operation-transparency-2.4.2.md) is implemented as a shared,
 passive explanation for current actions, frozen copyable CLI intent, accessible
 Operation details, targeted layout improvements and explicit protected-source-media
 policy. The [N242 acceptance map](TODO.md#242-operation-transparency-and-hardening)
 and [development ledger](docs/validation/2.4.2-development.md) track actual delivery.
 
-First correct capability-aware standalone recovery commands. Then integrate the
-canonical explanation and CLI adapters, interface, storage policy and observed
-outcomes. Exercise bounded adversarial campaigns and cross-host recovery before
-running the complete exact-source release matrix. Update root/operator/specification
-and tutorial documentation before intentional publication. Keep current approval,
-no-replace, readback, historical readers and Python/SQLite/browser floors intact.
+Capability-aware standalone recovery commands, canonical explanations, frozen
+CLI invocation, interface details, storage policy and observed outcomes are
+integrated. Bounded adversarial campaigns, native cross-host corpora and the
+complete retained release matrix gate publication. Root/operator/specification
+guidance and the generated tutorial describe those interfaces. Current approval,
+no-replace, readback, historical readers and Python/SQLite/browser floors remain
+part of the contract. The exact published receipt, rather than this implementation
+status, establishes completed native qualification.
 
 This patch does not add autonomous scheduling, permanent media grants, missing
 filesystem drivers, native Windows/macOS tape or physical hardware qualification.

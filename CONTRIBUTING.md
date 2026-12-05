@@ -54,7 +54,7 @@ Use a new output directory for each invocation:
 
 ```sh
 python3 scripts/build_release.py --output /path/to/new/portable-dist
-python3 scripts/check_release.py /path/to/new/portable-dist/archivist-2.1.0.zip /path/to/new/portable-dist/archivist-2.1.0.tar.gz
+python3 scripts/check_release.py /path/to/new/portable-dist/archivist-2.4.2.zip /path/to/new/portable-dist/archivist-2.4.2.tar.gz
 python3 scripts/check_python_distribution.py --build --output /path/to/new/python-distribution-check
 ```
 
@@ -78,6 +78,14 @@ PAR2 and binary user attributes. [Qualification instructions](docs/guides/qualif
 document optional digest-pinned downloads and exact native fixture boundaries.
 The [validation record](docs/validation/README.md) records the environments and
 outcomes that actually ran. Workflow definitions are not evidence of success.
+
+The 2.4.2 gates also run the bounded seeded input/critical-mutation campaign and
+three native corpus producers followed by all three cross-host consumers. Each
+consumer validates the same-commit source corpora before invoking the trusted
+standalone reader. Native metadata preservation, explicit portable/discard
+policies and precise incompatible-host refusals stay distinct. The release
+receipt retains original corpus bytes and their hashes. These checks do not
+qualify physical storage hardware or every possible input.
 
 After those jobs succeed, a read-only release-evidence rehearsal collects their
 actual same-run artifacts and executes the complete preparer. It uploads only

@@ -100,6 +100,16 @@ the current review again. If approval-bound identity or policy changed, submit a
 new job after reviewing the changed evidence. A capacity wait instead asks you
 to free space or choose a newly reviewed destination.
 
+The browser drains its pending preference autosave before a reviewed retry starts
+another worker attempt. It keeps the accepted job identity until current status
+arrives, while pause and cancel remain available independently. If the retry
+response is lost or ambiguous, it does not send the retry again or treat a stale
+paused row as proof that nothing happened. **Settings autosave paused · retry
+unconfirmed** means preference changes remain deferred: inspect Jobs, then
+explicitly reconnect the workspace to obtain a confirmed binding. A failed
+reconnect leaves the hold in place. Resolve running work through the existing
+pause/cancel/recovery controls before a workspace change that the server refuses.
+
 If an interrupted intent must be replaced, explicitly Cancel it before submitting
 the new reviewed job. This retains its attempts, arguments and error; it does
 not erase partial output or reverse a device operation. A stale cancellation

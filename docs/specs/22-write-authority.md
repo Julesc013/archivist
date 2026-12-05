@@ -69,6 +69,36 @@ a store outside an already approved application process passes the current
 `workspace_approval`; it must not initialize an application as an accidental
 side effect of testing whether a workspace can be opened.
 
+### Explicit source-media assignments in 2.4.2
+
+`ArchivistSourceMediaPolicy/1` adds a bounded, revisioned list of explicitly
+designated source roots and their observed volume/backing identities. Workspace
+review can receive `protected_sources` before the first control write. Every
+write-access review and active nested scope MUST retain this policy and refuse
+observed overlap or required unknown separation, including workspace, scratch,
+exports, native output descriptors and snapshot metadata mutations.
+
+The additional policy is explicit. An older workspace with no policy keeps its
+recorded-source path protection; it MUST NOT be relabeled as whole-media
+protected. `source_media_update` replaces the complete designation list only
+with current revision and operation approval. Repeated workspace-opening flags
+must match existing assignments rather than replace them. Clearing designations
+is also explicit and leaves recorded-source folder exclusions intact.
+
+The bounded sidecar `source-media-policy.json` is preceded by
+`source-media-policy.required`. A present marker with a missing, malformed or
+changed policy refuses; interruption MUST NOT downgrade protection silently.
+The maximum is 64 designated roots and 256 KiB of canonical policy data. Stored
+and observable current relationships both constrain output grants. This adds no
+workspace-schema or archive-format version.
+
+Native observations use Linux selected block dependencies and supported Btrfs
+identities, Windows volume extents and macOS disk/APFS physical stores. They are
+OS-visible backing domains, not hardware failure-domain certification. Unknown
+virtual/network/hidden topology MUST NOT receive a fabricated independent disk
+identifier. A successful description of these roles performs no native query;
+actual review and execution obtain the required observations.
+
 ## 3. Explicit target kinds and roles
 
 An `ArchivistWriteAccess/1` review contains a bounded target list and an approval
@@ -254,8 +284,9 @@ original recorded interface when recovering older sets.
 New archive catalogues describe this reader interface with
 `explicit-write-approval-v1` in `helper_capabilities`. It is descriptive metadata,
 not a `required_features` entry and not a new archive format. Generated README
-and HTML commands include scratch/approval arguments only when that capability
-is declared. Continuing a set with an older sealed helper preserves its prior
+and HTML commands include scratch arguments only when that capability is
+declared; copied/generated examples do not add automatic `--yes`. Continuing a
+set with an older sealed helper preserves its prior
 capability declarations and original command interface.
 
 ## 8. Linux tape and cross-host workflows
@@ -296,7 +327,8 @@ drivers and physical hardware need separately named qualification.
 
 Every required native OS/Python, filesystem, extension, browser and packaging
 gate must identify the final clean source and version. Browser evidence includes
-the structured `workspace_permission_workflow` facts and all 33 screenshots.
+the structured workspace-permission and operation-details facts and the complete
+current screenshot inventory required by `scripts/build_tutorial.py`.
 The browser path-edit exercise is not a physical identity-replacement test.
 No failed checkpoint, skipped capability, former release or software model
 establishes a successful current native or hardware qualification.

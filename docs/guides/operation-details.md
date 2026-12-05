@@ -180,6 +180,12 @@ archive operation completed. A process returning zero alone does not establish
 verified archive contents, tape durability, successful physical unload/reload or
 controller compatibility.
 
+Reviewed job retry waits for the browser's in-flight preference save. If its
+response cannot be confirmed, the browser keeps settings autosave paused and
+does not replay the retry. Inspect Jobs and explicitly reconnect the workspace;
+only a confirmed binding clears that uncertainty hold. Pause and cancel remain
+available. The [durable-jobs guide](durable-jobs.md) describes this recovery state.
+
 ## Storage and platform limits
 
 Descriptions explain application policy. They do not install filesystem

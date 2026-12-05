@@ -1,23 +1,26 @@
-# Archivist 2.4.1 qualification
+# Archivist 2.4.2 qualification
 
-The current patch adds explicit workspace/media write authority. Its
-[development ledger](2.4.1-development.md) preserves interim failed and passing
+The current patch adds passive operation details, frozen copied intent, explicit
+source-media assignments and observed execution evidence. Its
+[development ledger](2.4.2-development.md) preserves interim failed and passing
 checks and identifies pending qualification; a version number is not evidence
 of a successful release run.
 
-For a published **v2.4.1**, the authoritative records are its
-[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json),
-[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.1/qualification-evidence.zip),
-[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.1/archivist-2.4.1-tutorial.zip)
+For a published **v2.4.2**, the authoritative records are its
+[release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.2/release-receipt.json),
+[qualification evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.2/qualification-evidence.zip),
+[offline screenshot tutorial](https://github.com/Julesc013/archivist/releases/download/v2.4.2/archivist-2.4.2-tutorial.zip)
 and `SHA256SUMS`. They bind the exact source commit, successful workflow,
 observed environments and distribution/tutorial digests. A configured gate,
 local test group or earlier candidate cannot qualify changed source.
 
-The [write-authority contract](../specs/22-write-authority.md) and
-[N241 acceptance items](../../TODO.md#241-write-authority-acceptance) define the
+The [operation-explanation contract](../specs/23-operation-explanations.md),
+[write-authority contract](../specs/22-write-authority.md) and
+[N242 acceptance items](../../TODO.md#242-operation-transparency-and-hardening) define the
 patch. The [2.4 requirement-to-evidence map](2.4-acceptance.md) retains every N24
 item and deferred scope. The historical [2.4 development ledger](2.4-development.md)
-retains its original checkpoints; [published v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
+retains its original checkpoints; [published v2.4.1 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.1/release-receipt.json)
+and [published v2.4.0 evidence](https://github.com/Julesc013/archivist/releases/download/v2.4.0/release-receipt.json)
 qualifies its own source. Earlier published evidence is preserved separately in
 [v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md), [v2.1.0](v2.1.0.md) and
 [v2.0.0](v2.0.0.md). Those reports qualify their own sources.
@@ -29,12 +32,14 @@ qualifies its own source. Earlier published evidence is preserved separately in
 | Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon. Each report retains every case, failure and explicit skip. |
 | Browser engines | Real Chromium, Firefox, WebKit and Chromium dialog fallback; every required named workflow check and its structured completion facts. |
 | Operator workflows | Workspace startup/review without writes, path-edit invalidation and explicit confirmation; Settings/Jobs/source comparison, multi-staging, collection continuation, native metadata policies, mixed media, transport, retention refusal, reconnect, diagnostics, uncertain acknowledgements, stable active polling, external/offline catalogue, partial/resumed batch migration and verified history maintenance. |
-| Screenshots/tutorial | All 33 actual PNGs for each browser path with clean source provenance and hashes; the offline Chromium tutorial is sealed into its own artifact and bound to its input report. |
+| Screenshots/tutorial | The complete current PNG inventory for each browser path with clean source provenance and hashes, including operation details, narrow layout and review copying; the offline Chromium tutorial is sealed into its own artifact and bound to its input report. |
 | Required Linux filesystems | FAT32, exFAT, NTFS through the actual driver, ext4, XFS and Btrfs on owned images; three codecs, source/staging/copy/restore, interruption/resume, read-only remount/refusal and independent recovery. |
 | Native Apple/Windows filesystems | Actual APFS case/encryption variants and HFS+/HFSX case/journal variants on Apple silicon and Intel; separate shared-container/quota evidence; NTFS/exFAT/FAT32 on Windows Server 2022. Selected native stream/metadata behavior has independent native oracles. |
 | Additional Linux cells | Separate ext2/ext3/F2FS/JFS and read-only original-HFS report with actual driver, clean source and cleanup binding. Available cells must pass; UNAVAILABLE remains an explicit gap, never a successful native result. |
 | Native extensions | Live Everything, kernel Btrfs snapshots and LTFS FUSE file backend with index/remount/readback lifecycle. Physical cartridges and native raw-device hardware are separate. |
 | Scaling | Exact million-record EFU import/planning and repeated real wide/deep/hashed scans. Bounded frontier, hashes, resource envelopes, source identity and cleanup are checked independently. |
+| Adversarial campaign | 128 seeded typed-input outcomes, thirteen passing unchanged baseline oracles and all seven named critical mutations detected; unchanged exact source, resource limits, protected originals and owned cleanup. |
+| Cross-host recovery | Three native producer corpora and all nine source/target pairs; thirty policy/scenario cells, twenty-six verified restores and four precise native-host refusals, retained original ZIP bytes/hashes and independent metadata/loss observations. |
 | Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
 | Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |
 
@@ -50,7 +55,7 @@ From an extracted successful Chromium artifact:
 
 ```sh
 python scripts/build_tutorial.py --input /path/to/browser-chromium/native \
-  --output /path/to/new/archivist-2.4.1-tutorial.zip --source-commit EXACT_COMMIT
+  --output /path/to/new/archivist-2.4.2-tutorial.zip --source-commit EXACT_COMMIT
 ```
 
 The output must be new. Missing or changed screenshots, dirty/different source
