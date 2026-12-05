@@ -125,10 +125,11 @@ _arguments("revert", "plan_id target_plan_id", "plan_id target_plan_id")
 _arguments("bind", "source_id root", "source_id root")
 _arguments("package_selection", "plan_id criteria", "plan_id", criteria={})
 _arguments(
-    "allocate collection_allocate",
+    "allocate",
     "plan_id media bundle preservation packages selection",
     "plan_id media",
 )
+_arguments("collection_allocate", "plan_id media preservation packages selection", "plan_id media")
 _arguments(
     "freeze_allocation",
     "plan_id media bundle preservation packages selection collection",
@@ -184,7 +185,7 @@ _arguments(
     accept_exclusions=False,
 )
 _arguments("copy", "bundle destination packages expected_plan_id selection", "bundle destination")
-_arguments("verify", "bundle packages selection", "bundle")
+_arguments("verify", "bundle packages", "bundle")
 _arguments("calibrate", "bundle", "bundle")
 _arguments("register_artifacts", "bundle packages", "bundle")
 _arguments("catalogue_adopt", "bundle label", "bundle", label="")
@@ -195,14 +196,14 @@ _arguments(
 _arguments("replica_detached", "replica_id", "replica_id")
 _arguments(
     "restore",
-    "bundle output packages permissions discard_xattrs native_metadata selection",
+    "bundle output packages permissions discard_xattrs native_metadata",
     "bundle output",
     permissions=False,
     discard_xattrs=False,
 )
 _arguments(
     "collection_restore",
-    "bundles output session packages permissions discard_xattrs native_metadata selection",
+    "bundles output session packages permissions discard_xattrs native_metadata",
     "bundles",
 )
 _arguments("export", "output", "output")
@@ -347,6 +348,10 @@ EFFECTS = {
     "metadata_read": (
         "Read storage metadata",
         "Observe selected directory entries, file identities, manifests or mount facts. No source write authority is granted.",
+    ),
+    "native_observation": (
+        "Read native storage facts",
+        "Observe selected volume, pool or backing metadata through supported native APIs; macOS/Linux pool queries can use bounded native helper commands. This is not a payload write probe or physical hardware qualification.",
     ),
     "content_read": (
         "Read file contents",
@@ -934,6 +939,28 @@ def _typed_arguments(action, arguments):
         else:
             valid = isinstance(value, str) or key in ("merge", "move")
         require(valid, "ARGUMENTS", "Incorrect operation argument type", argument=key)
+        if key in (
+            "packages",
+            "package_ids",
+            "snapshots",
+            "snapshot_ids",
+            "job_ids",
+            "replica_ids",
+            "reservation_ids",
+            "roots",
+        ):
+            require(
+                all(isinstance(item, str) and 0 < len(item) <= 4096 for item in value),
+                "ARGUMENTS",
+                "Selected identifiers and paths must be nonempty strings",
+                argument=key,
+            )
+            require(
+                len(set(value)) == len(value),
+                "ARGUMENTS",
+                "Duplicate explicit selection is ambiguous",
+                argument=key,
+            )
 
 
 def default_settings():
@@ -945,48 +972,59 @@ def default_settings():
     }
 
 
-def _freeze_paths(action, arguments, cwd):
-    # The queue performs real no-link/identity checks later. Description must not
-    # call that resolver: even checking a link would be operational source I/O.
+def _path_slots(action, arguments):
+    """Yield every mutable host-path slot, including nested transport inputs."""
     from .jobs import PATH_ARGUMENTS
 
     operation = _base(action)
     fields = set(PATH_ARGUMENTS.get(operation, ()))
     if operation == "storage_inspect":
         fields.add("path")
-
-    def freeze(value):
-        if value is None or value == "":
-            return value
-        require(isinstance(value, str), "ARGUMENTS", "Filesystem argument must be a string")
-        if value.startswith("~"):
-            return value  # An explicit unresolved blocker is added below.
-        return os.path.normpath(value if os.path.isabs(value) else os.path.join(cwd, value))
-
+    if operation == "settings_check":
+        fields.add("root")
     for field in fields:
         if field in arguments:
-            arguments[field] = freeze(arguments[field])
+            yield arguments, field
     if (
         operation in ("collection_restore", "transport_write")
         and arguments.get("bundles") is not None
     ):
-        arguments["bundles"] = [freeze(item) for item in arguments["bundles"]]
+        for index in range(len(arguments["bundles"])):
+            yield arguments["bundles"], index
     if operation == "transport_write" and arguments.get("media") is not None:
         for item in arguments["media"]:
             require(isinstance(item, dict), "ARGUMENTS", "Transport media must contain objects")
             if "path" in item:
-                item["path"] = freeze(item["path"])
+                yield item, "path"
     if operation == "batch_plan" and arguments.get("copies") is not None:
         for item in arguments["copies"]:
             require(isinstance(item, dict), "ARGUMENTS", "Batch copies must contain objects")
             if "bundle" in item:
-                item["bundle"] = freeze(item["bundle"])
+                yield item, "bundle"
     if operation == "source_media_update" and arguments.get("roots") is not None:
-        arguments["roots"] = [freeze(item) for item in arguments["roots"]]
+        for index in range(len(arguments["roots"])):
+            yield arguments["roots"], index
     if operation in ("scan", "settings_check") and arguments.get("es"):
         value = arguments["es"]
-        if os.path.isabs(value) or "/" in value or "\\" in value:
-            arguments["es"] = freeze(value)
+        if os.path.isabs(value) or "/" in value or "\\" in value or value.startswith("~"):
+            yield arguments, "es"
+
+
+def _absolute_path(value, cwd):
+    if value is None or value == "":
+        return value
+    require(isinstance(value, str), "ARGUMENTS", "Filesystem argument must be a string")
+    if value.startswith("~") or (
+        os.name == "nt" and os.path.splitdrive(value)[0] and not os.path.isabs(value)
+    ):
+        return value
+    return os.path.normpath(value if os.path.isabs(value) else os.path.join(cwd, value))
+
+
+def _freeze_paths(action, arguments, cwd):
+    # No link resolution, home-directory query, executable search or stat.
+    for container, key in _path_slots(action, arguments):
+        container[key] = _absolute_path(container[key], cwd)
     return arguments
 
 
@@ -997,6 +1035,18 @@ def _effects(action, arguments):
         result.add("control_write")
     if base in ("duplicates", "recovery_find"):
         result |= {"scratch_write", "owned_cleanup"}
+    if base in ("batch_plan", "staging_allocate", "collection_allocate") or (
+        base in ("allocate", "plan_review", "duplicates", "freeze_allocation")
+        and (arguments.get("bundle") or arguments.get("collection"))
+    ):
+        result |= {"metadata_read", "host_read_effects"}
+    if (
+        base
+        in ("staging_allocate", "collection_allocate", "storage_inspect", "source_media_update")
+        or (base == "freeze_allocation" and arguments.get("collection"))
+        or action.startswith("preflight_")
+    ):
+        result.add("native_observation")
     if base == "scan":
         if arguments.get("hash_files"):
             result.add("content_read")
@@ -1202,13 +1252,15 @@ def _parameters(action, arguments, supplied, resolved):
                 ("defaults.plan." + name[7:])
                 if name.startswith("policy.")
                 else ("tools.everything." + {"es": "executable", "instance": "instance"}[name])
-                if base == "scan" and name in ("es", "instance")
+                if base in ("scan", "settings_check") and name in ("es", "instance")
                 else "defaults."
                 + (
                     "build"
                     if base in ("build", "staging_build", "staging_allocate")
                     else "restore"
                     if base in ("restore", "collection_restore")
+                    else "scan"
+                    if base == "settings_check"
                     else base
                 )
                 + "."
@@ -1238,13 +1290,21 @@ def _parameters(action, arguments, supplied, resolved):
     return result
 
 
-def _selection(arguments, draft):
+SELECTION_ACTIONS = frozenset(
+    "build staging_build staging_allocate copy verify restore collection_restore register_artifacts allocate collection_allocate freeze_allocation plan_review duplicates package_selection".split()
+)
+
+
+def _selection(action, arguments, draft):
+    if _base(action) not in SELECTION_ACTIONS:
+        return None
     receipt = arguments.get("selection")
     if receipt is not None:
         return {
             "kind": "RECEIPT",
-            "digest": receipt.get("digest"),
+            "digest": receipt.get("selection_digest"),
             "plan_id": receipt.get("plan_id"),
+            "count": receipt.get("package_count"),
             "complete_input": True,
             "live_verified": False,
         }
@@ -1252,6 +1312,13 @@ def _selection(arguments, draft):
         return {"kind": "UNRESOLVED_DRAFT", "complete_input": False, "live_verified": False}
     if "packages" in arguments and arguments["packages"] is not None:
         packages = arguments["packages"]
+        if not packages:
+            return {
+                "kind": "EMPTY_LIST_MEANS_ALL_IN_SERVICE",
+                "complete_input": False,
+                "live_verified": False,
+                "count": None,
+            }
         return {
             "kind": "EXPLICIT_PACKAGES",
             "count": len(packages),
@@ -1260,6 +1327,92 @@ def _selection(arguments, draft):
             "live_verified": False,
         }
     return {"kind": "ALL_IN_PLAN_OR_ARCHIVE", "complete_input": True, "live_verified": False}
+
+
+def _input_blockers(action, arguments):
+    base = _base(action)
+    allow_empty = (
+        {"roots"}
+        if base == "source_media_update"
+        else {"bundles"}
+        if base == "collection_restore"
+        else {"query"}
+        if base == "recovery_find"
+        else set()
+    )
+    blockers = [
+        {
+            "code": "MISSING_INPUT",
+            "message": "Choose " + key.replace("_", " ") + " before execution.",
+        }
+        for key in REQUIRED[base]
+        if key not in arguments
+        or arguments[key] is None
+        or (key not in allow_empty and arguments[key] in ("", []))
+    ]
+    if base == "scan" and not (arguments.get("root") or arguments.get("filesystem_snapshot_id")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose a source directory or an owned filesystem snapshot.",
+            }
+        )
+    if base == "collection_restore" and not (arguments.get("output") or arguments.get("session")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose a new recovery output or an existing owned session.",
+            }
+        )
+    if base == "batch_copy" and (
+        (arguments.get("manifest") is None) == (arguments.get("batch_id") is None)
+    ):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose exactly one batch manifest or recorded batch.",
+            }
+        )
+    if arguments.get("packages") == []:
+        blockers.append(
+            {
+                "code": "EMPTY_SELECTION",
+                "message": "An empty package list means all eligible packages in the existing service contract. Choose explicit All scope or a nonempty selection before copying.",
+            }
+        )
+    paths = [container[key] for container, key in _path_slots(action, arguments)]
+    if any(value and not os.path.isabs(value) for value in paths):
+        blockers.append(
+            {
+                "code": "PATH_UNRESOLVED",
+                "message": "Expand home or drive-relative shorthand to an explicit absolute path; passive details do not query home-directory records.",
+            }
+        )
+    receipt = arguments.get("selection")
+    if receipt is not None:
+        from .selections import FORMAT as selection_format, MAX_BYTES
+
+        token = receipt.get("selection_digest")
+        valid = (
+            receipt.get("format") == selection_format
+            and isinstance(token, str)
+            and len(token) == 64
+            and token
+            == hashlib.sha256(
+                canonical({key: item for key, item in receipt.items() if key != "selection_digest"})
+            ).hexdigest()
+            and len(canonical(receipt)) <= MAX_BYTES
+            and type(receipt.get("package_count")) is int
+            and receipt["package_count"] > 0
+        )
+        if not valid or arguments.get("packages") is not None:
+            blockers.append(
+                {
+                    "code": "SELECTION_INCOMPLETE",
+                    "message": "Supply a complete unchanged selection receipt, without a second explicit package list. Live membership is checked only by the ordinary operation.",
+                }
+            )
+    return blockers
 
 
 def _unsafe_controls(value):
@@ -1454,6 +1607,11 @@ def parse_intent(text, *, encoded=False):
     )
     _typed_arguments(action, value["arguments"])
     require(
+        not _input_blockers(action, value["arguments"]),
+        "INTENT_INCOMPLETE",
+        "Frozen intent is missing complete inputs or absolute host paths",
+    )
+    require(
         type(value["settings_revision"]) is int and value["settings_revision"] >= 0,
         "INTENT_FORMAT",
         "Invalid settings revision",
@@ -1507,6 +1665,42 @@ def parse_intent(text, *, encoded=False):
             "INTENT_INCOMPLETE",
             "Frozen intent omits effective configurable values",
         )
+    if _base(action) == "settings_check":
+        resolved = settings.resolve_document(default_settings(), "scan", value["arguments"])[
+            "arguments"
+        ]
+        require(
+            all(
+                key in value["arguments"] and value["arguments"][key] == resolved[key]
+                for key in ("es", "instance", "timeout")
+            ),
+            "INTENT_INCOMPLETE",
+            "Frozen readiness intent omits effective backend options",
+        )
+    return value
+
+
+def parse_arguments(text):
+    """Read bounded, unambiguous JSON inputs for the passive CLI adapter."""
+    require(
+        isinstance(text, str) and len(text.encode("utf-8")) <= MAX_ARGUMENT_BYTES,
+        "EXPLANATION_LIMIT",
+        "Explanation inputs exceed the byte bound",
+    )
+
+    def unique(items):
+        value = {}
+        for key, item in items:
+            require(key not in value, "ARGUMENTS", "Duplicate JSON key in operation input")
+            value[key] = item
+        return value
+
+    try:
+        value = json.loads(text, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        require(False, "ARGUMENTS", "Explanation inputs must be bounded JSON")
+    require(isinstance(value, dict), "ARGUMENTS", "Explanation inputs must be an object")
+    _validate_json(value, secrets=True)
     return value
 
 
@@ -1644,9 +1838,15 @@ def describe(
             "ARGUMENTS",
             "Choose a bounded workspace path",
         )
-        workspace = os.path.normpath(
-            workspace if os.path.isabs(workspace) else os.path.join(current_directory, workspace)
+        workspace = _absolute_path(workspace, current_directory)
+    if protected_sources is not None:
+        require(
+            isinstance(protected_sources, list) and len(protected_sources) <= 256,
+            "ARGUMENTS",
+            "Protected sources must be a bounded explicit list",
         )
+        _validate_json(protected_sources)
+        protected_sources = [_absolute_path(path, current_directory) for path in protected_sources]
     if action in LIFECYCLES:
         return describe_lifecycle(action, workspace=workspace)
     supplied = copy.deepcopy(arguments if arguments is not None else {})
@@ -1679,35 +1879,7 @@ def describe(
         resolved["origins"] = scan_options["origins"]
     frozen = _freeze_paths(action, resolved["arguments"], current_directory)
     _validate_json(frozen)
-    blockers = [
-        {
-            "code": "MISSING_INPUT",
-            "message": "Choose " + key.replace("_", " ") + " before execution.",
-        }
-        for key in REQUIRED[base]
-        if frozen.get(key) is None or frozen.get(key) == "" or frozen.get(key) == []
-    ]
-    if base == "scan" and not (frozen.get("root") or frozen.get("filesystem_snapshot_id")):
-        blockers.append(
-            {
-                "code": "MISSING_INPUT",
-                "message": "Choose a source directory or an owned filesystem snapshot.",
-            }
-        )
-    if base == "collection_restore" and not (frozen.get("output") or frozen.get("session")):
-        blockers.append(
-            {
-                "code": "MISSING_INPUT",
-                "message": "Choose a new recovery output or an existing owned session.",
-            }
-        )
-    if base == "batch_copy" and not (frozen.get("manifest") or frozen.get("batch_id")):
-        blockers.append(
-            {
-                "code": "MISSING_INPUT",
-                "message": "Choose an exact batch manifest or recorded batch.",
-            }
-        )
+    blockers = _input_blockers(action, frozen)
     if draft:
         blockers.append(
             {
@@ -1736,18 +1908,25 @@ def describe(
                 "message": "This control operation requires a fresh direct request; its secret or nested authority is not copied.",
             }
         )
-    if _contains_controls(frozen):
+    if (
+        _contains_controls(frozen)
+        or _contains_controls(workspace)
+        or _contains_controls(protected_sources)
+    ):
         blockers.append(
             {
                 "code": "INPUT_CONTROLS",
                 "message": "An input contains a control or bidirectional character. Inspect its visible escaped value and use an explicit supported input path; runnable shell copy is disabled.",
             }
         )
-    if any(isinstance(value, str) and value.startswith("~") for value in frozen.values()):
+    if (workspace and not os.path.isabs(workspace)) or any(
+        not isinstance(path, str) or not path or len(path) > 4096 or not os.path.isabs(path)
+        for path in protected_sources or ()
+    ):
         blockers.append(
             {
                 "code": "PATH_UNRESOLVED",
-                "message": "Expand home-directory shorthand to an explicit path; passive details do not query home-directory records.",
+                "message": "Workspace and protected-source assignments need explicit absolute paths before copying.",
             }
         )
     effects = _effects(action, frozen)
@@ -1780,7 +1959,7 @@ def describe(
                 "message": "Snapshot creation/removal changes its containing filesystem; strict protected-source-media policy must refuse this on protected storage.",
             }
         )
-    selection = _selection(frozen, draft)
+    selection = _selection(action, frozen, draft)
     if source_policy is not None:
         protected_sources = [item["root"] for item in source_policy["assignments"]]
     intent = _intent(
@@ -1881,6 +2060,16 @@ def describe(
         + result["status"]
         + "\n\nThis is a redacted explanation, not execution approval.\n\n## Effects\n\n"
         + "\n".join("- " + row["label"] + ": " + row["detail"] for row in effects)
+        + "\n\n## Warnings\n\n"
+        + (
+            "\n".join("- " + row["code"] + ": " + row["message"] for row in warnings)
+            or "No additional operation-specific warning is declared by this draft."
+        )
+        + "\n\n## Unresolved inputs and blockers\n\n"
+        + (
+            "\n".join("- " + row["code"] + ": " + row["message"] for row in blockers)
+            or "No missing input was identified; this is still not a current media-readiness review."
+        )
         + "\n\n## Procedure\n\n"
         + "\n".join(
             str(index + 1) + ". " + row["title"] + ": " + row["detail"]

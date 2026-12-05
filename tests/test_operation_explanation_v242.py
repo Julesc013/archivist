@@ -25,6 +25,8 @@ class PassiveExplanationTests(Fixture):
         for target in (
             "builtins.open",
             "os.open",
+            "os.stat",
+            "os.scandir",
             "pathlib.Path.stat",
             "pathlib.Path.lstat",
             "sqlite3.connect",
@@ -62,6 +64,42 @@ class PassiveExplanationTests(Fixture):
                 application.READ_ACTIONS | {"surprise_read"}, application.WRITE_ACTIONS
             )
         self.assertEqual(caught.exception.code, "EXPLANATION_REGISTRY")
+
+    def test_every_advertised_copy_is_accepted_by_its_actual_intent_parser(self):
+        for action in sorted(application.READ_ACTIONS | application.WRITE_ACTIONS):
+            with self.subTest(action=action):
+                report = self.app.describe_operation(action, {})
+                if report["command"]["copyable"]:
+                    parsed = explanation.parse_intent(
+                        json.dumps(report["command"]["decoded_intent"])
+                    )
+                    self.assertEqual(parsed["arguments"], report["arguments"])
+
+    def test_duplicate_packages_and_missing_frozen_inputs_never_claim_complete_selection(self):
+        with self.assertRaises(Problem):
+            self.app.describe_operation(
+                "verify", {"bundle": str(self.source), "packages": ["P1", "P1"]}
+            )
+        empty = self.app.describe_operation("verify", {"bundle": str(self.source), "packages": []})
+        self.assertFalse(empty["command"]["copyable"])
+        self.assertIn("EMPTY_SELECTION", {item["code"] for item in empty["blockers"]})
+        absent = self.app.describe_operation("scan", {})["command"]["decoded_intent"]
+        with self.assertRaises(Problem):
+            explanation.parse_intent(json.dumps(absent))
+
+    def test_path_role_and_nested_input_bounds_refuse_without_resource_access(self):
+        for arguments in ({"bundles": [str(self.source)] * 257, "output": str(self.base / "out")},):
+            with self.no_operational_io(), self.assertRaises(Problem):
+                self.app.describe_operation("collection_restore", arguments)
+        nested = {}
+        current = nested
+        for _ in range(explanation.MAX_DEPTH + 1):
+            current["child"] = {}
+            current = current["child"]
+        with self.no_operational_io(), self.assertRaises(Problem):
+            self.app.describe_operation(
+                "settings_update", {"changes": nested, "expected_revision": 0}
+            )
 
     def test_app_explanation_entry_does_not_enter_workspace_or_scratch_scope(self):
         with self.no_operational_io(), mock.patch(

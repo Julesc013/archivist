@@ -901,15 +901,7 @@ def execute(argv):
             p.print_help()
             return
     if command == "explain":
-        require(
-            len(args["arguments_json"]) <= operation_explanation.MAX_ARGUMENT_BYTES,
-            "EXPLANATION_LIMIT",
-            "Explanation inputs exceed the byte bound",
-        )
-        try:
-            arguments = json.loads(args["arguments_json"])
-        except (ValueError, RecursionError):
-            require(False, "ARGUMENTS", "Explanation inputs must be bounded JSON")
+        arguments = operation_explanation.parse_arguments(args["arguments_json"])
         result = Application.describe_unopened(
             args["action"],
             arguments,
