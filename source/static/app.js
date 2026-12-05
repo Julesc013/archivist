@@ -809,9 +809,26 @@ function operationOutcome(report) {
     if (!report || report.format !== 'ArchivistOperationOutcome/1') return null;
     const panel = el('section', undefined, 'operation-outcome');
     panel.append(el('h3', 'Observed operation outcome'), el('p', operationVisible(report.evidence_basis || 'Recorded job evidence; unobserved steps remain explicit.'), 'muted'));
-    const labels = { planned: 'Planned', conditional: 'Conditional', executed: 'Executed', skipped: 'Skipped', failed: 'Failed', uncertain: 'Uncertain', not_observed: 'Not observed' };
-    panel.append(reportTable(['Step', 'Recorded state', 'Evidence'], (report.steps || []).map(step => [operationVisible(step.title || step.id), labels[String(step.state).toLowerCase()] || 'Unrecognized evidence state', typeof step.evidence === 'string' ? operationVisible(step.evidence) : exactRecord(step.evidence || {}, 'Recorded evidence')])));
-    panel.append(exactRecord({ action: report.action, state: report.state, intent_digest: report.intent_digest, completion: report.completion }, 'Outcome binding and completion evidence'));
+    const labels = { planned: 'Planned', conditional: 'Conditional', executed: 'Executed', skipped: 'Skipped', failed: 'Failed', uncertain: 'Uncertain', not_observed: 'Not observed', waiting: 'Waiting' }, steps = Array.isArray(report.steps) ? report.steps : [];
+    if (steps.length) panel.append(reportTable(['Step', 'Recorded state', 'Evidence'], steps.slice(0, 16).map(step => [operationVisible(step.title || step.id), labels[String(step.state).toLowerCase()] || 'Unrecognized evidence state', typeof step.evidence === 'string' ? operationVisible(step.evidence) : exactRecord(step.evidence || {}, 'Recorded evidence')])));
+    else panel.append(el('p', 'No procedure milestones were retained for this job. Missing evidence does not mean a step was skipped.', 'muted'));
+    if (report.unobserved_procedure_steps) panel.append(el('p', 'This record covers observed milestones. Other procedure steps remain unobserved; a successful child exit is not archive verification or physical-media qualification.', 'muted'));
+    const stepOmissions = Number(report.steps_omitted) || 0, commands = Array.isArray(report.native_commands) ? report.native_commands : [], commandOmissions = Number(report.commands_omitted) || 0;
+    if (stepOmissions || steps.length > 16) panel.append(el('p', (stepOmissions + Math.max(0, steps.length - 16)) + ' additional milestone records are omitted from this bounded view.', 'review-note'));
+    const native = el('details'); native.append(el('summary', 'Observed native launches (' + commands.length + ')'));
+    native.append(el('p', 'Retained launch observations, not runnable commands. Arguments can include local paths. Environment values and process output are not recorded here.', 'muted'));
+    const launchStates = { launch_requested: 'Launch requested', started: 'Started; completion not yet observed', exit_observed: 'Exit observed', launch_failed: 'Launch failed', failed_or_uncertain: 'Failed or uncertain', completion_unobserved: 'Completion unobserved' };
+    for (const command of commands.slice(0, 16)) {
+        native.append(el('h4', operationVisible(command.id || 'Native launch') + ' · ' + (launchStates[command.state] || 'Unrecognized launch state')));
+        if (command.arguments_complete !== true) native.append(el('p', 'Argument evidence is incomplete. This retained prefix cannot reconstruct the full invocation.', 'review-note'));
+        if (Array.isArray(command.argv)) native.append(el('pre', JSON.stringify(command.argv.map(operationVisible), null, 2)));
+        native.append(exactRecord({ state: command.state, returncode: command.returncode, error_type: command.error_type, argument_count: command.argument_count, arguments_complete: command.arguments_complete, shell: command.shell, environment: command.environment, cwd: operationVisible(command.cwd), cwd_complete: command.cwd_complete, routing: command.routing, inherited_descriptor_count: command.inherited_descriptor_count }, 'Launch routing and observed return evidence'));
+    }
+    if (!commands.length) native.append(el('p', 'No native launch observations were retained. This does not establish that no child process ran.', 'muted'));
+    if (commandOmissions || commands.length > 16) native.append(el('p', (commandOmissions + Math.max(0, commands.length - 16)) + ' additional native launch records are omitted.', 'review-note'));
+    panel.append(native);
+    if (report.recording_errors) panel.append(el('p', report.recording_errors + ' evidence recording errors were reported. Inspect the actual operation result and retained job history; this trace is incomplete.', 'review-note'));
+    panel.append(exactRecord({ action: report.action, state: report.state, intent_digest: report.intent_digest, effective_intent_digest: report.effective_intent_digest, completion: report.completion, recording_errors: report.recording_errors }, 'Outcome binding and completion evidence'));
     return panel;
 }
 async function showJob(id) {
