@@ -154,6 +154,44 @@ class ExplanationBoundaryTests(Fixture):
                     ]
                 )
 
+    def test_redacted_text_summary_keeps_curated_warnings_and_missing_input_blockers(self):
+        reports = (
+            self.app.describe_operation(
+                "restore",
+                {
+                    "bundle": str(self.source),
+                    "output": str(self.base / "private-restore"),
+                    "native_metadata": "discard",
+                },
+            ),
+            self.app.describe_operation("build", {}),
+        )
+        for report in reports:
+            with self.subTest(action=report["action"]):
+                self.assertTrue(report["warnings"] or report["blockers"])
+                for detail in report["warnings"] + report["blockers"]:
+                    self.assertIn(detail["message"], report["copy"]["summary"])
+                self.assertNotIn(str(self.base), report["copy"]["summary"])
+
+    def test_known_stale_copied_policy_refuses_before_control_workspace_review(self):
+        from archivist import cli
+
+        intent = self.app.describe_operation("verify", {"bundle": str(self.source)})["command"][
+            "decoded_intent"
+        ]
+        unopened = self.base / "must-remain-unopened"
+        intent["workspace"] = str(unopened)
+        intent["source_policy"]["digest"] = "0" * 64
+        intent["digest"] = digest({key: value for key, value in intent.items() if key != "digest"})
+        with mock.patch(
+            "archivist.cli.approve_workspace",
+            side_effect=AssertionError("Stale policy reached write approval"),
+        ):
+            with self.assertRaises(Problem) as caught:
+                cli.execute(["--yes", "invoke", "--intent-json", json.dumps(intent)])
+        self.assertEqual(caught.exception.code, "INTENT_PROTECTION")
+        self.assertFalse(unopened.exists())
+
 
 class ExplanationServiceCorrespondenceTests(Fixture):
     def test_actual_frozen_receipt_digest_is_exposed_and_complete_receipt_is_copied(self):
