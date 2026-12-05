@@ -40,14 +40,14 @@ function notice(text, error = false) { $('notice').hidden = false; $('notice').c
 const READ_TIMEOUT_MS = 5000, WRITE_RESPONSE_TIMEOUT_MS = 15000, MAX_PENDING_READS = 16;
 const pendingReads = new Set();
 function requestProblem(code, message) { const error = new Error(message); error.code = code; return error; }
-async function request(url, body) {
-    const generation = workspaceGeneration, readOnly = body === undefined, key = generation + ':' + url;
+async function request(url, body, policy = {}) {
+    const generation = workspaceGeneration, readOnly = body === undefined || policy.passive === true, key = generation + ':' + url + (policy.passive === true ? ':' + JSON.stringify(body) : '');
     if (readOnly && Array.from(pendingReads).some(entry => entry.key === key && entry.expired)) throw requestProblem('READ_PENDING', 'The previous read is still pending. Status is stale; no overlapping read was started.');
     if (readOnly && pendingReads.size >= MAX_PENDING_READS) throw requestProblem('READ_BUSY', 'The bounded read queue is waiting for earlier requests. Status is stale.');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } };
     if (controller) opts.signal = controller.signal;
-    if (!readOnly) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     const entry = { key, expired: false }; let timer;
     if (readOnly) pendingReads.add(entry);
     const exchange = (async () => {
@@ -256,6 +256,7 @@ function select(title, options, value) { const label = el('label', title), input
 } input.value = value; label.append(input); return { label, input }; }
 function checkbox(title, value = false) { const label = el('label', undefined, 'check'), input = el('input'); input.type = 'checkbox'; input.checked = value; label.append(input, document.createTextNode(title)); return { label, input }; }
 let onSubmit = null, submitBusy = false, dialogVersion = 0, dialogReturnFocus = null;
+let operationDetailsState = null;
 function dialogOpen() { return $('dialog').hasAttribute('open'); }
 function focusDialog() {
     // A read-only review starts at its heading, not scrolled to its final confirmation.
@@ -264,7 +265,10 @@ function focusDialog() {
 }
 function dialog(title, body, submit = 'Continue', handler = null) {
     if (!dialogOpen()) dialogReturnFocus = document.activeElement;
-    dialogVersion++; submitBusy = false;
+    dialogVersion++; submitBusy = false; operationDetailsState = null;
+    $('dialog').classList.remove('operation-dialog');
+    $('dialog-operation-details').hidden = true; $('dialog-operation-details').disabled = false;
+    $('dialog-cancel').textContent = handler ? 'Cancel' : 'Close'; $('dialog-cancel').onclick = closeDialog;
     $('dialog-title').textContent = title; clear($('dialog-body')).append(...(Array.isArray(body) ? body : [body]));
     $('dialog-error').textContent = ''; $('dialog-submit').textContent = submit; $('dialog-submit').hidden = !handler; $('dialog-submit').disabled = false; onSubmit = handler;
     const modal = $('dialog');
@@ -277,7 +281,7 @@ function dialog(title, body, submit = 'Continue', handler = null) {
     focusDialog();
 }
 function closeDialog() {
-    const modal = $('dialog'); dialogVersion++; onSubmit = null; submitBusy = false;
+    const modal = $('dialog'); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null;
     if (typeof modal.close === 'function' && dialogOpen()) modal.close(); else modal.removeAttribute('open');
     $('dialog-backdrop').hidden = true; $('app-shell').removeAttribute('aria-hidden');
     document.body.classList.remove('modal-open');
@@ -304,6 +308,143 @@ $('dialog-form').addEventListener('submit', async (e) => {
     catch (error) { if (dialogOpen() && version === dialogVersion) $('dialog-error').textContent = error.message; else notice(error.message, true); }
     finally { if (version === dialogVersion) { submitBusy = false; $('dialog-submit').disabled = false; } }
 });
+// Passive explanations use their own bounded transport. They never submit a job,
+// run a preflight, resolve a package selection by writing it, or grant authority.
+function explanationInput(action, argumentsValue, draft = {}) {
+    if (typeof action !== 'string' || !/^[a-z_]{1,80}$/.test(action)) throw new Error('Choose a known operation to describe.');
+    const value = typeof argumentsValue === 'function' ? argumentsValue() : argumentsValue;
+    if (value && typeof value.then === 'function') throw new Error('Operation details require a passive argument reader.');
+    const args = value || {};
+    return JSON.parse(JSON.stringify({ action, arguments: args, draft: typeof draft === 'function' ? draft() : draft || {} }));
+}
+function explanationKey(value) { return JSON.stringify(canonicalArguments(value)); }
+function explanationSettingsRevision() { return S.status && S.status.operational_settings ? S.status.operational_settings.revision : null; }
+async function describeOperation(input) {
+    const report = await request('/api/describe', input, { passive: true });
+    if (!report || report.format !== 'ArchivistOperationExplanation/1' || report.action !== input.action || !Array.isArray(report.procedure) || !Array.isArray(report.effects) || !report.command || !report.copy || typeof report.copy.summary !== 'string' || typeof report.copy.structured !== 'string') throw new Error('The service did not return a supported operation explanation. No operation was submitted.');
+    return report;
+}
+function explanationMessage(value) { return typeof value === 'string' ? value : value && (value.message || value.detail || value.label || value.code) || ''; }
+function operationExplanation(report, options = {}) {
+    const panel = el('section', undefined, 'operation-explanation'), status = el('p', (options.current ? 'Current operation review' : report.status === 'STALE' ? 'Stale explanation' : 'Draft explanation') + ' · ' + report.action.replace(/_/g, ' '), 'operation-status');
+    status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    panel.append(status);
+    if (!options.current) panel.append(el('p', 'Describes the selected inputs and available control records. It does not inspect source media, run the operation, or grant write permission.', 'muted'));
+    const scope = report.scope || {};
+    if (scope.selection) panel.append(el('p', 'Selection: ' + (typeof scope.selection === 'string' ? scope.selection : JSON.stringify(scope.selection)), 'operation-scope'));
+    const consequences = el('div', undefined, 'operation-consequences');
+    for (const item of report.blockers || []) consequences.append(el('p', explanationMessage(item), 'error'));
+    for (const item of report.warnings || []) consequences.append(el('p', explanationMessage(item), 'review-note'));
+    if (consequences.children.length) panel.append(consequences);
+    if ((report.roles || []).length) {
+        const roles = el('dl', undefined, 'operation-roles');
+        for (const role of report.roles) roles.append(el('dt', role.role || role.id), el('dd', [role.path || role.id, role.access, role.scope].filter(Boolean).join(' · ')));
+        panel.append(roles);
+    }
+    const effects = el('ul', undefined, 'operation-effects');
+    for (const effect of report.effects) effects.append(el('li', [effect.label, effect.detail, effect.condition && 'When: ' + effect.condition].filter(Boolean).join(' · ')));
+    if (effects.children.length) panel.append(effects);
+    const procedure = el('ol', undefined, 'operation-procedure');
+    for (const step of report.procedure) {
+        const item = el('li'); item.append(el('strong', step.title || step.id || 'Step'));
+        if (step.detail) item.append(document.createTextNode(' — ' + step.detail));
+        if (step.condition) item.append(el('span', ' When: ' + step.condition, 'muted'));
+        procedure.append(item);
+    }
+    panel.append(el('h3', 'Procedure'), procedure);
+    const command = report.command, commandBox = el('section', undefined, 'operation-command'), shell = ({ 'posix-sh': 'POSIX shell · Linux / macOS', powershell: 'PowerShell · Windows' })[command.shell] || command.shell || 'Canonical arguments';
+    const code = el('pre'), codeText = el('code', command.text || (command.argv ? JSON.stringify(command.argv, null, 2) : 'No equivalent command is available for these inputs.'));
+    code.append(codeText); code.tabIndex = 0;
+    const copyStatus = el('p', '', 'operation-copy-status'); copyStatus.setAttribute('role', 'status'); copyStatus.setAttribute('aria-live', 'polite');
+    const fallback = el('textarea'); fallback.hidden = true; fallback.readOnly = true; fallback.rows = 5; fallback.setAttribute('aria-label', 'Selectable copy text'); fallback.spellcheck = false;
+    const commandCopy = button('Copy command', () => copyOperationText(report.copy.command, panel, 'Command copied. Local paths are included.', true));
+    commandCopy.disabled = command.copyable !== true || typeof report.copy.command !== 'string' || report.status === 'STALE';
+    const commandHeading = el('div', undefined, 'toolbar'); commandHeading.append(el('h3', 'Equivalent Archivist command'), commandCopy);
+    commandBox.append(commandHeading, el('p', shell, 'muted'), code, el('p', command.copyable ? 'Contains exact local paths. Running this command still requires the current workspace and operation approvals.' : command.reason || 'Review information only. Missing inputs or an unsupported shell prevent runnable copying.', command.copyable ? 'muted' : 'review-note'));
+    panel.append(commandBox);
+    const parameters = report.parameters || [];
+    if (parameters.length) {
+        const changed = parameters.filter(item => item.changed), main = changed.length ? changed : parameters.slice(0, 3), rows = values => values.map(item => [item.name, typeof item.value === 'string' ? item.value : JSON.stringify(item.value), item.origin, item.reason || '']);
+        panel.append(el('h3', changed.length ? 'Chosen values and reasons' : 'Effective values'), reportTable(['Parameter', 'Resolved value', 'Origin', 'Reason'], rows(main)));
+        const all = el('details'); all.append(el('summary', 'All resolved values (' + parameters.length + ')'), reportTable(['Parameter', 'Resolved value', 'Origin', 'Reason'], rows(parameters))); panel.append(all);
+    }
+    const advanced = el('details'); advanced.append(el('summary', 'Native steps, interruption and evidence'));
+    for (const item of report.native_commands || []) {
+        advanced.append(el('h4', item.title || (item.kind === 'internal' ? 'Performed internally by Archivist' : 'Native child process')));
+        if (item.condition) advanced.append(el('p', item.condition, 'muted'));
+        if (item.argv) advanced.append(el('pre', JSON.stringify(item.argv, null, 2)), el('p', 'Native fragment for review only; the Archivist command supplies the required guards.', 'muted'));
+    }
+    if (report.interruption) advanced.append(el('p', [report.interruption.summary, report.interruption.retry].filter(Boolean).join(' ')));
+    if (report.outcome) advanced.append(el('p', [report.outcome.completion, report.outcome.limits].filter(Boolean).join(' ')));
+    advanced.append(exactRecord({ format: report.format, version: report.version, digest: report.digest, authority: report.authority, privacy: report.privacy, scope: report.scope }, 'Explanation provenance and scope'));
+    panel.append(advanced);
+    const copies = el('div', undefined, 'toolbar operation-copy-actions');
+    copies.append(button('Copy review summary', () => copyOperationText(report.copy.summary, panel, 'Redacted review summary copied.')),
+        button('Copy structured details', () => copyOperationText(report.copy.structured, panel, 'Redacted structured details copied. This representation is not executable.')));
+    panel.append(copies, el('p', 'Shared summaries and structured details are redacted by default. Copying does not send anything to another app or person.', 'muted'), copyStatus, fallback);
+    panel.operationParts = { status, commandCopy, copyStatus, fallback, report };
+    return panel;
+}
+function operationDetailsCurrent() {
+    const state = operationDetailsState;
+    if (!state) return true;
+    let same = state.workspace === workspaceVersion && state.generation === workspaceGeneration && state.settings === explanationSettingsRevision();
+    try { same = same && state.key === explanationKey(state.input()) && (!state.current || state.current()); } catch (error) { same = false; }
+    if (!same) {
+        state.panel.operationParts.status.textContent = 'Stale explanation · inputs, settings or workspace changed. Return to the form and open Operation details again.';
+        state.panel.operationParts.commandCopy.disabled = true;
+    }
+    return same;
+}
+async function copyOperationText(text, panel, acknowledgement, executable = false) {
+    if (typeof text !== 'string' || !text) throw new Error('There is no complete text to copy.');
+    if (executable && (!operationDetailsCurrent() || panel.operationParts.commandCopy.disabled)) throw new Error('This command is incomplete or stale. Reopen Operation details for the current inputs.');
+    const parts = panel.operationParts; parts.fallback.hidden = true;
+    try {
+        if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(text); parts.copyStatus.textContent = acknowledgement;
+    } catch (error) {
+        parts.fallback.value = text; parts.fallback.hidden = false; parts.copyStatus.textContent = 'Clipboard access was unavailable. Select and copy the exact text below.'; parts.fallback.focus();
+        if (typeof parts.fallback.select === 'function') parts.fallback.select();
+    }
+}
+async function showOperationDetails(action, argumentsValue, options = {}) {
+    const workspace = workspaceVersion, generation = workspaceGeneration, version = dialogVersion, settings = explanationSettingsRevision();
+    const input = () => explanationInput(action, argumentsValue, options.draft), submitted = input(), key = explanationKey(submitted), trigger = options.trigger || document.activeElement;
+    const report = await describeOperation(submitted);
+    if (workspace !== workspaceVersion || generation !== workspaceGeneration || version !== dialogVersion || settings !== explanationSettingsRevision() || key !== explanationKey(input()) || options.current && !options.current()) throw new Error('The inputs, settings or workspace changed while the explanation loaded. Open Operation details again.');
+    const panel = operationExplanation(report), preserve = options.preserveForm && dialogOpen();
+    if (preserve) {
+        const body = $('dialog-body'), saved = { nodes: Array.from(body.childNodes || body.children), title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent, hidden: $('dialog-submit').hidden, disabled: $('dialog-submit').disabled, error: $('dialog-error').textContent, cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick };
+        clear(body).append(panel); $('dialog-title').textContent = report.title || 'Operation details'; $('dialog-error').textContent = ''; onSubmit = null;
+        $('dialog-submit').hidden = true; $('dialog-operation-details').hidden = true; $('dialog-cancel').textContent = 'Back to form';
+        $('dialog-cancel').onclick = () => {
+            operationDetailsState = null; clear(body).append(...saved.nodes); $('dialog-title').textContent = saved.title; onSubmit = saved.handler;
+            $('dialog-submit').textContent = saved.submit; $('dialog-submit').hidden = saved.hidden; $('dialog-submit').disabled = saved.disabled; $('dialog-error').textContent = saved.error;
+            $('dialog-cancel').textContent = saved.cancel; $('dialog-cancel').onclick = saved.cancelClick; $('dialog-operation-details').hidden = false; $('dialog').classList.remove('operation-dialog');
+            if (trigger && $('dialog').contains(trigger)) trigger.focus(); else focusDialog();
+        };
+    } else dialog(report.title || 'Operation details', panel, '', null);
+    $('dialog').classList.add('operation-dialog');
+    operationDetailsState = { panel, workspace, generation, settings, key, input, current: options.current };
+    if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(panel);
+    $('dialog-close').focus(); $('dialog').scrollTop = 0;
+    return report;
+}
+function setDialogOperation(action, args, options = {}) {
+    const control = $('dialog-operation-details'); control.hidden = false; control.disabled = false;
+    control.onclick = safe(async () => {
+        if (control.disabled) return;
+        control.disabled = true;
+        try { return await showOperationDetails(action, args, Object.assign({}, options, { preserveForm: true, trigger: control })); }
+        finally { control.disabled = false; }
+    });
+}
+function operationDetailsButton(action, args, options = {}) {
+    const control = button('Operation details', () => showOperationDetails(action, args, Object.assign({}, options, { trigger: control })));
+    control.setAttribute('aria-label', 'Operation details · ' + (options.label || action.replace(/_/g, ' '))); return control;
+}
+
 function pager(container, total, offset, step, fn) { clear(container); container.append(el('span', total ? `${offset + 1}–${Math.min(total, offset + step)} of ${total.toLocaleString()}` : '0 records')); const prev = button('Previous', () => fn(Math.max(0, offset - step))), next = button('Next', () => fn(offset + step)); prev.disabled = offset === 0; next.disabled = offset + step >= total; container.append(prev, next); }
 let preferenceTimer = null, preferenceWrite = null, preferencePending = false;
 let appearancePending = false;
