@@ -1,50 +1,40 @@
-ARCHIVIST 2.4.2
+ARCHIVIST — START HERE
 
 Repository: https://github.com/Julesc013/archivist
-Read README.md before archiving valuable data.
+Downloads:  https://github.com/Julesc013/archivist/releases
+Read README.md, then docs/guides/quickstart.md for a small verified archive.
+All guides and contracts: docs/README.md
 
-Python 3.8 or later is required. Prefer a maintained Python release.
-The application requires its linked SQLite library to be 3.31 or later and
-checks required capabilities. No third-party Python packages are required.
-Zstandard archives additionally need the zstd executable.
+Keep archivist.py, source/ and launchers/ together. Python 3.8 or later and
+linked SQLite 3.31.0 or later are required; prefer a maintained interpreter.
+No third-party Python runtime package is required. Zstandard needs zstd.
 
-Windows: launchers\GUI.cmd or launchers\CLI.cmd
+Windows: launchers\GUI.cmd or launchers\CLI.cmd (CLI: py -3 archivist.py)
 Linux:   launchers/GUI.sh or launchers/CLI.sh
 macOS:   launchers/GUI.command or launchers/CLI.command
-CLI:     python3 archivist.py --help
 Check:   python3 archivist.py doctor
-Storage: python3 archivist.py inspect-storage PATH --role staging
-Media:   python3 archivist.py media-profiles
-Reconnect staging: python3 archivist.py --workspace PATH build-rebind BUILD_ID --path ARCHIVE_SET
+Help:    python3 archivist.py --help
+GUI:     python3 archivist.py --workspace PATH gui
+Version: python3 archivist.py --version
 
-Keep sources, evidence workspace, staging, replicas and restore output separate.
-Filesystem traversal is the default on every host; Everything requires opt-in.
-New restore output must not already exist.
+Start with disposable files. Keep original sources, local control workspace,
+staging, replicas, recovery scratch and new restore output in separate roles.
+Review and approve the workspace before its first write; review each operation's
+exact writable targets separately. Whole-media protection must be explicitly
+assigned and requires observed separate backing storage. Archivist is not an
+OS-wide or hardware write blocker. See docs/guides/operator.md.
 
-Review and approve the selected control workspace before its first write.
-Each media-writing operation has its own current review and temporary approval.
-For whole-source-media exclusion, assign protected source roots before opening
-the workspace; choose separately observed storage for control and output roles.
-Unknown required storage separation refuses. No OS/hardware write lock is set.
+Operation details explains effective inputs and effects without running the
+operation. Copied private commands require fresh approval when invoked; use
+redacted review copies for sharing. See docs/guides/operation-details.md.
 
-Open Operation details beside an action to inspect inputs, roles, effects and
-the procedure without running it. Copied commands contain exact local paths,
-omit approval/automatic --yes, and require a fresh review when invoked.
-Redacted review copies are separate from private commands and full evidence.
-Guide: docs/guides/operation-details.md
+Archive sets include an offline catalogue and a sealed independent RESTORE.py.
+Use the original reader's help and recorded instructions; do not replace it.
+Current helpers require explicitly chosen existing scratch and approval.
+Complete a test restore before relying on an archive.
 
-Current standalone recovery helpers require explicitly selected existing scratch
-and approval. Preserve historical sealed readers and follow their own interface.
-Recovery and source-media instructions: docs/guides/operator.md
-
-The browser interface has capability diagnostics and a CLI fallback.
-Use File > Quit service to stop it. Closing a tab does not cancel a running job.
-
-Current qualification: docs/validation/README.md
-The mounted-LTFS adapter remains experimental; disk tests are not tape tests.
-The complete source, specifications, tests and build scripts are included.
-
-Optional snapshots, user attributes and PAR2: docs/guides/extensions.md
-Plan review and measured advice: docs/guides/review-and-calibration.md
-Reproduce native software gates: docs/guides/qualification.md
-Multiple disks to one staging disk, then LTO: docs/guides/multi-disk-to-tape.md
+Close the GUI using File > Quit service; closing a tab does not stop active work.
+For runtime/filesystem/media limits see docs/guides/compatibility.md and
+docs/guides/filesystem-support.md. Physical tape is not established
+by software fixtures. Verify the exact artifact's release receipt/checksums;
+see docs/validation/README.md. See CHANGELOG.md for delivered changes.

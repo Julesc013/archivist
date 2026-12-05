@@ -27,8 +27,11 @@ From the repository root:
 
 ```sh
 python3 scripts/run_tests.py --json-out /path/to/local-test-results.json
-node tests/gui_state.test.cjs
-node tests/browser_capabilities.test.cjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check:syntax
+npm test
+ruff check source scripts tests archivist.py
+ruff format --check source scripts tests archivist.py
 python3 -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
 python3 -m compileall -q source scripts tests
 ```
@@ -54,7 +57,7 @@ Use a new output directory for each invocation:
 
 ```sh
 python3 scripts/build_release.py --output /path/to/new/portable-dist
-python3 scripts/check_release.py /path/to/new/portable-dist/archivist-2.4.2.zip /path/to/new/portable-dist/archivist-2.4.2.tar.gz
+python3 scripts/check_release.py /path/to/new/portable-dist/archivist-*.zip /path/to/new/portable-dist/archivist-*.tar.gz
 python3 scripts/check_python_distribution.py --build --output /path/to/new/python-distribution-check
 ```
 
@@ -79,7 +82,7 @@ document optional digest-pinned downloads and exact native fixture boundaries.
 The [validation record](docs/validation/README.md) records the environments and
 outcomes that actually ran. Workflow definitions are not evidence of success.
 
-The 2.4.2 gates also run the bounded seeded input/critical-mutation campaign and
+The required gates also run the bounded seeded input/critical-mutation campaign and
 three native corpus producers followed by all three cross-host consumers. Each
 consumer validates the same-commit source corpora before invoking the trusted
 standalone reader. Native metadata preservation, explicit portable/discard
@@ -99,6 +102,10 @@ release material and does not itself publish. It requires all 19 native report
 identities, complete named browser flows, same-commit/version provenance and
 passing extension reports before assembling assets. Do not bypass a failing gate or
 remove an honest skip solely to obtain a green badge.
+
+A released tag and its assets are immutable. Post-release documentation and
+maintenance commits do not authorize publication of the same version; record
+future changes separately and use a new version for a subsequent release.
 
 `source/__init__.py` owns the product version. Keep the matching bracketed
 version heading in CHANGELOG.md. Archive formats, workspace schema and public

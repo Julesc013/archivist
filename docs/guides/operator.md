@@ -1,7 +1,7 @@
 # Operator workflow
 
-Start with [README.md](../../README.md) for installation and a complete small CLI
-example. Keep the storage roles separate: source data, working evidence, build
+Start with the [quickstart](quickstart.md) for installation and a complete small
+CLI or GUI workflow. Keep the storage roles separate: source data, working evidence, build
 staging, registered replica destination, recovery scratch and new restore output.
 Do not place an output
 inside any registered source, including an offline source omitted from a partial
@@ -255,16 +255,17 @@ directory on ordinary local storage, separate from both the archive set and new
 restore output. Neither location may be an ancestor or descendant of scratch.
 Verification also needs permission to write temporary indexes there; it never
 uses the source/archive directory or an implicitly discovered system temp path.
-For helpers shipped with 2.4.1 or 2.4.2, these unattended examples explicitly approve the
-chosen locations:
+For current helpers that list `--scratch` in their own `--help`, review the
+chosen locations interactively:
 
 ```sh
-python3 RESTORE.py . --scratch /local/recovery-scratch --yes
-python3 RESTORE.py . --to /restore/new-output --scratch /local/recovery-scratch --yes
+python3 RESTORE.py . --scratch /local/recovery-scratch
+python3 RESTORE.py . --to /restore/new-output --scratch /local/recovery-scratch
 ```
 
-Omit `--yes` for an interactive review that requires `YES`. A restore additionally
-binds approval to its new output, containing storage and owned partial files.
+Enter `YES` only after inspecting the current review. A deliberately unattended
+invocation can use `--yes` to approve its exact selected locations. A restore
+additionally binds approval to its new output, containing storage and owned partial files.
 Scratch permission does not authorize writing the archive. Application-led
 verification uses the already approved control workspace as scratch. Older
 archive sets retain their original sealed helper and interface: inspect that
