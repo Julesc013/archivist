@@ -379,9 +379,16 @@ def main():
 
                     def click_build_action(name, row=None):
                         owner = row if row is not None else page.locator("#build-rows")
-                        control = owner.get_by_role("button", name=name, exact=True).first
+                        # A closed native details element removes its contents
+                        # from the accessibility tree. Locate the intended
+                        # button first, then open its visible summary normally.
+                        control = owner.get_by_role(
+                            "button", name=name, exact=True, include_hidden=True
+                        ).first
+                        expect(control).to_be_attached(timeout=15000)
                         if not control.is_visible():
                             control.locator("xpath=ancestor::details[1]/summary").click()
+                        expect(control).to_be_visible()
                         control.click()
 
                     errors = []
