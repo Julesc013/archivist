@@ -73,13 +73,17 @@ retain their interfaces.
 - Archive refresh retains unchanged replica controls so a pending native click
   still reaches its verification dialog. Changed records or action bindings are
   rebuilt, removed rows are discarded and workspace changes invalidate the cache.
+- Qualification diagnostics pause asynchronous stack sampling while exception
+  tracebacks are formatted, then restore it for the remainder of the active
+  case. This avoids the observed crash overlap while retaining failure records,
+  repeated real-stall checks and teardown/subtest coverage.
 
 ### Qualification and limits
 
 Release preparation binds clean exact source, all required current reports,
 original corpus bytes, the offline screenshot tutorial and checksummed assets.
 Intel macOS gets scheduling headroom after a measured 58.63-minute core suite;
-the per-case watchdog and every assertion remain unchanged. The
+the 120-second stall-report interval and every assertion remain. The
 [development ledger](docs/validation/2.4.2-development.md) retains the interrupted
 candidate's failures and subsequent repairs.
 

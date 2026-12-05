@@ -12,7 +12,7 @@ candidate's successful report.
 From a disposable checkout, with optional development tools installed:
 
 ```sh
-python scripts/run_tests.py --quiet --json-out native-validation.json
+python scripts/run_tests.py --quiet --stall-seconds 120 --json-out native-validation.json
 python -m ruff check source scripts tests archivist.py
 python -m ruff format --check source scripts tests archivist.py
 python -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
@@ -31,6 +31,15 @@ builds are conditional on identical inputs, epoch and toolchain; a check is not 
 promise of identical output from different compression/build-library versions.
 `mypy==1.14.1` checks only the isolated `source/contracts.py` boundary. Other
 modules retain runtime invariants and tests; they are not claimed strictly typed.
+
+`--stall-seconds 120` matches CI's diagnostic interval: it prints the active case
+and repeats all-thread stack dumps while that case stalls. It does not terminate
+the test. The native watchdog is paused only while exception tracebacks are
+formatted, then restored for remaining subtests, teardown and cleanup. Formatting
+itself is therefore outside stack sampling; workflow and owned-child timeouts
+remain separate limits. Resuming starts a fresh interval, so continually reporting
+failed subtests can defer the next sample. This boundary avoids overlapping
+exception-frame formatting with the interpreter's asynchronous frame traversal.
 
 The browser harness uses actual Playwright engines against the local service,
 not screenshots of a mock page. Its pinned requirement is in

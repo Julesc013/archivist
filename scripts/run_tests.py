@@ -37,9 +37,12 @@ class Result(unittest.TextTestResult):
         self._active_test = test
         self._active_record = {"test": test.id()}
         super().startTest(test)
+        # The verbose test description is flushed before the watchdog is
+        # armed, so a blocked interpreter still has an identifiable case.
+        self._arm_stall_dump()
+
+    def _arm_stall_dump(self):
         if self.stall_seconds is not None:
-            # The verbose test description is flushed before the watchdog is
-            # armed, so a blocked interpreter still has an identifiable case.
             faulthandler.dump_traceback_later(
                 self.stall_seconds, repeat=True, file=self.stream, exit=False
             )
@@ -49,6 +52,18 @@ class Result(unittest.TextTestResult):
         if self._stall_armed:
             faulthandler.cancel_dump_traceback_later()
             self._stall_armed = False
+
+    def _exc_info_to_string(self, error, test):
+        # Keep asynchronous native stack sampling outside exception-frame
+        # formatting. Join the watchdog first, then restore it for any remaining
+        # subtests, teardown or cleanup, even if the formatter itself raises.
+        armed, active_test = self._stall_armed, self._active_test
+        self._cancel_stall_dump()
+        try:
+            return super()._exc_info_to_string(error, test)
+        finally:
+            if armed and self._active_test is active_test:
+                self._arm_stall_dump()
 
     def stopTest(self, test):
         try:

@@ -1,5 +1,6 @@
 """Exercise opt-in stall reports in owned child interpreters, without hanging CI."""
 
+import io
 import json
 import os
 import subprocess
@@ -10,6 +11,8 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from scripts import run_tests
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,6 +165,120 @@ class TimeoutEvidenceTests(unittest.TestCase):
 
 
 class TestRunnerDiagnosticsTests(unittest.TestCase):
+    def test_watchdog_pauses_only_for_formatting_and_resumes_remaining_case_work(self):
+        for stall_seconds in (None, 0.05):
+            with self.subTest(stall_seconds=stall_seconds):
+                armed = []
+                observed = []
+                formatted = []
+                stream = io.StringIO()
+
+                def arm(*args, **kwargs):
+                    armed.append(True)
+
+                def cancel():
+                    armed.clear()
+
+                def remaining_work(stage):
+                    self.assertEqual(bool(armed), stall_seconds is not None, stage)
+                    observed.append(stage)
+
+                class Cases(unittest.TestCase):
+                    def test_1_subtest_failure(self):
+                        self.addCleanup(remaining_work, "cleanup")
+                        with self.subTest(kind="failure"):
+                            self.fail("owned subtest failure")
+                        remaining_work("subtest continuation")
+
+                    def test_2_error(self):
+                        self.addCleanup(remaining_work, "cleanup")
+                        raise RuntimeError("owned case error")
+
+                    def test_3_next_case(self):
+                        remaining_work("next case")
+
+                    def tearDown(self):
+                        remaining_work("teardown")
+
+                original = unittest.TextTestResult._exc_info_to_string
+
+                def format_error(result, error, test):
+                    self.assertFalse(result._stall_armed)
+                    self.assertFalse(armed)
+                    formatted.append(test.id())
+                    return original(result, error, test)
+
+                runner = unittest.TextTestRunner(
+                    stream=stream,
+                    resultclass=lambda *args, **kwargs: run_tests.Result(
+                        *args, stall_seconds=stall_seconds, **kwargs
+                    ),
+                )
+                with mock.patch.object(
+                    run_tests.faulthandler, "dump_traceback_later", side_effect=arm
+                ) as start, mock.patch.object(
+                    run_tests.faulthandler, "cancel_dump_traceback_later", side_effect=cancel
+                ) as stop, mock.patch.object(
+                    unittest.TextTestResult, "_exc_info_to_string", new=format_error
+                ):
+                    result = runner.run(unittest.defaultTestLoader.loadTestsFromTestCase(Cases))
+                self.assertEqual(
+                    [item["status"] for item in result.records], ["FAIL", "ERROR", "PASS"]
+                )
+                self.assertEqual(result.testsRun, 3)
+                self.assertIn("owned subtest failure", stream.getvalue())
+                self.assertIn("owned case error", stream.getvalue())
+                self.assertGreaterEqual(len(formatted), 2)
+                self.assertEqual(observed.count("teardown"), 3)
+                self.assertEqual(observed.count("cleanup"), 2)
+                self.assertIn("subtest continuation", observed)
+                self.assertIn("next case", observed)
+                self.assertFalse(armed)
+                if stall_seconds is None:
+                    start.assert_not_called()
+                    stop.assert_not_called()
+                else:
+                    self.assertGreater(start.call_count, 3)
+                    self.assertEqual(start.call_count, stop.call_count)
+
+    def test_formatter_exception_rearms_only_the_same_active_case(self):
+        for finish_case in (False, True):
+            with self.subTest(finish_case=finish_case):
+                result = unittest.TextTestRunner(
+                    stream=io.StringIO(),
+                    resultclass=lambda *args, **kwargs: run_tests.Result(
+                        *args, stall_seconds=0.05, **kwargs
+                    ),
+                )._makeResult()
+                case = unittest.FunctionTestCase(lambda: None)
+                error = RuntimeError("owned formatter error")
+
+                def fail_format(*args):
+                    self.assertFalse(result._stall_armed)
+                    if finish_case:
+                        result.stopTest(case)
+                    raise error
+
+                with mock.patch.object(
+                    run_tests.faulthandler, "dump_traceback_later"
+                ) as start, mock.patch.object(
+                    run_tests.faulthandler, "cancel_dump_traceback_later"
+                ) as stop:
+                    result.startTest(case)
+                    with mock.patch.object(
+                        unittest.TextTestResult, "_exc_info_to_string", new=fail_format
+                    ):
+                        with self.assertRaises(RuntimeError) as raised:
+                            result._exc_info_to_string((RuntimeError, error, None), case)
+                    self.assertIs(raised.exception, error)
+                    self.assertEqual(result._stall_armed, not finish_case)
+                    self.assertEqual(start.call_count, 1 if finish_case else 2)
+                    if not finish_case:
+                        result.stopTest(case)
+                    result.stopTestRun()
+                    self.assertFalse(result._stall_armed)
+                    self.assertEqual(start.call_count, stop.call_count)
+
     def test_stall_interval_must_be_positive_and_finite(self):
         for value in ("0", "-1", "nan", "inf", "-inf", "invalid"):
             with self.subTest(value=value):
