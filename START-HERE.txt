@@ -1,4 +1,4 @@
-ARCHIVIST 2.2.0
+ARCHIVIST 2.4.2
 
 Repository: https://github.com/Julesc013/archivist
 Read README.md before archiving valuable data.
@@ -18,8 +18,24 @@ Media:   python3 archivist.py media-profiles
 Reconnect staging: python3 archivist.py --workspace PATH build-rebind BUILD_ID --path ARCHIVE_SET
 
 Keep sources, evidence workspace, staging, replicas and restore output separate.
-Choose --backend filesystem explicitly if you do not want Everything on Windows.
+Filesystem traversal is the default on every host; Everything requires opt-in.
 New restore output must not already exist.
+
+Review and approve the selected control workspace before its first write.
+Each media-writing operation has its own current review and temporary approval.
+For whole-source-media exclusion, assign protected source roots before opening
+the workspace; choose separately observed storage for control and output roles.
+Unknown required storage separation refuses. No OS/hardware write lock is set.
+
+Open Operation details beside an action to inspect inputs, roles, effects and
+the procedure without running it. Copied commands contain exact local paths,
+omit approval/automatic --yes, and require a fresh review when invoked.
+Redacted review copies are separate from private commands and full evidence.
+Guide: docs/guides/operation-details.md
+
+Current standalone recovery helpers require explicitly selected existing scratch
+and approval. Preserve historical sealed readers and follow their own interface.
+Recovery and source-media instructions: docs/guides/operator.md
 
 The browser interface has capability diagnostics and a CLI fallback.
 Use File > Quit service to stop it. Closing a tab does not cancel a running job.

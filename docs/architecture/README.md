@@ -10,6 +10,8 @@ or `planner` Python package is installed.
 | application.py | Shared operations, locking, orchestration and preflight boundary |
 | operation_explanation.py / native_command_recipes.py | Pure descriptions of complete effective intent, shell rendering, redacted copy and conditional native recipes shared with execution adapters |
 | execution_evidence.py | Bounded observed dispatch/native-launch evidence; no execution authority or inferred syscall trace |
+| workspace_access.py / write_access.py / write_policy.py | Explicit control and operation-scoped writable targets, protected inputs, identity checks and guarded mutation authority |
+| source_media.py / source_media_native.py | Revisioned explicit source-volume/backing exclusions, durable policy presence and bounded native selected-storage observations |
 | compat.py | Runtime floor and verified SQLite connection/capability requirements |
 | store.py | Normalized SQLite schema, queries and working evidence |
 | schema.py | Versioned schema and verified pre-upgrade backup/transactional migration |
@@ -40,6 +42,7 @@ or `planner` Python package is installed.
 | replicas.py | Separate marker-bound verification events and history |
 | destinations.py | Registered disk/experimental LTFS roots, copy/readback and replica reconciliation |
 | recovery.py | Standalone parser, path checks, seals, decoder, validation and extraction |
+| recovery_commands.py | Capability-aware verification/restore argv shared by plan review and generated README/HTML; historical interfaces retained |
 | collection_restore.py | Owned multi-set recovery session, verified coverage and final no-replace publication |
 | tape_transport.py / transport_reader.py | Complete-group image framing, exact size planning and independently executable transport reader |
 | native_transport.py / linux_tape.py | Experimental explicit Linux device adapter, mode/identity guards and separate write/readback passes |
@@ -59,8 +62,8 @@ expanded JSON trees. Writes use a cross-process workspace lock, checked SQLite
 foreign keys and FULL synchronization. Known fixed SQLite versions use WAL;
 other supported versions use checked DELETE rollback journalling. Runtime
 compatibility is checked before workspace creation; settings are confirmed on
-actual connections. Schema-1/2 upgrades make a verified backup before the atomic
-schema-3 migration. Builds publish individually verified package
+actual connections. Schema-1/2/3 upgrades make a verified backup before the atomic
+schema-4 migration. Builds publish individually verified package
 directories; a set catalogue is a separately sealed scope of those packages.
 
 Filesystem publication and SQL insertion are not one atomic transaction. Replica

@@ -45,7 +45,7 @@ dependency. Strict mypy scope is the isolated page/measurement contract module.
 
 The proposed age encryption design links an external format; no age
 implementation, crypto code or key material is bundled, and encryption is not an
-implemented 2.1 feature.
+implemented feature of this release.
 
 ## Original work and fixtures
 

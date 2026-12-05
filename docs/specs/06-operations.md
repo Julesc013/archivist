@@ -6,6 +6,9 @@ different capacity, packing or recovery semantics.
 
 | Operation | Arguments | Result / semantics |
 |---|---|---|
+| operation_explain | action, arguments; optional previous_digest/draft | Passive versioned explanation without workspace initialization, live preflight, job creation or execution authority; see spec 23 |
+| source_media | none | Recorded explicit source-media policy and revision; not an OS/hardware write-lock claim |
+| preflight_source_media_update / source_media_update | Complete roots list and expected_revision; approval for execution | Current native separation review and revision-bound policy replacement; missing/unknown required identity refuses |
 | package | plan_id, package_id | Full row independent of visible page |
 | packages | plan_id | Paged packages and filtered total; optional query, kind, snapshot_id, exclude_package_id |
 | plan_diff | plan_id, target_plan_id | Bounded changed-node membership/encoding rows; no rescan |
