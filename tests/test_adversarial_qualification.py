@@ -51,12 +51,13 @@ class AdversarialQualificationTests(unittest.TestCase):
                 encoding="utf-8",
             )
             cases = (
-                ("enabled = True", "enabled = False", "KILLED", "PASS"),
-                ("enabled = True", "enabled = True # equivalent", "SURVIVED", "FAIL"),
-                ("missing site", "enabled = False", "UNRESOLVED", "FAIL"),
-                ("enabled = True", "enabled = ???", "UNRESOLVED", "FAIL"),
+                ("enabled = True", "enabled = False", "KILLED", "PASS", False),
+                ("enabled = True", "enabled = True # equivalent", "SURVIVED", "FAIL", False),
+                ("missing site", "enabled = False", "UNRESOLVED", "FAIL", False),
+                ("enabled = True", "enabled = ???", "UNRESOLVED", "FAIL", False),
+                ("enabled = True", "enabled = False", "KILLED", "FAIL", True),
             )
-            for before, after, expected_mutant, expected_gate in cases:
+            for before, after, expected_mutant, expected_gate, source_changed in cases:
                 mutant = {
                     "id": "self-check",
                     "path": "source/guard.py",
@@ -72,12 +73,20 @@ class AdversarialQualificationTests(unittest.TestCase):
                 ), mock.patch.object(
                     gate,
                     "_source",
-                    return_value={"commit": "fixture", "tree": "fixture", "clean": True},
+                    side_effect=[
+                        {"commit": "fixture", "tree": "fixture", "clean": True},
+                        {
+                            "commit": "changed" if source_changed else "fixture",
+                            "tree": "fixture",
+                            "clean": True,
+                        },
+                    ],
                 ):
                     report = gate.run_campaign(cases=13, scratch_parent=scratch)
                     self.assertEqual(report["state"], expected_gate, report)
                     self.assertEqual(report["mutants"][0]["state"], expected_mutant, report)
                     self.assertTrue(report["owned_scratch_removed"], report)
+                    self.assertEqual(report["source_unchanged_during_run"], not source_changed)
                     self.assertEqual(guard.read_text(encoding="utf-8"), original)
                     self.assertEqual(list(scratch.iterdir()), [])
 

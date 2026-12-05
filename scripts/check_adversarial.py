@@ -406,6 +406,7 @@ def run_campaign(*, seed=DEFAULT_SEED, cases=DEFAULT_CASES, scratch_parent=None,
         "version": __version__,
         "source": identity,
         "source_sha": identity["commit"],
+        "development_only": not identity["clean"],
         "platform": sys.platform,
         "python": sys.version,
         "sqlite": sqlite3.sqlite_version,
@@ -489,6 +490,11 @@ def run_campaign(*, seed=DEFAULT_SEED, cases=DEFAULT_CASES, scratch_parent=None,
     if not result["owned_scratch_removed"]:
         result["state"] = "FAIL"
         result["leftover_resources"] = [str(scratch)] if scratch is not None else []
+    result["source_after"] = _source()
+    result["source_unchanged_during_run"] = result["source_after"] == identity
+    if not result["source_unchanged_during_run"]:
+        result["state"] = "FAIL"
+        result["failure"] = "Source identity or clean state changed during the campaign"
     return result
 
 
