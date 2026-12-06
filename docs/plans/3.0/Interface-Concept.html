@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archivist 3.0 — original interface design study</title>
+<style>
+:root{color-scheme:light;--canvas:#f4f5f3;--surface:#fff;--nav:#edf0ed;--soft:#f4f6f4;--text:#1d2827;--muted:#596765;--line:#d4ddda;--strong:#75877e;--action:#176559;--actiontext:#fff;--selected:#e6f1eb;--selectedtext:#144d40;--success:#236448;--warn:#865506;--warnbg:#fbf2dd;--danger:#a33831;--focus:#1677c4;--shadow:0 16px 50px #132c2630;--row:46px}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#17201f;--surface:#202b29;--nav:#1b2523;--soft:#25322f;--text:#e6eeea;--muted:#aebdb5;--line:#40524b;--strong:#687e72;--action:#8bd4b0;--actiontext:#123328;--selected:#304a3d;--selectedtext:#ceefd9;--success:#9ad1ab;--warn:#f0cc80;--warnbg:#3b3525;--danger:#ffb6b0;--focus:#8ac7ff;--shadow:0 16px 50px #0007}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]):not([data-theme=dark]){color-scheme:dark;--canvas:#17201f;--surface:#202b29;--nav:#1b2523;--soft:#25322f;--text:#e6eeea;--muted:#aebdb5;--line:#40524b;--strong:#687e72;--action:#8bd4b0;--actiontext:#123328;--selected:#304a3d;--selectedtext:#ceefd9;--success:#9ad1ab;--warn:#f0cc80;--warnbg:#3b3525;--danger:#ffb6b0;--focus:#8ac7ff;--shadow:0 16px 50px #0007}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--strong);background:var(--surface);border-radius:5px;padding:7px 12px;min-height:36px;font-weight:550}
+button:hover{background:var(--soft)}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{background:var(--action);color:var(--actiontext);border-color:var(--action)}
+.primary:hover{filter:brightness(1.08);background:var(--action)}
+.quiet{border-color:transparent;background:transparent}
+.danger{color:var(--danger)}
+a{color:var(--action)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+input[type=search],input[type=text],select,textarea{width:100%;min-height:40px;border:1px solid var(--strong);border-radius:4px;background:var(--surface);padding:8px 10px}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--action)}
+label{display:block;font-weight:550}
+small,.muted{color:var(--muted)}
+small{font-size:12px}
+h1{font-size:27px;line-height:1.2;margin:2px 0 5px;font-weight:650;letter-spacing:-.6px}
+h2{font-size:18px;line-height:1.35;margin:0;font-weight:650}
+h3{font-size:15px;line-height:1.4;margin:0 0 8px}
+p{margin:0 0 12px}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
+code{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+.skip{position:absolute;left:12px;top:-90px;background:var(--surface);padding:10px;z-index:20}
+.skip:focus{top:10px}
+.study{padding:6px 22px;background:var(--soft);border-bottom:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.study strong{color:var(--text)}
+.top{display:flex;align-items:center;gap:20px;padding:13px 22px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:176px;font-size:20px;font-weight:700;letter-spacing:-.5px}
+.brand svg{width:28px;height:28px}
+.project-title{flex:1;min-width:0}
+.project-title strong{font-size:14px}
+.project-title small{display:block}
+.top-options{display:flex;align-items:center;gap:8px}
+.top-options select{width:100px;min-height:34px;padding:5px}
+.layout{display:grid;grid-template-columns:196px minmax(0,1fr);min-height:820px}
+.sidebar{padding:20px 12px;background:var(--nav);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+.nav-button{display:flex;align-items:center;gap:11px;padding:10px 12px;width:100%;background:transparent;border:0;text-align:left;font-weight:550;color:var(--muted);min-height:44px}
+.nav-button[aria-current=page]{background:var(--surface);color:var(--text);box-shadow:inset 3px 0 var(--action)}
+.nav-icon{font-size:17px;display:inline-block;text-align:center;width:18px;font-family:system-ui}
+.nav-section{font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);padding:0 12px 8px}
+.nav-bottom{margin-top:auto;padding-top:30px}
+.nav-bottom .note{padding:12px;font-size:12px}
+main{min-width:0;padding:26px 30px 28px}
+.page-head{display:flex;gap:18px;align-items:center;justify-content:space-between;margin-bottom:24px}
+.eyebrow{font-size:12px;color:var(--muted);margin-bottom:5px}
+.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.steps{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);gap:0;margin:0 0 22px;padding:0;list-style:none}
+.steps li{padding:10px 16px 12px 0;margin-right:18px;color:var(--muted);font-size:13px}
+.steps li.active{border-bottom:3px solid var(--action);color:var(--text);font-weight:700}
+.steps span{display:inline-block;margin-right:7px;font-variant-numeric:tabular-nums}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.subtle-link{font-size:13px;color:var(--action);border:0;background:none;padding:3px 0;min-height:26px}
+.summary-line{display:flex;align-items:center;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.summary-line strong{color:var(--text)}
+.source-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.source-item{background:var(--surface);border:1px solid var(--line);padding:13px 14px;border-radius:5px;min-width:0}
+.source-item .name{display:flex;align-items:center;gap:7px;font-weight:650;margin-bottom:3px}
+.source-item .meta{font-size:12px;color:var(--muted)}
+.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;font-weight:600}
+.status.good{color:var(--success)}
+.status.wait{color:var(--warn)}
+.status.fail{color:var(--danger)}
+.status.soft{color:var(--muted)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:100%;background:currentColor}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) 274px;gap:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.panel-head p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:12px;font-weight:650;letter-spacing:.3px;color:var(--muted);background:var(--soft);border-bottom:1px solid var(--line);padding:10px 12px}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;height:var(--row)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr.selected{background:var(--selected)}
+td.name-cell{min-width:150px}
+.name-button{background:none;border:0;padding:0;text-align:left;min-height:24px;display:block;font-size:13px;font-weight:650}
+.name-button:hover{background:none;text-decoration:underline}
+.numeric{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.secondary-line{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:3px}
+.cell-check{width:36px;padding-right:0}
+.table-foot{padding:11px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.inspector{padding:17px 17px 16px}
+.inspector .kicker{text-transform:uppercase;letter-spacing:1px;font-size:10px;color:var(--muted);margin-bottom:6px}
+dl{margin:13px 0 0}
+dt{font-size:11px;color:var(--muted);margin-top:12px}
+dd{margin:2px 0 0;font-size:14px;overflow-wrap:anywhere}
+.inspector hr{border:0;border-top:1px solid var(--line);margin:17px 0}
+.notice{padding:11px 14px;border-left:3px solid var(--warn);background:var(--warnbg);font-size:13px;color:var(--warn);margin:17px 0}
+.notice p{margin:0}
+.assurance{font-size:12px;display:flex;gap:6px;align-items:flex-start;color:var(--muted);margin-top:12px}
+.storage-line{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin:17px 0 0}
+.storage-line small{display:block}
+.capacity{height:5px;background:var(--line);border-radius:3px;margin:10px 0}
+.capacity span{display:block;height:100%;background:var(--strong);border-radius:3px;width:19%}
+.primary-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 0 0;border-top:1px solid var(--line);margin-top:22px}
+.primary-row p{margin:0;font-size:13px}
+.primary-row strong{font-weight:650}
+.activity{display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:12px 16px;margin-top:25px;font-size:12px}
+.activity .fill{flex:1}
+.activity progress{width:120px;accent-color:var(--action);height:6px}
+.activity strong{font-size:13px}
+.searchbar{display:flex;gap:10px;align-items:end;margin-bottom:20px}
+.searchbar .grow{flex:1}
+.searchbar label{font-size:12px;color:var(--muted)}
+.searchbar select{width:180px}
+.results-layout{display:grid;grid-template-columns:minmax(0,1fr) 278px;gap:18px}
+.file-path{font-size:11px;color:var(--muted);overflow-wrap:anywhere;max-width:290px;display:block;margin-top:3px}
+.selection-panel{padding:18px}
+.selection-panel .media-request{margin-top:15px;background:var(--soft);padding:13px;border-radius:4px}
+.selection-panel .media-request .title{font-size:13px;font-weight:650}
+.selection-panel .media-request p{font-size:12px;color:var(--muted);margin:7px 0 0}
+.selection-panel .primary{width:100%;margin-top:18px}
+.filter-caption{font-size:12px;margin:12px 0;color:var(--muted)}
+.context-note{padding:14px 16px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+.card-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.media-card{padding:18px}
+.media-card .row{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.media-card p{font-size:12px;color:var(--muted)}
+.media-card dl{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.media-card dt{margin-top:0}
+.media-card dd{margin-bottom:0}
+.media-card footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+.jobs-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+.job-row{display:grid;grid-template-columns:minmax(0,1fr) 120px 90px;gap:12px;align-items:center;padding:15px 17px;border-bottom:1px solid var(--line);font-size:13px}
+.job-row:last-child{border:0}
+.job-row .title{font-weight:650}
+.job-row small{display:block;margin-top:3px}
+.job-row button{padding:5px 8px;min-height:30px;font-size:12px}
+.progress-detail{padding:18px}
+.progress-detail progress{width:100%;height:8px;accent-color:var(--action)}
+.metric-pair{display:flex;justify-content:space-between;gap:12px;margin:7px 0 14px;font-size:12px}
+.events{list-style:none;padding:0;margin:15px 0 0}
+.events li{display:grid;grid-template-columns:49px 1fr;gap:9px;font-size:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.events time{color:var(--muted);font-variant-numeric:tabular-nums}
+.empty{padding:40px 25px;text-align:center;color:var(--muted)}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{cursor:pointer;font-size:12px;font-weight:600}
+details p{font-size:12px;color:var(--muted);margin:8px 0 0}
+dialog{width:min(680px,calc(100% - 32px));max-height:calc(100% - 48px);border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:0;box-shadow:var(--shadow)}
+dialog::backdrop{background:#0c1c2669}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
+.dialog-head p{font-size:12px;color:var(--muted);margin:4px 0 0}
+.dialog-head h2{font-size:21px}
+.dialog-body{padding:20px 22px}
+.dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-top:1px solid var(--line)}
+.review-role{display:grid;grid-template-columns:70px 1fr 76px;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);font-size:13px}
+.review-role .role{font-size:11px;color:var(--muted)}
+.review-role .bound{font-weight:650}
+.review-role code{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+.step-list{margin:16px 0;padding-left:21px;font-size:13px}
+.step-list li{padding:4px 0}
+.checkline{font-size:13px;font-weight:450;display:flex;gap:9px;align-items:flex-start;margin:16px 0 4px}
+.checkline input{flex:none;margin-top:2px}
+.command-box{margin-top:8px}
+.command-box textarea{height:70px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5}
+.command-box button{font-size:12px;margin-top:6px}
+#live{min-height:22px;color:var(--muted);font-size:12px;padding:0 0 4px}
+#demo-notice{margin-top:12px;font-size:12px;color:var(--muted)}
+.chip{display:inline-block;padding:3px 6px;background:var(--soft);border:1px solid var(--line);border-radius:3px;font-size:11px;color:var(--muted)}
+.review-tabs{display:flex;gap:4px;margin-bottom:13px}
+.review-tabs button{min-height:30px;font-size:12px;padding:4px 9px}
+.review-tabs button.active{background:var(--selected);color:var(--selectedtext);border-color:var(--strong)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+:root[data-density=compact]{--row:36px}
+:root[data-density=compact] td{padding-top:7px;padding-bottom:7px}
+@media(min-width:1680px){main{max-width:1500px;margin:0 auto;width:100%;padding:30px 40px}}
+@media(max-width:1140px){.workbench,.results-layout,.jobs-layout{grid-template-columns:minmax(0,1fr)}.inspector,.selection-panel,.progress-detail{display:block}.inspector dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}.inspector dl div{min-width:0}.layout{grid-template-columns:170px minmax(0,1fr)}main{padding:22px}.brand{min-width:150px}.source-strip{gap:8px}.source-item{padding:10px}.card-list{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.top{padding:12px 15px;gap:12px;flex-wrap:wrap}.brand{min-width:0}.project-title{display:none}.top-options{margin-left:auto}.study{padding:6px 15px}.layout{display:block}.sidebar{flex-direction:row;flex-wrap:wrap;padding:8px 12px;gap:4px;border-right:0;border-bottom:1px solid var(--line)}.nav-section{display:none}.nav-bottom{display:contents}.nav-bottom .note{display:none}.nav-button{width:auto;padding:8px 10px;min-height:38px;font-size:13px}.nav-button[aria-current=page]{box-shadow:inset 0 -3px var(--action)}.nav-icon{display:none}main{padding:20px 16px}.page-head{align-items:start;gap:12px;margin-bottom:18px;flex-wrap:wrap}h1{font-size:25px}.source-strip{grid-template-columns:1fr}.source-item{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4px 10px}.source-item .name{margin:0}.source-item .meta{text-align:right}.steps{gap:0}.steps li{font-size:12px;margin-right:12px;padding-right:0}.summary-line{gap:10px}.primary-row{align-items:start;flex-wrap:wrap}.primary-row .head-actions{width:100%;justify-content:flex-end}.activity{flex-wrap:wrap}.activity .fill{flex-basis:60%}.searchbar{flex-wrap:wrap}.searchbar .grow{flex-basis:100%}.searchbar select{width:100%;flex:1}.jobs-layout{display:block}.job-row{grid-template-columns:minmax(0,1fr) 88px}.job-row button{grid-column:2;grid-row:auto}.job-row>.status{justify-self:end}.progress-detail{margin-top:16px}.head-actions button{font-size:13px}.top-options label{display:none}.top-options select{width:85px;font-size:12px}.top-options .quiet{font-size:12px;padding:4px 5px}th,td{padding-left:9px;padding-right:9px}.review-role{grid-template-columns:60px minmax(0,1fr)}.review-role>.status{grid-column:2}.dialog-head,.dialog-body,.dialog-foot{padding-left:16px;padding-right:16px}.dialog-foot{flex-wrap:wrap}.dialog-foot .primary{flex:1}.context-note{font-size:12px}.inspector dl{grid-template-columns:1fr 1fr}.file-path{max-width:250px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+@media print{.sidebar,.top-options,.study,.head-actions,.activity,button{display:none!important}.layout{display:block}main{padding:0}.panel{break-inside:avoid}.workbench,.results-layout,.jobs-layout{grid-template-columns:1fr}.view[hidden]{display:none!important}body{background:#fff}}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="study"><strong>ARCHIVIST 3.0 · DESIGN STUDY</strong><span>Synthetic examples. This prototype cannot inspect, read or write a disk.</span></div>
+<header class="top">
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="22" height="20" rx="2"/><path d="M3 10h22M10 15h8M10 19h8"/></svg>Archivist</div>
+  <div class="project-title"><strong>Workshop collection</strong><small>Local project · Control and scratch on workstation SSD</small></div>
+  <div class="top-options">
+    <button class="quiet" id="density" aria-pressed="false">Compact rows</button>
+    <label class="sr-only" for="theme">Theme</label>
+    <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light" selected>Light</option><option value="dark">Dark</option></select>
+    <button class="quiet" id="reset">Reset demo</button>
+  </div>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Primary">
+  <div class="nav-section">Workshop</div>
+  <button class="nav-button" data-view="archive" aria-current="page"><span class="nav-icon" aria-hidden="true">▤</span>Archives</button>
+  <button class="nav-button" data-view="find"><span class="nav-icon" aria-hidden="true">⌕</span>Find &amp; restore</button>
+  <button class="nav-button" data-view="sources"><span class="nav-icon" aria-hidden="true">▱</span>Sources</button>
+  <button class="nav-button" data-view="media"><span class="nav-icon" aria-hidden="true">▣</span>Media</button>
+  <button class="nav-button" data-view="jobs"><span class="nav-icon" aria-hidden="true">≡</span>Jobs <span id="job-count" class="chip" style="margin-left:auto">1</span></button>
+  <div class="nav-bottom">
+    <button class="nav-button" id="settings-open"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</button>
+    <div class="note">Inspect, plan and review before creating data.<br><br>Original source media remain protected.</div>
+  </div>
+</nav>
+<main id="content" tabindex="-1">
+<div id="live" role="status" aria-live="polite"></div>
+<section class="view" id="view-archive" aria-labelledby="archive-title">
+  <div class="page-head">
+    <div><div class="eyebrow">Archives / New archive</div><h1 id="archive-title">Workshop archive</h1><div class="summary-line"><span>Draft plan · revision 3</span><span>Saved 6 Dec 2026, 14:25 AEDT</span></div></div>
+    <div class="head-actions"><button id="archive-details">Plan details</button><button class="primary" id="review-build-top">Review build</button></div>
+  </div>
+  <ol class="steps" aria-label="Create archive stages"><li><span>✓</span>Sources</li><li class="active" aria-current="step"><span>2</span>Packages</li><li><span>3</span>Review</li><li><span>4</span>Build &amp; verify</li><li><span>5</span>Copies</li></ol>
+  <div class="section-title"><h2>Sources in this plan</h2><button class="subtle-link" data-go="sources">View observations →</button></div>
+  <div class="source-strip">
+    <div class="source-item"><div><div class="name">Mac photo disk</div><span class="status good"><span class="dot"></span>Connected · source role</span></div><div class="meta">OS read-only observed<br>Scanned today, 14:10</div></div>
+    <div class="source-item"><div><div class="name">Workstation disk</div><span class="status good"><span class="dot"></span>Connected · source role</span></div><div class="meta">Application write protection<br>Scanned today, 14:18</div></div>
+    <div class="source-item"><div><div class="name">Legacy disk</div><span class="status soft"><span class="dot"></span>Offline · scan retained</span></div><div class="meta">1 package waiting<br>Scanned 5 Dec, 16:40</div></div>
+  </div>
+  <div class="workbench">
+    <div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Packages</h2><p>Keep related folders together. Select the packages to build now.</p></div><button class="quiet" id="policy-open">Grouping policy</button></div>
+        <div class="table-wrap">
+          <table aria-label="Archive packages">
+            <thead><tr><th class="cell-check"><span class="sr-only">Build</span></th><th>Package / folder</th><th class="numeric">Files</th><th class="numeric">Logical size</th><th>Encoding</th><th>Source</th></tr></thead>
+            <tbody id="pack-rows"></tbody>
+          </table>
+        </div>
+        <div class="table-foot"><span id="plan-count">3 of 4 packages selected</span><span>Encoded sizes will be measured during build</span></div>
+      </div>
+      <div class="notice" id="offline-note"><p><strong>Legacy disk is offline.</strong> Its package stays in the plan. Build the other three now and attach it later.</p></div>
+      <div class="panel" style="padding:15px 17px">
+        <div class="storage-line" style="margin:0"><div><strong style="font-size:13px">Staging SSD</strong><small>New archive folder · Separate from both connected sources</small></div><button class="subtle-link" data-go="media">Inspect storage</button></div>
+        <div class="capacity" aria-label="Conservative build bound within available capacity"><span id="capacity-bar"></span></div>
+        <div class="summary-line"><span id="capacity-summary"><strong>Up to 118.9 GB</strong> before compression</span><span>662 GB budget after reserve</span></div>
+        <details style="margin-top:10px"><summary>Exact capacity and paths</summary><p>Observed available: 712,000,000,000 bytes. Reserved headroom: 50,000,000,000 bytes. This example uses separate observed backing devices. The real application must recheck the selected targets before writing.</p><p class="mono">Staging: /media/staging/archives/workshop-2026-12</p></details>
+      </div>
+    </div>
+    <aside class="panel inspector" aria-labelledby="inspector-title">
+      <div class="kicker">Selected package</div><h2 id="inspector-title">Photos · 2023</h2><p class="muted" id="inspector-source" style="font-size:12px;margin-top:5px">Mac photo disk / Photos/2023</p>
+      <dl>
+        <div><dt>Why this group</dt><dd id="inspector-reason">One related folder, within the package limit.</dd></div>
+        <div><dt>Preservation</dt><dd id="inspector-preservation">Files, names, timestamps and declared Apple metadata.</dd></div>
+        <div><dt>Encoding</dt><dd id="inspector-encoding">Plain TAR · images are already compressed.</dd></div>
+        <div><dt>Source evidence</dt><dd id="inspector-evidence">Complete recorded observation. Contents will be checked while read.</dd></div>
+      </dl>
+      <hr>
+      <button id="package-change" style="width:100%">Change package options</button>
+      <div class="assurance"><span aria-hidden="true">↳</span><span>Changing a package creates a new plan revision. Existing archives stay unchanged.</span></div>
+      <details style="margin-top:16px"><summary>Identity and exact inputs</summary><p id="inspector-exact" class="mono">Pack plan: photo-2023 · Observation: scan-mac-06 · Policy: workshop-v3</p></details>
+    </aside>
+  </div>
+  <div class="primary-row"><p><strong id="selection-summary">25,604 files · 118.2 GB logical</strong><br><span class="muted">Build, verify, then review copies to other media.</span></p><div class="head-actions"><button id="explain-build">See command &amp; effects</button><button class="primary" id="review-build-bottom">Review 3 packages →</button></div></div>
+  <div class="activity"><span class="status wait"><span class="dot"></span>Needs media</span><div class="fill"><strong>Verify Photo archive 2023</strong><br><span class="muted">Attach Vault disk 02 to continue. No verification is running.</span></div><button class="quiet" data-go="jobs">Open job →</button></div>
+</section>
+<section class="view" id="view-find" hidden aria-labelledby="find-title">
+  <div class="page-head"><div><div class="eyebrow">Workshop / Recorded archives</div><h1 id="find-title">Find &amp; restore</h1><div class="summary-line"><span>Search recorded files while their media are offline</span></div></div><button id="find-guide">How recovery works</button></div>
+  <form class="searchbar" id="search-form"><div class="grow"><label for="query">Name or original path</label><input type="search" id="query" placeholder="Search files and folders…" autocomplete="off"></div><div><label for="availability">Availability</label><select id="availability"><option value="all">All recorded media</option><option value="online">Available now</option><option value="offline">Needs media</option></select></div><button class="primary" type="submit">Search</button></form>
+  <div class="results-layout">
+    <div class="panel">
+      <div class="panel-head"><h2 id="search-summary">5 recorded files</h2><span class="chip">Catalogue evidence</span></div>
+      <div class="table-wrap"><table aria-label="Recorded file search results"><thead><tr><th class="cell-check"><span class="sr-only">Restore</span></th><th>File and original folder</th><th class="numeric">Size</th><th>Archive</th><th>Availability</th></tr></thead><tbody id="file-rows"></tbody></table></div>
+      <div id="search-empty" class="empty" hidden><h3>No matching recorded files</h3><p>Try a shorter name or include offline media.</p><button id="clear-query">Clear filters</button></div>
+      <div class="context-note">Search results describe retained catalogue records. Payload verification occurs when media are read. More recent copies may have different contents.</div>
+    </div>
+    <aside class="panel selection-panel">
+      <h2>Restore selection</h2><p class="muted" id="restore-selection-text" style="font-size:13px;margin-top:8px">Select files or folders to see required media.</p>
+      <div id="restore-needs" class="media-request"><div class="title">Your original files stay unchanged</div><p>Restore to a new selected directory, then check the restored bytes before final publication.</p></div>
+      <button class="primary" id="review-restore" disabled>Review restore</button>
+      <details style="margin-top:15px"><summary>Preservation policy</summary><p>The review compares recorded names and metadata with the target. It lists unsupported items and offers strict recovery or an explicit portable representation. Nothing is silently discarded.</p></details>
+    </aside>
+  </div>
+  <div class="panel" style="padding:17px;margin-top:22px">
+    <div class="section-title" style="margin-bottom:4px"><h2>Have an archive that is not listed?</h2><button id="discover-archive">Review catalogue import</button></div><p class="muted" style="font-size:13px;margin-bottom:0">Choose a sealed archive or catalogue export. Import records locally; access to the original project is unnecessary.</p>
+  </div>
+</section>
+<section class="view" id="view-sources" hidden aria-labelledby="sources-title">
+  <div class="page-head"><div><div class="eyebrow">Workshop / Acquisition</div><h1 id="sources-title">Sources</h1><div class="summary-line"><span>Recorded observations remain browsable after a source is disconnected.</span></div></div><button class="primary" id="source-review">Review a source scan</button></div>
+  <div class="panel"><div class="table-wrap"><table aria-label="Source observations"><thead><tr><th>Source</th><th>Current availability</th><th>Last complete observation</th><th>Coverage</th><th>Protection</th></tr></thead><tbody>
+    <tr><td><strong>Mac photo disk</strong><span class="secondary-line">Photos / HFS+ through host driver</span></td><td><span class="status good">Connected</span></td><td>6 Dec, 14:10 AEDT</td><td>18,224 files</td><td>Source role · observed OS read-only</td></tr>
+    <tr><td><strong>Workstation disk</strong><span class="secondary-line">Projects and Documents / NTFS</span></td><td><span class="status good">Connected</span></td><td>6 Dec, 14:18 AEDT</td><td>7,380 files</td><td>Source role · application protection</td></tr>
+    <tr><td><strong>Legacy disk</strong><span class="secondary-line">Manuals and drivers / ext4</span></td><td><span class="status soft">Offline</span></td><td>5 Dec, 16:40 AEDT</td><td>1,247 files</td><td>Last observed source role</td></tr>
+  </tbody></table></div><div class="context-note">A recorded scan is an observation, not necessarily a filesystem snapshot. The build validates the original input before accepting changed contents.</div></div>
+  <div class="card-list" style="margin-top:20px">
+    <section class="panel media-card"><h2>Files and coverage</h2><p style="margin-top:8px">The complete workflow includes a source tree, exclusions, unreadable entries and an observation comparison. Large lists use bounded pages; all errors remain findable.</p><button id="coverage-open">View example coverage</button></section>
+    <section class="panel media-card"><h2>Protection is explicit</h2><p style="margin-top:8px">The project separates source paths, observed volumes and physical backing. Application protection does not establish a hardware write blocker.</p><button data-go="media">Review storage roles</button></section>
+  </div>
+</section>
+<section class="view" id="view-media" hidden aria-labelledby="media-title">
+  <div class="page-head"><div><div class="eyebrow">Workshop / Storage roles</div><h1 id="media-title">Media</h1><div class="summary-line"><span>Availability, permission and past verification are separate facts.</span></div></div><button class="primary" id="attach-review">Review an attachment</button></div>
+  <div class="card-list">
+    <article class="panel media-card"><div class="row"><div><h2>Staging SSD</h2><p>Retained archive build location</p></div><span class="status good"><span class="dot"></span>Connected</span></div><dl><div><dt>Current role</dt><dd>Staging · reviewed per task</dd></div><div><dt>Observed free space</dt><dd>712 GB · 14:26 today</dd></div><div><dt>Backing identity</dt><dd>Separate from source disks</dd></div><div><dt>Archive evidence</dt><dd>2 completed archives</dd></div></dl><div class="capacity"><span style="width:38%"></span></div><footer><span class="muted" style="font-size:12px">50 GB headroom reserved</span><button class="subtle-link" id="stage-inspect">Inspect roles and paths</button></footer></article>
+    <article class="panel media-card"><div class="row"><div><h2>Vault disk 02</h2><p>Secondary disk copy · label V02</p></div><span class="status soft"><span class="dot"></span>Offline</span></div><dl><div><dt>Current access</dt><dd>Unavailable</dd></div><div><dt>Last readback</dt><dd>28 Nov 2026 · decoded data</dd></div><div><dt>Known contents</dt><dd>Photo archive 2023</dd></div><div><dt>Pending work</dt><dd>1 verification job</dd></div></dl><footer><span class="muted" style="font-size:12px">Past evidence does not prove current readability</span><button class="subtle-link" data-go="jobs">Show waiting job</button></footer></article>
+    <article class="panel media-card"><div class="row"><div><h2>Tape A007</h2><p>LTO-7 cartridge · physical pilot pending</p></div><span class="status wait"><span class="dot"></span>Needs qualification</span></div><dl><div><dt>Mounted location</dt><dd>Not observed</dd></div><div><dt>Recorded format</dt><dd>LTFS · experimental adapter</dd></div><div><dt>Finalization / reload</dt><dd>No qualified physical evidence</dd></div><div><dt>Archival copy credit</dt><dd>Not claimed</dd></div></dl><footer><span class="muted" style="font-size:12px">File-backed tests cover a different boundary</span><button class="subtle-link" id="tape-guide">Qualification details</button></footer></article>
+    <article class="panel media-card"><div class="row"><div><h2>Workstation SSD</h2><p>Local application state</p></div><span class="status good"><span class="dot"></span>Connected</span></div><dl><div><dt>Control workspace</dt><dd>Project database and job receipts</dd></div><div><dt>Scratch</dt><dd>Explicit working directory</dd></div><div><dt>Separation</dt><dd>Same capacity domain for both</dd></div><div><dt>Recoverability</dt><dd>Archives do not depend on this DB</dd></div></dl><footer><span class="muted" style="font-size:12px">Included once in capacity accounting</span><button class="subtle-link" id="control-inspect">Inspect configuration</button></footer></article>
+  </div>
+</section>
+<section class="view" id="view-jobs" hidden aria-labelledby="jobs-title">
+  <div class="page-head"><div><div class="eyebrow">Workshop / Durable work</div><h1 id="jobs-title">Jobs</h1><div class="summary-line"><span>Current work first. Detailed receipts stay available on demand.</span></div></div><div class="head-actions"><button id="job-reset">Reset example job</button><button id="job-command">Command &amp; effects</button></div></div>
+  <div class="jobs-layout">
+    <div>
+      <div class="panel"><div class="panel-head"><h2>Needs attention</h2><span class="chip">1 job</span></div><div class="job-row"><div><div class="title">Verify Photo archive 2023</div><small id="waiting-text">Attach Vault disk 02. No media read is running.</small></div><span class="status wait" id="verify-state">Needs media</span><button id="attach-demo">Preview attachment</button></div></div>
+      <div class="panel" style="margin-top:18px"><div class="panel-head"><h2>Recent work</h2><span class="muted" style="font-size:12px">Examples from this project</span></div>
+        <div class="job-row"><div><div class="title" id="build-job-title">Scan Workstation disk</div><small id="build-job-sub">Today, 14:18 · 7,380 files · 0 unreadable</small></div><span class="status good" id="build-job-state">Completed</span><button id="build-job-show">Details</button></div>
+        <div class="job-row"><div><div class="title">Scan Mac photo disk</div><small>Today, 14:10 · 18,224 files · 0 unreadable</small></div><span class="status good">Completed</span><button id="scan-job-show">Details</button></div>
+        <div class="job-row"><div><div class="title">Copy Photo archive 2023</div><small>28 Nov, 18:36 · Vault disk 02</small></div><span class="status good">Readback passed</span><button id="copy-job-show">Receipt</button></div>
+      </div>
+      <div class="filter-caption">The production view will filter by task, date, outcome, source and medium, with active jobs independent of history pagination.</div>
+    </div>
+    <aside class="panel progress-detail">
+      <div class="eyebrow">Selected job · illustrative state</div><h2 id="job-detail-title">Verify Photo archive 2023</h2><p class="muted" id="job-detail-note" style="font-size:12px;margin-top:7px">Waiting for the reviewed medium before reading archive data.</p>
+      <div id="job-progress-block" hidden><progress id="job-progress" max="100" value="36" aria-label="Example phase progress">36%</progress><div class="metric-pair"><strong id="job-metric">43.2 GB / 120 GB</strong><span id="job-phase">Read &amp; check payload</span></div></div>
+      <dl><div><dt>Result scope</dt><dd id="job-scope">All declared files and metadata</dd></div><div><dt>Observed activity</dt><dd id="job-live">No worker reads while waiting</dd></div><div><dt>Required medium</dt><dd id="job-medium">Vault disk 02</dd></div></dl>
+      <div class="head-actions" style="margin-top:18px"><button id="job-pause" disabled>Pause example</button><button class="quiet danger" id="job-cancel" disabled>Cancel example</button></div>
+      <details style="margin-top:17px"><summary>Attempt and event history</summary><ol class="events"><li><time>14:21</time><span>Verification requested for the recorded copy.</span></li><li><time>14:21</time><span>Expected medium unavailable; job waiting.</span></li><li id="demo-event" hidden><time>Demo</time><span id="demo-event-text"></span></li></ol></details>
+      <p class="muted" style="font-size:11px;margin:12px 0 0">No live hardware measurements or actual verification occur in this study.</p>
+    </aside>
+  </div>
+</section>
+<p id="demo-notice">Design reference only. Filenames, capacities, dates and states are synthetic examples; command syntax is proposed.</p>
+</main>
+</div>
+
+<dialog id="review-dialog" aria-labelledby="review-title">
+  <div class="dialog-head"><div><h2 id="review-title">Review build</h2><p id="review-subtitle">The exact targets and chosen options for this task</p></div><button class="quiet" data-close aria-label="Close review">✕</button></div>
+  <div class="dialog-body">
+    <div class="review-tabs" aria-label="Review views"><button id="summary-tab" class="active" aria-pressed="true">Summary</button><button id="technical-tab" aria-pressed="false">Command &amp; exact intent</button></div>
+    <div id="review-summary">
+      <p id="review-scope" style="font-weight:650">3 packages · 25,604 files</p>
+      <div class="review-role"><div class="role">READ</div><div><div class="bound" id="review-source">Mac photo disk + Workstation disk</div><code id="review-source-path">Selected recorded source trees</code></div><span class="status good">No app write</span></div>
+      <div class="review-role"><div class="role">WRITE</div><div><div class="bound" id="review-target">Staging SSD / workshop-2026-12</div><code id="review-target-path">/media/staging/archives/workshop-2026-12</code></div><span class="status soft">New folder</span></div>
+      <div class="review-role"><div class="role">CONTROL</div><div><div class="bound">Workstation SSD / project + scratch</div><code>/home/operator/Archivist/Workshop</code></div><span class="status soft">Local state</span></div>
+      <ol class="step-list" id="review-steps"><li>Check the selected inputs and current storage identities.</li><li>Build the packages into owned temporary output.</li><li>Read back and verify contents, then publish the archive.</li></ol>
+      <div class="notice" id="review-blocker" hidden><strong>Source unavailable.</strong> Attach Legacy disk or build only the connected sources.</div>
+      <p class="muted" id="review-fact" style="font-size:12px">No existing archive is replaced. Staging is retained; copying to another medium is a separate reviewed task.</p>
+      <label class="checkline"><input type="checkbox" id="review-consent"><span id="consent-label">I have reviewed these example source, output and scratch locations.</span></label>
+    </div>
+    <div id="review-technical" hidden>
+      <p class="muted" style="font-size:12px">Proposed stable intent-file invocation. The real application would export a complete, validated intent; a command never carries permission from this review.</p>
+      <div class="command-box"><label for="command-text" class="sr-only">Proposed command</label><textarea id="command-text" readonly spellcheck="false">archivist run --intent workshop-build.json</textarea><button id="select-command">Select command</button></div>
+      <details open style="margin-top:12px"><summary>Resolved meaning</summary><pre id="intent-text" style="font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
+      <details><summary>Native and internal steps</summary><p>Source checks, PAX packaging, receipt generation and verification are internal operations. Any external codec launch is shown as an exact argv only after the real tool and options are resolved. No invented shell pipeline is presented as the implementation.</p></details>
+      <p class="muted" style="font-size:11px;margin-top:10px">This example is explanatory data, not an accepted production intent schema.</p>
+    </div>
+  </div>
+  <div class="dialog-foot"><button data-close>Back to task</button><button id="review-submit" class="primary" disabled>Preview queued job</button></div>
+</dialog>
+<dialog id="info-dialog" aria-labelledby="info-title">
+  <div class="dialog-head"><h2 id="info-title">Design detail</h2><button class="quiet" data-close aria-label="Close detail">✕</button></div>
+  <div class="dialog-body" id="info-body"></div><div class="dialog-foot"><span class="muted" style="font-size:12px">Proposal · all example data synthetic</span><button class="primary" data-close>Done</button></div>
+</dialog>
+<script>
+(function(){
+'use strict';
+document.documentElement.dataset.theme='light';
+const $=function(id){return document.getElementById(id);};
+const announce=function(message){$('live').textContent=message;};
+const escapeHTML=function(value){return String(value).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+const packs=[
+{id:'photo-2023',name:'Photos · 2023',source:'Mac photo disk',folder:'Photos/2023',files:18224,bytes:84.2,bound:84.6,encoding:'Plain TAR',online:true,selected:true,reason:'One related folder, within the package limit.',preservation:'Files, names, timestamps and declared Apple metadata.',encodingWhy:'Plain TAR · images are already compressed.'},
+{id:'projects',name:'Projects',source:'Workstation disk',folder:'Projects',files:6408,bytes:31.6,bound:31.8,encoding:'Zstandard',online:true,selected:true,reason:'Project folders kept together under the 100 GB ceiling.',preservation:'Files, names, timestamps and declared alternate streams.',encodingWhy:'Zstandard · explicit codec option; ratio not guaranteed.'},
+{id:'documents',name:'Documents',source:'Workstation disk',folder:'Documents',files:972,bytes:2.4,bound:2.5,encoding:'Gzip',online:true,selected:true,reason:'Small related folders combined into one package.',preservation:'Files, names, timestamps and declared alternate streams.',encodingWhy:'Gzip · conventional decoder widely available.'},
+{id:'legacy',name:'Manuals & drivers',source:'Legacy disk',folder:'Manuals',files:1247,bytes:8.9,bound:9.0,encoding:'Plain TAR',online:false,selected:false,reason:'Retained complete observation; source needed to build.',preservation:'Logical files and recorded ordinary metadata.',encodingWhy:'Plain TAR · explicit portable policy.'}
+];
+const files=[
+{id:'pcb',name:'board-v7.kicad_pcb',path:'PCB/Model150/board-v7.kicad_pcb',size:'184 kB',archive:'Engineering 2026',medium:'Vault disk 02',online:false,verified:'28 Nov 2026',selected:false},
+{id:'photo',name:'IMG_3120.CR3',path:'Photos/2023/Coast/IMG_3120.CR3',size:'31.2 MB',archive:'Photo archive 2023',medium:'Staging SSD',online:true,verified:'30 Nov 2026',selected:false},
+{id:'notes',name:'Workshop notes.pdf',path:'Documents/Workshop/Workshop notes.pdf',size:'2.8 MB',archive:'Documents 2026',medium:'Staging SSD',online:true,verified:'2 Dec 2026',selected:false},
+{id:'manual',name:'Service-manual.pdf',path:'Manuals/Computers/Service-manual.pdf',size:'8.6 MB',archive:'Legacy references',medium:'Vault disk 02',online:false,verified:'28 Nov 2026',selected:false},
+{id:'diagram',name:'power-supply.svg',path:'Projects/Bench/power-supply.svg',size:'42 kB',archive:'Engineering 2026',medium:'Vault disk 02',online:false,verified:'28 Nov 2026',selected:false}
+];
+let selectedPack='photo-2023',reviewKind='build',reviewOrigin=null,jobPhase='waiting',buildQueued=false;
+const fmt=function(n){return n.toLocaleString('en-AU');};
+const selectedPacks=function(){return packs.filter(function(p){return p.selected;});};
+function setView(name){
+ document.querySelectorAll('.view').forEach(function(v){v.hidden=v.id!=='view-'+name;});
+ document.querySelectorAll('.nav-button[data-view]').forEach(function(b){if(b.dataset.view===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ announce('');
+ $('content').focus({preventScroll:true});
+ window.scrollTo({top:0,behavior:'instant'});
+}
+function showDialog(d){reviewOrigin=document.activeElement;if(typeof d.showModal==='function')d.showModal();else{d.setAttribute('open','');d.setAttribute('role','dialog');}const b=d.querySelector('[data-close]');if(b)b.focus();}
+function closeDialog(d){if(typeof d.close==='function')d.close();else d.removeAttribute('open');if(reviewOrigin&&reviewOrigin.isConnected)reviewOrigin.focus();}
+function info(title,html){$('info-title').textContent=title;$('info-body').innerHTML=html;showDialog($('info-dialog'));}
+function renderPacks(){
+ $('pack-rows').innerHTML=packs.map(function(p){return '<tr class="'+(p.id===selectedPack?'selected':'')+'"><td class="cell-check"><input type="checkbox" data-pack-check="'+p.id+'" aria-label="Build '+escapeHTML(p.name)+'" '+(p.selected?'checked':'')+'></td><td class="name-cell"><button class="name-button" data-pack="'+p.id+'">'+escapeHTML(p.name)+'</button><span class="secondary-line">'+escapeHTML(p.folder)+'</span></td><td class="numeric">'+fmt(p.files)+'</td><td class="numeric">'+p.bytes.toFixed(1)+' GB</td><td>'+p.encoding+'</td><td><span class="status '+(p.online?'good':'soft')+'">'+(p.online?'Connected':'Offline')+'</span></td></tr>';}).join('');
+ updatePlan();
+}
+function updatePlan(){
+ const s=selectedPacks(),count=s.length,totalFiles=s.reduce(function(a,p){return a+p.files;},0),bytes=s.reduce(function(a,p){return a+p.bytes;},0),bound=s.reduce(function(a,p){return a+p.bound;},0),hasOffline=s.some(function(p){return !p.online;});
+ $('plan-count').textContent=count+' of 4 packages selected';
+ $('selection-summary').textContent=fmt(totalFiles)+' files · '+bytes.toFixed(1)+' GB logical';
+ $('capacity-summary').innerHTML='<strong>Up to '+bound.toFixed(1)+' GB</strong> before compression';
+ $('capacity-bar').style.width=Math.min(100,bound/662*100)+'%';
+ $('review-build-bottom').textContent='Review '+count+' package'+(count===1?'':'s')+' →';
+ $('review-build-bottom').disabled=!count;$('review-build-top').disabled=!count;$('explain-build').disabled=!count;
+ $('offline-note').innerHTML=hasOffline?'<p><strong>Legacy disk is required for this selection.</strong> Attach it before starting, or deselect its package to build the other sources now.</p>':'<p><strong>Legacy disk is offline.</strong> Its package stays in the plan. Build the other three now and attach it later.</p>';
+}
+function showPack(id){
+ selectedPack=id;
+ const p=packs.find(function(item){return item.id===id;});
+ $('inspector-title').textContent=p.name;$('inspector-source').textContent=p.source+' / '+p.folder;
+ $('inspector-reason').textContent=p.reason;$('inspector-preservation').textContent=p.preservation;$('inspector-encoding').textContent=p.encodingWhy;
+ $('inspector-evidence').textContent=p.online?'Complete recorded observation. Contents will be checked while read.':'Recorded observation is available. Original source is currently disconnected.';
+ $('inspector-exact').textContent='Pack plan: '+p.id+' · Policy: workshop-v3 · Example source: '+p.source;
+ document.querySelectorAll('#pack-rows tr').forEach(function(row){const b=row.querySelector('[data-pack]');row.classList.toggle('selected',b&&b.dataset.pack===id);});
+}
+function renderFiles(){
+ const q=$('query').value.trim().toLowerCase(),filter=$('availability').value;
+ const list=files.filter(function(f){return(!q||(f.name+' '+f.path+' '+f.archive).toLowerCase().includes(q))&&(filter==='all'||(filter==='online'&&f.online)||(filter==='offline'&&!f.online));});
+ $('file-rows').innerHTML=list.map(function(f){return '<tr><td class="cell-check"><input type="checkbox" data-file="'+f.id+'" '+(f.selected?'checked':'')+' aria-label="Select '+escapeHTML(f.name)+' for restore"></td><td class="name-cell"><strong>'+escapeHTML(f.name)+'</strong><span class="file-path">'+escapeHTML(f.path)+'</span></td><td class="numeric">'+f.size+'</td><td>'+escapeHTML(f.archive)+'<span class="secondary-line">Checked '+f.verified+'</span></td><td><span class="status '+(f.online?'good':'soft')+'">'+(f.online?'Available now':'Needs media')+'</span><span class="secondary-line">'+escapeHTML(f.medium)+'</span></td></tr>';}).join('');
+ $('search-summary').textContent=list.length+' recorded file'+(list.length===1?'':'s');
+ $('search-empty').hidden=list.length>0;updateRestore();
+}
+function updateRestore(){
+ const s=files.filter(function(f){return f.selected;}),media=Array.from(new Set(s.map(function(f){return f.medium;}))),offline=s.some(function(f){return !f.online;});
+ $('restore-selection-text').textContent=s.length?s.length+' file'+(s.length===1?'':'s')+' selected · '+media.length+' required medium'+(media.length===1?'':'s'):'Select files or folders to see required media.';
+ $('review-restore').disabled=!s.length;
+ $('restore-needs').innerHTML=s.length?'<div class="title">'+(offline?'Media needed for this selection':'Selection available now')+'</div><p>'+media.map(escapeHTML).join(' · ')+'</p><p>'+(offline?'Review now and keep a waiting restore job. Verified work can continue after the missing medium is attached.':'The actual review rechecks medium identity, target capabilities and selected archive evidence.')+'</p>':'<div class="title">Your original files stay unchanged</div><p>Restore to a new selected directory, then check the restored bytes before final publication.</p>';
+}
+function setReviewTab(technical){$('review-summary').hidden=technical;$('review-technical').hidden=!technical;$('summary-tab').classList.toggle('active',!technical);$('technical-tab').classList.toggle('active',technical);$('summary-tab').setAttribute('aria-pressed',String(!technical));$('technical-tab').setAttribute('aria-pressed',String(technical));}
+function openReview(kind,technical){
+ reviewKind=kind;$('review-consent').checked=false;setReviewTab(!!technical);
+ const ps=selectedPacks(),fs=files.filter(function(f){return f.selected;}),blocked=kind==='build'&&ps.some(function(p){return !p.online;});
+ $('review-title').textContent=kind==='build'?'Review build':kind==='restore'?'Review restore':'Review source scan';
+ $('review-subtitle').textContent='Illustrative targets · no real storage is accessed';
+ $('review-scope').textContent=kind==='build'?ps.length+' packages · '+fmt(ps.reduce(function(a,p){return a+p.files;},0))+' files':kind==='restore'?fs.length+' selected file'+(fs.length===1?'':'s'):'Mac photo disk · selected source tree';
+ $('review-source').textContent=kind==='build'?Array.from(new Set(ps.map(function(p){return p.source;}))).join(' + '):kind==='restore'?Array.from(new Set(fs.map(function(f){return f.medium;}))).join(' + '):'Mac photo disk';
+ $('review-source-path').textContent=kind==='restore'?'Only selected archived entries and their required metadata':'Selected recorded source trees';
+ $('review-target').textContent=kind==='restore'?'Recovery SSD / recovered-workshop':kind==='scan'?'Workstation SSD / project catalogue':'Staging SSD / workshop-2026-12';
+ $('review-target-path').textContent=kind==='restore'?'/media/recovery/recovered-workshop':kind==='scan'?'/home/operator/Archivist/Workshop/catalogue.sqlite':'/media/staging/archives/workshop-2026-12';
+ $('review-steps').innerHTML=kind==='restore'?'<li>Check the exact required media and target name/metadata capabilities.</li><li>Recover selected files into an owned private restore session.</li><li>Read and compare restored bytes; publish the new folder when the selection is complete.</li>':kind==='scan'?'<li>Check selected source identity, scope and exclusions.</li><li>Read directory metadata; optional content hashing stays explicit.</li><li>Record the observation, exclusions and any errors in the local catalogue.</li>':'<li>Check the selected inputs and current storage identities.</li><li>Build the packages into owned temporary output.</li><li>Read back and verify contents, then publish the archive.</li>';
+ $('review-blocker').hidden=!blocked;
+ $('review-fact').textContent=kind==='restore'?'Existing target files are never replaced. Any unavailable medium creates a waiting job; it is not reported as a complete restore.':kind==='scan'?'This scan writes only to the explicitly chosen control workspace and scratch. Source-role protection is application policy, distinct from OS or hardware read-only protection.':'No existing archive is replaced. Staging is retained; copying to another medium is a separate reviewed task.';
+ const intent={contract:'Design example only; schema pending',operation:kind==='build'?'archive.build':kind==='restore'?'restore':'source.scan',project:'Workshop collection',selection:kind==='build'?ps.map(function(p){return p.id;}):kind==='restore'?fs.map(function(f){return f.path;}):['Mac photo disk'],output:$('review-target-path').textContent,write_policy:'Review current targets before execution',approval:'Not exported',existing_files:'Never replace',data:'Synthetic'};
+ $('command-text').value='archivist run --intent workshop-'+kind+'.json';
+ $('intent-text').textContent=JSON.stringify(intent,null,2);
+ $('review-submit').disabled=true;$('review-submit').textContent=blocked?'Source needed before build':kind==='restore'?'Preview restore job':kind==='scan'?'Preview scan job':'Preview queued job';
+ $('review-submit').dataset.blocked=String(blocked);
+ showDialog($('review-dialog'));
+}
+function updateJob(phase){
+ jobPhase=phase;const running=phase==='running',paused=phase==='paused',cancelled=phase==='cancelled';
+ $('verify-state').textContent=running?'Running':paused?'Paused':cancelled?'Cancelled':'Needs media';
+ $('verify-state').className='status '+(running?'good':cancelled?'soft':'wait');
+ $('waiting-text').textContent=running?'Example only: reading and checking selected archive contents.':paused?'Example safe checkpoint retained. Review before resuming.':cancelled?'Example stopped. Completed evidence and owned partials remain.':'Attach Vault disk 02. No media read is running.';
+ $('attach-demo').textContent=running?'Advance example':paused?'Preview resume':cancelled?'Reset example':'Preview attachment';
+ $('job-progress-block').hidden=!running&&!paused;
+ $('job-live').textContent=running?'Example sample: 43.2 GB checked; no real measurement':paused?'Example worker paused at a safe checkpoint':cancelled?'Example work stopped':'No worker reads while waiting';
+ $('job-detail-note').textContent=running?'Illustrative progress state, with phase units and current sample age.':paused?'A pause is confirmed only after the worker reaches its checkpoint.':cancelled?'Cancellation does not erase useful partial data.':'Waiting for the reviewed medium before reading archive data.';
+ $('job-pause').disabled=!running;$('job-cancel').disabled=!running&&!paused;
+ $('demo-event').hidden=phase==='waiting';$('demo-event-text').textContent=phase==='waiting'?'':phase==='running'?'Demonstration changed to running; no actual IO.':phase==='paused'?'Demonstration pause confirmed.':'Demonstration cancellation confirmed.';
+ announce('Example job state: '+phase+'. No real operation has occurred.');
+}
+document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){setView(b.dataset.view);});});
+document.querySelectorAll('[data-go]').forEach(function(b){b.addEventListener('click',function(){setView(b.dataset.go);});});
+document.querySelectorAll('[data-close]').forEach(function(b){b.addEventListener('click',function(){closeDialog(b.closest('dialog'));});});
+document.querySelectorAll('dialog').forEach(function(d){d.addEventListener('cancel',function(){if(reviewOrigin&&reviewOrigin.isConnected)reviewOrigin.focus();});});
+$('pack-rows').addEventListener('change',function(e){if(e.target.dataset.packCheck){packs.find(function(p){return p.id===e.target.dataset.packCheck;}).selected=e.target.checked;updatePlan();}});
+$('pack-rows').addEventListener('click',function(e){const b=e.target.closest('[data-pack]');if(b)showPack(b.dataset.pack);});
+$('file-rows').addEventListener('change',function(e){if(e.target.dataset.file){files.find(function(f){return f.id===e.target.dataset.file;}).selected=e.target.checked;updateRestore();}});
+$('search-form').addEventListener('submit',function(e){e.preventDefault();renderFiles();announce($('search-summary').textContent+' matched.');});
+$('availability').addEventListener('change',renderFiles);
+$('clear-query').addEventListener('click',function(){$('query').value='';$('availability').value='all';renderFiles();$('query').focus();});
+$('review-build-top').addEventListener('click',function(){openReview('build',false);});
+$('review-build-bottom').addEventListener('click',function(){openReview('build',false);});
+$('explain-build').addEventListener('click',function(){openReview('build',true);});
+$('review-restore').addEventListener('click',function(){openReview('restore',false);});
+$('source-review').addEventListener('click',function(){openReview('scan',false);});
+$('summary-tab').addEventListener('click',function(){setReviewTab(false);});
+$('technical-tab').addEventListener('click',function(){setReviewTab(true);});
+$('review-consent').addEventListener('change',function(){$('review-submit').disabled=!$('review-consent').checked||$('review-submit').dataset.blocked==='true';});
+$('select-command').addEventListener('click',function(){$('command-text').focus();$('command-text').select();});
+$('review-submit').addEventListener('click',function(){
+ const action=reviewKind;closeDialog($('review-dialog'));setView('jobs');buildQueued=true;
+ $('build-job-title').textContent=action==='build'?'Build Workshop archive':action==='restore'?'Restore selected files':'Scan Mac photo disk';
+ $('build-job-sub').textContent='Preview of a durable queued request · no real IO';
+ $('build-job-state').textContent='Queued example';$('build-job-state').className='status soft';$('job-count').textContent='2';
+ announce('Queued-job design preview created. No archive, scan or restore was performed.');
+});
+$('attach-demo').addEventListener('click',function(){
+ if(jobPhase==='waiting'||jobPhase==='paused')updateJob('running');
+ else if(jobPhase==='cancelled')updateJob('waiting');
+ else{info('A verification result has a scope','<p>The production result must report selected objects and preserved metadata, actual reader version, bytes checked, medium identity and observation context.</p><p>A successful file readback is distinct from physical unload/reload or independent-drive evidence.</p><p><strong>This prototype intentionally does not invent a completed verification result.</strong></p>');}
+});
+$('job-pause').addEventListener('click',function(){updateJob('paused');});
+$('job-cancel').addEventListener('click',function(){updateJob('cancelled');});
+$('job-reset').addEventListener('click',function(){updateJob('waiting');});
+$('job-command').addEventListener('click',function(){info('Command and execution evidence','<p>The selected job retains its original typed intent and effective options. The job view offers the exact invocation, intended effects, resolved tools and separately recorded observed outcomes.</p><p>The approval for a previous attempt never becomes permission for a resumed write.</p><p class="mono">archivist jobs show example-job --intent</p>');});
+$('build-job-show').addEventListener('click',function(){info(buildQueued?'Queued example job':'Completed source observation',buildQueued?'<p>The simulated job is durably queued in the proposed design. The actual backend would claim an attempt, recheck current identity and review validity, then perform only the selected operation.</p>':'<p>7,380 files recorded. Source: Workstation disk. Full selected directory coverage at observation time. File contents were not hashed in this example scan.</p><p>The report retains exclusions and source errors as first-class evidence.</p>');});
+$('scan-job-show').addEventListener('click',function(){info('Mac photo disk · source observation','<p>18,224 files recorded in the selected Photos/2023 tree. Zero unreadable entries in the example. Named Apple metadata profile recorded.</p><p>This is scan evidence. A later build must recheck inputs and calculate hashes of actual archived content.</p>');});
+$('copy-job-show').addEventListener('click',function(){info('Copy receipt · historical evidence','<p><strong>Vault disk 02</strong> · Photo archive 2023</p><p>Example recorded check: decoded-content readback on 28 November 2026. Current medium is offline. Present readability and physical unload/reload evidence are not established by this historical receipt.</p>');});
+$('policy-open').addEventListener('click',function(){info('Grouping policy · workshop-v3','<p><strong>Directory-first:</strong> keep related project folders together. Combine small related folders only within a chosen ancestor.</p><dl><div><dt>Target logical package size</dt><dd>50 GB</dd></div><div><dt>Hard package ceiling</dt><dd>100 GB; oversized individual files require an explicit decision</dd></div><div><dt>Archive order</dt><dd>Stable folder order within each selected observation</dd></div></dl><p style="margin-top:15px">Production policy editing shows human units and exact values, previews the changed groups, then creates a new revision. It never alters completed archives.</p>');});
+$('archive-details').addEventListener('click',function(){info('Plan details','<p><strong>Workshop archive · revision 3</strong></p><p>26,851 files and 127.1 GB logical across four packages. Three recorded source observations. Current selection controls this build only.</p><p>Directory metadata and required native streams are included in the real package closure. Counts shown here are synthetic and simplified for the design study.</p><p>Compression estimates are advisory; actual encoded lengths determine later media allocation.</p>');});
+$('package-change').addEventListener('click',function(){const p=packs.find(function(x){return x.id===selectedPack;});info('Package options · '+p.name,'<p>The production inspector edits only the selected package: label, grouping, encoding and preservation policy. It explains effects before creating a new plan revision.</p><p>Selected example: <strong>'+escapeHTML(p.encoding)+'</strong>. Choosing a different codec would show runtime availability, expected tradeoffs and required independent decoder.</p><p>Moving or merging files previews exact membership, directory dependencies and size boundaries. No source files are moved.</p>');});
+$('find-guide').addEventListener('click',function(){info('Recover from recorded archives','<ol><li>Search by name/path, or browse an archive.</li><li>Select files or folders. Review required packs, metadata and media.</li><li>Choose a new output and preservation policy.</li><li>Attach media as requested. Verify restored bytes before final publication.</li></ol><p>One workflow covers a single archive, multiple volumes and an interrupted restore.</p>');});
+$('discover-archive').addEventListener('click',function(){info('Catalogue import review','<p>In the application, choose a sealed archive or portable catalogue export. The passive preview identifies its format, scope and expected local index writes.</p><p>Importing a catalogue does not read every payload or grant access to a medium. Search data is rebuilt from immutable manifests and linked to their digests.</p>');});
+$('coverage-open').addEventListener('click',function(){info('Observation coverage','<p><strong>Mac photo disk / Photos/2023</strong></p><p>18,224 included files; zero unreadable entries in this example. Filesystem traversal selected explicitly. Cross-mounted filesystems and links are not silently followed.</p><p>The production table supports included, excluded, error and unsupported filters, with exact reasons and original names. New scans create new immutable observations.</p>');});
+$('attach-review').addEventListener('click',function(){info('Review a medium attachment','<p>The operator selects an observed path and readable label. The application compares expected medium markers and current mount/backing evidence.</p><p>The review reports a match, change, clone conflict or unknown identity. It lists role and capacity consequences before recording an attachment. It never turns a label or old path into permanent write permission.</p>');});
+$('stage-inspect').addEventListener('click',function(){info('Staging SSD · role and capacity','<p class="mono">/media/staging/archives</p><p>Observed local filesystem. Connected sources use different backing devices in this example. 712 GB free; reserve 50 GB. Control/scratch is on Workstation SSD.</p><p>Production review repeats capacity and identity checks and reports whether evidence is observed, inferred or unknown. Labels alone cannot establish independence.</p>');});
+$('control-inspect').addEventListener('click',function(){info('Local control and scratch','<p>Control: <code>/home/operator/Archivist/Workshop</code></p><p>Scratch: an explicitly chosen owned child under the same workstation filesystem.</p><p>The two roles share capacity and are accounted once. Recovery from sealed media does not require this database. Moving/importing project data does not convey IO authority.</p>');});
+$('tape-guide').addEventListener('click',function(){info('Tape qualification scope','<p>Record host, HBA, driver, drive, firmware, cartridge and LTFS implementation. Observe actual writing, index finalization, unload/reload and independent readback before assigning those qualification claims.</p><p>File-backed tests exercise software behavior. They do not qualify this physical tape. No capacity or durability guarantee is inferred from its model label.</p>');});
+$('settings-open').addEventListener('click',function(){info('Settings by responsibility','<p><strong>Appearance:</strong> theme, density, readable units and local view preferences.</p><p><strong>New-task defaults:</strong> scan, grouping, encoding and preservation policies. Existing plans and queued intents retain their recorded choices.</p><p><strong>Storage and tools:</strong> explicit role assignments and optional provider capability. Advanced adapters appear only where relevant.</p><p>Each edited field shows its effective value and origin. Save is atomic; Cancel discards the draft; Reset previews exactly what will change.</p>');});
+$('theme').addEventListener('change',function(){if($('theme').value==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=$('theme').value;});
+$('density').addEventListener('click',function(){const compact=document.documentElement.dataset.density!=='compact';document.documentElement.dataset.density=compact?'compact':'comfortable';$('density').setAttribute('aria-pressed',String(compact));$('density').textContent=compact?'Comfortable rows':'Compact rows';});
+$('reset').addEventListener('click',function(){packs.forEach(function(p){p.selected=p.online;});files.forEach(function(f){f.selected=false;});selectedPack='photo-2023';$('query').value='';$('availability').value='all';renderPacks();showPack(selectedPack);renderFiles();updateJob('waiting');buildQueued=false;$('build-job-title').textContent='Scan Workstation disk';$('build-job-sub').textContent='Today, 14:18 · 7,380 files · 0 unreadable';$('build-job-state').textContent='Completed';$('build-job-state').className='status good';$('job-count').textContent='1';setView('archive');announce('Design study reset. All data remains synthetic.');});
+renderPacks();showPack(selectedPack);renderFiles();
+})();
+</script>
+</body>
+</html>
+
