@@ -6,14 +6,12 @@ from deferred spanning/robotics; spec 10 remains an unimplemented design. A requ
 passing qualification: consult [validation](../validation/README.md) and the
 [root acceptance backlog](../../TODO.md) together.
 
-These are the current V2 contracts, including the planned final 2.4.3 maintenance
-release. The [3.0 planning package](../plans/3.0/README.md) supersedes older future
-release sequencing and authorizes deliberate replacement of V2 interfaces and
-formats for V3; it does not silently revise the contracts below. Its proposed
-schemas, commands and archive design remain subject to their recorded decisions
-and acceptance gates. Skip a public 2.5 by default and fold transition work into
-3.0 unless a documented independent purpose justifies an exception. Preserve
-historical requirements and results when new V3 contracts are introduced.
+These are the current V2 contracts. The [compatible 2.x delivery plan](../plans/2.4/compatible-2x-delivery-plan.md)
+preserves them through stabilization and additive feature releases. New contracts
+must be explicitly versioned and qualified; proposed handoff/file-input commands
+are not existing behavior. The [3.0 design](../plans/3.0/README.md) is deferred
+and does not authorize replacing V2 contracts during the current campaign.
+Preserve historical requirements, readers and release evidence.
 
 | Contract | Contents |
 |---|---|

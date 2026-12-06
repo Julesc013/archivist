@@ -4,10 +4,10 @@
 
 | ID | Decision | State and basis | Validation or revision trigger |
 |---|---|---|---|
-| D01 | 2.4.3 is the final planned V2 maintenance release | Owner direction | Reconsider only for a specific serious maintenance need; no fictional guarantee of perfection |
-| D02 | Consolidate former 2.4.4/2.4.5 ideas into 2.4.3 or 3.0 | Owner direction | Every reachable historical requirement has an explicit retained/superseded/deferred treatment |
-| D03 | Skip public 2.5 by default | Engineering recommendation; owner permits skip or transition | Publish only for lasting independent benefit; breaking transition is better labeled 3.0 prerelease |
-| D04 | V3 has no mandatory backward compatibility with V2 commands, workspaces or archive envelopes | Owner direction based on zero retained owner artifacts/users | Do not erase unknown data automatically; reassess if an actual migration need appears |
+| D01 | Continue compatible 2.x; 2.4.3 is not the final planned V2 release | Latest owner direction supersedes the earlier closure decision | Finite maintenance acceptance; further patches only for actual findings |
+| D02 | Deliver usable 2.x before the deferred breaking overhaul | Latest owner direction | Do not create a mandatory 2.4.4/2.4.5 train; preserve every useful requirement through the disposition map |
+| D03 | Recommend 2.4.3 stabilization followed by focused compatible 2.5.0 file execution/export/handoff | Engineering recommendation within owner authorization for 2.5; existing SemVer contract | New public functionality uses a minor release; 2.5 does not replace AP20 or raise runtime floors |
+| D04 | Reassess 3.0 migration/retirement against archives actually produced by 2.x | Earlier zero-retained-data premise is historical and may cease to hold | Retain tested independent 2.x recovery; no automatic migration promise or silent deletion |
 | D05 | Keep useful tested primitives; replace obstructive contracts and ownership | Owner direction and source-grounded recommendation | Working vertical slice must show lower duplication and complete desired behavior |
 | D06 | Preserve released tags, artifacts and evidence | Integrity requirement | New evidence is appended; old qualification remains tied to its old source |
 | D07 | Prefer standard payload containers and a minimal open profile | Recommendation | PAX/codec/envelope experiments and independent decoding; custom binary requires demonstrated unmet need |
@@ -22,12 +22,21 @@
 | D16 | Make offline file search, selected restore and Windows→Linux pre-build handoff core | Inference from supplied workflows and gaps | Demonstrate each with no original source/workspace dependency where applicable |
 | D17 | Use bounded spool/media turns for one-drive tape migration | Inference from real constrained workflow | Safe disposable fixtures plus actual named media evidence for supported physical claims |
 | D18 | Keep actual hardware/client qualification separate from software modeling | Evidence requirement | Source/artifact/environment-bound receipts; unavailable cells remain unqualified |
-| D19 | Optional AP20 reader only if isolated and worth maintaining; no second active legacy writer | Recommendation | Dependency/API burden, fixture obligations, packaging size and unsupported-format handling reviewed |
+| D19 | Future AP20 adapter placement remains a design choice; current 2.x writer/readers remain supported | Future recommendation scoped by latest owner compatibility requirement | Preserve immutable releases and a tested recovery route; revisit before retiring a real-data dependency |
 | D20 | Design encryption, oversized-file and spanning boundaries before format freeze | Recommendation; implementation conditional | Key custody/privacy, independently readable representation, recovery from missing segments and explicit limits |
 | D21 | No default global deduplication store or distributed control plane | Recommendation | Reopen only for a concrete workload demonstrating benefits exceed cross-archive recovery dependencies and complexity |
 | D22 | Select pack sizes by measured retrieval/build/media tradeoffs | Recommendation | Compare current 10/100/200 GB defaults with smaller candidates, including late-member restore and interruption cost |
 | D23 | Qualification must prove the intended behavior, not count any failing test as success | Confirmed evidence-quality improvement | Valid positive control, semantic oracle and inconclusive-error classification |
 | D24 | Plan completion, implementation and release qualification remain separate states | Evidence requirement | Backlog and final report state exactly what ran and what was only designed |
+
+## Current 2.x precedence
+
+The latest owner revision continues compatible 2.x now. The
+[current plan](../2.4/compatible-2x-delivery-plan.md),
+[active backlog](../2.4/compatible-2x-backlog.csv) and
+[parent disposition](../2.4/compatible-2x-trace.csv) govern implementation.
+The following revised decisions supersede the earlier release sequence; technical
+3.0 proposals remain proposals and no runtime change is established here.
 
 ## Decisions that require actual results before being frozen
 

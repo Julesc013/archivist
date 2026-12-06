@@ -1,5 +1,15 @@
 # Archivist — recovered requirements and decision history
 
+> **Current sequencing superseded, 6 December 2026:** the owner now prioritizes
+> compatible Archivist 2 stabilization and useful feature delivery, with breaking
+> 3.0 implementation deferred. The [current 2.x plan](../2.4/compatible-2x-delivery-plan.md)
+> and [active backlog](../2.4/compatible-2x-backlog.csv) govern work now; the
+> [69-parent map](../2.4/compatible-2x-trace.csv) retains this dossier's requirements.
+> Final-2.4.3, default-skip-2.5 and zero-retained-artifact assumptions below record
+> the earlier design checkpoint, not current release instructions. Reassess future
+> retirement against the real archives created during 2.x use. Technical 3.0
+> proposals and historical evidence remain available; no runtime change is implied.
+
 **Review date:** 6 December 2026 (AEDT)  
 **Purpose:** carry the owner's original workflows, accepted designs, and unresolved goals into the 3.0 programme without treating old implementation choices as permanent requirements.  
 **Current inspected repository:** `ca57919a299b042419be5eff05f89d0bdeffba37`; application source matches released `v2.4.2`.  

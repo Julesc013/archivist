@@ -2,41 +2,39 @@
 
 Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist).
 [TODO.md](TODO.md) is the active-work entry point and historical acceptance ledger;
-the [release backlog](docs/plans/3.0/annexes/15-release-backlog.csv) owns current
-work packages; [validation](docs/validation/README.md) owns observed results.
-This roadmap defines deliverables and boundaries, not unverified dates or tests.
+the [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns current work;
+[validation](docs/validation/README.md) owns observed results.
 
 ## Current direction
 
-The published stable baseline is [v2.4.2](docs/validation/v2.4.2.md), with its
-immutable release artifacts and passing exact-source software qualification.
-Current development and documentation may move beyond that tagged commit.
+**Owner revision, 6 December 2026:** continue compatible Archivist 2 now and defer
+the breaking 3.0 implementation for later. The previous final-2.4.3 and default
+skip-2.5 sequence is superseded. The published stable baseline remains
+[v2.4.2](docs/validation/v2.4.2.md); this planning update changes no runtime or release.
 
-The [project-wide overhaul plan](docs/plans/3.0/README.md) supersedes earlier
-future 2.4.x sequencing and the former assumption that further work must be
-compatible minor releases. Historical accepted requirements and release results
-below remain evidence of their original scope.
+Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
+[24 open implementation packages](docs/plans/2.4/compatible-2x-backlog.csv) and
+[disposition of all 69 earlier parent tasks](docs/plans/2.4/compatible-2x-trace.csv).
 
-| Release | Current decision | Completion boundary |
+| Release | Current recommendation | Completion boundary |
 |---|---|---|
-| **2.4.3** | Final planned Archivist 2 release: bounded correctness, evidence, usability, documentation and distribution polish | Preserve current V2 runtime/AP20 contracts and qualify the exact candidate; conditional hardware claims require their own evidence. |
-| **2.5** | Skip a public release by default; fold the transition packages into 3.0 | A separate release needs a recorded, independently useful purpose, coherent supported scope and its own qualification; it is not a mandatory migration bridge. |
-| **3.0** | Deliberate overhaul of workflows, UI, source boundaries, commands, formats, data and qualification | Replace obsolete contracts where beneficial, preserve proven safety/recovery properties, and qualify complete operator workflows. |
+| **2.4.3** | Finite stabilization of current workflows, qualification, UI/CLI, recovery and distribution | Existing AP20/workspace/command/runtime contracts; exact-source required software gates; truthful conditional claims |
+| **Further 2.4 patches** | Only as actual maintenance findings justify | No mandatory patch train or promise of defect-free perfection |
+| **2.5.0** | Focused compatible public additions: operation files, complete export, protection-aware Windows-to-Linux binding and runbook | Complete requested handoff to verified staging/copy/independent recovery; hardware pilot separately evidenced |
+| **Later 2.x** | Useful compatible recovery/export/acquisition/media features, scoped after first use | New functionality in an appropriate minor; maintenance corrections in patches; no temporary archive replacement |
+| **3.0** | Retain future design; implement after practical 2.x learning | Structural/format/runtime retirement only through its explicit future contract and independent recovery gates |
 
-The owner reports no users or retained artifacts requiring backward compatibility.
-V3 therefore has no mandatory AP20 writer, old command or workspace-migration
-obligation. Preserve published artifacts and historical evidence; any retained
-legacy reader must justify its cost and remain isolated from the new design.
-Planning changes no current runtime behavior or installed command.
+Target a controlled first-use exercise in the coming week (7–13 December 2026),
+not an unverified completion promise. A Linux-first rehearsal is useful but does
+not close the pre-build Windows-to-Linux handoff gate. Actual tape readiness
+requires the named HBA/driver/drive/cartridge pilot, not only software fixtures.
 
-The [master report](docs/plans/3.0/Archivist-3.0-Master-Report.md),
-[release plans](docs/plans/3.0/Release-Plans.md) and
-[decisions](docs/plans/3.0/Decisions.md) provide the detailed scope. All **69 work
-packages are OPEN**, not implemented: `243-01`–`243-12`, `250-01`–`250-12`
-(transition work folded into 3.0 by default), and `300-01`–`300-45`.
-There is no additional planned 2.4.4/2.4.5 release sequence. See
-[active work in TODO](TODO.md#active-work-after-v242) for the significant final-V2
-gates. No unverified release date or hardware availability is promised.
+Retain [the 3.0 dossier](docs/plans/3.0/README.md), its inventories, original UI
+concept and format experiments. A narrow 2.x adaptation does not complete a whole
+V3 parent task. Once real archives exist, reassess the old no-retained-data premise
+before removing a recovery path. Keep published artifacts, old helpers and a
+tested independent 2.x recovery route available. Historical acceptance/results
+below remain tied to their original source and scope.
 
 ## 2.4.2 — published operation transparency and hardening
 

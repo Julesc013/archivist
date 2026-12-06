@@ -23,36 +23,31 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 
 ## Active work after v2.4.2
 
-The [current overhaul plan](docs/plans/3.0/README.md) makes **2.4.3 the final
-planned Archivist 2 release**. There is no planned 2.4.4/2.4.5 sequence. Skip a
-public **2.5** by default and fold its transition work into the deliberately
-breaking **3.0** overhaul; a separate transition release requires a documented
-independent purpose. Current V2 runtime, archive and reader contracts remain
-active until deliberately replaced in V3.
+The [current 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
+supersedes the earlier final-2.4.3 decision. Continue compatible 2.x now:
+2.4.3 maintenance, further corrective patches when justified, and focused
+2.5.0 new public export/file-execution/handoff capabilities. Breaking 3.0 work
+is deferred; its design remains available for learning and later implementation.
 
-All **69 work packages remain OPEN**: `243-01`–`243-12`, `250-01`–`250-12`
-(folded into 3.0 by default), and `300-01`–`300-45`. A report or preparatory
-documentation edit does not complete a package or establish release qualification.
-Keep acceptance and dependency updates in the linked CSV, rather than maintaining
-a second copy of all 69 requirements here.
+The [active 24-package backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns
+current work and status. All implementation packages start OPEN. The
+[69-parent disposition map](docs/plans/2.4/compatible-2x-trace.csv) preserves
+traceability to the future dossier without copying its structural work into a patch.
+A report or documentation correction does not establish software completion.
 
-The significant 2.4.3 gates are summarized below; their complete acceptance
-criteria remain in the canonical backlog.
-
-| Packages | Priority | Gate / boundary |
+| Packages | Delivery | Required outcome |
 |---|---|---|
-| 243-01, 243-12 | P0/P1 | Reconcile current documentation and baseline evidence; close V2 with every remaining idea retained, superseded or assigned to V3. Historical results stay intact. |
-| 243-02 | P0 | Require intended behavioral oracles for qualification mutations. Unrelated errors or failures cannot count as proof that the selected invariant was detected; campaign classification and release admission must agree. |
-| 243-03, 243-04 | P1, claim-gated | Retain actual Windows client workflow and named physical-media evidence where performed. Server CI and file-backed tape fixtures do not replace those reports; unavailable work stays NOT_PERFORMED and its support claim is withheld. |
-| 243-05, 243-09 | P1 | Polish readable units, settings, Jobs, selected-item detail and narrow layouts; measure actual responsiveness, memory and source-I/O workloads on the candidate. |
-| 243-06, 243-08 | P0 | Recheck ordinary and independent recovery, copy and attachment changes, cancel/pause/restart and incomplete outcomes; protect originals and unselected content. |
-| 243-07 | P1 | Verify current CLI examples, shell rendering, passive details, frozen intent and truthful exit status across equivalent clients. |
-| 243-10 | P1 | Verify portable/wheel/sdist first run, packaging contents, launchers and tutorial; retain an evergreen README linked to current guides. |
-| 243-11 | P0 | Qualify the final source and artifacts through the required software matrix, standalone recovery and release receipt. Do not substitute another commit's results or publish unsupported hardware claims. |
+| 2X-01–2X-07, 2X-23 | 2.4.3 | Current compatibility, meaningful qualification oracle, complete recovery/copy flow, interruption correctness, usable UI/CLI, measured baseline and exact-source release |
+| 2X-08, 2X-09 | Claim-gated pilots | Actual Windows client and physical tape evidence; unavailable remains NOT_PERFORMED |
+| 2X-10–2X-17 | 2.5.0 | Bounded operation files, complete portable export, protection before workspace bootstrap, receiving-host reconciliation, runbook/manual-copy/tape steps and complete cross-host acceptance |
+| 2X-18, 2X-24 | Continuing 2.x | Field findings, durable session handoff, retained independent recovery and revised 3.0 assumptions |
+| 2X-19–2X-22 | Later compatible minor | Offline member catalogue/selected recovery, partial acquisition, loose-file export and one-drive spool/media-turn workflow |
 
-Deferred preservation profiles, source snapshots, scheduling, staging, catalogue,
-format, transport, library and encryption ideas are assessed in the V3 plan.
-Their presence in a proposal is not a support promise or an implementation claim.
+The [full plan](docs/plans/2.4/compatible-2x-delivery-plan.md) defines acceptance,
+command proposals, scope exclusions, evidence limits and commit order. Existing
+AP20, workspaces, commands, runtime floors and supported features remain protected.
+Maintain future 3.0 architecture/format decisions separately; do not close a parent
+redesign task because its smaller 2.x outcome ships.
 
 ## 2.4.2 operation transparency and hardening
 

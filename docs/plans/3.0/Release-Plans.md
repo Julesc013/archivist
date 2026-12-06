@@ -1,5 +1,15 @@
 # Archivist 2.4.3 closure and 3.0 delivery plan
 
+> **Current sequencing superseded, 6 December 2026:** the owner now prioritizes
+> compatible Archivist 2 stabilization and useful feature delivery, with breaking
+> 3.0 implementation deferred. The [current 2.x plan](../2.4/compatible-2x-delivery-plan.md)
+> and [active backlog](../2.4/compatible-2x-backlog.csv) govern work now; the
+> [69-parent map](../2.4/compatible-2x-trace.csv) retains this dossier's requirements.
+> Final-2.4.3, default-skip-2.5 and zero-retained-artifact assumptions below record
+> the earlier design checkpoint, not current release instructions. Reassess future
+> retirement against the real archives created during 2.x use. Technical 3.0
+> proposals and historical evidence remain available; no runtime change is implied.
+
 **Decision baseline:** 6 December 2026. **Status:** implementation proposal; no new software release is established by this document. The owner's current direction replaces the former separate 2.4.4/2.4.5 ambitions: finish one bounded final planned V2 maintenance release, then make the structural changes in 3.0. The optional 2.5 decision is explicitly retained, with skipping it recommended.
 
 Read the [master report](Archivist-3.0-Master-Report.md), [format contract](Archive-Contract.md), [interface specification](Interface-Design.md), [historical requirements](Prior-Requirements.md), [independent challenge review](Review-Findings.md), and [decision register](Decisions.md). The machine-readable [69-work-package backlog](annexes/15-release-backlog.csv) owns the acceptance statements, priorities, dependencies and scope classifications. No task is closed merely because its plan or prototype exists.

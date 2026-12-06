@@ -1,8 +1,21 @@
-# Archivist 3.0 design and implementation plan
+# Archivist 3.0 future design — implementation deferred
 
-**Owner direction recorded 6 December 2026:** 2.4.3 is the final planned Archivist 2 release. Consolidate unfinished 2.4.x work into that maintenance release or 3.0. Skip 2.5 by default; a public transition release is optional and must have a concrete lasting benefit. 3.0 may replace public commands, workspace schemas, archive envelopes, code structure and UI. The owner reports no retained workspaces or archives requiring migration. Historic releases and evidence remain immutable.
+**Owner revision, 6 December 2026:** continue compatible Archivist 2 now and use
+actual workshop experience to improve this future design. The earlier final-2.4.3
+and default-skip-2.5 sequence is superseded. Read the [current 2.x plan](../2.4/compatible-2x-delivery-plan.md),
+[active 24-package backlog](../2.4/compatible-2x-backlog.csv) and
+[complete 69-parent disposition map](../2.4/compatible-2x-trace.csv).
 
-**This is a committed planning and design baseline, not a software completion or release claim.** Technical recommendations remain proposals until their acceptance experiments pass. The audited source baseline is `ca57919a299b042419be5eff05f89d0bdeffba37`; its `source/` tree equals published v2.4.2. This package changes documentation, plans and design artifacts, not application runtime code.
+The recommendation is finite 2.4.3 maintenance followed by a focused compatible
+2.5.0 for new exported-operation and portable-handoff features. Additional patches
+follow actual findings; no mandatory patch train. AP20, current readers/workspaces,
+commands and runtime contracts remain supported throughout 2.x.
+
+This dossier remains the substantial future architecture, format and interface
+proposal. Its audit baseline is `ca57919a299b042419be5eff05f89d0bdeffba37`, whose
+runtime equals published v2.4.2. It contains no implemented 3.0 runtime. Its older
+zero-retained-artifact premise must be reassessed once actual 2.x archives exist;
+retain a tested independent recovery route before any future retirement decision.
 
 ## Read the report and decisions
 
@@ -28,7 +41,7 @@ The HTML is a review aid. Static script/reference validation and inspection of t
 
 ## Work and evidence register
 
-[The canonical 69-work-package CSV](annexes/15-release-backlog.csv) owns proposed task scope, priority, dependencies and acceptance. The 12 final-V2, 12 transition and 45 V3 packages all start **OPEN — planned**. Transition work is folded into V3 prereleases by default, not a promise of a public 2.5. Plan delivery and the documentation corrections in this commit set do not close their larger software gates.
+[The original 69-work-package CSV](annexes/15-release-backlog.csv) retains the earlier proposed scope and dependencies: 12 maintenance, 12 transition and 45 V3 parents, all initially OPEN. It is a future design baseline, not a second active 2.x ledger. Use the [disposition map](../2.4/compatible-2x-trace.csv) for revised treatment and the [2.x backlog](../2.4/compatible-2x-backlog.csv) for current acceptance/status. A narrow compatible adaptation does not complete its whole V3 parent. Original final-V2 and skip-2.5 scheduling does not govern current work.
 
 Historical trace comprises **312 requirement/finding/gate records** across annexes 12 and 17, with original source lines and proposed task mappings. This is not a percentage of implementation completion or proof that every previous chat was recovered. Old defects remain attached to their historical baseline unless freshly confirmed.
 
@@ -60,7 +73,7 @@ Historical trace comprises **312 requirement/finding/gate records** across annex
 
 Inventory counts are exact for the inspected baseline and the stated discovery method. A literal identifier does not necessarily identify a distinct public file format. Dictionary-key discovery is deliberately overinclusive and can miss dynamic keys. A function location and proposed owner do not prove every branch is correct or require every function to be renamed. Large modules are judged by responsibility and change coupling, not a mechanical line-count limit.
 
-Current V2 operator guides and specifications remain the implemented contract until a deliberate code change replaces them. This directory describes the future design. Before implementing a work package, read its dependencies, relevant source map, historical requirement treatment and acceptance gate together; update the one canonical backlog with factual evidence when work completes.
+Current V2 operator guides and specifications remain the implemented contract until a deliberate code change replaces them. This directory describes the future design. Before implementing future work, read its dependencies, source map and historical requirements alongside the revised disposition. Current 2.x status belongs only in its active backlog; future parent completion requires the full parent acceptance.
 
 ## Evidence boundary
 

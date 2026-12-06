@@ -1,12 +1,19 @@
-# Archivist 2.4 review package
+# Archivist 2.x delivery and historical 2.4 review
 
-This directory preserves the historical 2.4 review and accepted patch plans.
-For current sequencing, use the [project-wide overhaul plan](../3.0/README.md)
-and [release plans](../3.0/Release-Plans.md): 2.4.3 is the final planned Archivist 2
-release; transition work folds into 3.0 by default, with a public 2.5 only for a
-documented independent purpose. Earlier 2.4.4/2.4.5 scheduling is superseded.
-The original findings, acceptance requirements and qualification evidence remain
-historical records, not claims that the new plan is implemented.
+## Current compatible delivery plan
+
+The owner's 6 December 2026 revision continues Archivist 2 now and defers the
+breaking 3.0 implementation. Read:
+
+- [Full stabilization and practical workflow plan](compatible-2x-delivery-plan.md).
+- [Active 24-package implementation backlog](compatible-2x-backlog.csv).
+- [Disposition of all 69 earlier parent tasks](compatible-2x-trace.csv).
+
+Recommend finite **2.4.3** maintenance followed by focused compatible **2.5.0**
+file execution/export/handoff features; further patches follow actual findings.
+Retain AP20, current readers/workspaces/commands and supported runtimes.
+The [3.0 design](../3.0/README.md) remains a future proposal. Earlier final-V2
+sequencing is superseded; no implementation is claimed by this planning update.
 
 ## Original review checkpoint
 

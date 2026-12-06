@@ -1,5 +1,15 @@
 # Archivist 3.0 — interface and workflow design
 
+> **Current sequencing superseded, 6 December 2026:** the owner now prioritizes
+> compatible Archivist 2 stabilization and useful feature delivery, with breaking
+> 3.0 implementation deferred. The [current 2.x plan](../2.4/compatible-2x-delivery-plan.md)
+> and [active backlog](../2.4/compatible-2x-backlog.csv) govern work now; the
+> [69-parent map](../2.4/compatible-2x-trace.csv) retains this dossier's requirements.
+> Final-2.4.3, default-skip-2.5 and zero-retained-artifact assumptions below record
+> the earlier design checkpoint, not current release instructions. Reassess future
+> retirement against the real archives created during 2.x use. Technical 3.0
+> proposals and historical evidence remain available; no runtime change is implied.
+
 **Status:** proposed design and acceptance specification, 6 December 2026 (Australia/Melbourne). This document describes work to implement, not capabilities already delivered. It accompanies an original [interactive interface concept](Interface-Concept.html), an exportable [SVG workbench drawing](Interface-Workbench.svg), and its [PNG rendering](Interface-Workbench.png). Every name, filename, capacity, date and job in these artifacts is synthetic. The drawing is not a captured application screenshot.
 
 **Decision:** organise Archivist around the operator's work: identify a source, record what is there, select related material, build and verify an archive, place independently recorded copies, and recover selected material when needed. Keep one local project and several concurrent tasks. Make the important object and next decision visible; place evidence behind a deliberate expansion without suppressing a blocker or material effect.

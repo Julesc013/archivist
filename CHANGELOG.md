@@ -8,18 +8,19 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### Documentation
 
-- Add the [project-wide overhaul plan](docs/plans/3.0/README.md), source review,
-  interface and archive proposals, decisions and 69 OPEN work packages. Set 2.4.3
-  as the final planned Archivist 2 release, fold transition work into 3.0 by
-  default, and permit deliberate breaking changes in 3.0 without a retained-data
-  migration requirement. A public 2.5 needs a documented independent purpose.
-- Align the roadmap, active-work entry point, contributor guidance and document
-  indexes with that direction while retaining historical requirements and results.
-  Correct the compatibility guide's unconditional WAL claim and the architecture
-  overview's obsolete workspace schema number. These edits describe existing
-  behavior; they do not change journal selection or migrate a workspace.
-- Keep all new work packages OPEN. This documentation checkpoint implements no
-  V3 runtime, format, command or interface changes and publishes no software release.
+- Add the [compatible 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
+  24 open implementation packages and a disposition for all 69 earlier parent tasks.
+  Continue V2 with finite 2.4.3 stabilization and focused compatible 2.5.0
+  file-execution/portable-handoff features; further patches follow actual findings.
+- Defer the breaking [3.0 design](docs/plans/3.0/README.md) while retaining its
+  source/format/interface proposals, inventories and historical requirements.
+  Supersede the earlier final-2.4.3/default-skip-2.5 sequence. Reassess the prior
+  zero-retained-data premise after actual 2.x use and retain independent recovery.
+- Reconcile instructions, roadmap, active backlog, decisions and document indexes.
+  Mark proposed commands, implementation, qualification and physical pilot claims
+  separately. This is a documentation-only planning update, not a software release.
+- Retain the earlier compatibility-guide WAL and architecture schema corrections;
+  they describe existing behavior and do not change journaling or migrate data.
 - Replace release-specific README and startup text with a concise permanent
   project landing page, task-oriented documentation index, tested CLI walkthrough
   and GUI quickstart, retaining historical release changes in this changelog.

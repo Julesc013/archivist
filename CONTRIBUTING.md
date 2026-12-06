@@ -9,19 +9,19 @@ Local development needs no repository service or account.
 
 ## Current release direction
 
-The [project-wide plan](docs/plans/3.0/README.md) separates final V2 polish from
-the V3 overhaul: 2.4.3 is the final planned Archivist 2 release; transition work
-folds into 3.0 by default, with a public 2.5 only for a documented, independently
-useful exception. The owner authorizes breaking changes in 3.0 without a retained
-data migration requirement. Current V2 behavior and contracts remain in force
-until a deliberate implementation replaces them.
+The [current 2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md) prioritizes
+usable compatible software: 2.4.3 maintenance, additional corrective patches as
+needed, and focused 2.5.0 file-execution/portable-handoff features. The breaking
+[3.0 design](docs/plans/3.0/README.md) is deferred. Preserve current AP20, reader,
+workspace, command and runtime contracts throughout 2.x; new functionality uses
+an appropriate minor release. Actual new archives require reassessing the old
+no-retained-data premise before future retirement decisions.
 
-The [release plans](docs/plans/3.0/Release-Plans.md),
-[decisions](docs/plans/3.0/Decisions.md) and
-[69 OPEN work packages](docs/plans/3.0/annexes/15-release-backlog.csv) distinguish
-requirements, proposals and acceptance evidence. A report, interface concept or
-module map is not an implemented feature. Preserve earlier accepted plans,
-qualification records, released artifacts and fixture bytes as historical evidence.
+The [active backlog](docs/plans/2.4/compatible-2x-backlog.csv) and
+[complete parent-task map](docs/plans/2.4/compatible-2x-trace.csv) distinguish
+current work from future design. A report, interface concept or module map is
+not an implemented feature. Preserve earlier plans, qualification records,
+released artifacts and fixture bytes as historical evidence.
 
 ## Boundaries
 

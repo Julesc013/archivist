@@ -7,24 +7,25 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
-The [current plan](docs/plans/3.0/README.md) makes 2.4.3 the final planned
-Archivist 2 release. Skip a public 2.5 release by default; its transition work
-belongs in 3.0 unless a documented exception provides an independently useful
-release. Earlier 2.4.4/2.4.5 sequencing is superseded, not additional required work.
+The [current 2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md) supersedes
+the earlier final-2.4.3 decision. Continue compatible Archivist 2 now: finite
+2.4.3 stabilization, further maintenance patches when justified, and a focused
+compatible 2.5.0 for new public file-execution and portable-handoff features.
+Do not create a mandatory patch train or hide breaking changes in 2.x.
 
-The owner authorizes deliberate breaking changes in 3.0 and reports no retained
-data requiring migration. Evaluate formats, commands, schema, filenames, runtime
-floors and source layout on their merits; V2 compatibility is not a permanent
-requirement for V3. Record replacements and any optional legacy reader in
-[decisions](docs/plans/3.0/Decisions.md). Planning does not change current behavior
-or freeze every proposal: implement and qualify each accepted contract deliberately.
-Keep published tags, artifacts, frozen fixture bytes and historical evidence intact.
+The [3.0 design](docs/plans/3.0/README.md) is retained for later, not cancelled.
+No broad rewrite, AP20 retirement, fresh incompatible schema, command removal or
+runtime-floor increase belongs in the current 2.x campaign. Real use may produce
+retained archives, so reassess the earlier no-data premise before any future
+retirement/migration decision. Keep a tested independent recovery route and all
+published tags, artifacts, frozen fixtures and historical evidence.
 
-The [release backlog](docs/plans/3.0/annexes/15-release-backlog.csv) owns the
-69 current work packages, all initially OPEN. Update that ledger when a package's
-acceptance is evidenced; do not duplicate it or mark a package implemented because
-its plan or mockup exists. `TODO.md` remains the active-work entry point and
-historical acceptance ledger.
+The [active 24-package backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns
+current 2.x work. The [disposition map](docs/plans/2.4/compatible-2x-trace.csv)
+maps every parent in the retained 69-package future dossier. A narrow 2.x
+adaptation does not close an entire V3 design task. Update acceptance status only
+from actual evidence; a plan or mockup is not implementation. `TODO.md` remains
+the active-work entry point and historical acceptance ledger.
 
 ## Compatibility and safety
 

@@ -1,5 +1,15 @@
 # Independent challenge review — Archivist 2.4.3 and 3.0
 
+> **Current sequencing superseded, 6 December 2026:** the owner now prioritizes
+> compatible Archivist 2 stabilization and useful feature delivery, with breaking
+> 3.0 implementation deferred. The [current 2.x plan](../2.4/compatible-2x-delivery-plan.md)
+> and [active backlog](../2.4/compatible-2x-backlog.csv) govern work now; the
+> [69-parent map](../2.4/compatible-2x-trace.csv) retains this dossier's requirements.
+> Final-2.4.3, default-skip-2.5 and zero-retained-artifact assumptions below record
+> the earlier design checkpoint, not current release instructions. Reassess future
+> retirement against the real archives created during 2.x use. Technical 3.0
+> proposals and historical evidence remain available; no runtime change is implied.
+
 **Review date:** 6 December 2026 (AEDT).  
 **Examined baseline:** `ca57919a299b042419be5eff05f89d0bdeffba37`; application source tree `e0be123469b594c62b85972858a74c4853cfe6f9`, identical to `v2.4.2`.  
 **Scope:** requirements, architectural reasoning, visible interfaces, code and data contracts, retained qualification records, and the initial 3.0 proposal. This is an independent design review, not a claim that the application test matrix was rerun. No production medium, user archive or runtime source was modified.  
