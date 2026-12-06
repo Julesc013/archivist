@@ -5,6 +5,10 @@ runtime capability and qualification on a named environment. A passing feature
 probe does not certify every OS/filesystem/browser combination. Current observed
 results are in [validation](../validation/README.md).
 
+This guide describes the current Archivist 2 application. Proposed V3 runtime
+and platform choices are in the [overhaul plan](../plans/3.0/README.md); they do
+not change the requirements below until implemented and qualified.
+
 ## Python and SQLite
 
 Archivist uses Python **3.8 or later**. No mandatory third-party Python package
@@ -16,10 +20,13 @@ syntax does not renew upstream security maintenance; consult the
 The application requires its linked SQLite library to be **3.31.0 or later**.
 SQLite 3.31 introduced `trusted_schema`; the application disables it and confirms
 that setting, foreign-key enforcement and the expected query-only mode. Runtime
-diagnostics also probe UPSERT, backup and read-only opening. Real workspace
-connections require WAL and FULL synchronous mode. A missing or ineffective
-capability fails visibly instead of selecting a weaker configuration. Version
-and capability checks precede new workspace creation.
+diagnostics also probe UPSERT, backup and read-only opening. Writable workspace
+connections require verified journal settings and FULL synchronous mode. The
+application selects WAL only for linked SQLite versions recognized as having the
+upstream WAL-reset fix; other supported versions use checked DELETE rollback
+journalling. See [SQLite runtime negotiation](../specs/13-workspace-evolution.md#sqlite-runtime-negotiation)
+for the exact version rules. A missing or ineffective required capability fails
+visibly. Version and capability checks precede new workspace creation.
 
 Run `python3 archivist.py doctor` for these results even when a workspace cannot
 be opened. A Python version string alone does not identify its linked SQLite.

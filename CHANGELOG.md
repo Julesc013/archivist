@@ -8,6 +8,18 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### Documentation
 
+- Add the [project-wide overhaul plan](docs/plans/3.0/README.md), source review,
+  interface and archive proposals, decisions and 69 OPEN work packages. Set 2.4.3
+  as the final planned Archivist 2 release, fold transition work into 3.0 by
+  default, and permit deliberate breaking changes in 3.0 without a retained-data
+  migration requirement. A public 2.5 needs a documented independent purpose.
+- Align the roadmap, active-work entry point, contributor guidance and document
+  indexes with that direction while retaining historical requirements and results.
+  Correct the compatibility guide's unconditional WAL claim and the architecture
+  overview's obsolete workspace schema number. These edits describe existing
+  behavior; they do not change journal selection or migrate a workspace.
+- Keep all new work packages OPEN. This documentation checkpoint implements no
+  V3 runtime, format, command or interface changes and publishes no software release.
 - Replace release-specific README and startup text with a concise permanent
   project landing page, task-oriented documentation index, tested CLI walkthrough
   and GUI quickstart, retaining historical release changes in this changelog.

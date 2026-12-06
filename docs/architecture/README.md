@@ -1,5 +1,11 @@
 # Architecture
 
+This page maps the current Archivist 2 implementation. The
+[3.0 overhaul plan](../plans/3.0/README.md) proposes replacement boundaries,
+names and data contracts; those OPEN work packages have not changed this layout.
+V2 maintenance retains the current runtime and AP20 contracts, while V3 may
+replace them through deliberate implementation and independent qualification.
+
 One local application boundary and one authoritative recovery reader. Source
 modules remain directly under `source/`; a unique Python package namespace is
 mapped there by setuptools and the portable launcher. No generic global `core`
@@ -133,5 +139,5 @@ records remain local lifecycle evidence; transferring a `.ap20` database does
 not convey ownership or cleanup authority over an external snapshot container.
 The workspace migration changes working evidence, not existing sealed archive
 bytes. Format-1/2 payload feature requirements and version-1 sequential transport
-are separate from workspace schema 3 and the product's semantic version.
+are separate from workspace schema 4 and the product's semantic version.
 

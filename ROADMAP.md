@@ -1,9 +1,10 @@
 # Archivist release roadmap
 
 Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist).
-[TODO.md](TODO.md) owns stable acceptance IDs; [validation](docs/validation/README.md)
-owns observed results. This roadmap defines deliverables and boundaries, not
-unverified dates or tests.
+[TODO.md](TODO.md) is the active-work entry point and historical acceptance ledger;
+the [release backlog](docs/plans/3.0/annexes/15-release-backlog.csv) owns current
+work packages; [validation](docs/validation/README.md) owns observed results.
+This roadmap defines deliverables and boundaries, not unverified dates or tests.
 
 ## Current direction
 
@@ -11,16 +12,31 @@ The published stable baseline is [v2.4.2](docs/validation/v2.4.2.md), with its
 immutable release artifacts and passing exact-source software qualification.
 Current development and documentation may move beyond that tagged commit.
 
-- **First:** maintain correctness, recovery, permission boundaries and usability
-  through reproducible fixes and reviewed patches; retain valid on-media readers.
-- **Then:** expand evidence on actual client systems and named storage/tape
-  hardware without turning CI fixtures into physical-support promises.
-- **Separately:** add compatible capabilities only with accepted contracts and
-  independent verification. Incompatible public contracts require a major-version
-  decision. No unverified release date or hardware availability is promised.
+The [project-wide overhaul plan](docs/plans/3.0/README.md) supersedes earlier
+future 2.4.x sequencing and the former assumption that further work must be
+compatible minor releases. Historical accepted requirements and release results
+below remain evidence of their original scope.
 
-See [active work in TODO](TODO.md#active-work-after-v242) and the maintenance and
-conditional-extension scope below.
+| Release | Current decision | Completion boundary |
+|---|---|---|
+| **2.4.3** | Final planned Archivist 2 release: bounded correctness, evidence, usability, documentation and distribution polish | Preserve current V2 runtime/AP20 contracts and qualify the exact candidate; conditional hardware claims require their own evidence. |
+| **2.5** | Skip a public release by default; fold the transition packages into 3.0 | A separate release needs a recorded, independently useful purpose, coherent supported scope and its own qualification; it is not a mandatory migration bridge. |
+| **3.0** | Deliberate overhaul of workflows, UI, source boundaries, commands, formats, data and qualification | Replace obsolete contracts where beneficial, preserve proven safety/recovery properties, and qualify complete operator workflows. |
+
+The owner reports no users or retained artifacts requiring backward compatibility.
+V3 therefore has no mandatory AP20 writer, old command or workspace-migration
+obligation. Preserve published artifacts and historical evidence; any retained
+legacy reader must justify its cost and remain isolated from the new design.
+Planning changes no current runtime behavior or installed command.
+
+The [master report](docs/plans/3.0/Archivist-3.0-Master-Report.md),
+[release plans](docs/plans/3.0/Release-Plans.md) and
+[decisions](docs/plans/3.0/Decisions.md) provide the detailed scope. All **69 work
+packages are OPEN**, not implemented: `243-01`–`243-12`, `250-01`–`250-12`
+(transition work folded into 3.0 by default), and `300-01`–`300-45`.
+There is no additional planned 2.4.4/2.4.5 release sequence. See
+[active work in TODO](TODO.md#active-work-after-v242) for the significant final-V2
+gates. No unverified release date or hardware availability is promised.
 
 ## 2.4.2 — published operation transparency and hardening
 
@@ -196,13 +212,16 @@ A new main-branch `[release]` commit is intentional publication. Failed gates
 block it. Existing tags and assets are not replaced. Native file-backed LTFS
 qualification cannot close the physical cartridge/drive gate.
 
-## 2.4.x — maintenance of the current contract
+## 2.4.3 — final polish of the current contract
 
 Prioritize reproducible correctness, source-change detection, recovery, path and
 filename behavior, interruption/resume, performance regressions and operator
-feedback. A patch should be independently reviewable and exercise the failure
+feedback. Each patch must be independently reviewable and exercise the failure
 it fixes. Retain old format fixtures and state whether an existing artifact
-requires operator action.
+requires operator action. The final V2 packages also cover meaningful behavioral
+qualification oracles, client workflow evidence, focused UI polish, packaging and
+the exact-source release receipt; use their acceptance in the
+[release backlog](docs/plans/3.0/annexes/15-release-backlog.csv).
 
 Schema compatibility is defined by readers and migration rules, not an absolute
 ban on SQL changes. Patches preserve promised operations and valid on-media data.
@@ -210,14 +229,28 @@ Valid sealed helpers in existing sets are never silently rewritten during an
 application upgrade. Wider type coverage is incremental and must not create a
 parallel model whose values drift from the live SQLite/manifest evidence.
 
-## After 2.4: capability extensions with their own acceptance gates
+## 3.0 — redesigned workflows and contracts
 
-Additional compatible work can ship as a minor release after its own evidence
-exists: more native snapshot adapters, additional explicit preservation profiles,
-qualified physical media/driver combinations, richer bounded review and measured
-capacity guidance. New scope gets a concrete acceptance issue and updated
-specification before implementation. No fixed 2.2–2.6 sequence is retained for
-features already consolidated into 2.1.
+Consolidate remaining 2.4.x ideas and transition work into the V3 plan. Review
+source acquisition, inventory, grouping, archive construction, storage copies,
+offline search and independent restore as complete operator workflows. Replace
+conflicting models, duplicate dispatch and awkward names where the resulting
+boundary is clearer; retain effective standard code, archive primitives and
+safety tests. Choose new formats and runtime dependencies against explicit
+requirements and measured trials, rather than promising a perfect custom format
+or rewriting working components merely because they are old.
+
+The reviewed proposals cover concise command and source names, typed shared
+operations, native filename/metadata semantics, independently recoverable open
+archive payloads, file-level catalogue and restore, bounded storage scheduling,
+clearer UI hierarchy, documentation and qualification. The master report and
+decision register distinguish the chosen direction from unresolved design
+decisions. No prototype or proposal closes an acceptance package.
+
+A public 2.5 remains optional and requires a recorded exception to the default
+sequence. It must not create a second throwaway architecture or a compatibility
+bridge for nonexistent retained data. Transition packages remain identifiable
+even when implemented within 3.0.
 
 Performance reports specify inventory shape, file count, logical bytes,
 filesystem, interpreter, process RSS, cache limits, query result sizes and
@@ -236,19 +269,23 @@ independent readers, interruption recovery, custody and named hardware where
 applicable. A model or file-backed test can exercise a state machine; it cannot
 establish cartridge behavior.
 
-Adopt **3.0.0** when implementation breaks a promised public contract. Feature
-size alone does not require a major version. An incompatible format/API change
-does; old recovery formats require explicit reader support or a reviewed migration
-path. New required features must fail closed in older readers instead of being
-mistaken for a baseline archive.
+V3 may redesign these capabilities, but spanning, robotics, encryption and new
+native adapters are not implicitly included in the first release merely because
+they appear in a design. Their recorded acceptance, independent recovery,
+failure handling and applicable hardware evidence determine readiness. No old
+recovery-format support or migration path is mandatory for V3. If a legacy reader
+is retained, specify its exact supported inputs and isolation; never reinterpret
+an existing format identifier as an incompatible new contract.
 
 ## Evidence and version rules
 
 `source/__init__.py` owns the current product version and its Python package version.
 Product SemVer, SQLite schema, archive formats and operation contracts are
 separate. Historical `20.0.0-eval.1` is input lineage, not a newer release in this
-repository. The original MIT notice, `.ap20` transfer format and existing valid
-format-1 artifacts remain intact.
+repository. Preserve the original MIT notice and historical `.ap20`/format-1
+fixtures and published artifacts. This does not require V3 to keep writing those
+formats or importing old workspaces; its replacement formats have independent
+identifiers, explicit contracts and recovery tests.
 
 Checksums demonstrate consistency with supplied bytes, not author identity or
 future readability. A signature requires an actual key/identity process. Keep

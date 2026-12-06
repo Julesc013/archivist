@@ -1,14 +1,19 @@
 # Archivist TODO and acceptance backlog
 
-This is the canonical acceptance and open-work backlog. The stable **v2.4.2**
+This page is the active-work entry point and historical acceptance ledger.
+The [release backlog](docs/plans/3.0/annexes/15-release-backlog.csv) is the canonical
+list of current work packages; [release plans](docs/plans/3.0/Release-Plans.md)
+define their placement and gates. The stable **v2.4.2**
 [tag and release](docs/validation/v2.4.2.md) are published; all required
 software release gates passed for that exact source. The
 [2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
 interrupted candidates and repairs. The [2.4 acceptance map](docs/validation/2.4-acceptance.md)
 retains earlier N24 requirements. [ROADMAP.md](ROADMAP.md) sequences the work;
 [validation](docs/validation/README.md) owns executed evidence and test counts.
-The historical acceptance rows below retain stable IDs and required conditions;
-qualification must be repeated for every subsequent release source.
+The historical acceptance rows below retain stable IDs and V2 requirements;
+qualification must be repeated for each release source. V3 carries forward
+required safety and recovery outcomes while explicitly replacing obsolete
+interface and compatibility obligations through its recorded decisions.
 
 **Implemented** means the code and a relevant regression are present. It does
 not imply every native or hardware combination passed. **Gate** requires retained
@@ -18,16 +23,36 @@ integrity; P1 concerns qualification and operator correctness; P2 is extension w
 
 ## Active work after v2.4.2
 
-The tagged software release is complete; the following items are **open** and
-must not be represented as successful hardware or future-feature qualification.
+The [current overhaul plan](docs/plans/3.0/README.md) makes **2.4.3 the final
+planned Archivist 2 release**. There is no planned 2.4.4/2.4.5 sequence. Skip a
+public **2.5** by default and fold its transition work into the deliberately
+breaking **3.0** overhaul; a separate transition release requires a documented
+independent purpose. Current V2 runtime, archive and reader contracts remain
+active until deliberately replaced in V3.
 
-| Priority | Work | Acceptance / boundary |
+All **69 work packages remain OPEN**: `243-01`–`243-12`, `250-01`–`250-12`
+(folded into 3.0 by default), and `300-01`–`300-45`. A report or preparatory
+documentation edit does not complete a package or establish release qualification.
+Keep acceptance and dependency updates in the linked CSV, rather than maintaining
+a second copy of all 69 requirements here.
+
+The significant 2.4.3 gates are summarized below; their complete acceptance
+criteria remain in the canonical backlog.
+
+| Packages | Priority | Gate / boundary |
 |---|---|---|
-| P0/P1 | Reproducible correctness, recovery, safety, UI and performance regressions | Fix reported failures with bounded fixtures and rerun the relevant gates; retain source/readback and historical helper contracts. No specific unresolved software failure is asserted without evidence. |
-| P1 | Windows client/laptop workflow (N242-023) | Named client OS, filesystem, shell, ordinary-user scan/plan/details/export. Server CI does not establish this. |
-| P1 conditional | Physical tape and target-media qualification (N242-024, AP-022) | Named HBA/drive/firmware/driver/cartridge, finalization, reload and independent readback; use an owned test medium. |
-| P1 conditional | Additional host, network, durability and usability evidence (AP-025) | Named storage/driver and real interruption/locking/assistive/operator cases; retain unavailable or skipped outcomes. |
-| P2 | Deferred capabilities | Additional preservation/snapshot profiles, parallel scheduling, dedicated sequential staging, spanning/libraries/encryption require separate contracts and evidence. |
+| 243-01, 243-12 | P0/P1 | Reconcile current documentation and baseline evidence; close V2 with every remaining idea retained, superseded or assigned to V3. Historical results stay intact. |
+| 243-02 | P0 | Require intended behavioral oracles for qualification mutations. Unrelated errors or failures cannot count as proof that the selected invariant was detected; campaign classification and release admission must agree. |
+| 243-03, 243-04 | P1, claim-gated | Retain actual Windows client workflow and named physical-media evidence where performed. Server CI and file-backed tape fixtures do not replace those reports; unavailable work stays NOT_PERFORMED and its support claim is withheld. |
+| 243-05, 243-09 | P1 | Polish readable units, settings, Jobs, selected-item detail and narrow layouts; measure actual responsiveness, memory and source-I/O workloads on the candidate. |
+| 243-06, 243-08 | P0 | Recheck ordinary and independent recovery, copy and attachment changes, cancel/pause/restart and incomplete outcomes; protect originals and unselected content. |
+| 243-07 | P1 | Verify current CLI examples, shell rendering, passive details, frozen intent and truthful exit status across equivalent clients. |
+| 243-10 | P1 | Verify portable/wheel/sdist first run, packaging contents, launchers and tutorial; retain an evergreen README linked to current guides. |
+| 243-11 | P0 | Qualify the final source and artifacts through the required software matrix, standalone recovery and release receipt. Do not substitute another commit's results or publish unsupported hardware claims. |
+
+Deferred preservation profiles, source snapshots, scheduling, staging, catalogue,
+format, transport, library and encryption ideas are assessed in the V3 plan.
+Their presence in a proposal is not a support promise or an implementation claim.
 
 ## 2.4.2 operation transparency and hardening
 

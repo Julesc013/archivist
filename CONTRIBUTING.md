@@ -7,6 +7,22 @@ Use an isolated checkout and synthetic data. The application supports Python
 Do not use personal archive payloads, real cartridges or credentials as fixtures.
 Local development needs no repository service or account.
 
+## Current release direction
+
+The [project-wide plan](docs/plans/3.0/README.md) separates final V2 polish from
+the V3 overhaul: 2.4.3 is the final planned Archivist 2 release; transition work
+folds into 3.0 by default, with a public 2.5 only for a documented, independently
+useful exception. The owner authorizes breaking changes in 3.0 without a retained
+data migration requirement. Current V2 behavior and contracts remain in force
+until a deliberate implementation replaces them.
+
+The [release plans](docs/plans/3.0/Release-Plans.md),
+[decisions](docs/plans/3.0/Decisions.md) and
+[69 OPEN work packages](docs/plans/3.0/annexes/15-release-backlog.csv) distinguish
+requirements, proposals and acceptance evidence. A report, interface concept or
+module map is not an implemented feature. Preserve earlier accepted plans,
+qualification records, released artifacts and fixture bytes as historical evidence.
+
 ## Boundaries
 
 `application.py` exposes shared operations. CLI and HTTP parse and serialize
@@ -15,8 +31,9 @@ algorithms. Domain modules own scanning, planning, encoding, copying and evidenc
 `recovery.py` remains independently executable with standard-library imports;
 zstd is an optional external decoder. See [architecture](docs/architecture/README.md).
 
-Keep code directly in `source/`. Setuptools maps that directory to the unique
-`archivist` namespace. Avoid empty framework directories and module splits made
+For V2 maintenance, keep code directly in `source/`. Setuptools maps that directory
+to the unique `archivist` namespace. V3 may replace this layout under its reviewed
+module and packaging plan. Avoid empty framework directories and module splits made
 only to meet a line-count target. Prefer typed boundaries and explicit byte and
 evidence fields where they reduce ambiguity. Estimates, measurements and verified
 observations must remain distinct.
@@ -110,9 +127,12 @@ future changes separately and use a new version for a subsequent release.
 `source/__init__.py` owns the product version. Keep the matching bracketed
 version heading in CHANGELOG.md. Archive formats, workspace schema and public
 operation contracts have independent compatibility rules. Existing AP20 format
-identifiers are data, not branding. See [ROADMAP.md](ROADMAP.md).
+identifiers are data, not branding: preserve their meaning in V2 and in any
+optional V3 reader; do not reuse them for an incompatible replacement. V3 need
+not retain an AP20 writer or migration path. See [ROADMAP.md](ROADMAP.md).
 
 A contribution is ready when its bounded behavior, failure cases and evidence
-are reviewable together. Update [TODO.md](TODO.md) acceptance IDs and affected
-contracts; keep observed test counts in validation evidence rather than copying
+are reviewable together. Update the current release backlog, [TODO.md](TODO.md)
+navigation and affected contracts; retain historical acceptance IDs. Keep observed
+test counts in validation evidence rather than copying
 them into every document. Physical adapters need tests on the named hardware.

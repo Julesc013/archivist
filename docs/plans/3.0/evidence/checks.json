@@ -1,0 +1,50 @@
+{
+  "record_kind": "planning-package-consistency",
+  "observed_at": "2026-12-06T16:35:38.559171+11:00",
+  "baseline_commit": "ca57919a299b042419be5eff05f89d0bdeffba37",
+  "result": "PASS",
+  "checks": {
+    "csv_rows": {
+      "1": 78,
+      "2": 138,
+      "3": 8,
+      "4": 112,
+      "5": 333,
+      "6": 37,
+      "7": 281,
+      "8": 65,
+      "9": 21,
+      "10": 67,
+      "11": 34,
+      "12": 116,
+      "13": 415,
+      "14": 1323,
+      "15": 69,
+      "16": 67,
+      "17": 196,
+      "18": 1062
+    },
+    "backlog_dag_nodes": 69,
+    "historical_records": 312,
+    "historical_task_links": 1121,
+    "format_decisions": 67,
+    "tracked_files": 415,
+    "python_modules": 74,
+    "python_definitions": 1062,
+    "markdown_files": 20,
+    "local_links": 274,
+    "local_anchors": 10,
+    "prototype_ids": 103,
+    "prototype_scripts_syntax_checked": 1,
+    "prototype_live_browser": "NOT_PERFORMED",
+    "runtime_source_tree": "e0be123469b594c62b85972858a74c4853cfe6f9"
+  },
+  "errors": [],
+  "limitations": [
+    "No application runtime suite rerun",
+    "No live prototype browser or accessibility conformance test",
+    "No actual client or physical tape/HBA qualification",
+    "No format implementation or benchmark",
+    "Inventory and source trace do not prove every runtime branch correct"
+  ]
+}

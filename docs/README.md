@@ -43,6 +43,11 @@ in the [validation index](validation/README.md), not in a feature description.
   historical development and test evidence; [source references](SOURCES.md).
 - [Accepted development plans](plans/) — versioned design and review material;
   [project history](history/) and [naming](NAMING.md) are historical context.
+- [Current overhaul plan](plans/3.0/README.md) — the
+  [master report](plans/3.0/Archivist-3.0-Master-Report.md),
+  [release plans](plans/3.0/Release-Plans.md),
+  [decisions](plans/3.0/Decisions.md) and
+  [current work packages](plans/3.0/annexes/15-release-backlog.csv).
 - [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md),
   [third-party notices](../THIRD-PARTY.md) and [license](../LICENSE).
 
@@ -50,8 +55,15 @@ in the [validation index](validation/README.md), not in a feature description.
 
 - [Releases and downloadable assets](https://github.com/Julesc013/archivist/releases)
 - [Changelog](../CHANGELOG.md): delivered changes by product version.
-- [TODO](../TODO.md): canonical acceptance IDs, open tasks and qualification limits.
+- [TODO](../TODO.md): active-work navigation, historical acceptance IDs and qualification limits.
 - [Roadmap](../ROADMAP.md): scope and sequencing of future work.
+
+The current release direction is final V2 polish in **2.4.3**, no public **2.5**
+by default, and a deliberately breaking **3.0** overhaul. Transition work belongs
+in 3.0 unless a documented exception justifies a separate release. The 69 current
+work packages remain OPEN; earlier 2.4.4/2.4.5 sequencing is superseded. Maintained
+operator guides and V2 specifications continue to describe the current application.
+Future designs do not change the installed commands, runtime or AP20 contracts.
 
 An implemented feature, a configured CI job, a passing release receipt and
 physical-hardware qualification are different assertions. Use the exact receipt
