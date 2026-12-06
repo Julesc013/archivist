@@ -104,7 +104,7 @@ function harness(options = {}) {
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
-    api = vm.runInContext('({request, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -390,6 +390,35 @@ async function check(name, fn) {
         assert.equal(h.api.S.active, 'older-job'); assert.equal(h.api.waitingTasks.size, 1); assert.equal(resolved, null);
         completed = true; await h.api.polling(); assert.equal(resolved.result.ok, true); assert.equal(h.api.waitingTasks.size, 0);
         assert.equal(h.requests.filter(r => r.url === '/api/task/older-job').length, 5); assert.equal(h.requests.filter(r => r.options.method === 'POST').length, 0);
+    });
+    await check('Byte progress distinguishes unknown totals from zero and retains exact counts', async () => {
+        const h = harness();
+        assert.equal(h.api.size(null), 'Unknown'); assert.equal(h.api.size(undefined), 'Unknown');
+        assert(h.api.size(0).startsWith('0 B'));
+        const p = { phase: 'Readback', unit: 'bytes', done: 4096, total: null, elapsed_seconds: 2, idle_seconds: 0 };
+        h.api.renderProgress({ id: 'copy', action: 'copy', state: 'RUNNING', progress: p });
+        assert(h.node('task-metrics').textContent.includes('total not yet measured'));
+        assert(h.node('task-metrics').title.includes((4096).toLocaleString() + ' bytes processed'));
+        h.api.renderProgress({ id: 'copy', action: 'copy', state: 'RUNNING', progress: { ...p, total: 8192 } });
+        assert(h.node('task-metrics').textContent.includes(' of '));
+        assert(h.node('task-metrics').title.includes((8192).toLocaleString() + ' bytes'));
+    });
+    await check('Older job pages pin active work outside history without changing pagination', async () => {
+        const h = harness(); h.api.S.view = 'jobs';
+        const record = (id, state, done = 1) => ({ id, action: 'scan', state, progress: { phase: 'Scan', unit: 'items', done, total: 10, elapsed_seconds: 1, idle_seconds: 0 } });
+        const old = [record('old-history', 'COMPLETE')];
+        let state = 'RUNNING';
+        h.respond(url => url === '/api/tasks' ? [record('latest-active', state)] : old);
+        await h.api.openJobs(100);
+        await h.api.polling();
+        assert(h.node('jobs-list').textContent.includes('latest-active'), 'Live work must remain visible on older pages');
+        assert(h.node('jobs-list').textContent.includes('old-history'));
+        assert(h.node('jobs-summary').textContent.includes('101–101'));
+        assert(h.node('jobs-pages').children[1].disabled, 'Pinned jobs must not extend history pagination');
+        const pinned = h.node('jobs-list').children[0];
+        await h.api.polling(); assert.equal(h.node('jobs-list').children[0], pinned);
+        state = 'COMPLETE'; await h.api.polling();
+        assert(!h.node('jobs-list').textContent.includes('latest-active'), 'Completed off-page work returns to history');
     });
     await check('A focused job survives history replacement until focus leaves', async () => {
         const h = harness(); let id = 'old-job'; const record = () => ({ id, action: 'scan', state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 } });

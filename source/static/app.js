@@ -29,10 +29,14 @@ function el(tag, text, cls) { const e = document.createElement(tag); if (text !=
     e.textContent = String(text); if (cls)
     e.className = cls; return e; }
 function clear(e) { e.textContent = ''; return e; }
-function size(n) { n = Number(n) || 0; function fmt(b, u) { let x = n, i = 0; while (x >= b && i < u.length - 1) {
+function size(n) { if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return 'Unknown'; n = Number(n); function fmt(b, u) { let x = n, i = 0; while (x >= b && i < u.length - 1) {
     x /= b;
     i++;
 } return `${x.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${u[i]}`; } return `${fmt(1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])} / ${fmt(1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'])}`; }
+function progressByteDetail(p) {
+    if (p.unit !== 'bytes' || !Number.isFinite(p.done)) return '';
+    return p.done.toLocaleString() + ' bytes processed' + (Number.isFinite(p.total) ? ' of ' + p.total.toLocaleString() + ' bytes' : ' · total not yet measured');
+}
 function duration(n) { if (n === null || n === undefined)
     return '—'; if (n < 60)
     return `${Math.round(n)}s`; if (n < 3600)
@@ -746,8 +750,11 @@ function jobControl(nodes, label, visible, disabled, action) {
 }
 function renderJobs() {
     const list = $('jobs-list'), desired = [];
-    setText($('jobs-summary'), jobRows.length ? 'Showing jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '. Active jobs remain visible independently of history. Completed results stay in the workspace.' : 'No jobs on this page. Begin with a source scan or review an existing archive.');
-    for (const record of jobRows) {
+    const historyIds = new Set(jobRows.map(record => record.id));
+    const pinned = S.tasks.filter(record => ['RUNNING', 'QUEUED'].includes(record.state) && !historyIds.has(record.id));
+    const range = jobRows.length ? 'Showing history jobs ' + (jobOffset + 1) + '–' + (jobOffset + jobRows.length) + '.' : 'No history jobs on this page.';
+    setText($('jobs-summary'), range + (pinned.length ? ' ' + pinned.length + ' active job(s) outside this page shown first.' : '') + ' Completed results stay in the workspace.');
+    for (const record of [...pinned, ...jobRows]) {
         let nodes = jobCards.get(record.id);
         if (!nodes) { nodes = jobCard(record.id); jobCards.set(record.id, nodes); }
         desired.push(nodes.card);
@@ -764,6 +771,7 @@ function renderJobs() {
         nodes.progress.hidden = nodes.bar.hidden = !hasProgress;
         if (hasProgress) {
             setText(nodes.progress, record.progress.phase + ' · ' + progressText(record));
+            nodes.progress.title = progressByteDetail(record.progress);
             nodes.bar.setAttribute('aria-label', record.action + ' active step');
             if (Number.isFinite(record.progress.total) && record.progress.total > 0) { nodes.bar.max = record.progress.total; nodes.bar.value = Math.min(record.progress.done, record.progress.total); }
             else if (['RUNNING', 'QUEUED'].includes(record.state)) nodes.bar.removeAttribute('value');
@@ -1443,7 +1451,7 @@ async function packages() { if (!S.plan)
     selectCell.append(box);
     const name = el('td', p.id);
     name.append(el('small', p.anchor || (p.kind === 'directories' ? 'Directory metadata' : 'Root files')));
-    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', size(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR' : `TAR + ${p.codec}`));
+    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', size(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR (uncompressed)' : `TAR + ${p.codec}`));
     const status = el('td');
     status.append(badge(p.status));
     tr.append(status);
@@ -2862,7 +2870,9 @@ function stopUncertainWorkspace(message) {
 }
 function progressText(t) {
     const p = t.progress, running = t.state === 'RUNNING';
-    const amount = p.unit === 'bytes' ? size(p.done) : p.done.toLocaleString() + ' ' + p.unit;
+    const amountFor = count => p.unit === 'bytes' ? size(count) : count.toLocaleString() + ' ' + p.unit;
+    const amount = (Number.isFinite(p.done) ? amountFor(p.done) : 'Progress not measured') +
+        (Number.isFinite(p.total) ? ' of ' + amountFor(p.total) : ' · total not yet measured');
     const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? size(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
     const idle = running && p.idle_seconds > 10 ? ' · no counter update ' + duration(p.idle_seconds) : '';
     const cancelled = running && p.cancel_requested ? ' · cancellation requested' : '';
@@ -2872,7 +2882,7 @@ function progressText(t) {
 function renderProgress(t) {
     const compact = !t || ['COMPLETE', 'CANCELLED'].includes(t.state); document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
     if (!t)
-    return; S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = `${t.state} · ${p.phase}`; $('task-metrics').textContent = progressText(t); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
+    return; S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = `${t.state} · ${p.phase}`; $('task-metrics').textContent = progressText(t); $('task-metrics').title = progressByteDetail(p); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
     bar.max = p.total;
     bar.value = p.done;
 }
@@ -2921,6 +2931,11 @@ async function polling() {
         const rows = await request('/api/tasks'); if (!current()) return;
         const details = new Map(), tracked = new Set(waitingTasks.keys());
         if (S.active) tracked.add(S.active);
+        // An active row on an older history page may stop and disappear from
+        // the compact active set. Observe its terminal state by durable ID.
+        if (S.view === 'jobs') for (const record of [...jobRows, ...S.tasks]) {
+            if (['RUNNING', 'QUEUED'].includes(record.state)) tracked.add(record.id);
+        }
         // A bounded history page is not an active-job membership list. Resolve
         // tracked durable IDs directly, without replaying their submission.
         await Promise.all(Array.from(tracked).filter(id => !rows.some(row => row.id === id)).map(async id => {
@@ -2940,8 +2955,15 @@ async function polling() {
         }));
         if (!current()) return;
         S.tasks = rows;
-        if (S.view === 'jobs') { if (jobOffset === 0) jobRows = rows; else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record); renderJobs(); }
         const stale = rows.some(record => record.durable_status_stale);
+        if (S.view === 'jobs') {
+            // The service appends off-page active jobs after the first history
+            // page; tracked details can also be appended. Never count these
+            // additions as extra history rows or fabricate a page from cache.
+            if (jobOffset === 0 && !stale) jobRows = rows.slice(0, PAGE_SIZE);
+            else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record);
+            renderJobs();
+        }
         $('connection-state').textContent = stale ? 'Connected · durable status stale' : 'Connected';
         $('connection-state').title = stale ? 'The service answered, but could not refresh every durable record. Worker progress and full recorded completion remain separate observations.' : '';
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
