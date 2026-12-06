@@ -6,6 +6,38 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
+2.5.0 export/file-execution/portable-handoff functionality remains planned.
+
+## [2.4.3] — 2026-12-07
+
+Finite stabilization of the existing Archivist 2.x workflow. AP20, workspace
+schema, standalone-reader interfaces and supported runtime floors are retained.
+Exact published release evidence and physical pilot evidence are separate.
+
+### Fixed
+
+- Require an unchanged positive control and explicit intended assertion outcomes
+  in the bounded qualification report; unrelated errors and assertions fail
+  closed. Report format /2 and release admission share the same classification.
+- Pin active jobs outside the current history page, retain focused controls,
+  keep pagination accurate, and refresh durable job IDs without replaying work.
+- Distinguish missing measurements from zero and display known/unknown active
+  byte totals with exact counts in detail. Label uncompressed TAR explicitly.
+
+### Validation and operations
+
+- Add a complete multi-source selection/staging/copy/readback and isolated
+  sealed-reader test, including an offline excluded original, modeled distinct
+  staging capacity domains, byte digests, empty directories and Unicode names.
+- Retain and rerun existing software qualification; see
+  [the development ledger](docs/validation/2.4.3-development.md) for local
+  observations and [the release evidence index](docs/validation/README.md)
+  for the exact distribution gates. No physical tape or actual client is
+  qualified by temporary files, software models or CI images.
+- Add [the protected workshop procedure](docs/guides/workshop-first-archive.md)
+  for FAT32/exFAT/NTFS sources, ext4/Btrfs staging, experimental mounted LTFS
+  and experimental raw tape; no generic cartridge generation is certified.
+
 ### Documentation
 
 - Add the [compatible 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
@@ -18,7 +50,7 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
   zero-retained-data premise after actual 2.x use and retain independent recovery.
 - Reconcile instructions, roadmap, active backlog, decisions and document indexes.
   Mark proposed commands, implementation, qualification and physical pilot claims
-  separately. This is a documentation-only planning update, not a software release.
+  separately. The original scope decision changed no runtime; this patch implements the maintenance subset.
 - Retain the earlier compatibility-guide WAL and architecture schema corrections;
   they describe existing behavior and do not change journaling or migrate data.
 - Replace release-specific README and startup text with a concise permanent
