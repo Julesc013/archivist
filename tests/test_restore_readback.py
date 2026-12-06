@@ -61,7 +61,11 @@ class RestoreReadbackTests(Fixture):
 
         opened, flushed, injections = self.inject_flush_fault(corrupt)
         with opened, flushed:
-            with self.assertRaisesRegex(recovery.RecoveryError, "Restored file checksum"):
+            with self.assertRaisesRegex(
+                recovery.RecoveryError,
+                "Restored file checksum",
+                msg="[oracle:destination-readback-checksum]",
+            ):
                 reviewed_restore(root, output)
         self.assertEqual(len(injections), 1)
         self.assertFalse(output.exists())

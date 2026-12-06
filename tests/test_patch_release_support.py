@@ -184,7 +184,7 @@ def write_adversarial_evidence(inputs, commit, version):
     }
     original = b"archival original: seeded parser/preview campaign must not touch this\n"
     row = {
-        "format": "ArchivistAdversarialQualification/1",
+        "format": gate.FORMAT,
         "version": version,
         "state": "PASS",
         "source": source,
@@ -228,6 +228,7 @@ def write_adversarial_evidence(inputs, commit, version):
                 "path": path,
                 "site_sha256": digest,
                 "oracle": "Synthetic behavioral oracle",
+                "marker": gate.ORACLE_MARKERS[name],
                 "state": "KILLED",
                 "result": {
                     "ran": 1,
@@ -238,7 +239,12 @@ def write_adversarial_evidence(inputs, commit, version):
                     "scratch_peak_observed_bytes": 1000,
                     "errors": [],
                     "failures": [
-                        {"test": test, "traceback": "AssertionError: synthetic guard violated"}
+                        {
+                            "test": test,
+                            "traceback": "AssertionError: synthetic guard violated "
+                            + gate.ORACLE_MARKERS[name],
+                            "assertion": "synthetic guard violated " + gate.ORACLE_MARKERS[name],
+                        }
                     ],
                 },
             }
@@ -449,6 +455,12 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             lambda r: r["mutants"][0].update(state="SURVIVED"),
             lambda r: r["mutants"][0].update(site_sha256="0" * 64),
             lambda r: r["mutants"][0]["result"].update(failures=[]),
+            lambda r: r["mutants"][0]["result"]["failures"][0].update(
+                assertion="Unrelated assertion failed"
+            ),
+            lambda r: r["mutants"][0]["result"].update(
+                errors=[{"test": "setup", "traceback": "RuntimeError: setup failed"}]
+            ),
             lambda r: r["mutants"][0]["result"].update(returncode=1),
             lambda r: r["mutants"][0]["result"]["failures"][0].update(
                 traceback="ImportError: collection broke"

@@ -5,6 +5,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+from archivist.util import Problem
 from test_core import Fixture, ROOT
 from archivist import cli, operations
 from archivist.jobs import Journal
@@ -59,6 +60,20 @@ class OperationContractTests(Fixture):
                 self.assertTrue(row["arguments"]["approval"])
                 self.assertIsNone(row["error"])
         self.assertTrue(list(output.rglob("ARCHIVE.json")))
+
+    def test_approval_argument_policy_is_independent_of_operation_execution(self):
+        from archivist.operations import require_approval
+
+        for action in sorted(APPROVAL_ACTIONS):
+            for args in ({}, {"approval": ""}, {"approval": False}):
+                with self.subTest(action=action, arguments=args):
+                    with self.assertRaises(Problem, msg="[oracle:approval-admission]") as caught:
+                        require_approval(action, args)
+                    self.assertEqual(
+                        caught.exception.code,
+                        "APPROVAL_REQUIRED",
+                        msg="[oracle:approval-admission]",
+                    )
 
     def test_every_approval_action_has_typed_direct_and_queue_admission(self):
         for action in APPROVAL_ACTIONS:

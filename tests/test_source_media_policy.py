@@ -76,10 +76,10 @@ class SourceMediaPolicyTests(unittest.TestCase):
             source_media_policy=source_media.binding(self.control),
         )
 
-    def assert_code(self, code, action):
-        with self.assertRaises(Problem) as caught:
+    def assert_code(self, code, action, *, msg=None):
+        with self.assertRaises(Problem, msg=msg) as caught:
             action()
-        self.assertEqual(caught.exception.code, code)
+        self.assertEqual(caught.exception.code, code, msg=msg)
         self.assertEqual(self.original.read_bytes(), b"archive original must remain unchanged")
 
     def test_workspace_review_declares_media_without_creating_control_files(self):
@@ -122,6 +122,7 @@ class SourceMediaPolicyTests(unittest.TestCase):
                 self.assert_code(
                     "SOURCE_MEDIA_PROTECTED",
                     lambda: self.targets(self.source_disk / (role + "-output"), role),
+                    msg="[oracle:protected-source-volume]",
                 )
         self.assert_code(
             "WRITE_ACCESS_REQUIRED",
@@ -296,6 +297,7 @@ class SourceMediaPolicyTests(unittest.TestCase):
             self.assert_code(
                 "SOURCE_MEDIA_PROTECTED",
                 lambda: write_access.authorized_scope(unbound, unbound["approval"]).__enter__(),
+                msg="[oracle:nested-source-policy]",
             )
         self.assertFalse((self.source_disk / "unrelated-folder").exists())
 

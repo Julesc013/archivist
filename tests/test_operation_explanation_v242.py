@@ -220,7 +220,7 @@ class PassiveExplanationTests(Fixture):
         scan = self.app.describe_operation(
             "scan", {"root": str(self.source), "hash_files": False, "es": ""}
         )
-        self.assertIs(scan["arguments"]["hash_files"], False)
+        self.assertIs(scan["arguments"]["hash_files"], False, msg="[oracle:explicit-false-option]")
         self.assertEqual(scan["arguments"]["es"], "")
         self.assertEqual(
             scan["arguments"],
@@ -292,7 +292,7 @@ class PassiveExplanationTests(Fixture):
             "restore", {"bundle": chosen, "output": chosen, "native_metadata": "portable"}
         )
         for field in ("summary", "structured"):
-            self.assertNotIn(token, result["copy"][field])
+            self.assertNotIn(token, result["copy"][field], msg="[oracle:share-path-redaction]")
             self.assertNotIn(str(self.base), result["copy"][field])
         shared = json.loads(result["copy"]["structured"])
         roles = [row for row in shared["roles"] if row["role"] in ("archive_source", "restore")]

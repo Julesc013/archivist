@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 from archivist.recovery import normalize_system_path
+from scripts.mutation_evidence import FORMAT, classify_result
 
 HOSTS = ("linux", "win32", "darwin")
 CORPUS_BUDGET = 256 * 1024 * 1024
@@ -16,7 +17,7 @@ REPORT_BUDGET = 8 * 1024 * 1024
 MUTANTS = {
     "approval-admission": (
         "source/operations.py",
-        "test_operation_contract_v24.OperationContractTests.test_every_approval_action_has_typed_direct_and_queue_admission",
+        "test_operation_contract_v24.OperationContractTests.test_approval_argument_policy_is_independent_of_operation_execution",
         "16e54eff31343924baf72a7b577218e368e96ea275d179984641da7e6ec56d06",
     ),
     "protected-source-volume": (
@@ -49,6 +50,15 @@ MUTANTS = {
         "test_operation_explanation_v242.PassiveExplanationTests.test_app_explanation_entry_does_not_enter_workspace_or_scratch_scope",
         "9ef40377ed421fde46170bd1245ee133a0f31c8decde7ab83b1019b39c15a2ea",
     ),
+}
+ORACLE_MARKERS = {
+    "approval-admission": "[oracle:approval-admission]",
+    "protected-source-volume": "[oracle:protected-source-volume]",
+    "nested-source-policy": "[oracle:nested-source-policy]",
+    "destination-readback-checksum": "[oracle:destination-readback-checksum]",
+    "explicit-false-option": "[oracle:explicit-false-option]",
+    "share-path-redaction": "[oracle:share-path-redaction]",
+    "passive-description-stat": "Passive description attempted os.stat",
 }
 GUARD_CASES = (
     "test_recovery_v2.RecoveryV2Tests.test_concatenated_tar_rejected_inside_and_beyond_parser_buffer",
@@ -455,7 +465,7 @@ def adversarial_evidence(inputs, commit, version):
     row, digest = _read(path)
     source = _dict(row.get("source"), "Adversarial source")
     require(
-        row.get("format") == "ArchivistAdversarialQualification/1"
+        row.get("format") == FORMAT
         and row.get("state") == "PASS"
         and row.get("version") == version
         and row.get("source_sha") == source.get("commit") == commit
@@ -525,8 +535,8 @@ def adversarial_evidence(inputs, commit, version):
             and mutant.get("site_sha256") == site
             and isinstance(mutant.get("oracle"), str)
             and mutant["oracle"]
-            and result.get("success") is False
-            and bool(result["failures"]),
+            and mutant.get("marker") == ORACLE_MARKERS[name]
+            and classify_result(result, test, ORACLE_MARKERS[name]) == "KILLED",
             "Critical mutant survived or lacks an independent behavioral assertion failure",
         )
         for failure in result["failures"] + result["errors"]:

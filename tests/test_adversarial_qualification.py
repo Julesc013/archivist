@@ -47,7 +47,7 @@ class AdversarialQualificationTests(unittest.TestCase):
                 "import unittest\nfrom source import guard\n"
                 "class GuardTests(unittest.TestCase):\n"
                 "    def test_original_guard(self):\n"
-                "        self.assertIs(guard.enabled, True)\n",
+                "        self.assertIs(guard.enabled, True, msg='[oracle:self-check]')\n",
                 encoding="utf-8",
             )
             cases = (
@@ -55,6 +55,13 @@ class AdversarialQualificationTests(unittest.TestCase):
                 ("enabled = True", "enabled = True # equivalent", "SURVIVED", "FAIL", False),
                 ("missing site", "enabled = False", "UNRESOLVED", "FAIL", False),
                 ("enabled = True", "enabled = ???", "UNRESOLVED", "FAIL", False),
+                (
+                    "enabled = True",
+                    "raise AssertionError('unrelated setup failure')",
+                    "UNRESOLVED",
+                    "FAIL",
+                    False,
+                ),
                 ("enabled = True", "enabled = False", "KILLED", "FAIL", True),
             )
             for before, after, expected_mutant, expected_gate, source_changed in cases:
@@ -65,6 +72,7 @@ class AdversarialQualificationTests(unittest.TestCase):
                     "after": after,
                     "test": "test_mutation_guard.GuardTests.test_original_guard",
                     "oracle": "A known guard assertion observes the mutated value.",
+                    "marker": "[oracle:self-check]",
                 }
                 with self.subTest(expected=expected_mutant, replacement=after), mock.patch.object(
                     gate, "ROOT", checkout

@@ -31,7 +31,8 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__, operation_explanation as explanation
 from archivist.util import Problem, canonical
 
-FORMAT = "ArchivistAdversarialQualification/1"
+from scripts.mutation_evidence import FORMAT, classify_result
+
 MAX_SCRATCH = 2 * 1024**3
 MAX_COPY = 64 * 1024**2
 MAX_LOG = 1024**2
@@ -46,14 +47,16 @@ DEFAULT_CASES = 128
 MUTANTS = (
     {
         "id": "approval-admission",
+        "marker": "[oracle:approval-admission]",
         "path": "source/operations.py",
         "before": "    if approval_action(action):\n",
         "after": "    if False:  # deliberately remove admission guard in disposable copy\n",
-        "test": "test_operation_contract_v24.OperationContractTests.test_every_approval_action_has_typed_direct_and_queue_admission",
+        "test": "test_operation_contract_v24.OperationContractTests.test_approval_argument_policy_is_independent_of_operation_execution",
         "oracle": "Missing approval refuses before direct/queued acceptance; no durable job appears.",
     },
     {
         "id": "protected-source-volume",
+        "marker": "[oracle:protected-source-volume]",
         "path": "source/source_media.py",
         "before": '                not overlap,\n                "SOURCE_MEDIA_PROTECTED",',
         "after": '                True,\n                "SOURCE_MEDIA_PROTECTED",',
@@ -62,6 +65,7 @@ MUTANTS = (
     },
     {
         "id": "nested-source-policy",
+        "marker": "[oracle:nested-source-policy]",
         "path": "source/write_access.py",
         "before": '        media_policies = list(previous["source_media_policies"]) if previous is not None else []',
         "after": "        media_policies = []  # deliberately discard inherited protection",
@@ -70,6 +74,7 @@ MUTANTS = (
     },
     {
         "id": "destination-readback-checksum",
+        "marker": "[oracle:destination-readback-checksum]",
         "path": "source/recovery.py",
         "before": "                length == size and h.hexdigest() == expected,",
         "after": "                length == size,  # deliberately omit destination checksum",
@@ -78,6 +83,7 @@ MUTANTS = (
     },
     {
         "id": "explicit-false-option",
+        "marker": "[oracle:explicit-false-option]",
         "path": "source/settings.py",
         "before": "        if key in target and target[key] is not None:",
         "after": "        if key in target and target[key]:  # deliberately substitute defaults for false/zero",
@@ -86,6 +92,7 @@ MUTANTS = (
     },
     {
         "id": "share-path-redaction",
+        "marker": "[oracle:share-path-redaction]",
         "path": "source/operation_explanation.py",
         "before": '                "value": hide(row["value"]),',
         "after": '                "value": row["value"],  # deliberately leak exact local values',
@@ -94,6 +101,7 @@ MUTANTS = (
     },
     {
         "id": "passive-description-stat",
+        "marker": "Passive description attempted os.stat",
         "path": "source/operation_explanation.py",
         "before": "    _typed_arguments(action, supplied)\n",
         "after": "    os.stat(supplied.get('root', '.'))  # deliberately add operational I/O\n    _typed_arguments(action, supplied)\n",
@@ -119,9 +127,20 @@ sys.path.insert(0,str(Path.cwd()/'tests'))
 names=json.loads(sys.argv[1])
 suite=unittest.defaultTestLoader.loadTestsFromNames(names)
 output=io.StringIO()
-result=unittest.TextTestRunner(stream=output,verbosity=0).run(suite)
+class EvidenceResult(unittest.TextTestResult):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.assertion_messages=[]
+    def addFailure(self,test,err):
+        super().addFailure(test,err)
+        self.assertion_messages.append(str(err[1]))
+    def addSubTest(self,test,subtest,err):
+        super().addSubTest(test,subtest,err)
+        if err is not None and issubclass(err[0],test.failureException):
+            self.assertion_messages.append(str(err[1]))
+result=unittest.TextTestRunner(stream=output,verbosity=0,resultclass=EvidenceResult).run(suite)
 record={'ran':result.testsRun,'success':result.wasSuccessful(),
- 'failures':[{'test':test.id(),'traceback':trace[-12000:]} for test,trace in result.failures],
+ 'failures':[{'test':test.id(),'traceback':trace[-12000:], 'assertion':message} for (test,trace),message in zip(result.failures,result.assertion_messages)],
  'errors':[{'test':test.id(),'traceback':trace[-12000:]} for test,trace in result.errors],
  'skipped':[{'test':test.id(),'reason':reason} for test,reason in result.skipped]}
 print(json.dumps(record,ensure_ascii=True,sort_keys=True))
@@ -449,6 +468,7 @@ def run_campaign(*, seed=DEFAULT_SEED, cases=DEFAULT_CASES, scratch_parent=None,
                     "path": mutant["path"],
                     "site_sha256": hashlib.sha256(mutant["before"].encode()).hexdigest(),
                     "oracle": mutant["oracle"],
+                    "marker": mutant["marker"],
                     "state": "UNRESOLVED",
                 }
                 result["mutants"].append(row)
@@ -469,9 +489,11 @@ def run_campaign(*, seed=DEFAULT_SEED, cases=DEFAULT_CASES, scratch_parent=None,
                 finally:
                     path.write_text(original, encoding="utf-8")
                 row["result"] = observed
-                row["state"] = "KILLED" if not observed["success"] else "SURVIVED"
+                row["state"] = classify_result(observed, mutant["test"], mutant["marker"])
                 if row["state"] != "KILLED":
-                    raise RuntimeError("Critical mutant survived: " + mutant["id"])
+                    raise RuntimeError(
+                        "Critical mutation evidence " + row["state"] + ": " + mutant["id"]
+                    )
             current_identity = scratch.stat()
             if (scratch_identity.st_dev, scratch_identity.st_ino) != (
                 current_identity.st_dev,
