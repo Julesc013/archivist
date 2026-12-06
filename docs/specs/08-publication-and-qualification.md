@@ -176,7 +176,11 @@ universal filesystem or hardware qualification.
 **REL-08.** The bounded adversarial report must contain the configured 128 seeded
 typed-input outcomes, thirteen unchanged passing baseline oracles and all seven
 named critical guard mutations detected by those oracles. Missing, surviving,
-unresolved, relabeled or differently sourced results refuse assembly. Reports
+unresolved, relabeled or differently sourced results refuse assembly. From the
+2.4.3 candidate, report schema /2 requires explicitly identified assertion
+evidence for every named invariant, an unchanged positive control, and no
+unrelated assertion, setup or execution errors. The producer and release
+admission share the same classifier. Reports
 retain corpus digest, seed, resource bounds, protected-original identity,
 source remeasurement and checked owned-scratch removal. The campaign never
 accepts arbitrary device targets and is not a claim of exhaustive testing.

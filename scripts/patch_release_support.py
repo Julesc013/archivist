@@ -1,4 +1,4 @@
-"""Strict 2.4.2 publication receipts for bounded cross-host and attack evidence."""
+"""Strict 2.x publication receipts for bounded cross-host and invariant evidence."""
 
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ skip-2.5 sequence is superseded. The published stable baseline remains
 [v2.4.2](docs/validation/v2.4.2.md); this planning update changes no runtime or release.
 
 Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
-[24 open implementation packages](docs/plans/2.4/compatible-2x-backlog.csv) and
+[24 implementation packages and current status](docs/plans/2.4/compatible-2x-backlog.csv) and
 [disposition of all 69 earlier parent tasks](docs/plans/2.4/compatible-2x-trace.csv).
 
 | Release | Current recommendation | Completion boundary |
@@ -24,7 +24,8 @@ Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan
 | **Later 2.x** | Useful compatible recovery/export/acquisition/media features, scoped after first use | New functionality in an appropriate minor; maintenance corrections in patches; no temporary archive replacement |
 | **3.0** | Retain future design; implement after practical 2.x learning | Structural/format/runtime retirement only through its explicit future contract and independent recovery gates |
 
-Target a controlled first-use exercise in the coming week (7–13 December 2026),
+The [2.5.0 implementation handoff](docs/plans/2.4/2.5.0-execution-handoff.md)
+provides the next minor release slices. Target a controlled first-use exercise in the coming week (7–13 December 2026),
 not an unverified completion promise. A Linux-first rehearsal is useful but does
 not close the pre-build Windows-to-Linux handoff gate. Actual tape readiness
 requires the named HBA/driver/drive/cartridge pilot, not only software fixtures.

@@ -34,5 +34,11 @@ what happened. A network failure after a control request leaves acceptance
 uncertain. Refresh Jobs and inspect the record before sending it again. The page
 does not automatically repeat a control or replay stopped work.
 
+During history navigation, running and queued work outside the current page is
+pinned above the page. Its rows do not increase the history count or unlock
+an older page. Known byte progress includes exact counts in detail; an unseen
+total remains unknown rather than zero. A stale durable read is not a new
+history observation.
+
 The four workflow pages remain **Sources → Plan → Archive → Recover**. Use Jobs
 for the cross-cutting execution history and [Settings](settings.md) for defaults.

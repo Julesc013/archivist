@@ -27,6 +27,9 @@ both use the same application operations. No cloud account is required.
 - **Extend:** opt in to supported native metadata, POSIX user attributes, PAR2,
   Btrfs snapshots or experimental Linux tape workflows where appropriate.
 
+For a FAT32/exFAT/NTFS → ext4/Btrfs → tape rehearsal, use the
+[workshop first-archive procedure](docs/guides/workshop-first-archive.md).
+
 See [supported filesystems and storage roles](docs/guides/filesystem-support.md)
 and [platform compatibility](docs/guides/compatibility.md) before choosing a host.
 

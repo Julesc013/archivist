@@ -1,9 +1,9 @@
 # Archivist TODO and acceptance backlog
 
 This page is the active-work entry point and historical acceptance ledger.
-The [release backlog](docs/plans/3.0/annexes/15-release-backlog.csv) is the canonical
-list of current work packages; [release plans](docs/plans/3.0/Release-Plans.md)
-define their placement and gates. The stable **v2.4.2**
+The [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) is the canonical
+list of current work packages; [delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
+defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.2**
 [tag and release](docs/validation/v2.4.2.md) are published; all required
 software release gates passed for that exact source. The
 [2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
@@ -30,7 +30,7 @@ supersedes the earlier final-2.4.3 decision. Continue compatible 2.x now:
 is deferred; its design remains available for learning and later implementation.
 
 The [active 24-package backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns
-current work and status. All implementation packages start OPEN. The
+current work and status. Only evidence closes implementation and qualification gates. The
 [69-parent disposition map](docs/plans/2.4/compatible-2x-trace.csv) preserves
 traceability to the future dossier without copying its structural work into a patch.
 A report or documentation correction does not establish software completion.

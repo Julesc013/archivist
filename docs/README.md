@@ -26,6 +26,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Verify replicas and collect explicit device evidence | [Replicas and health](guides/replicas-and-health.md) |
 | Recover sets or a multi-set collection | [Quickstart recovery](guides/quickstart.md#independent-recovery), [collection recovery](guides/collection-recovery.md) |
 | Capture supported native metadata or optional attributes, snapshots and parity | [Native metadata](guides/native-metadata.md), [extensions](guides/extensions.md) |
+| First workshop archive using FAT32/exFAT/NTFS, ext4/Btrfs and tape | [Workshop first archive](guides/workshop-first-archive.md) |
 | Archive from source disks through staging to tape | [Multi-disk to tape](guides/multi-disk-to-tape.md), [sequential transport](guides/sequential-transport.md), [physical LTFS qualification](guides/ltfs-qualification.md) |
 | Review quarantine, undo and explicitly reclaim staging | [Staging retirement](guides/staging-retirement.md) |
 | Repair a known empty legacy destination registration | [Registration repair](guides/destination-registration-repair.md) |
@@ -62,9 +63,10 @@ in the [validation index](validation/README.md), not in a feature description.
 The current direction is compatible **2.4.3** stabilization and focused **2.5.0**
 export/file-execution/handoff additions, with further maintenance driven by use.
 Breaking **3.0** implementation is deferred; its design remains available. The
-24 active 2.x packages start OPEN. Maintained guides/specifications describe the
+[24-package ledger](plans/2.4/compatible-2x-backlog.csv) records current implementation and qualification states.
+The [2.5.0 implementation handoff](plans/2.4/2.5.0-execution-handoff.md) remains proposed. Maintained guides/specifications describe the
 current application, while proposed new commands remain explicitly labelled.
-Planning changes no installed runtime, AP20 format or released artifact.
+Planning does not change the AP20 format or published artifacts.
 
 An implemented feature, a configured CI job, a passing release receipt and
 physical-hardware qualification are different assertions. Use the exact receipt

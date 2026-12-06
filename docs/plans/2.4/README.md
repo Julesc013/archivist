@@ -33,3 +33,5 @@ a 2.4 implementation, release, or new filesystem/hardware support claim.
 - [2.4.1 write protection](write-protection-2.4.1.md).
 - [2.4.2 operation transparency and hardening](operation-transparency-2.4.2.md).
 - [Published qualification and development records](../../validation/README.md).
+
+- [2.5.0 execution/handoff implementation](2.5.0-execution-handoff.md) — proposed compatible minor; acceptance and sequencing.
