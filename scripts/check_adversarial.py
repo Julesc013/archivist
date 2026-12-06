@@ -163,13 +163,27 @@ def _source():
     }
 
 
-def _tree_size(path):
+def _tree_size(path, *, live=False):
+    """Measure observed bytes without confusing transient child cleanup with a fault."""
     total = count = 0
-    for directory, names, files in os.walk(str(path), followlinks=False):
+
+    def walk_error(error):
+        if not (live and isinstance(error, FileNotFoundError)):
+            raise error
+
+    for directory, names, files in os.walk(str(path), followlinks=False, onerror=walk_error):
         names[:] = [name for name in names if not Path(directory, name).is_symlink()]
         for name in files:
             item = Path(directory, name)
-            total += item.lstat().st_size
+            try:
+                size = item.lstat().st_size
+            except FileNotFoundError:
+                if live:
+                    # SQLite journals and private test directories can vanish
+                    # between enumeration and this sampled size observation.
+                    continue
+                raise
+            total += size
             count += 1
             if count > MAX_FILES or total > MAX_SCRATCH:
                 raise RuntimeError("Adversarial scratch/file-count budget exceeded")
@@ -227,7 +241,7 @@ def _child(source, scratch, names, ordinal, *, timeout=CHILD_TIMEOUT):
         )
         try:
             while process.poll() is None:
-                size, _count = _tree_size(scratch)
+                size, _count = _tree_size(scratch, live=True)
                 peak = max(peak, size)
                 if time.monotonic() - began > timeout:
                     raise RuntimeError("Adversarial child exceeded its time budget")

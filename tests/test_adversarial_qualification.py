@@ -98,6 +98,33 @@ class AdversarialQualificationTests(unittest.TestCase):
                     self.assertEqual(guard.read_text(encoding="utf-8"), original)
                     self.assertEqual(list(scratch.iterdir()), [])
 
+    def test_live_scratch_sampling_tolerates_only_disappearing_entries(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            retained = root / "retained"
+            retained.write_bytes(b"abc")
+            journal = root / "temporary-journal"
+            journal.write_bytes(b"transient")
+            original = Path.lstat
+
+            def vanished(path, *args, **kwargs):
+                if path == journal:
+                    raise FileNotFoundError(str(path))
+                return original(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "lstat", vanished):
+                self.assertEqual(gate._tree_size(root, live=True), (3, 1))
+                with self.assertRaises(FileNotFoundError):
+                    gate._tree_size(root)
+
+            def inaccessible(path, *args, **kwargs):
+                if path == journal:
+                    raise PermissionError(str(path))
+                return original(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "lstat", inaccessible), self.assertRaises(PermissionError):
+                gate._tree_size(root, live=True)
+
     def test_cleanup_refuses_a_substituted_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             parent = Path(temporary)
