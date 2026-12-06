@@ -1,0 +1,1120 @@
+historical_id,canonical_candidate_path,line,baseline_text,backlog_ids,proposed_treatment,all_observed_refs
+G0,docs/plans/2.3/archivist-2.3-development-plan.md,255,"| G0: baseline and contracts | Existing formats, CLI behavior, schemas, reader fixtures and current release tests | No unexplained regression; proposed contract changes documented. |",243-01; 250-01; 300-01; 300-38,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:255
+G1,docs/plans/2.3/archivist-2.3-development-plan.md,256,| G1: identity and migration | A→B→A at one path; duplicate/cloned markers; aliases sharing capacity; marker-before-SQL crash; upgrade/backup/import | Both volumes remain identifiable; no wrong-medium write; recoverable registration; imported authority revoked. |,250-04; 300-03; 300-06; 300-11; 300-42,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:256
+G2,docs/plans/2.3/archivist-2.3-development-plan.md,257,"| G2: settings and durable jobs | Whole-batch invalid setting, stale revision, explicit false/zero, restart queued/running job, wait then substituted medium, changed mount identity/capacity, two clients, cancellation/retry | Same CLI/GUI effective options; no partial settings save or duplicate effect; durable honest state. |",243-08; 300-05; 300-31; 300-33,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:257
+G3,docs/plans/2.3/archivist-2.3-development-plan.md,258,"| G3: staging and placement | Multiple staging roots, offline measured artifacts, external disk fills, EFBIG/ENOSPC, overlapping sources, dependency/sidecar costs | No double capacity or compression credit; complete artifact placement and explicit unallocated reasons. |",243-06; 300-06; 300-10; 300-11; 300-26,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:258
+G4,docs/plans/2.3/archivist-2.3-development-plan.md,259,| G4: crash consistency | Process kill at journal/write/flush/publish/DB boundaries; failed cleanup/audit; retry twice; missing/wrong medium | Owned committed data retained; unknown state blocked; original failure preserved; no silent duplication/replacement. |,243-08; 300-05; 300-08; 300-11; 300-33,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:259
+G5,docs/plans/2.3/archivist-2.3-development-plan.md,260,"| G5: recovery and retention | Workspace/source/app absent; ordered and reordered volumes; partial restore; stale/corrupt replicas; active-reader eviction | Exact selected content coverage; metadata checked against its declared profile, permitted loss or degradation explicitly reported/accepted; no last policy-qualified copy or active input removed. |",243-06; 300-12; 300-19; 300-23; 300-43,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:260
+G6,docs/plans/2.3/archivist-2.3-development-plan.md,261,| G6: scanner/performance | Everything off by default; successful query with unknown coverage; stale/partial index; journal gaps; inaccessible tree; query/RSS/temp limits; cancellation | Explicit coverage evidence; validated fallback; measured improvements without removed safety checks. |,243-09; 300-07; 300-27; 300-34,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:261
+G7,docs/plans/2.3/archivist-2.3-development-plan.md,262,"| G7: frontend parity | Same fixture through service, CLI and actual GUI; three engines/fallback, keyboard, mobile, large text, stale tab/reconnect | Equivalent logical results and evidence; actual screenshots for each workflow checkpoint. |",243-03; 243-05; 243-07; 300-04; 300-28; 300-30; 300-35,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:262
+G8,docs/plans/2.3/archivist-2.3-development-plan.md,263,"| G8: media software | Raw reader/writer model, framing/EOM/short writes, native SCSI emulator, LTFS native file backend | Format/protocol evidence with explicit simulator limitations. |",300-17; 300-18; 300-33; 300-43,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:263
+G9,docs/plans/2.3/archivist-2.3-development-plan.md,264,"| G9: physical media | Named Dell drive, HBA/cable, OS/driver/firmware, cartridge; unload/reload, full readback, interruption, EOM and safe recovery | Retained hardware report for exactly the tested combination; no expansion to untested generations. |",243-04; 300-36,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:264
+G10,docs/plans/2.3/archivist-2.3-development-plan.md,265,"| G10: publication | Exact final commit matrix, packaged launches, independent restore, migration, signed/checksummed provenance as configured | Release receipt binds source, tests and downloaded distribution bytes; truthful support table. |",243-11; 300-35; 300-37; 300-39; 300-43,"Historical document-scoped acceptance gate, not a current implementation finding. Retain its safety/recovery/evidence outcomes; update exact formats, runtime matrix and target commit for 2.4.3/3.0. Do not treat old compatibility limits as permanent.",docs/plans/2.3/archivist-2.3-development-plan.md:265
+N23-01,docs/plans/2.3/archivist-2.3-development-plan.md,277,"| N23-01 | P0 | Persistent medium/volume identity, attachment epochs and registration reconciliation | G0 |",250-04; 300-06; 300-11,Historical accepted work item; Retain behavior; simplify medium/attachment model and exposed vocabulary.,docs/plans/2.3/archivist-2.3-development-plan.md:277
+N23-02,docs/plans/2.3/archivist-2.3-development-plan.md,278,"| N23-02 | P0 | Versioned workspace migration, evidence export/import and last-catalogue generation history | N23-01 |",250-01; 250-04; 250-11; 300-03; 300-42; 300-44,Historical accepted work item; Retain evidence/authority separation; old migration requirement intentionally retired for fresh 3.0 data; design future migrations.,docs/plans/2.3/archivist-2.3-development-plan.md:278
+N23-03,docs/plans/2.3/archivist-2.3-development-plan.md,279,| N23-03 | P0 | Typed atomic Settings service; defaults/explicit values; Everything off | G0 |,243-05; 300-07; 300-31,"Historical accepted work item; Retain tested semantics, redesign grouping and human units.",docs/plans/2.3/archivist-2.3-development-plan.md:279
+N23-04,docs/plans/2.3/archivist-2.3-development-plan.md,280,"| N23-04 | P0 | Durable jobs, attempts, event cursor, idempotency and interrupted-state reconciliation | N23-02, N23-03 |",243-08; 300-05; 300-11,Historical accepted work item; Retain; reduce overlapping operation/job state and long transaction effects.,docs/plans/2.3/archivist-2.3-development-plan.md:280
+N23-05,docs/plans/2.3/archivist-2.3-development-plan.md,281,| N23-05 | P0 | Artifact-location registry and aggregate measured allocation | N23-02 |,300-03; 300-10; 300-14; 300-16,Historical accepted work item; Retain; make immutable object location independent of local producer plan.,docs/plans/2.3/archivist-2.3-development-plan.md:281
+N23-06,docs/plans/2.3/archivist-2.3-development-plan.md,282,"| N23-06 | P0 | Multi-staging reservations and complete-object placement | N23-04, N23-05 |",300-10; 300-11; 300-26,Historical accepted work item; Retain; expose physical capacity domains and reservations clearly.,docs/plans/2.3/archivist-2.3-development-plan.md:282
+N23-07,docs/plans/2.3/archivist-2.3-development-plan.md,283,"| N23-07 | P1 | Source Rescan, coverage provenance and Everything readiness/fallback | N23-03 |",300-07; 300-27; 300-31,Historical accepted work item; Retain; incremental reuse requires separate continuous-change evidence.,docs/plans/2.3/archivist-2.3-development-plan.md:283
+N23-08,docs/plans/2.3/archivist-2.3-development-plan.md,284,| N23-08 | P1 | GUI Settings/Jobs/Staging/Media views and CLI equivalents | N23-03 through N23-07 |,300-04; 300-06; 300-28; 300-29; 300-31,"Historical accepted work item; Preserve capability, permit new task-oriented navigation.",docs/plans/2.3/archivist-2.3-development-plan.md:284
+N23-09,docs/plans/2.3/archivist-2.3-development-plan.md,285,"| N23-09 | P1 | Phase-aware progress, cancellable SQL/export loops and bounded logs | N23-04 |",243-08; 243-09; 300-05; 300-32; 300-34,Historical accepted work item; Retain and give actual user-facing latency/counter tests.,docs/plans/2.3/archivist-2.3-development-plan.md:285
+N23-10,docs/plans/2.3/archivist-2.3-development-plan.md,286,| N23-10 | P1 | Measured query/ingestion/revision improvements and resource budgets | Baseline benchmarks |,243-09; 300-03; 300-10; 300-34,Historical accepted work item; Retain measured gates; evaluate revision cost on repeated small edits.,docs/plans/2.3/archivist-2.3-development-plan.md:286
+N23-11,docs/plans/2.3/archivist-2.3-development-plan.md,287,| N23-11 | P0 | Patched-SQLite capability gate and qualified compatibility behavior | Before new concurrency |,243-01; 250-10; 300-03; 300-26; 300-37,Historical accepted work item; Keep tested connection and storage behavior; old floor is optional in 3.0.,docs/plans/2.3/archivist-2.3-development-plan.md:287
+N23-12,docs/plans/2.3/archivist-2.3-development-plan.md,288,"| N23-12 | P0 | Multi-volume owned restore sessions and independent collection inventory | N23-02, N23-05 |",243-06; 300-12; 300-14; 300-19,Historical accepted work item; Retain; unify ordinary and collection restore and add file-selection closure.,docs/plans/2.3/archivist-2.3-development-plan.md:288
+N23-13,docs/plans/2.3/archivist-2.3-development-plan.md,289,"| N23-13 | P1 | Resource ownership, bounded parallel devices and retention-safe rolling staging | N23-04, N23-06, N23-12 |",300-10; 300-16; 300-23; 300-26,Historical accepted work item; Partial/deferred breadth. Explicit scheduling and retention milestone; never implied by UI/job consolidation.,docs/plans/2.3/archivist-2.3-development-plan.md:289
+N23-14,docs/plans/2.3/archivist-2.3-development-plan.md,290,| N23-14 | P1 | Medium/format/drive compatibility catalogue and expanded profiles | N23-01 |,300-06; 300-20; 300-36,Historical accepted work item; Retain evidence distinctions; named qualification per adapter.,docs/plans/2.3/archivist-2.3-development-plan.md:290
+N23-15,docs/plans/2.3/archivist-2.3-development-plan.md,291,| N23-15 | P0 | Raw transport specification corrections and independent reader | N23-14 |,250-07; 300-18; 300-43,Historical accepted work item; Preserve existing reader/history; reconsider optional raw framing with a reader-first decision.,docs/plans/2.3/archivist-2.3-development-plan.md:291
+N23-16,docs/plans/2.3/archivist-2.3-development-plan.md,292,"| N23-16 | P0 | Raw writer, complete-group spanning and EOM reconciliation | N23-15, G8 |",300-10; 300-11; 300-18,Historical accepted work item; Existing experimental bounded scope retained or deliberately superseded; intra-artifact spanning remains distinct.,docs/plans/2.3/archivist-2.3-development-plan.md:292
+N23-17,docs/plans/2.3/archivist-2.3-development-plan.md,293,"| N23-17 | P1 | Physical LTFS/raw Dell qualification and operator tutorial | G9, relevant adapters |",243-04; 300-17; 300-18; 300-36; 300-38,Historical accepted work item; Hardware qualification remains open; actual tutorial captures do not close hardware evidence.,docs/plans/2.3/archivist-2.3-development-plan.md:293
+N23-18,docs/plans/2.3/archivist-2.3-development-plan.md,294,"| N23-18 | P1 | Full frontend/CLI parity, crash matrix and release provenance | All enabled operations |",243-11; 300-04; 300-33; 300-35; 300-39,"Historical accepted work item; Preserve as gates for every new contract, not merely existing test names.",docs/plans/2.3/archivist-2.3-development-plan.md:294
+N23-19,docs/plans/2.3/archivist-2.3-development-plan.md,295,"| N23-19 | Extension | Encoded-artifact segmentation, library robotics, additional metadata/snapshot adapters, encryption | Separate feature contracts and gates |",300-01; 300-13; 300-21; 300-22; 300-24; 300-25,Historical accepted work item; Keep separate feature decisions and dependencies; do not silently claim or drop them.,docs/plans/2.3/archivist-2.3-development-plan.md:295
+REC-24-01,docs/plans/2.4/backend-storage-recovery-audit.md,23,### REC-24-01 — Ordinary restore can publish altered output as RESTORED_VERIFIED,243-06; 300-12; 300-19; 300-33,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:23
+STOR-24-02,docs/plans/2.4/backend-storage-recovery-audit.md,53,### STOR-24-02 — Default disk registration on LTFS creates a wrong-kind marker that the advised correction cannot adopt,243-06; 300-06; 300-11; 300-17,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:53
+STOR-24-03,docs/plans/2.4/backend-storage-recovery-audit.md,71,### STOR-24-03 — Workspace initialization lacks the LTFS/database role gate,243-01; 300-06; 300-08; 300-17,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:71
+REC-24-04,docs/plans/2.4/backend-storage-recovery-audit.md,87,### REC-24-04 — Collection preflight approves zero free space and only discovers insufficiency after setup/input reads,243-06; 300-10; 300-19,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:87
+LTFS-24-05,docs/plans/2.4/backend-storage-recovery-audit.md,108,### LTFS-24-05 — Existing logical commit is honest; irreversible retention needs an explicit stronger LTFS policy,243-04; 300-17; 300-23; 300-36,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:108
+FS-24-06,docs/plans/2.4/backend-storage-recovery-audit.md,129,### FS-24-06 — Capacity-domain model needs shared-pool inputs before claiming APFS/ZFS pool accounting,300-06; 300-10; 300-20; 300-26,"Historical audit finding against its recorded baseline; distinguish fixed 2.4 behavior from remaining qualification/design limits. Retain destination readback, storage-role checks, capacity-domain honesty or LTFS evidence as applicable.",docs/plans/2.4/backend-storage-recovery-audit.md:129
+F01,docs/plans/2.4/operation-transparency-2.4.2.md,30,"| F01 | FACT | The GUI does **not** run CLI commands underneath. CLI and HTTP adapters call `Application`; durable jobs preserve intent. Add a shared explanation projection here, and retain the common execution path. [A1–A4] |",250-03; 300-02; 300-04; 300-29,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:30
+F02,docs/plans/2.4/operation-transparency-2.4.2.md,31,"| F02 | REPRODUCED DEFECT | `source/review.py::_commands()` emits verification/restoration argv without `--scratch`, although newly sealed 2.4.1 readers require it. The parser rejects the emitted arguments with exit 2 before opening an archive. `archive_html.py` already selects the proper helper interface through capabilities. [A5–A7] |",243-07; 300-12; 300-29; 300-38,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:31
+F03,docs/plans/2.4/operation-transparency-2.4.2.md,32,"| F03 | FACT | Baseline inventory: **134 Application actions**, comprising 84 read-classified and 50 write-classified actions; 25 actions require current preflight approval; 22 are heavy reads. There are **71 top-level CLI commands**, with nested commands and lifecycle surfaces in addition. Classification is not a physical-effects model. [A2, A3, A8; Appendix A] |",300-04; 300-29; 300-38; 300-44,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:32
+F04,docs/plans/2.4/operation-transparency-2.4.2.md,33,"| F04 | FACT | Existing `ArchivistOperationContracts/2` describes queueability, approval and retry policies, but not complete procedures, parameters, effects or command provenance. Existing typed settings resolution supplies defaults and their origins. Reuse that data. [A8, A9] |",250-03; 300-04; 300-31,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:33
+F05,docs/plans/2.4/operation-transparency-2.4.2.md,34,| F05 | FACT | GUI preflight is submitted through the durable work path. Reusing it for a passive details button would create jobs and potentially perform substantial reads merely to display help. Keep passive description and explicit live review separate. [A10] |,250-03; 300-04; 300-28,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:34
+F06,docs/plans/2.4/operation-transparency-2.4.2.md,35,"| F06 | FACT | Scanning/planning write control evidence; verification can write scratch; tape reads change position and some status operations affect counters. A single “read-only” badge is inadequate. [A11, A12] |",300-04; 300-08; 300-29,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:35
+F07,docs/plans/2.4/operation-transparency-2.4.2.md,36,"| F07 | FACT / POLICY GAP | Current authority protects paths, native aliases, owned subtrees/files and selected devices. A writable sibling directory on a source volume is not whole-medium protection. A stronger source-volume policy needs explicit semantics and evidence. [A11] |",250-05; 300-06; 300-08,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:36
+F08,docs/plans/2.4/operation-transparency-2.4.2.md,37,"| F08 | FACT | Native processes are launched through several paths: tool runner, zstd encode/decode, sampling, Everything and diagnostic version checks. Most archive work is internal Python/SQLite/TAR/native API work. Explaining only one subprocess wrapper would omit important effects. [A13–A16] |",300-02; 300-04; 300-32; 300-37,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:37
+F09,docs/plans/2.4/operation-transparency-2.4.2.md,38,"| F09 | VISUAL OBSERVATION | Exact-release screenshots show crowded archive-row actions, tall repeated job cards, prominent empty/optional sections, lengthy approval reviews, and narrow-screen wrapping. This supports targeted hierarchy and density changes, not a theme rewrite. [A17] |",243-05; 250-09; 300-28; 300-30; 300-45,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets. Earlier no-theme-rewrite scope is superseded by the owner-authorized full 3.0 redesign; preserve observed density and hierarchy problems as acceptance cases.",docs/plans/2.4/operation-transparency-2.4.2.md:38
+F10,docs/plans/2.4/operation-transparency-2.4.2.md,39,"| F10 | FACT | Filesystem support is already bounded by host, mounted driver, role, preservation profile and observed operation. CI and a detected filesystem name do not provide a missing driver or establish physical SAS/FC/tape qualification. [A18, A19] |",243-03; 243-04; 300-20; 300-35; 300-36,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:39
+F11,docs/plans/2.4/operation-transparency-2.4.2.md,40,"| F11 | FACT | DiskTest shares pure command builders between preview and execution, marks unresolved descriptors as non-runnable, fingerprints material inputs and compares planned versus executed synthetic traces. Its intentionally destructive workloads must not be copied into archival workflows. [D1–D4] |",250-03; 300-04; 300-08; 300-33,"Historical operation-transparency finding scoped to the 2.4.2 planning baseline; preserve its design implication and reassess current implementation. Numeric action/CLI counts are historical, not 3.0 targets.",docs/plans/2.4/operation-transparency-2.4.2.md:40
+UX24-01,docs/plans/2.4/ux-progress-performance-audit.md,27,### UX24-01 — Durable CLI submissions omit transport approval preparation,243-07; 300-04; 300-18; 300-29,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:27
+UX24-02,docs/plans/2.4/ux-progress-performance-audit.md,41,### UX24-02 — `jobs submit --run` exits successfully when the submitted job fails,243-07; 300-05; 300-29,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:41
+UX24-03,docs/plans/2.4/ux-progress-performance-audit.md,51,### UX24-03 — GUI polling can delay durable cancel acceptance behind SQLite,243-08; 243-09; 300-05; 300-26,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:51
+UX24-04,docs/plans/2.4/ux-progress-performance-audit.md,69,### UX24-04 — Hashing a large file reports no in-file byte progress or active path,243-09; 300-05; 300-07; 300-34,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:69
+UX24-05,docs/plans/2.4/ux-progress-performance-audit.md,79,### UX24-05 — Separate CLI followers display stale elapsed and idle values,243-09; 300-05; 300-29,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:79
+UX24-06,docs/plans/2.4/ux-progress-performance-audit.md,96,### UX24-06 — Jobs polling replaces focused controls,243-05; 300-28; 300-30,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:96
+UX24-07,docs/plans/2.4/ux-progress-performance-audit.md,110,### UX24-07 — A pending HTTP request has no application deadline,243-08; 300-05; 300-28; 300-33,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:110
+UX24-08,docs/plans/2.4/ux-progress-performance-audit.md,116,### UX24-08 — Latest-100 history is incorrectly used as an active-job membership list,243-05; 300-05; 300-28,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:116
+UX24-09,docs/plans/2.4/ux-progress-performance-audit.md,122,### UX24-09 — Frequent polling resends historical event rings and rebuilds history,243-09; 300-05; 300-32; 300-34,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:122
+UX24-10,docs/plans/2.4/ux-progress-performance-audit.md,128,### UX24-10 — All work shares one execution lane and the payload writer lock,300-05; 300-26; 300-34,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0. Explicitly evaluate resource-scoped concurrency and database contention; a redesigned Jobs UI alone does not close this finding.,docs/plans/2.4/ux-progress-performance-audit.md:128
+UX24-11,docs/plans/2.4/ux-progress-performance-audit.md,136,### UX24-11 — Settings and scale parity need an explicit capability matrix,243-05; 300-04; 300-31; 300-34,Historical audit finding against its recorded baseline; not an assertion that this defect remains in 2.4.2. Re-check current regression coverage and carry the user-visible outcome into 3.0.,docs/plans/2.4/ux-progress-performance-audit.md:136
+MODEL-01,docs/specs/01-object-model.md,5,"**MODEL-01.** A collection is the identity of a workspace's evidence, not a
+physical source volume. A source records a selected root and explicit binding.
+An observation records acquisition time/backend/provenance and indexed objects.
+The historical SQLite table name `snapshots` MUST NOT imply snapshot consistency.",250-04; 300-03; 300-07,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:5
+MODEL-02,docs/specs/01-object-model.md,10,"**MODEL-02.** A plan revision references an ordered selection of observations,
+restore namespaces, policy and exact-once package memberships. A package is a
+logical group. An encoded artifact is its immutable payload plus a receipt and
+manifest. A destination is a separately registered storage root. A replica is
+one published copy of a selected archive set on that destination.",250-04; 300-03; 300-09; 300-10,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:10
+MODEL-03,docs/specs/01-object-model.md,16,"**MODEL-03.** Encoded-byte identity is SHA-256 of the encoded artifact. Path,
+codec label or package ID alone is not that identity. Copying an already built
+artifact MUST preserve its bytes and checksum. The 2.0.0 schema stores
+artifact evidence in build/package receipts rather than a separate artifact table;
+2.1 retains that representation.",300-03; 300-09; 300-16,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:16
+PLAN-01,docs/specs/01-object-model.md,24,"**PLAN-01.** Every included file/directory node belongs to exactly one package in
+a plan. Unsupported/excluded/error observations remain evidence and MUST NOT
+silently become included. Empty directories and source-root metadata count.",300-07; 300-10; 300-13; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:24
+PLAN-02,docs/specs/01-object-model.md,28,"**PLAN-02.** Approved plan decisions are immutable. Editing codecs, moving or
+merging members creates a new plan with `parent_plan`. Revert creates a new child
+of the current plan using the target's decisions; it never changes either parent.
+Revert requires identical observations and restore namespaces.",300-03; 300-10,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:28
+PLAN-03,docs/specs/01-object-model.md,33,"**PLAN-03.** Determinism is conditional on identical observations, **ordered**
+source inputs and policy. Source order can change package numbering. It is not
+claimed that independent live rescans or reordered inputs produce identical IDs.",300-10; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:33
+PLAN-04,docs/specs/01-object-model.md,37,"**PLAN-04.** Encoding edits retain the original grouping reason and record codec
+changes in revision provenance. A plan fingerprint detects changes to recorded
+decisions/membership before execution; it is not a signature authenticating a
+workspace controlled by an attacker.",300-04; 300-08; 300-10,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:37
+MODEL-04,docs/specs/01-object-model.md,44,"**MODEL-04.** The SQLite database is working evidence, not a dependency of
+standalone recovery. Workspace transfer MUST not convey source-read authority or
+destination-write approval. Imported sources require binding; destinations start
+disabled. A stored path is not proof that a source or replica is available now.",250-04; 300-03; 300-08; 300-12; 300-42,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:44
+MODEL-05,docs/specs/01-object-model.md,49,"**MODEL-05.** A committed replica receipt can outlive a failed catalogue insertion.
+Retry MUST verify the existing replica and reconcile the same receipt identity
+idempotently. A conflicting ID/path/receipt MUST fail instead of creating another
+record or silently overwriting one.",300-05; 300-08; 300-11; 300-16,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:49
+MODEL-06,docs/specs/01-object-model.md,54,"**MODEL-06.** Verification states describe observations: planned, built,
+content-verified and immediate-copy-readback are distinct from hardware-qualified
+offline/reloaded readability. No transition to the latter is implied by software-only verification.",300-06; 300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:54
+MODEL-07,docs/specs/01-object-model.md,59,"**MODEL-07.** Compression measurements record actual logical, decoded and encoded
+byte lengths, artifact hash, codec/level, preservation profile and data basis.
+Identical artifact evidence MUST NOT multiply the sample count. The private
+post-build recorder accepts only the package IDs freshly verified by that build;
+retained older references do not acquire fresh verification. Explicit calibration
+re-verifies archive contents before recording history.",300-03; 300-09; 300-10; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:59
+MODEL-08,docs/specs/01-object-model.md,66,"**MODEL-08.** An owned filesystem snapshot is distinct from the historical
+`snapshots` observation table. Its explicit record binds the workspace collection,
+filesystem/subvolume identities, owned container, creation evidence and current
+state. A scan of it records that provenance. A path or a read-only flag alone is
+not sufficient identity. Snapshot listings do not claim current availability.",300-03; 300-07; 300-21,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:66
+MODEL-09,docs/specs/01-object-model.md,72,"**MODEL-09.** Replica verification is a separate operation-journal event. It
+binds the original replica receipt/catalogue, medium marker and current root
+identity, records its declared context and performs content verification. An
+operator's `after_remount` or `independent_readback` label MUST remain distinct
+from independently established hardware events. Verification never silently
+rebinds a destination for future writes or rewrites the original copy receipt.",300-06; 300-11; 300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/01-object-model.md:72
+PRES-01,docs/specs/02-preservation.md,5,"**PRES-01.** Preserve included ordinary file bytes, source-namespaced relative
+paths, empty directories, recorded modification times and ordinary permission
+bits where the destination platform supports them. Restore applies modes only
+with explicit `--permissions`; platform limitations remain visible.
+
+Ordinary restore independently reopens and hashes its written files after all
+payload writer handles close, before publishing the final directory. A temporary
+disk-backed table binds each name to the written file identity, length and digest;
+replacement, truncation, mutation or readback cancellation retains the partial.
+File metadata follows byte readback through the retained handle, and restrictive
+directory modes are applied last. `destination_readback` reports the separate
+`DESTINATION_READBACK_VERIFIED` evidence; verification without restoration reports
+`NOT_REQUESTED`. This is immediate logical output verification, not a claim about
+controller power-loss behavior or future media degradation.
+
+In 2.2, recovery observes actual post-application timestamps and requested
+ordinary modes for files and directories. A successful file-byte restore may
+report quantization/limited-mode differences in `metadata_application`, with
+bounded examples, exact omitted counts and `metadata_loss: true`. This is
+separate from `xattrs_discarded`. Requested chmod/utime failures still refuse
+publication; required xattrs still require exact values unless explicitly
+discarded. Nanosecond example values use decimal strings for exact browser display.",243-06; 300-12; 300-13; 300-19; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:5
+PRES-02,docs/specs/02-preservation.md,28,"**PRES-02.** Treat links/reparse points, special files, unreadable entries,
+unsupported attributes and nonportable/colliding names according to the scanner's
+explicit issue/exclusion ledger. Never silently dereference a link, rename a
+collision or replace one file with a normalized equivalent. Restore preflight
+rejects unsafe traversal, absolute paths, file-as-parent conflicts and case/
+Unicode collisions. Windows additionally rejects invalid and reserved names. Verified macOS system
+alias normalization is a root-path compatibility rule, not permission to follow
+links within a source or restore tree.
+
+Restore review consumes observed component limits in bytes or UTF-16 code units;
+an unknown encoding unit remains explicitly unchecked. Linux NTFS/HFS and generic
+FUSE observations retain an unverified unit instead of treating native Unicode or
+charset limits as UTF-8 byte counts. FAT-family targets use
+their forbidden-name rules on every host. Observed POSIX total-path limits include
+the terminating NUL; final output and planned private restore paths are checked.
+Unknown Windows long-path capability is not replaced by an invented universal
+260-character limit. Approved execution creates each
+planned directory once before reading payloads and binds its native identity in
+a disk-backed uniqueness table. This refuses native aliases beyond the portable
+NFC/casefold rule without guessing the driver's Unicode comparison algorithm.
+Collection continuation also refuses distinct member names resolving to one
+file identity, even when their recorded bytes match. Before publication, checked
+directory identities must remain unchanged. A published collection never
+recreates a missing directory during read-only reconciliation.",300-07; 300-08; 300-13; 300-41,"Current normative contract, implementation not independently revalidated by this inventory. Revisit currently unsupported node kinds under explicit preservation profiles; retain fail-closed traversal, truthful exclusions, stable identity and destination containment. Do not silently follow links or discard unsupported metadata.",docs/specs/02-preservation.md:28
+PRES-03,docs/specs/02-preservation.md,53,"**PRES-03.** This profile does not preserve ACLs, xattrs, NTFS ADS, EFS, link
+relationships, sparse allocation, ownership semantics or complete filesystem
+images. These are limits of the baseline profile, not all optional profiles.
+The selected Apple resource-fork and Windows ADS profiles are specified in
+[spec 18](18-native-metadata-streams.md); their native/portable/discard policies
+remain explicit. Further metadata requires separately qualified profiles. A
+successful scan does not establish properties its acquisition backend cannot observe.",300-13; 300-20; 300-35,"Current normative contract, implementation not independently revalidated by this inventory. Replace baseline metadata exclusions with a consciously chosen 3.0 profile matrix; retain clear native/portable/discard/refuse policies and backend evidence limits. No claim of complete filesystem-image preservation follows.",docs/specs/02-preservation.md:53
+PRES-04,docs/specs/02-preservation.md,61,"**PRES-04.** A live scan/build is not a point-in-time snapshot. Build checks the
+recorded source identity, size and modification time and hashes bytes actually
+archived; recorded scan hashes strengthen change detection when present.
+These checks do not establish cross-file application consistency or defeat every
+same-size/mtime-restored change when no prior content hash exists.",300-07; 300-21; 300-27,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:61
+PRES-05,docs/specs/02-preservation.md,67,"**PRES-05.** A payload package is independently decodable. In the current format,
+directory metadata may reside in separate directory-only packages. A complete
+metadata-preserving recovery selection consists of chosen payload packages plus
+the relevant source's directory-metadata packages. A complete archive set
+contains both. Explicit package selection selects exactly the listed IDs;
+manifest search proposes available metadata dependencies as additional selected
+IDs and reports missing/unknown dependencies. Media allocation includes and
+charges the complete metadata dependency closure on every assigned medium.
+Physical metadata copies do not duplicate logical plan membership.",250-06; 300-09; 300-10; 300-12; 300-19,"Current normative contract, implementation not independently revalidated by this inventory. Preserve independently recoverable payloads and complete directory-metadata dependency closure; reconsider separate directory-only packages and current closure representation.",docs/specs/02-preservation.md:67
+PRES-06,docs/specs/02-preservation.md,77,"**PRES-06.** Whole-package recovery can extract additional files beyond a search
+match. The interface MUST say so. Search verifies catalogue/manifest evidence,
+not the encoded payloads, and MUST return `payload_verified: false`.",300-12; 300-14; 300-19; 300-28,"Current normative contract, implementation not independently revalidated by this inventory. Retain truthful search evidence and payload_verified=false until payload checking. Evaluate selective file restore and indexed lookup; whole-package over-extraction is a V2 limitation, not a fixed 3.0 goal.",docs/specs/02-preservation.md:77
+PRES-07,docs/specs/02-preservation.md,81,"**PRES-07.** Content hashes verify consistency with supplied evidence, not
+authenticity against coordinated replacement of catalogue, helper, receipts and
+seals. Independently retain digests or introduce a separately specified signature
+scheme when authenticity is required. No encryption is supplied by this profile.",300-12; 300-22; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:81
+PRES-08,docs/specs/02-preservation.md,92,"**PRES-08.** Preserve at most 64 `user.*` attributes and 64 KiB of decoded values
+per included file/directory. Names and canonical base64 manifest values are
+validated. PAX `SCHILY.xattr.*` values contain the original bytes, not base64.
+Unrepresentable names, excess limits or unreadable attributes fail the extended
+build. Non-`user.*` names are an explicit excluded-attribute ledger.",300-09; 300-10; 300-13,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:92
+PRES-09,docs/specs/02-preservation.md,98,"**PRES-09.** Capture attributes from the same opened source used for the relevant
+member, compare before/after observations, and label their basis `build-observed`.
+This is per-member change detection, not a historical scan-time attribute image
+or application-consistent snapshot. Ownership, ACLs, `security.*`, `trusted.*`,
+ADS, EFS and allocation/link topology remain excluded.",300-07; 300-09; 300-13,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:98
+PRES-10,docs/specs/02-preservation.md,104,"**PRES-10.** Restoring the profile requires the destination's attribute APIs and
+support. Apply and compare exact decoded `user.*` values; failures preserve the
+partial output and do not publish the requested directory. Explicit
+`--discard-xattrs` permits a bytes-only recovery with `metadata_loss: true`.
+It MUST NOT be an implicit fallback. Ordinary mode bits still require the
+separate `--permissions` option. The independent GNU TAR oracle exercises raw
+binary PAX attribute interoperability on a capable native host.",300-12; 300-13; 300-19; 300-35; 300-43,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:104
+PRES-11,docs/specs/02-preservation.md,114,"**PRES-11.** PAR2 sidecars protect each encoded TAR payload and gzip member
+manifest. The receipt binds each sidecar's path, role, length and SHA-256. Requested
+redundancy is an integer percentage from 1 through 100; zero disables creation.
+Actual PAR2 block rounding and index bytes count toward capacity. Creation and
+tool verification complete before the package is published.",300-09; 300-10; 300-15,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:114
+PRES-12,docs/specs/02-preservation.md,120,"**PRES-12.** Valid intact payloads remain ordinarily decodable without PAR2.
+Missing/corrupt sidecars are separately reported as degraded parity; a successful
+payload restore MUST NOT call those sidecars verified. Copying a set that declares
+sidecars requires their intact measured contents. The application does not
+automatically repair or rewrite sealed archives. Repair instructions operate on
+an explicitly chosen disposable copy, then run the ordinary independent reader
+against the original receipt hashes before any recovered result is trusted.",300-12; 300-15; 300-16; 300-43,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/02-preservation.md:120
+FMT-01,docs/specs/03-bundle-format.md,35,"**FMT-01.** A set includes ARCHIVE.json, README.txt, RESTORE.py, SHA256SUMS and
+referenced package receipts, manifests and payloads. New V2 sets additionally
+declare `human_manifest: ""ARCHIVE.html""` and seal that file. Legacy sets without
+the declaration remain readable. A declared human manifest MUST exist and match
+its seal. New sets also declare directory-metadata dependencies and the full
+metadata-package inventory, including directory-only sources. Subset copies
+preserve absent dependency IDs so missing metadata is distinguishable from
+complete recovery. Older sets without these optional fields remain readable;
+metadata completeness can be unknown.",250-06; 250-07; 300-09; 300-12; 300-44,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:35
+FMT-02,docs/specs/03-bundle-format.md,45,"**FMT-02.** SHA256SUMS is UTF-8, one lowercase SHA-256 and relative pathname per
+line. The kit validator rejects missing, duplicate, unexpected or malformed
+entries. The catalogue, README, helper and every referenced receipt MUST match.
+Receipts seal manifest and encoded payload bytes; manifest rows seal file contents.
+Changing a helper MUST be reported before copying or resuming, not blessed by a
+fresh checksum list. The helper is never executed by kit validation.
+
+An extended receipt seals every required object, including declared PAR2
+sidecars and native-stream objects. User-attribute manifests carry bounded
+canonical records and their excluded-name ledger. Native-stream manifests use
+the separate closure and descriptor contract in [spec 18](18-native-metadata-streams.md). The
+format-2 reader validates the declared PAX interpretation, including exact raw
+attribute bytes; ignoring an unknown PAX key cannot satisfy a required profile.",300-09; 300-12; 300-13; 300-33,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:45
+FMT-03,docs/specs/03-bundle-format.md,59,"**FMT-03.** Catalogue package IDs and receipt paths are unique. Every reference
+must identify the same package as its receipt. `planned_packages` is a positive
+bounded integer and must be at least the number present. COMPLETE_PLAN means
+present count equals planned count; PARTIAL_PLAN means it is smaller. Claims
+contradicting those counts MUST fail.",300-03; 300-09; 300-12,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:59
+FMT-04,docs/specs/03-bundle-format.md,65,"**FMT-04.** A package contains ordinary PAX TAR, optionally gzip or zstd encoded.
+Its receipt records encoded/manifest/decoded lengths, hashes, logical byte and
+member counts, codec and identities. The member manifest is gzip JSONL, with
+bounded line/member sizes and explicit kind, path, length, mtime, mode and file
+hash. Unsupported codecs/types are rejected, not guessed.",250-06; 250-07; 300-09; 300-43,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:65
+FMT-05,docs/specs/03-bundle-format.md,71,"**FMT-05.** Decoded TAR has one supported interpretation: manifest and TAR member
+order, names, types, lengths, ordinary modes and timestamps MUST agree. After
+the end marker only zero padding is allowed, with a valid block-aligned length.
+The validator must inspect parser-buffered bytes as well as the underlying
+decoder. Concatenated nonzero TAR data is rejected even when another reader
+could optionally continue beyond the first ending.",300-09; 300-12; 300-33; 300-43,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:71
+FMT-06,docs/specs/03-bundle-format.md,78,"**FMT-06.** Limits in the standalone reader are defensive boundaries, not size
+promises: 16 MiB JSON/individual kit file (SHA256SUMS allows 64 MiB), 128 KiB
+manifest line, 20 million members per package, 100,000 package references and
+256 TiB recorded byte limits. Builders
+MUST fail rather than advertise a set the supplied reader cannot inspect.
+Validate all actual generated outputs; these are upper limits, not recommended
+package sizes or evidence of qualification at those scales.",300-09; 300-12; 300-34,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:78
+REC-01,docs/specs/03-bundle-format.md,88,"**REC-01.** `archive_set_scope` describes the stored set. The distinct
+`verification_selection_scope`, selected/available/planned counts and selected
+IDs describe the current check. Verifying one package from a complete set MUST
+not imply that unchecked payloads were verified. `scope` remains conservative
+for callers using the older aggregate field.",300-12; 300-19; 300-28,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/03-bundle-format.md:88
+REC-02,docs/specs/03-bundle-format.md,94,"**REC-02.** RESTORE.py is copied from the authoritative recovery module, imports
+no application modules, opens no application database and needs only Python's
+standard library on Python 3.8+, plus external zstd for zstd payloads. Standard-
+library sqlite3 maintains a temporary path index; the application database and
+its SQLite feature floor are not required. Recovery must be exercised
+with the original source and working database absent. Keep a separate external
+TAR extraction oracle for interoperability. A valid sealed helper in an existing
+set MUST be preserved rather than silently replaced with a newer one.",250-07; 250-10; 300-12; 300-37; 300-43; 300-44,"Current normative contract, implementation not independently revalidated by this inventory. Retain recovery without original source, workspace or application and an external TAR oracle. Redesign sealed-reader packaging/runtime and active AP20 support as separate decisions; never relabel rewritten old artifacts as original evidence.",docs/specs/03-bundle-format.md:94
+REC-03,docs/specs/03-bundle-format.md,103,"**REC-03.** Recovery creates a new output directory and publishes it without
+replacement after validation. On failure after partial creation, preserve the owned partial
+directory and report it. The reader does not merge into existing trees.",300-08; 300-11; 300-19,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/03-bundle-format.md:103
+FMT-07,docs/specs/03-bundle-format.md,109,"**FMT-07.** A mounted-LTFS copy declares `publication: ""exclusive-copy-v1""`, its
+copy approval identity and a sealed helper advertising that capability. The
+immutable `COPY.json` marker starts at `INCOMPLETE`. `COMMIT.json` is written last
+and binds the exact catalogue, seal, copy-marker and replica-receipt digests.
+Ordinary independent reads reject missing or inconsistent commit evidence. The
+copy worker's internal pending verification is bound to its exact candidate and
+is not a public option to bypass the commit requirement. See spec 08 for retries.",300-09; 300-12; 300-17,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/03-bundle-format.md:109
+EVID-01,docs/specs/03-bundle-format.md,119,"**EVID-01.** A workspace bundle contains exactly FORMAT.json and workspace.sqlite,
+with bounded lengths and SHA-256 validation. Import checks SQLite integrity,
+references and allowed schema, requires a new destination and disables imported
+write permissions/bindings. It is not source payload or a complete backup.",250-04; 300-03; 300-08; 300-42,"Current normative contract, implementation not independently revalidated by this inventory. Replace the V2 workspace bundle representation if beneficial; retain bounded schema/length/hash validation, fresh destination and imported-authority revocation. Evidence transfer is distinct from source-payload backup.",docs/specs/03-bundle-format.md:119
+EVID-02,docs/specs/03-bundle-format.md,124,"**EVID-02.** V12/V13 migration reads sealed data only; it must not import old
+executable code. Unsupported historical plans remain evidence/reference records.
+The old workspace remains unchanged. Cross-version writer coexistence is not a
+supported sharing model; use an exported/imported copy for the V2 transition.",250-01; 250-11; 300-03; 300-44,"Current normative contract, implementation not independently revalidated by this inventory. Retire V12/V13 migration from the active 3.0 core unless a separately scoped reader proves useful; preserve original sealed evidence/history and forbid executing imported legacy code. Specify future 3.x migrations.",docs/specs/03-bundle-format.md:124
+EXEC-01,docs/specs/04-safety-rules.md,3,"**EXEC-01.** Build, copy and restore require current preflight. Its approval is
+bound to selected identities, paths, plan and policy. Recheck mutable capacity
+and device conditions at execution; free-space movement is not approval identity.
+CLI `--yes` authorizes this reviewed operation, not arbitrary erasure or guard bypass.",250-05; 300-04; 300-08; 300-10,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:3
+EXEC-02,docs/specs/04-safety-rules.md,8,"**EXEC-02.** Source and output roles MUST be disjoint. A partial build checks
+availability of its required source observations; unrelated offline sources MUST
+not block it. The global non-overlap invariant still applies to unselected source
+paths. A directory's absence does not make its path a valid output location.",250-05; 300-06; 300-07; 300-08,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:8
+EXEC-03,docs/specs/04-safety-rules.md,13,"**EXEC-03.** New disk package/replica/restore publication uses the platform's atomic
+no-replace primitive or fails closed. Mounted LTFS uses the explicitly negotiated
+exclusive-creation/commit-last protocol in spec 08; it does not fall back to an
+overwriting rename. An exists() check followed by ordinary
+overwriting rename is insufficient. Existing matching output may be verified and
+reused; mismatching output MUST not be overwritten.",250-05; 300-08; 300-17; 300-19,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:13
+EXEC-04,docs/specs/04-safety-rules.md,20,"**EXEC-04.** Retain owned partials on failure/cancellation. Do not delete source
+files. Cancellation is cooperative at streaming and validation boundaries;
+blocking kernel I/O has no claimed hard latency limit. Decoder/encoder child
+processes must be reaped on interrupted operations. A blocked zstd encoder pipe
+must still respond to the cancellation signal by terminating only its owned
+child. Cancellation must reach existing-object, receipt and manifest hashing.",243-08; 300-05; 300-08; 300-11; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:20
+EXEC-05,docs/specs/04-safety-rules.md,27,"**EXEC-05.** Successful copy means immediate logical readback, not cartridge
+unload/reload, independent-drive readability or a power-loss durability guarantee.
+fsync/flush return values do not establish unsupported hardware properties.",300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:27
+EXEC-06,docs/specs/04-safety-rules.md,31,"**EXEC-06.** Kit validation precedes copying/resealing. If publication precedes
+catalogue insertion, retry reconciles the same verified replica receipt.
+Multi-file kit updates require an owned transaction record and exact hash-bound
+old/candidate bytes. Recovery MUST reject unknown changes instead of blessing
+modified helpers. Preflight remains read-only; journal replay occurs under the
+workspace writer lock. The validation record distinguishes injected process
+failures from real power-loss experiments.",300-08; 300-11; 300-12; 300-16; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:31
+UI-01,docs/specs/04-safety-rules.md,39,"**UI-01.** Selection is identified by plan/package identity, not the visible page.
+Off-page selection MUST not supply default encoding settings. Clearing/changing
+the plan clears stale results. Navigable lists must not silently truncate.",243-05; 300-28; 300-30; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:39
+UI-02,docs/specs/04-safety-rules.md,43,"**UI-02.** Completion freezes elapsed/idle state. Do not display stale-I/O warnings
+for completed work or a precise percentage for unknown totals. Overall package
+counts and active-step byte progress are separate. Build completion advances
+after content verification and successful kit publication. Copy readback keeps
+an unknown verification count unknown until measured. Observer failure is a
+warning and must not reverse a completed operation. Show verification evidence
+and capacity basis, not a generic green “safe” label.",243-05; 243-09; 300-05; 300-28; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:43
+HTTP-01,docs/specs/04-safety-rules.md,51,"**HTTP-01.** Bind only to loopback; validate the random session token, Host,
+Origin and cross-site request metadata. Serve explicit assets; set CSP, no-store,
+nosniff and no-referrer. The workflow needs no external network. A tab disconnect
+does not cancel the underlying job. This is not a boundary against a hostile
+same-user local process that can read the served HTML/token. No automatic
+mutation retry follows an ambiguous connection/session error.",300-04; 300-08; 300-28; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain offline local operation, explicit session/origin/host protections and no blind mutation retry; document any deliberately changed frontend transport. Do not promise defense against an already privileged same-user process.",docs/specs/04-safety-rules.md:51
+HTTP-02,docs/specs/04-safety-rules.md,58,"**HTTP-02.** Bind valid browser API requests to the workspace generation embedded
+in the served page. Check that generation while selecting the target application
+or accepting a task, under the same server lock used for switching workspaces.
+Accepted tasks retain their original application instance. A successful switch
+rotates the generation; a missing or stale generation fails with
+`WORKSPACE_CHANGED`. Require the stale tab to reload rather than silently
+retargeting or retrying its operation. This correctness check does not replace
+session-token, Host or Origin validation.",300-04; 300-05; 300-28; 300-30; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:58
+UI-03,docs/specs/04-safety-rules.md,67,"**UI-03.** The ES5 compatibility bootstrap loads the ES2017 application only
+when required APIs are available and retains readable failure guidance. Native
+dialog support is optional through keyboard/focus fallbacks. Capability checks
+do not imply qualification of every historic browser version.",250-10; 300-28; 300-30; 300-35; 300-44,"Current normative contract, implementation not independently revalidated by this inventory. Replace the historical ES5 bootstrap/ES2017 target if a documented 3.0 browser baseline is better; retain readable unsupported-capability guidance, focus and keyboard behavior. Old compatibility is not an owner constraint.",docs/specs/04-safety-rules.md:67
+RUNTIME-01,docs/specs/04-safety-rules.md,72,"**RUNTIME-01.** The application requires Python 3.8+ and linked SQLite 3.31+.
+Required safety settings and database capabilities MUST be checked, with no
+silent weaker fallback, before new workspace artifacts are created. Connections
+MUST confirm their required settings. Standalone recovery remains independent
+of the application database.",243-01; 250-10; 300-03; 300-37; 300-44,"Current normative contract, implementation not independently revalidated by this inventory. Retain checked runtime capabilities and database-independent recovery; choose and qualify a supported 3.0 Python/SQLite floor rather than inheriting 3.8/3.31. Current requirement is not evidence of a present safety defect.",docs/specs/04-safety-rules.md:72
+PATH-01,docs/specs/04-safety-rules.md,78,"**PATH-01.** User links and unsafe ancestor paths remain rejected. Only verified
+root-owned macOS `/var`, `/tmp` and `/etc` aliases to the expected `/private`
+targets may normalize under the shared path guard. Child links remain forbidden.
+Windows scanning MUST obtain fresh identity with explicit filesystem stat where
+DirEntry supplies zero device/inode/link-count fields.",300-07; 300-08; 300-20; 300-41,"Current normative contract, implementation not independently revalidated by this inventory. Retain safe source/output identity and containment checks; redesign platform alias handling and native metadata/link policies deliberately instead of inheriting incidental string/path special cases.",docs/specs/04-safety-rules.md:78
+BOUNDARY-01,docs/specs/04-safety-rules.md,84,"**BOUNDARY-01.** No automatic formatting, erasing, source deletion, cross-package
+deduplication dependence, encryption/key custody, robotics or mandatory cloud
+account. Sequential transport is governed by spec 09: explicit whole-group
+selection, independently readable framing and an experimental Linux device
+adapter. Uncertain native-device writes cannot be replayed automatically.
+Staging reclaim is explicitly irreversible, separately reviewed, limited to owned
+journal-inventoried objects and conditional on a selected verified replica policy.
+Quarantine and undo are separate actions; retained staging remains the default.",250-01; 300-01; 300-08; 300-18; 300-22; 300-23; 300-24; 300-25,"Current normative contract, implementation not independently revalidated by this inventory. Keep source protection, explicit destructive authorization, uncertain-device reconciliation and default retained staging. Old exclusions of encryption, robotics and segmentation are release scope, not permanent 3.0 bans; resolve each separately.",docs/specs/04-safety-rules.md:84
+EXT-01,docs/specs/04-safety-rules.md,94,"**EXT-01.** Optional tools receive explicit argument lists, never a shell command
+assembled from user input. Bound output, set an operation-specific timeout,
+observe cancellation, terminate/reap only owned children and retain primary
+failure evidence when cleanup also fails. Tool absence or an unsupported version
+must be a visible capability result; no runtime download or automatic elevation
+is performed.",300-04; 300-05; 300-32; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:94
+EXT-02,docs/specs/04-safety-rules.md,101,"**EXT-02.** Snapshot creation/removal requires current review and a bound owned
+container identity. Removal deletes only the recorded snapshot and ownership
+metadata; never infer authority from a familiar pathname. Device observations
+require a specifically named device and a narrow read command set. Read-like
+operations that consume device state are not automatically harmless: TapeAlert
+fetches are deliberately excluded from the 2.1 adapter.",300-06; 300-08; 300-21; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/04-safety-rules.md:101
+CAP-01,docs/specs/05-capacity-and-planning.md,3,"**CAP-01.** Logical bytes, estimated TAR/metadata bytes, measured encoded bytes
+and observed availability are separate integer quantities with evidence bases.
+Decimal GB/TB differ from binary GiB/TiB.",300-03; 300-10; 300-28; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:3
+CAP-02,docs/specs/05-capacity-and-planning.md,7,"**CAP-02.** A package footprint is payload + compressed manifest + receipt + any
+declared PAR2 sidecars. Each
+used destination additionally budgets the recovery kit and headroom. Measured
+allocation uses validated actual object lengths. Available corrupt evidence fails
+visibly; unavailable builds fall back to explicitly labelled estimates.",300-09; 300-10; 300-15,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:7
+CAP-03,docs/specs/05-capacity-and-planning.md,13,"**CAP-03.** Charge the measured full source kit plus 4 MiB metadata headroom per
+used destination. This is conservative for subset replicas. Copy preflight uses
+the same bound, and generated metadata MUST fit before publication. Every stored
+object, including sidecars, is subject to max_file.
+
+On an interrupted-copy retry, credit only completed owned objects whose bytes
+and identity have been checked. Do not credit unrelated or orphaned temporary
+files. Reusing existing bytes does not skip final replica verification.",300-10; 300-11; 300-16,"Current normative contract, implementation not independently revalidated by this inventory. Recompute 3.0 metadata and temporary-space allowances from complete dependency closure and measured fixtures; do not freeze V2 fixed headroom as a permanent optimal constant.",docs/specs/05-capacity-and-planning.md:13
+CAP-04,docs/specs/05-capacity-and-planning.md,22,"**CAP-04.** Reconcile observed free space, configured capacity/occupancy and
+reserve. Do not subtract formatting overhead twice from mounted free space.
+No predicted compression or additional hardware-compression credit authorizes
+copy. File lengths do not predict physical allocation on every filesystem;
+reserve remains an operator/media input.",300-06; 300-10,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:22
+CAP-05,docs/specs/05-capacity-and-planning.md,28,"**CAP-05.** Staging retains completed packages. Budget the estimated remaining
+selected payloads, manifests, receipts and 32 MiB set allowance, accounting for
+already committed packages. No rolling eviction or largest-package-only budget
+is implemented. Estimated fit does not replace actual output limits or failures.",300-10; 300-23; 300-26,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:28
+PACK-01,docs/specs/05-capacity-and-planning.md,33,"**PACK-01.** Directory-first grouping and first-fit decreasing media placement
+are deterministic under identical ordered inputs. Minimum/target are soft goals;
+maximum is hard. Oversized files are blocked, not silently fragmented. No global
+packing optimality is claimed.",300-10; 300-24,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:33
+PACK-02,docs/specs/05-capacity-and-planning.md,38,"**PACK-02.** Keep fitting child subtrees whole. Root direct files may stay together
+up to the whole-group ceiling; this does not merge every separate top-level
+project. Reasons/anchors/policy remain inspectable. Manual edits preserve
+exact-once membership and lineage.",300-10; 300-28,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:38
+PACK-03,docs/specs/05-capacity-and-planning.md,43,"**PACK-03.** Logical membership is exact once. Allocation places complete
+payload groups: each payload plus every directory-metadata package for its
+source observation. Metadata shared within a medium is charged once; another
+medium that needs it receives and is charged for another physical copy. Atomic
+fit checks include every payload, manifest, receipt and control-file limit. A
+group whose closure cannot fit remains unallocated; uncovered metadata-only
+packages may be placed independently.
+
+The returned per-medium package list is the concrete complete copy selection.
+Physical-replication fields explain metadata copy counts and additional bytes;
+logical membership remains unchanged. Explicit copy/verify/restore selections
+remain exact. Diagnostics describe required metadata as available, missing or
+unknown without silently expanding a deliberately exact selection.",300-09; 300-10; 300-16; 300-19,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:43
+PERF-01,docs/specs/05-capacity-and-planning.md,57,"**PERF-01.** Report workload, interpreter, filesystem, scale and phase with every
+benchmark. Small fixtures do not establish million-entry memory bounds or tape
+streaming speed. A buffer absorbs temporary deficits, not a sustained source/
+compressor throughput shortfall.",243-09; 300-34; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:57
+PERF-02,docs/specs/05-capacity-and-planning.md,62,"**PERF-02.** Each directory-path cache is limited to 8,192 entries and 8 MiB of
+retained scalar key/value object sizes. Container overhead is additional but
+bounded by entry count. An oversized entry is not cached. Eviction never deletes
+SQLite evidence, changes identities or weakens cycle detection. These cache
+limits are not a whole-process memory guarantee.",300-07; 300-10; 300-14; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Replace historical 8192-entry/8 MiB cache constants with measured, configurable 3.0 budgets; account for multiple caches and object overhead. Do not misstate these constants as whole-process RSS limits.",docs/specs/05-capacity-and-planning.md:62
+PERF-03,docs/specs/05-capacity-and-planning.md,68,"**PERF-03.** Member/node inner joins keep deterministic ascending node order.
+Where `n.id=m.node_id` is the join predicate, order by the equal `m.node_id` key
+so the existing `package_members` index can provide that order without a separate
+sort. Preserve exact rows, page boundaries, plan fingerprints and encoded member
+order. Query-plan and timing evidence is runtime/workload specific; additional
+indexes require a separate ingestion/storage tradeoff measurement. See the
+[2.3 query microbenchmark](../validation/2.3-query-performance.md).",300-03; 300-10; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Keep deterministic result order and measured query evidence; change schema/index/query details freely when 3.0 eliminates costly whole-plan revision cloning.",docs/specs/05-capacity-and-planning.md:68
+CAP-06,docs/specs/05-capacity-and-planning.md,77,"**CAP-06.** A media entry's `kind` is `disk` by default or explicitly `ltfs`.
+Mounted-LTFS placement includes `protocol_metadata_bytes` for its ownership
+ledger and commit records, in addition to the recovery kit and package objects.
+Do not export that protocol cost as free space or omit it from reviewed placement.
+Actual copy preflight still checks the observed mount and every written object.",300-06; 300-10; 300-17,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:77
+EST-01,docs/specs/05-capacity-and-planning.md,83,"**EST-01.** Historical compression feedback is advisory. Match codec, level,
+preservation profile, data class and a bounded comparable-size range. Report
+sample count, observed byte basis, range and bounded-history truncation. An
+observed range is not a statistical confidence interval or future capacity
+promise. An unmatched package falls back to a labelled conservative estimate.
+A forecast never rewrites immutable grouping or authorizes predicted copy savings.",300-10; 300-28; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:83
+EST-02,docs/specs/05-capacity-and-planning.md,90,"**EST-02.** Only freshly content-verified build receipts or an explicitly
+re-verified set can create compression measurements. Failure to persist optional
+measurements after a completed build is a separate warning; it must not corrupt
+the archive or manufacture an unsuccessful copy. Identical evidence is counted
+once. Invalid available measurements fail visibly rather than silently becoming
+credible historical data.",300-09; 300-10; 300-12,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:90
+REVIEW-01,docs/specs/05-capacity-and-planning.md,97,"**REVIEW-01.** Reviews and duplicate reports state their limits, offsets, totals,
+source availability and verification basis. Review reads catalogue/manifest
+metadata, not source or archive payloads. Duplicate groups use recorded size and
+SHA-256 evidence and disclose how many files lack usable hashes; they do not
+change membership, delete bytes or create dependencies between packages.
+Truncated media-package selections do not produce an executable whole-selection
+command. Exported HTML escapes user-controlled text and requires no JavaScript.",300-04; 300-14; 300-28; 300-29; 300-38,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:97
+EST-03,docs/specs/05-capacity-and-planning.md,105,"**EST-03.** Extended-profile no-source-read estimates add a PAX allowance of
+128 KiB per file/directory, covering the bounded raw values, names and framing.
+Staging/media also add 256 KiB/member for the bounded compressed manifest.
+Expose both components and their combined profile-limit allowance; do not label
+baseline-only bytes sufficient for the extended profile. Measured completed
+artifacts and current metadata-aware build preflight remain tighter evidence.",300-09; 300-10; 300-13,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:105
+CAP-07,docs/specs/05-capacity-and-planning.md,112,"**CAP-07.** An unspecified allocation profile can use a compatible saved build's
+measured profile. An explicit incompatible profile cannot borrow those artifact
+lengths; an explicitly supplied contradictory bundle fails. Unbuilt PAR2 is
+excluded from ordinary allocation because it is a build option, not a stored plan
+property. Requested build preflight budgets it and completed-bundle allocation
+counts measured sidecars. State this boundary before treating an estimated fit
+as a media plan for a parity-enabled archive.",300-09; 300-10; 300-15; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/05-capacity-and-planning.md:112
+SNAP-01,docs/specs/07-extension-lifecycle.md,10,"**SNAP-01.** The first adapter is Linux x86-64 little-endian, kernel 5.7+, Btrfs,
+with the required native tools and
+permissions already available. It creates a read-only snapshot of one explicit
+subvolume in a new owned container on the same filesystem. It MUST NOT format a
+filesystem, elevate privileges, infer permission to snapshot another root, or
+silently fall back to a live scan. Nested subvolumes and nested mount boundaries
+are refused. Btrfs snapshots are not recursive; refusing those boundaries avoids
+presenting an incomplete subtree as a frozen complete source.",300-07; 300-08; 300-20; 300-21,"Current normative contract, implementation not independently revalidated by this inventory. Preserve this bounded native snapshot adapter or isolate it; choose additional host/filesystem adapters by actual user workflow and qualification. Current platform restrictions are adapter scope, not whole-project support promises.",docs/specs/07-extension-lifecycle.md:10
+SNAP-02,docs/specs/07-extension-lifecycle.md,19,"**SNAP-02.** The ownership record binds workspace collection, source identity,
+filesystem UUID, container identity and native snapshot identity, including
+read-only state and recorded generation. Creation, reuse, inspection and removal
+recheck the relevant identities. A snapshot made writable, edited and refrozen
+cannot regain trusted identity merely because its UUID is unchanged. Foreign
+container files or changed ownership records block cleanup.",300-03; 300-06; 300-08; 300-21,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:19
+SNAP-03,docs/specs/07-extension-lifecycle.md,26,"**SNAP-03.** Acquisition through `filesystem_snapshot_id` uses the filesystem
+backend on the exact owned snapshot root and records its provenance in the
+observation. Creation time is preserved on reuse. Removal is an explicitly
+reviewed operation on the owned snapshot, with native evidence retained. It does
+not delete the original subvolume. The destructive Linux path pins directory
+and snapshot descriptors, rechecks native identities, deletes the exact recorded
+subvolume ID through the qualified ioctl ABI and requests filesystem sync before
+removing ownership metadata. It does not ask an external pathname command to
+delete whichever object happens to occupy a raceable path. Unsupported ABI or
+kernel capability refuses creation. Native-header and native-operation evidence
+are separate requirements. Read-only state uses the dedicated
+`BTRFS_IOC_SUBVOL_GETFLAGS` result; root-item flags in subvolume-info evidence
+are a different flag domain and MUST NOT substitute for it. Archive artifacts remain recoverable after
+the source, snapshot, workspace and application installation are absent.",300-07; 300-08; 300-12; 300-21,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:26
+SNAP-04,docs/specs/07-extension-lifecycle.md,41,"**SNAP-04.** The consistency claim is one filesystem subvolume at its snapshot
+point. It is not application consistency, a transaction spanning independent
+roots, a recursive snapshot of nested subvolumes or an independent backup copy.
+The snapshot shares underlying storage; the archive needs its own verified copy.
+See the [Btrfs subvolume documentation](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html).",300-06; 300-07; 300-21; 300-38,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:41
+HEALTH-01,docs/specs/07-extension-lifecycle.md,49,"**HEALTH-01.** `doctor` probes tool availability/version only. It MUST NOT discover
+or query storage devices as a side effect. `drive_health` requires one explicit
+device and accepts only the implemented `smartctl` or `sg_logs` operation. Tool
+arguments are not arbitrary user-supplied shell fragments.",300-04; 300-06; 300-08; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:49
+HEALTH-02,docs/specs/07-extension-lifecycle.md,54,"**HEALTH-02.** Require `smartctl` 7.3 or later. The disk query uses information and
+health status; the tape query uses information and tape device statistics.
+`sg_logs` uses read-only open and the specific supported page. TapeAlert page
+0x2e, broad all-log queries, tests, resets, cache/configuration changes and media
+writes are outside the adapter. A read command may still wake a device. The
+[smartctl manual](https://github.com/smartmontools/smartmontools/blob/master/smartmontools/smartctl.8.in)
+describes TapeAlert clearing behavior; absence of user-data writes alone is not
+sufficient to call every possible query non-mutating.",300-04; 300-06; 300-32; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:54
+HEALTH-03,docs/specs/07-extension-lifecycle.md,63,"**HEALTH-03.** Preserve bounded stdout/stderr, command, return code, tool version,
+observed identity and interpretation basis. Interpret smartctl's return bitmask;
+command failure is distinct from a reported health warning. Unsupported, absent,
+permission-denied, timeout, malformed JSON and truncated output remain visible.
+Raw tape-statistics text does not become an invented aggregate health score or
+reliability prediction. Cancellation is propagated rather than turned into a
+successful observation.",300-05; 300-06; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:63
+REPLICA-01,docs/specs/07-extension-lifecycle.md,73,"**REPLICA-01.** A new verification binds the recorded copy receipt and catalogue
+hash to the medium marker at the explicitly selected current path. A relocated
+mount may have different OS root identity; retain both observations. Changed
+markers, receipts or catalogue bytes fail. A verification operation does not
+rebind the destination's future write authority.",300-06; 300-11; 300-12; 300-16,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:73
+REPLICA-02,docs/specs/07-extension-lifecycle.md,79,"**REPLICA-02.** Record `readback`, `after_remount` or `independent_readback` as
+separate events with operator context and content-verification result. The latter
+two context labels are operator declarations unless additional hardware evidence
+is supplied. Never infer cartridge unloading, independent hardware or future
+readability from the label, root path or immediate filesystem readback.",300-12; 300-17; 300-36; 300-38,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:79
+TOOL-01,docs/specs/07-extension-lifecycle.md,87,"**TOOL-01.** Optional runtime tools are installed by the operator. Archivist does
+not download them, invoke a shell to construct their command, or add hidden
+runtime package dependencies. Execute only owned subprocesses with bounded
+output, operation-specific timeout and cooperative cancellation. Preserve the
+original failure if termination or cleanup also reports an error.",250-10; 300-04; 300-05; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:87
+TOOL-02,docs/specs/07-extension-lifecycle.md,93,"**TOOL-02.** Developer qualification downloads are separate and explicit. Their
+manifest records version, platform variant, URL, SHA-256, size limits and digest
+basis. Verify download bytes before extracting the one expected executable;
+refuse archive links, ambiguous entries and existing outputs. A pinned hash is
+not proof of a publisher signature. Preserve acquisition receipts and do not
+bundle third-party binaries in Archivist release artifacts.",300-33; 300-37; 300-39,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/07-extension-lifecycle.md:93
+LTFS-01,docs/specs/08-publication-and-qualification.md,12,"**LTFS-01.** Only an explicitly registered Linux LTFS mount may select
+`exclusive-copy-v1`. Registration records the mount/destination identity and an
+optional operator media identifier. A directory named like a tape mount is not
+sufficient. Preflight and execution check the actual mount, write state,
+availability, capacity, reserve, file limits, selected package closure and helper
+capability. Default disk publication retains its native no-replace requirement.",300-06; 300-08; 300-10; 300-17,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:12
+LTFS-02,docs/specs/08-publication-and-qualification.md,19,"**LTFS-02.** Create a new owned replica directory exclusively. Its immutable
+`COPY.json` (`AP20Copy/1`) binds the current copy approval and stays marked
+`INCOMPLETE`; it is an ownership record, not a mutable progress indicator.
+Create each object with exclusive file creation and persist a bounded ownership
+claim before writing payload bytes. Descriptor-relative path checks reject links
+and changed directory/object identity. No truncate, replacing rename, seek-back
+rewrite or unverified adoption of an existing file is permitted.",300-08; 300-11; 300-17,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:19
+LTFS-03,docs/specs/08-publication-and-qualification.md,27,"**LTFS-03.** On retry, validate approval, marker, ledger, source object and current
+object identity. Compare the existing bytes to the corresponding source prefix.
+Append only the missing suffix, then verify the complete object. Credit only
+checked owned bytes in capacity accounting. An interruption between exclusive
+empty-file creation and durable claim publication deliberately leaves an
+unclaimed object: require operator resolution instead of guessing ownership.
+The original or unrelated destination content is never silently overwritten.
+
+| Observed state | Allowed interpretation and next action |
+|---|---|
+| No owned directory | Current approved copy may create one exclusively |
+| Valid marker, owned checked prefix, no commit | Same approval may resume missing suffixes |
+| Complete owned objects, no commit | Internal bound candidate verification may finish publication |
+| Valid final commit and matching bytes | Ordinary reader may verify/read; retry reconciles the same replica identity |
+| Unclaimed, changed, conflicting or malformed object | Refuse reuse and retain evidence for operator resolution |
+| Missing/mismatched commit from an external reader | Incomplete publication; refuse ordinary recovery/verification |",300-10; 300-11; 300-17; 300-33,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:27
+LTFS-04,docs/specs/08-publication-and-qualification.md,44,"**LTFS-04.** The copied catalogue is `AP20Archive/2` with exact required feature
+`exclusive-copy-v1`, copy approval and sealed helper capability. Copy readback
+uses an internal pending-candidate identity bound to that exact root, approval,
+catalogue and marker; this exception is not exposed as a reader CLI switch.
+After successful verification, create `REPLICA.json` and write `COMMIT.json`
+(`AP20Commit/1`) last. Commit fields bind approval and SHA-256 of ARCHIVE.json,
+SHA256SUMS, COPY.json and REPLICA.json. A partial/truncated commit fails parsing.
+An ordinary reader requires matching committed state before trusting the set.",300-09; 300-12; 300-17,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:44
+LTFS-05,docs/specs/08-publication-and-qualification.md,53,"**LTFS-05.** A sealed helper without the declared protocol capability cannot
+safely read an incomplete-versus-complete copy under these rules. Refuse that
+copy workflow; never replace/reseal an existing helper silently or drop the
+required feature. Default format-1 package payloads can reside inside the
+format-2 copy envelope without re-encoding their bytes.",250-01; 300-09; 300-12; 300-17; 300-44,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:53
+LTFS-06,docs/specs/08-publication-and-qualification.md,59,"**LTFS-06.** Budget every physical object, ownership claim and control record.
+Expose `kind` and `protocol_metadata_bytes` in allocation/review, count sidecars,
+and recheck actual destination limits. File lengths and completed fsync/readback
+are logical observations, not guarantees about a vendor's final index or
+power-loss behavior. Finalization and unmount/reload are separate observations.",300-10; 300-17; 300-36,"Current on-media/publication contract; preserve bounded parsing, standard payload recoverability and truthful completion/readback evidence. Reassess envelope, filenames, feature negotiation and publication strategy for 3.0; active legacy compatibility is optional, not assumed.",docs/specs/08-publication-and-qualification.md:59
+REL-01,docs/specs/08-publication-and-qualification.md,94,"**REL-01.** Qualification reports identify product version and exact source
+commit. Stable preparation rejects a stale/missing/failed report even if an
+older candidate passed. Required gates are the configured native matrix, three
+browser engines plus fallback, portable ZIP/TAR.GZ, wheel/sdist on the normal and
+Python 3.8 floor runtimes, live Everything, native Btrfs, native LTFS file backend
+and the exact million-entry scaling fixture. The preparation helper requires all
+19 declared native artifact identities, reconciles completed test records and
+requires the named native browser flows, including PAR2/user attributes and the
+dialog fallback, with actual engine/tool versions. The preference-ordering check
+must hold a real preference writer lock, observe no task request or queue entry
+before release, and exactly one completed plan submission afterward. The native
+two-tab workspace check must observe generation rotation and initiating-tab
+refresh, then reject the stale tab's destination write with HTTP 400
+`WORKSPACE_CHANGED`, no queued task and no created destination. Workflow
+dependency success and same-run artifact collection remain required in addition
+to report checks.
+
+The 2.3 gate also requires the Settings, durable Jobs, source-observation,
+staging-pool, collection-restore, mixed-media, external-artifact, attachment,
+transport-image, native-control refusal and retention-refusal workflows. Every
+engine and the Chromium dialog fallback must report all 49 named completed
+checks plus its correct dialog check, all required detailed workflow outcomes,
+clean exact source provenance and 23 original hash-bound PNG screenshots.
+Native-control tests establish default-off/refusal behavior, not tape hardware
+qualification. Same-filesystem retention refusal does not simulate independent
+physical replicas.",243-11; 300-30; 300-33; 300-35; 300-37; 300-39,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:94
+REL-02,docs/specs/08-publication-and-qualification.md,121,"**REL-02.** The million-entry report represents one million synthetic EFU file
+records and its recorded directory topology. Require matching member counts,
+exact-once invariants, bounded query traces, RSS/cache evidence, frozen source
+identity and owned-fixture cleanup. It is not a physical million-file scan,
+compression benchmark or tape performance claim.",243-09; 300-07; 300-10; 300-34,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:121
+REL-03,docs/specs/08-publication-and-qualification.md,127,"**REL-03.** Native Everything uses an actual named portable instance with an
+explicit folder index and ES export. Native Btrfs uses an owned disposable
+filesystem image, kernel snapshots and clean-room recovery. These fixtures do
+not use the operator's original volumes or imply all indexing/snapshot variants.
+Tool acquisition is version/digest pinned as described in the qualification guide.
+Portable tool downloads and the LTFS source/fixture patch have explicit pins;
+runner system-package dependencies retain observed versions and their acquisition
+commands instead of an invented byte-reproducibility claim.",300-07; 300-17; 300-21; 300-33; 300-35; 300-37,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:127
+REL-04,docs/specs/08-publication-and-qualification.md,136,"**REL-04.** Portable build/probe reports and Python package reports must match the
+release commit/version. Probe hashes bind the exact portable bytes; release
+preparation compares them with the build receipt and current artifacts. Changelog
+presence and all evidence are checked before asset assembly. Retain receipt,
+detailed reports/screenshots and SHA-256 checksums with the published downloads.
+Build the eighth asset, `archivist-VERSION-tutorial.zip`, from that exact run's
+Chromium screenshots and report before receipt/checksum generation. Retain its
+hash, image count, source commit and input-report hash in the release receipt.
+Refuse missing, altered, stale or unlisted tutorial screenshots; do not substitute
+mockups or images from a previous candidate.
+Checksums are not cryptographic author signatures. Published tags/assets are not
+replaced; a correction uses a new product version and current evidence.",243-10; 243-11; 300-37; 300-38; 300-39,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:136
+REL-05,docs/specs/08-publication-and-qualification.md,149,"**REL-05.** A read-only rehearsal job runs the complete preparer against actual
+same-run artifacts after every prerequisite succeeds, including on development
+branches. It uploads only its receipt/checksums and cannot publish a release.
+Both rehearsal and publication collect explicitly named input artifact families;
+neither consumes rehearsal outputs or a copied/generated evidence archive as
+input. Publication depends on rehearsal success, repeats preparation, and still
+requires an intentional `main` push containing `[release]`.",243-11; 300-37; 300-39,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:149
+REL-06,docs/specs/08-publication-and-qualification.md,157,"**REL-06.** The 2.4.2 browser gate additionally requires passive operation details,
+complete copying/redaction, stale-context handling, responsive dialogs and the
+current screenshot inventory. Reviewed job retry MUST demonstrate that the real
+preferences writer is drained before the second attempt is submitted. A copied
+procedure is not observed execution evidence. Every engine and fallback still
+runs the full retained operator workflows.",243-07; 300-04; 300-29; 300-30; 300-35,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:157
+REL-07,docs/specs/08-publication-and-qualification.md,164,"**REL-07.** Three native producers (Linux, Windows and macOS) seal bounded source
+corpora, and each of the three consumers independently restores all source-host
+inputs with the trusted current standalone reader. Release preparation requires
+all original corpus ZIP bytes, producer receipts, hashes, exact clean stable
+source, ten unique policy/scenario cells per consumer, twenty-six verified
+restores and four precise native incompatibility refusals. Byte/native metadata
+oracles, deliberate portable/discard policies, ordinary metadata differences and
+cleanup remain distinct. A refusal transcript includes the reader's actual
+write-location review and exact error; unrelated failure is not a passing
+compatibility refusal. These are selected software interoperability cells, not
+universal filesystem or hardware qualification.",243-06; 300-13; 300-35; 300-41; 300-43,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:164
+REL-08,docs/specs/08-publication-and-qualification.md,176,"**REL-08.** The bounded adversarial report must contain the configured 128 seeded
+typed-input outcomes, thirteen unchanged passing baseline oracles and all seven
+named critical guard mutations detected by those oracles. Missing, surviving,
+unresolved, relabeled or differently sourced results refuse assembly. Reports
+retain corpus digest, seed, resource bounds, protected-original identity,
+source remeasurement and checked owned-scratch removal. The campaign never
+accepts arbitrary device targets and is not a claim of exhaustive testing.",243-02; 300-08; 300-33; 300-39,"Current release-evidence requirement; retain exact-source provenance, actual workflow outcomes, independent recovery and explicit qualification scope. Replace version-specific fixture counts, artifact names and runtime floors through a reviewed 3.0 gate specification.",docs/specs/08-publication-and-qualification.md:176
+STOR-01,docs/specs/11-storage-capabilities.md,7,"**STOR-01.** Read-only inspection MUST inspect the explicitly named directory or
+its nearest existing ancestor. Report the observed path and scope, root identity,
+actual driver/mount/volume evidence, read-only state, free/total bytes and known
+file/name limits. Unknown facts MUST stay unknown. Do not infer filesystem from
+path spelling or infer HDD/SSD/tape hardware from filesystem type. Do not create
+a workspace, write probes or discover/query unrelated devices.",300-04; 300-06; 300-20,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:7
+STOR-02,docs/specs/11-storage-capabilities.md,14,"**STOR-02.** Native filesystem facts are shared with the standalone reader.
+Linux mountinfo parsing is bounded and binds the actual driver/mount identity
+to an opened directory's mount ID, including Btrfs's subvolume device mapping;
+Windows volume APIs query the explicit path; macOS uses a guarded public statfs
+ABI with a native-header oracle. Capability absence is reported, not invented.
+A bare `fuseblk` name does not identify NTFS or its implementation.",300-06; 300-12; 300-20; 300-35,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:14
+STOR-03,docs/specs/11-storage-capabilities.md,21,"**STOR-03.** Known individual-file limits constrain staging estimates, measured
+copy objects and expanded restore members. Manual limits may tighten a known
+constraint, never relax it. FAT-family detection uses an at-most 2^32−1-byte
+ceiling; unknown limits do not mean unlimited storage. Software or hardware
+compression forecasts MUST NOT authorize a predicted fit. No implicit member
+splitting or codec change is permitted.",300-10; 300-19; 300-20; 300-24,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:21
+STOR-04,docs/specs/11-storage-capabilities.md,28,"**STOR-04.** Build approval binds the existing staging ancestor and observed
+filesystem identity. A legitimate new build may create intermediate directories;
+its owned marker preserves the original approved anchor for subsequent checked
+continuation. Recheck actual output identity before publication. All recorded
+source roots remain protected even if offline or absent from this plan; only
+selected source observations require current availability.",300-06; 300-08; 300-11,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:28
+STOR-05,docs/specs/11-storage-capabilities.md,35,"**STOR-05.** After approval and before expensive disk output, exercise a small
+owned directory: exclusive file creation and refusal, content readback, flush,
+exclusive directory publication and refusal of an existing empty destination.
+Clean up only owned, identity-checked objects. Unexpected objects or changed
+identity block cleanup and retain evidence. Preserve the original failure when
+cleanup, interruption records or the operation journal also fail. Success
+establishes observed API behavior, not crash/power-loss or hardware durability.",250-05; 300-08; 300-20; 300-33,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:35
+STOR-06,docs/specs/11-storage-capabilities.md,43,"**STOR-06.** Read-only preflight MUST NOT run the write exercise. Mounted LTFS
+MUST retain its separate explicitly negotiated commit protocol; ordinary disk
+staging/restore and an incorrect disk destination MUST reject detected LTFS.
+The application does not automatically format/mount media or bypass a missing
+native operation with an unsafe replacing rename.",300-04; 300-08; 300-17; 300-20,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:43
+STOR-07,docs/specs/11-storage-capabilities.md,49,"**STOR-07 (2.4).** Application initialization MUST inspect the workspace role
+before creating initialization/writer locks. Store opening MUST repeat the known
+role checks before creating directories or opening SQLite. Destination registration
+MUST inspect its role before creating an ownership marker; disk-kind registration
+on detected LTFS MUST refuse with the explicit adapter requirement. Read-only
+source and archive-source roles remain permitted. Unknown native facts remain
+unknown rather than becoming a blanket filesystem-brand refusal. These guards
+do not replace identity checks, write exercises or physical qualification.",300-06; 300-08; 300-17; 300-20,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:49
+STOR-08,docs/specs/11-storage-capabilities.md,58,"**STOR-08 (2.4).** A previously registered empty disk-kind destination on an
+observed LTFS mount MAY receive an explicit reviewed recording-kind correction.
+The original single-link marker MUST be the directory's only entry, and the
+catalogue MUST contain no replica, artifact or staging references to that medium.
+Bind current registration, marker, mount and proposed identity into the approval;
+repeat identity/emptiness checks before committing the atomic catalogue and
+attachment transition. Marker and archive bytes MUST remain unchanged. Populated,
+referenced, changed or foreign media refuse; concurrent arrivals are retained.",300-06; 300-08; 300-11; 300-17,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:58
+STOR-09,docs/specs/11-storage-capabilities.md,67,"**STOR-09 (2.4).** Capacity accounting MUST distinguish a mounted volume from
+its shared allocation pool. On native macOS, bounded `diskutil` observations of
+the explicitly selected APFS volume and its containing container identify the
+pool and constrain available space by observed quota. The volume query MUST use
+the device or mountpoint already resolved by native `statfs`, not an arbitrary
+descendant directory that `diskutil info` cannot resolve. Native device identities
+must agree. A mounted snapshot MAY associate with its containing volume only
+through an observed unambiguous volume UUID, never a guessed device-name suffix.
+Native ZFS mount source,
+optional pool GUID and effective dataset `available` observations identify and
+constrain shared capacity. Reservations MUST NOT be added as extra free space.
+Unknown APFS/ZFS pool identity MUST refuse aggregate-capacity and independent-
+replica accounting with `STORAGE_POOL_UNKNOWN`; an unknown family key must never
+become independent of a simultaneously observed sibling pool. Read-only inspection
+and ordinary single-path build/copy remain available under their current checks.
+ZFS accounting uses the native mounted pool name consistently even when optional
+GUID enrichment succeeds for only some datasets; that enrichment cannot split
+one pool's budget into separate domains. Distinct observed pools remain separate.
+Pool observations are allocation evidence, not proof of independent hardware.
+Approval binds an observed pool identity, never volatile free-byte readings.
+Ordinary workspace role checks MUST NOT launch these optional pool queries.
+Parser models do not qualify a native filesystem; native fixture evidence is a
+separate release gate.",300-06; 300-10; 300-20; 300-26,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:67
+STOR-10,docs/specs/11-storage-capabilities.md,91,"**STOR-10 (2.4).** Darwin case sensitivity MUST come from the valid native
+volume-capability bit, not the APFS/HFS family name. Native compiler-header and
+owned filename-lookup tests check the ABI and observed behavior. A statvfs name
+limit without an established encoding unit MUST remain explicitly unknown for
+encoding comparisons; it MUST NOT reject a valid Unicode name by assuming a
+byte count. The underlying APIs are documented in Apple's
+[getattrlist manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getattrlist.2.html)
+and [public XNU header](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h).",300-20; 300-35; 300-41,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:91
+FLOW-01,docs/specs/11-storage-capabilities.md,100,"**FLOW-01.** A Continue build handoff validates recorded build ID, immutable
+plan/fingerprint, marker and available sealed catalogue before returning the
+stored path/profile/parity options. It does not claim payload verification or
+require unrelated source disks online. Execution requires a new review and full
+readback of reused packages. Source/package selection is explicit; pagination
+must not drop selected packages or silently broaden the intended operation.",300-04; 300-08; 300-11; 300-28,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:100
+FLOW-02,docs/specs/11-storage-capabilities.md,107,"**FLOW-02.** A measured allocation-to-copy handoff carries the exact complete
+package selection, source bundle and expected plan. The copy adapter rejects a
+different plan even if the replacement archive is otherwise valid. Incomplete
+or estimated allocations are review information, not executable measured copies.
+Current destination identity, space, reserve, actual objects and file limits
+remain authoritative at execution.",300-04; 300-10; 300-16,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:107
+FLOW-03,docs/specs/11-storage-capabilities.md,114,"**FLOW-03.** Media profiles are nominal native capacities with source attribution.
+LTO-7 uses 6,000,000,000,000 bytes before chosen reserve and physical filesystem
+costs; no 2.5:1 hardware-compression gain is assumed. Profiles neither identify
+hardware nor authorize writes. Explicit bounded content-header hints complement
+actual compression samples; they never decode arbitrary nested files, validate
+entire formats, mutate plans or claim guaranteed compression ratios.",300-06; 300-10; 300-20; 300-38,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:114
+FLOW-04,docs/specs/11-storage-capabilities.md,121,"**FLOW-04.** A moved or remounted staging set MAY be explicitly reconnected.
+The read-only review MUST bind the known workspace build, immutable plan, owned
+marker, current sealed catalogue/receipts and proposed root/parent identity.
+Source roots and the workspace remain protected. A valid but stale partial copy
+MUST NOT be mistaken for a later recorded build. Unknown or unsealed contents,
+pending unrelated publication and contradictory identity MUST block adoption.
+Review MUST disclose that full payload readback is still required.
+If an interrupted record lacks a generation digest, review MUST disclose that
+readback validates the selected set without establishing that it is the latest
+historical partial copy. It MUST NOT promote incomplete coverage to COMPLETE.
+
+Approved reconnect MUST read back every available package and required parity,
+then revalidate identity before changing ownership records. The marker and
+catalogue-path transition MUST have a durable, validated recovery journal;
+ordinary build MUST refuse a pending reconnect. Retained candidate files MUST
+be owned regular single-link objects whose identity and bytes are checked before
+reuse. A failed/terminated transition remains retryable only from recognized
+states, preserves the primary failure and never rewrites the sealed helper or
+committed archive bytes. A reconnect invalidates earlier build approvals.
+A pending journal remains bound to its observed root/mount identity. A second
+changed-identity remount MUST refuse rather than silently rebase that journal;
+retained sealed archive bytes remain independently readable.",300-08; 300-11; 300-12,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/11-storage-capabilities.md:121
+SET-01,docs/specs/12-settings-and-acquisition.md,5,"**SET-01.** CLI and HTTP MUST use the typed `ArchivistSettings/1` service. A
+workspace stores one operational document in its existing settings table.
+Effective options are built-in defaults, then saved workspace overrides, then
+explicit operation options. Explicit `false`, zero and empty strings MUST NOT be
+mistaken for omitted options. The filesystem backend is the built-in default on
+every operating system, including upgraded workspaces without saved opt-in.",300-04; 300-07; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:5
+SET-02,docs/specs/12-settings-and-acquisition.md,12,"**SET-02.** `settings_update` and `settings_reset` MUST validate the complete
+candidate and cross-field policy before writing. They require the revision
+reviewed by the caller. A stale revision fails without overwriting another
+client's changes. Application writes hold the workspace writer lock; the
+settings document and any mirrored appearance preference commit together.
+Required verification, source protection and publication rules are not settings.",300-03; 300-08; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:12
+SET-03,docs/specs/12-settings-and-acquisition.md,19,"**SET-03.** `settings_resolve` returns detached effective arguments, the settings
+revision and per-setting origins. Queued work MUST persist that resolved result.
+Later settings changes MUST NOT change a queued operation, immutable plan,
+approved arguments or recorded build options. Fresh capability and approval
+checks remain required before execution. `Application.resolve_arguments` is the
+convenience interface that returns only the effective arguments.",300-04; 300-05; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:19
+SET-04,docs/specs/12-settings-and-acquisition.md,26,"**SET-04.** Presentation preferences retain their existing API shape. A complete
+preference batch is validated before any value is committed. Operational settings
+documents MUST NOT leak into the preferences response. Appearance is shared with
+the typed service; changing it advances the settings revision.
+
+| Operation | Input | Output |
+|---|---|---|
+| `settings` | None | Effective values, saved overrides, origins, revision, workspace |
+| `settings_schema` | None | Typed fields, defaults, units, bounds and descriptions |
+| `settings_update` | `changes`, `expected_revision` | Complete saved settings record |
+| `settings_reset` | `expected_revision`, optional `keys` | Selected overrides removed; omitted keys resets all |
+| `settings_resolve` | `action`, `arguments` | Detached effective arguments, revision and origins |
+| `settings_check` | `tool=everything`, optional root/executable/instance | Bounded observed readiness; does not enable a provider |",300-28; 300-30; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:26
+ACQ-01,docs/specs/12-settings-and-acquisition.md,42,"**ACQ-01.** Tool discovery and diagnostics MUST NOT enable Everything acquisition.
+An explicit saved or per-operation backend selects it. Required mode never
+silently performs a filesystem scan. Explicit `auto` mode may fall back and MUST
+record the reason and actual backend.",300-04; 300-07; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:42
+ACQ-02,docs/specs/12-settings-and-acquisition.md,47,"**ACQ-02.** Readiness checks invoke explicit argument vectors through the bounded,
+cancellable tool runner. They inspect the configured executable, ES and
+Everything versions, named-instance IPC, and optionally source availability and
+a bounded root query. Supported live acquisition requires Everything 1.5 or later.
+The current ES adapter cannot establish the database-loaded state, all required
+indexed-field flags, exclusion settings, complete root coverage or current
+freshness. These remain `unknown`; `complete` remains false.",300-07; 300-32; 300-35; 300-37,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:47
+ACQ-03,docs/specs/12-settings-and-acquisition.md,55,"**ACQ-03.** `index_policy=report` permits explicitly requested indexed acquisition
+and retains its unproven coverage in provenance. `require-complete` refuses
+indexed acquisition because this adapter has no completeness certificate.
+`reconcile` explicitly enumerates the filesystem, including files omitted from an
+index, and records the requested provider, actual backend and reason. It does not
+call a filesystem walk an indexed scan. Size/mtime equality is not content identity.",300-07; 300-27,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:55
+ACQ-04,docs/specs/12-settings-and-acquisition.md,62,"**ACQ-04.** Rescanning a registered source MUST use the same Source ID and create
+a new immutable observation. Earlier observations and plan fingerprints remain
+unchanged. Neither a rescan nor a successful index query establishes a consistent
+point-in-time snapshot of a live filesystem.",300-03; 300-07; 300-21,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:62
+ACQ-05,docs/specs/12-settings-and-acquisition.md,67,"**ACQ-05.** `scan_diff(snapshot_id, target_snapshot_id, limit, offset)` compares
+the target baseline with the selected observation, requiring the same Source ID
+and completed states. It MUST NOT open source payloads or mutate either record.
+It reports added/removed paths, changed observed fields and unchanged metadata;
+recorded equal/different SHA-256 values are distinct from untested contents.
+Equal size/mtime alone MUST NOT be reported as content identity. A path absent
+from an observation is not proof that it is absent from the current source.
+
+The comparator streams two indexed directory walks in path-component order,
+retaining the requested change page (maximum 1,000 rows) and directory cursors
+instead of constructing two complete path maps. It is cancellable, has an
+explicit 1,024-level ancestry limit, and rejects incomplete/unreachable trees.
+Every page examines the complete recorded pair to report accurate totals;
+pagination is bounded output, not a constant-time operation. The GUI queues this
+metadata work with progress and offers only same-source baseline choices.",300-03; 300-07; 300-27; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/12-settings-and-acquisition.md:67
+JOB-01,docs/specs/14-durable-jobs.md,9,"**JOB-01.** CLI and HTTP MUST submit through the same application/job service.
+Acceptance occurs after a committed `jobs` row and `QUEUED` event, before a worker
+is scheduled. The row records the action, canonical effective arguments, settings
+revision/origins when available, intent digest and optional idempotency key.
+Explicit false and zero values remain explicit. Changing saved settings cannot
+change accepted work. A repeated idempotency key identifies the same job only
+when its action and effective arguments are unchanged; a conflict is refused.",250-03; 300-04; 300-05; 300-31,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:9
+JOB-02,docs/specs/14-durable-jobs.md,17,"**JOB-02.** One coordinator holds the workspace `.jobs.lock` OS lock throughout
+its lifetime and worker shutdown. The initial implementation has one worker and
+retains the existing payload `.writer.lock`. Expired timestamps or a missing
+heartbeat MUST NOT authorize ownership transfer. Another coordinator fails with
+`BUSY`; clients may still inspect jobs or request controls. This is one local
+host/workspace, not a distributed scheduler or a physical device fencing system.
+Native filesystem locking must work on the selected workspace.",300-05; 300-06; 300-26,"Current normative contract, implementation not independently revalidated by this inventory. Replace the initial one-worker/payload-lock structure with qualified resource ownership and bounded concurrency. Retain real owner fencing; heartbeat expiry must never prove a blocked native writer stopped.",docs/specs/14-durable-jobs.md:17
+JOB-03,docs/specs/14-durable-jobs.md,25,"**JOB-03.** The schema contains separate `jobs`, `job_attempts`, `job_steps` and
+`job_events` tables. An attempt has a stable ID, ordinal, coordinator owner,
+start/end timestamps, outcome and error. Steps record observed phases and counters.
+`ENDED` means that a phase ended; it does not mean that content was verified.
+Job/step flags MUST NOT replace sealed manifests, publication receipts, readback
+or existing owned-partial reconciliation. A job can complete successfully when
+its requested action was only a scan or review.",300-03; 300-05; 300-12,"Current normative contract, implementation not independently revalidated by this inventory. Redesign internal table layout if useful; retain durable intent/attempt/step/event distinction and forbid using job flags as payload or media verification evidence.",docs/specs/14-durable-jobs.md:25
+JOB-04,docs/specs/14-durable-jobs.md,46,"**JOB-04.** Startup first obtains exclusive coordinator ownership. Prior
+`RUNNING` jobs become `INTERRUPTED` with their attempt and active step histories;
+they MUST NOT be automatically replayed. Never-started `QUEUED` intents may run.
+Evidence import must revoke queued execution authority and live approvals, as
+specified by the workspace import contract. Closing a browser tab does not cancel
+a job. Graceful service shutdown requests cancellation and waits for owned workers;
+it cannot promise a bounded wait for a blocked kernel/device call.",243-08; 300-05; 300-08; 300-11; 300-26,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:46
+JOB-05,docs/specs/14-durable-jobs.md,54,"**JOB-05.** Pause/cancel controls are durable and observable by another CLI or
+browser client. Acceptance first atomically writes and flushes a bounded inbox
+record beneath the guarded workspace. It binds the job ID, immutable intent
+digest and control generation; resume increments the generation so an earlier
+request cannot stop a later attempt. Each inbox contains at most one pause and
+one cancel request, with request IDs and timestamps, and is limited to 16 KiB.
+A small published binding allows a stop request even while SQLite is exclusively
+locked. That binding conveys no execution authority. The normal database remains
+the source of execution state; a readable current row takes precedence over the
+binding. Controls are subsequently imported idempotently into typed SQL control
+receipts and lifecycle events. Importing evidence revokes local execution
+authority for every historical job; a fresh local submission is required.
+
+A queued control prevents claim. A running control is cooperative:
+the job remains `RUNNING` until its worker actually returns. Cancellation takes
+precedence over a later pause request. Existing committed packages and owned
+partials are retained. Pausing does not promise continuation at an arbitrary
+offset inside a compressed stream. Resume checks reusable completed packages and
+restarts partial streams under the ordinary archive protocol. Neither control
+deletes source files or permits overwrite of a foreign destination.",243-08; 300-05; 300-08; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Redesign the separate control inbox only if cancel/pause remains durable and responsive under a busy database. Preserve immutable intent and generation binding and cooperative-stop truthfulness.",docs/specs/14-durable-jobs.md:54
+JOB-06,docs/specs/14-durable-jobs.md,75,"**JOB-06.** Reconcile observes current preflight evidence and records a report;
+it does not infer content validity from a database flag, filename or remembered
+approval. Resume always reconciles again. A reviewed operation's current approval
+binding must match its frozen approval; changed evidence requires review and a
+new immutable job. Every payload execution retains its ordinary current identity,
+capacity and capability checks. A retry creates another attempt under the same
+intent. Native tape write/capture never use generic automatic resume after an
+uncertain attempt; they require device reconciliation and a new reviewed job.
+Future robotics needs a separate position/custody reconciliation contract.
+
+Reconciliation carries a fresh progress context bound to the exact persisted job
+ID. A dependent-operation guard may exempt that job's own review, never another
+intent with the same action or build. Explicit cancellation of `INTERRUPTED`
+intent retains attempt/result/error evidence and makes a new reviewed submission
+possible. Its control record is bound to the observed interrupted state; an old
+running-attempt cancellation cannot acquire that meaning after process death.
+
+Reconciliation can classify a retry as currently admissible without reading all
+payload bytes. Its `payload_verified=false` field remains explicit; ordinary
+build/copy/verify protocols perform any required verification during execution.
+This does not establish that a removed cartridge is online or that an interrupted
+device command had no physical effect.",300-04; 300-08; 300-11; 300-18; 300-25,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:75
+JOB-07,docs/specs/14-durable-jobs.md,100,"**JOB-07.** Live and final progress share the existing phase, done/total/unit,
+rate, ETA, elapsed/idle time, package and overall fields. Unknown totals remain
+unknown. Final timing freezes. `pause_requested` and `cancel_requested` are control
+observations, not proof of termination. Durable checkpoints are throttled; a busy
+payload transaction may delay a checkpoint while live progress remains available.
+Lifecycle transitions MUST NOT be silently dropped. Failure to durably record a
+terminal outcome leaves an interruption to reconcile, never a fabricated success.
+
+Filesystem hashing exposes `Hash source` byte progress and the active relative
+path before opening/reading a file. `overall` retains enumeration entry counts,
+with an unknown total until traversal ends. Every chunk checks cancellation.
+Per-file phase and enumeration updates obey the ordinary observer throttle;
+small files do not force a durable checkpoint per transition. Checkpoint history
+observes bounded progress snapshots, not a complete per-file event ledger.",243-09; 300-05; 300-07; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:100
+JOB-08,docs/specs/14-durable-jobs.md,115,"**JOB-08.** Each event has a monotonic SQLite cursor. A page returns at most
+1,000 events, a `next_cursor` and `has_more`. Job listing defaults to 100 and has a
+1,000-row maximum. Details include at most 100 recent attempts and 100 latest-
+attempt steps (`attempt_count` and `steps_truncated` expose those bounds). The
+progress event ring remains bounded. The event journal itself is retained; this
+release has no automatic audit-history deletion or storage reclamation policy.",300-05; 300-32; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:115
+JOB-09,docs/specs/14-durable-jobs.md,122,"**JOB-09.** Progress observers cannot override payload results. SQL VM work uses
+the same cooperative cancellation flags as file loops; cancellation handlers are
+removed before cleanup and journaling. Pause/cancel terminates and reaps the owned
+zstd process when a pipe would otherwise stay blocked. The worker polls its inbox
+at most once per 100 ms from cooperative checkpoints, independently of SQLite;
+SQL audit import uses short lock waits and retries after the payload transaction
+unwinds. The CLI's stop-only application entry does not require a new SQLite
+connection merely to accept the control. OS I/O can still delay observation; the
+UI must retain “requested” until it observes a stopped worker. Current counters describe their named active phase and unit;
+they are not interchangeable source, compressed and destination byte totals.",243-08; 300-05; 300-26; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:122
+JOB-12,docs/specs/14-durable-jobs.md,133,"**JOB-12.** `operations` exposes versioned approval, queue and retry descriptors.
+Direct CLI, queued CLI, execution admission and reconciliation use the same
+approval policy, including transport image write/read and native tape
+write/capture. An approval-requiring action without a nonempty approval is refused
+with `APPROVAL_REQUIRED` before queue acceptance or execution. The descriptor
+never supplies approval authority; execution retains its current evidence checks.
+Scans, settings and ordinary registration do not acquire new confirmation prompts.
+
+Native tape generic reconciliation refuses replay before invoking a device
+preflight. A stopped image operation may reconcile only against its current
+preflight binding. `job_lookup` resolves a committed idempotency key without
+submitting anything. A null result while an original request is outstanding is
+not proof that it cannot subsequently commit; clients retain that uncertainty.",250-03; 300-04; 300-05; 300-18; 300-29,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:133
+JOB-13,docs/specs/14-durable-jobs.md,149,"**JOB-13.** Coordinator ownership/generation capture uses a short lock; SQLite
+reads, enqueue and reconciliation do not hold it while waiting. Mutating client
+requests separately pin the workspace until their captured operation returns,
+so workspace switching cannot redirect a pending submission. Status uses a short
+database wait and falls back to a bounded cached durable row plus live worker
+progress, explicitly marked `durable_status_stale`. An uncached unavailable row
+returns `JOB_STATUS_BUSY`, not a fabricated absence or completed result. Detail
+fallback is labeled `details_incomplete`.
+
+Task lists include active jobs independently of the newest-100 history page and
+omit historical event rings (`events_omitted=true`); details and cursor events
+remain explicit reads. Cached completion is recorded only after durable outcome
+journaling succeeds. Failed terminal journaling retains a running/interrupted
+uncertainty with `terminal_outcome_recorded=false`, never a success claim.
+
+`coordinator_responded_at` records a status-loop response. Progress liveness
+separately reports age of the last cooperative worker checkpoint and actual
+counter change. A responsive coordinator does not establish advancing device I/O.
+Pause/cancel uses the independent durable inbox even when status, submissions or
+SQLite are waiting; accepted controls remain requests until the worker stops.",243-09; 300-05; 300-28; 300-30; 300-34,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:149
+JOB-14,docs/specs/14-durable-jobs.md,170,"**JOB-14.** A coordinator publishes one replaceable `ArchivistLiveJobs/1`
+observation in its guarded workspace, at most every 500 ms during ordinary
+monitoring and before entering an operation. The file is limited to 256 KiB and
+16 active jobs; arguments, results and event history are excluded. Paths are
+bounded to 2,048 characters with explicit truncation. Its owner and each job's
+intent digest, control generation, attempt and active state identify the
+observation. Only the durable journal establishes a terminal result, attempt
+transition, retry authority or accepted control.
+
+A separate CLI `jobs show/follow/events` reader does not reinitialize the
+workspace. It uses short database waits; on contention, a matching active
+observation plus guarded control binding can provide incomplete status, labeled
+`durable_status_stale` and `details_incomplete`. Event cursors do not advance while
+the database is unavailable. A missing observation yields `JOB_STATUS_BUSY`.
+Existing older workspaces must first complete their ordinary backed-up upgrade;
+an observer never upgrades a workspace while its runner is active.
+
+The snapshot includes worker-checkpoint and counter-change ages from the same
+monotonic progress source used by the GUI. Between observations only elapsed
+ages advance, never byte/item counters. Extrapolation is bounded to a wall-clock
+interval of zero to three seconds. Future or older timestamps mark liveness
+unknown/stale and suppress ETA; they do not manufacture progress or a lease.
+The coordinator heartbeat is reported separately from worker-checkpoint and
+counter ages. Malformed or foreign observation files are retained; a failed
+optional publisher cannot fail or complete an archival operation.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `jobs` | `limit`, `offset` | Bounded durable history |
+| `job` | `job_id` | Intent, progress, result/error, attempts, recent steps |
+| `job_lookup` | `idempotency_key` | Committed job or null; observation only, no submission/replay |
+| `job_events` | `job_id`, `after`, `limit` | Cursor page |
+| `job_submit` | `action`, `arguments`, optional `idempotency_key` | Committed job |
+| `job_pause` / `job_cancel` | `job_id` | Durable control request; no deletion |
+| `job_reconcile` | `job_id` | Read-only payload review plus journaled audit event |
+| `job_resume` | `job_id` | Reconcile then explicitly requeue unchanged intent |
+
+The browser retains `/api/tasks`, `/api/task/ID`, `/api/task` and `/api/cancel`.
+`POST /api/job-control` accepts `{id, action}` for pause/cancel/resume/reconcile.
+Existing session token, Host/Origin validation and workspace-generation binding
+apply to every endpoint. The `task_id` is the persistent job ID. Submission accepts
+an optional idempotency key; reconnecting can inspect the same ID.
+
+`archivist jobs` provides `submit`, `run`, `list`, `show`, `events`, `follow`,
+`pause`, `cancel`, `reconcile`, `resume` and `retry` (Resume alias). A queued intent
+needs a running GUI coordinator or `jobs run`; enqueue does not secretly start a
+detached service. `run --watch` remains available for later submissions. Ordinary
+historical commands remain synchronous; use `jobs submit` for durable queuing.
+
+`--progress-jsonl` writes escaped JSONL progress/lifecycle records to **stderr**.
+The final `--json` result remains one JSON document on **stdout**. Stopping a
+`jobs follow` client does not cancel its job. Stopping the coordinator requests
+cooperative cancellation. Job inspection succeeds even when it describes a failed
+attempt. `follow` and `submit --run` both require the requested job to be COMPLETE
+for exit 0; FAILED/INTERRUPTED exit 2, WAITING/PAUSED exit 3, CANCELLED exits 130,
+and an unexpected still-active result exits 3. The final job result remains one
+stdout JSON document; the error is emitted separately on stderr. Enqueue-only
+acceptance, historical inspection and coordinator service health retain their
+distinct semantics and do not inherit unrelated child failures.",243-09; 300-05; 300-29; 300-32,"Current normative contract, implementation not independently revalidated by this inventory. Reassess replaceable live-summary storage and limits as part of the unified job service; retain lock-independent liveness/control, monotonic freshness and authoritative durable state.",docs/specs/14-durable-jobs.md:170
+JOB-10,docs/specs/14-durable-jobs.md,232,"**JOB-10.** The browser MUST NOT infer that a job disappeared merely because it
+is absent from a bounded history page. Awaited and previously active IDs are
+looked up directly. An explicit missing-job lookup remains distinguishable from
+a transport failure; neither condition resubmits work.",300-05; 300-28; 300-29,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:232
+JOB-11,docs/specs/14-durable-jobs.md,237,"**JOB-11.** Polling updates existing Jobs cards and controls by durable ID. It
+MUST preserve focus, open details, selection containers and scroll when the same
+job remains visible. A focused card that falls outside a refreshed history page
+remains until focus leaves it; this does not make it part of the active queue.
+Unknown active paths are shown as awaiting a progress checkpoint, never as proof
+that no source reads or writes are occurring.",243-05; 300-28; 300-30,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/14-durable-jobs.md:237
+LIFE-01,docs/specs/20-ltfs-lifecycle.md,5,"**LIFE-01.** `COPY_READBACK` and ordinary replica verification establish a mounted
+logical readback. They MUST NOT imply index finalization, remount, physical reload
+or controller/power-loss qualification. Operator notes MUST NOT supply missing
+native observations.",300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:5
+LIFE-02,docs/specs/20-ltfs-lifecycle.md,10,"**LIFE-02.** Reviewed `replica_finalize` MUST bind the registered medium marker,
+sealed replica receipt/catalogue, actual LTFS volume UUID and mount instance.
+It MUST read the complete selected archive and declared parity, then use the
+supported LTFS index-sync protocol. The current adapter writes
+`user.ltfs.sync` on the pinned native Linux mount root and observes a non-regressing
+index generation. A read-only mount refuses. It does not unmount or eject.
+
+The LTFS protocol is distinct from ordinary file flushing: see IBM's
+[sync operation documentation](https://www.ibm.com/docs/en/storage-archive-sde/2.4.8?topic=tips-sync-operation)
+and the upstream [virtual attribute implementation](https://github.com/LinearTapeFileSystem/ltfs/blob/master/src/libltfs/xattr.c).
+The upstream Linux interface requires the `user.` namespace prefix. An adapter
+that cannot observe the required attributes MUST refuse this evidence level.",300-08; 300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:10
+LIFE-03,docs/specs/20-ltfs-lifecycle.md,23,"**LIFE-03.** Finalization, observed detachment and post-remount readback MUST be
+separate immutable operation events. Their current eligibility pointers MUST
+commit atomically with successful operation completion. A sync that succeeded
+without its completion receipt remains uncertain. A new finalization invalidates
+older detachment/readback eligibility. Imported history MUST NOT import these
+execution-authority pointers.
+Lifecycle completion records retain a canonical SHA-256 of the complete readback
+result and its scalar totals. Post-remount records retain exact selection count
+and digest, with at most 100 displayed package IDs and an explicit omission flag.
+These bounded receipts do not replace the sealed manifest or weaken full readback.",300-03; 300-05; 300-08; 300-17,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:23
+LIFE-04,docs/specs/20-ltfs-lifecycle.md,34,"**LIFE-04.** A new boot, or a changed mount ID with a new filesystem instance,
+can corroborate remount. A namespace change alone cannot. When a kernel reuses
+the filesystem device number or mount ID, `replica_detached` MUST first observe that both
+the old mount ID and every attachment of its filesystem device are absent in
+the original namespace. This operation only records observations; it does not
+perform an unmount. A later observed attachment in that namespace can reuse
+both identifiers: their proven intervening absence is the transition evidence.
+Without that event, unchanged identifiers stay at `MOUNTED_READBACK`.",300-06; 300-11; 300-17,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:34
+LIFE-05,docs/specs/20-ltfs-lifecycle.md,43,"**LIFE-05.** `replica_verify --kind after_remount` MAY reach
+`POST_REMOUNT_READBACK` only after the finalized UUID/index and mount-transition
+evidence agree and every declared object is read back. The index generation
+MUST NOT regress. Physical reload and hardware qualification remain separate.",300-12; 300-17; 300-36,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:43
+LIFE-06,docs/specs/20-ltfs-lifecycle.md,48,"**LIFE-06.** Staging retirement/reclamation using an LTFS copy MUST require its
+current `POST_REMOUNT_READBACK` event as well as fresh complete readback and the
+operator's minimum-copy policy. Read-only remounted copies are permitted as
+evidence without rebinding them for writes. Distinct LTFS copies count by observed
+volume UUID, never by a newly assigned FUSE device number. The same cartridge
+mounted twice is not two retained copies. Retention repeats the current
+receipt/catalogue/mount/index checks before publication/deletion boundaries.",300-06; 300-12; 300-17; 300-23,"Current normative contract, implementation not independently revalidated by this inventory. Retain the user-visible safety, correctness or evidence outcome; deliberately replace incidental V2 representation, terminology and implementation constraints where the 3.0 design improves them.",docs/specs/20-ltfs-lifecycle.md:48

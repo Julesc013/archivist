@@ -1,0 +1,36 @@
+# Archivist redesign decision register
+
+**Recorded:** 6 December 2026. These entries distinguish owner instructions, engineering recommendations and experiments still required. A recorded recommendation is not a released format or an implementation-completion claim. The [master report](Archivist-3.0-Master-Report.md), [format contract](Archive-Contract.md), [interface design](Interface-Design.md) and [release plan](Release-Plans.md) provide the rationale and acceptance details.
+
+| ID | Decision | State and basis | Validation or revision trigger |
+|---|---|---|---|
+| D01 | 2.4.3 is the final planned V2 maintenance release | Owner direction | Reconsider only for a specific serious maintenance need; no fictional guarantee of perfection |
+| D02 | Consolidate former 2.4.4/2.4.5 ideas into 2.4.3 or 3.0 | Owner direction | Every reachable historical requirement has an explicit retained/superseded/deferred treatment |
+| D03 | Skip public 2.5 by default | Engineering recommendation; owner permits skip or transition | Publish only for lasting independent benefit; breaking transition is better labeled 3.0 prerelease |
+| D04 | V3 has no mandatory backward compatibility with V2 commands, workspaces or archive envelopes | Owner direction based on zero retained owner artifacts/users | Do not erase unknown data automatically; reassess if an actual migration need appears |
+| D05 | Keep useful tested primitives; replace obstructive contracts and ownership | Owner direction and source-grounded recommendation | Working vertical slice must show lower duplication and complete desired behavior |
+| D06 | Preserve released tags, artifacts and evidence | Integrity requirement | New evidence is appended; old qualification remains tied to its old source |
+| D07 | Prefer standard payload containers and a minimal open profile | Recommendation | PAX/codec/envelope experiments and independent decoding; custom binary requires demonstrated unmet need |
+| D08 | Compare a thin PAX profile with a BagIt delivery envelope; OCFL optional repository export | Proposal | Qualification of partial copies, required metadata closure, tape sequence, manifest scale and recovery cost |
+| D09 | Each ordinary pack should carry sufficient ancestor/name/metadata context for its selected payload | Proposal | Mixed-source and multi-pack directory conflicts handled deterministically; no hidden metadata dependency for routine restore |
+| D10 | Separate logical archive membership from physical copy coverage and verification observations | Recommendation | External import, subset copy, offline catalogue and changed media fixtures |
+| D11 | One-time fresh V3 working schema with defined future upgrades/export; portable evidence never grants execution authority | Owner reset plus safety requirement | Import without fictional producer records; backup/interruption-safe future upgrades or export/rebuild; refusal of newer schemas without writes; current identity/capability review on execution |
+| D12 | One typed operation model feeds CLI, local HTTP UI and durable jobs | Recommendation | Equivalent normalized intent and outcome; domain algorithms remain outside registry/renderer |
+| D13 | Use concise cohesive namespaces and modules, not an arbitrary line-count rule | Recommendation | Dependency direction, packaging, independent-reader build and actual change locality |
+| D14 | Modernize runtimes; investigate maintained Python 3.12+ as baseline | Proposal, not a changed current floor | Actual intended host/package/reader qualification; lifecycle reviewed at freeze |
+| D15 | Task/table/detail UI with progressive disclosure and original visual system | Design proposal | Owner/operator tasks, difficult states, keyboard/zoom and production screenshots; prototype is insufficient |
+| D16 | Make offline file search, selected restore and Windows→Linux pre-build handoff core | Inference from supplied workflows and gaps | Demonstrate each with no original source/workspace dependency where applicable |
+| D17 | Use bounded spool/media turns for one-drive tape migration | Inference from real constrained workflow | Safe disposable fixtures plus actual named media evidence for supported physical claims |
+| D18 | Keep actual hardware/client qualification separate from software modeling | Evidence requirement | Source/artifact/environment-bound receipts; unavailable cells remain unqualified |
+| D19 | Optional AP20 reader only if isolated and worth maintaining; no second active legacy writer | Recommendation | Dependency/API burden, fixture obligations, packaging size and unsupported-format handling reviewed |
+| D20 | Design encryption, oversized-file and spanning boundaries before format freeze | Recommendation; implementation conditional | Key custody/privacy, independently readable representation, recovery from missing segments and explicit limits |
+| D21 | No default global deduplication store or distributed control plane | Recommendation | Reopen only for a concrete workload demonstrating benefits exceed cross-archive recovery dependencies and complexity |
+| D22 | Select pack sizes by measured retrieval/build/media tradeoffs | Recommendation | Compare current 10/100/200 GB defaults with smaller candidates, including late-member restore and interruption cost |
+| D23 | Qualification must prove the intended behavior, not count any failing test as success | Confirmed evidence-quality improvement | Valid positive control, semantic oracle and inconclusive-error classification |
+| D24 | Plan completion, implementation and release qualification remain separate states | Evidence requirement | Backlog and final report state exactly what ran and what was only designed |
+
+## Decisions that require actual results before being frozen
+
+The exact file names, schema version labels, public commands, pack target sizes, compression defaults, canonical serialization, metadata profile set, preservation of links/ACLs/sparse files, storage of raw names, encryption placement, browser build framework and minimum supported host matrix remain subject to experiments. The report deliberately supplies concrete candidates so these decisions can be reviewed; it does not pretend they are already proven optimal.
+
+Changing one of these recommendations should update its decision entry, acceptance evidence and dependent work packages. Do not silently change a durable format or an advertised recovery guarantee while retaining the same contract identifier.
