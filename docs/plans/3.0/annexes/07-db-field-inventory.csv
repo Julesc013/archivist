@@ -1,0 +1,282 @@
+table,column,sqlite_type,not_null,default,pk_ordinal,foreign_refs,proposed_entity,review_rule
+archive_batch_items,batch_id,TEXT,1,,1,archive_batches.id,job_target; per-target outcome and reconciliation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batch_items,ordinal,INTEGER,1,,2,,job_target; per-target outcome and reconciliation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batch_items,source_build_id,TEXT,1,,0,,job_target; per-target outcome and reconciliation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batch_items,source_catalogue_sha256,TEXT,1,,0,,job_target; per-target outcome and reconciliation,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+archive_batch_items,destination_id,TEXT,1,,0,destinations.id,job_target; per-target outcome and reconciliation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batch_items,state,TEXT,1,,0,,job_target; per-target outcome and reconciliation,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+archive_batch_items,attempts,INTEGER,1,0,0,,job_target; per-target outcome and reconciliation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batch_items,updated,TEXT,1,,0,,job_target; per-target outcome and reconciliation,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+archive_batch_items,result,TEXT,0,,0,,job_target; per-target outcome and reconciliation,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+archive_batch_items,error,TEXT,0,,0,,job_target; per-target outcome and reconciliation,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+archive_batches,id,TEXT,0,,1,,job/batch; task group and target list,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_batches,created,TEXT,1,,0,,job/batch; task group and target list,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+archive_batches,label,TEXT,1,,0,,job/batch; task group and target list,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batches,manifest_sha256,TEXT,1,,0,,job/batch; task group and target list,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+archive_batches,manifest,TEXT,1,,0,,job/batch; task group and target list,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_batches,state,TEXT,1,,0,,job/batch; task group and target list,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+archive_batches,updated,TEXT,1,,0,,job/batch; task group and target list,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+archive_batches,local_authority,INTEGER,1,1,0,,job/batch; task group and target list,Explicit evidence/policy flag; no durable write authority; unknown distinct
+archive_batches,detail,TEXT,1,,0,,job/batch; task group and target list,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+archive_catalogues,id,TEXT,0,,1,,archive/discovery; independent of local plan/observation,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_catalogues,catalogue_sha256,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+archive_catalogues,build_id,TEXT,1,,0,,archive/discovery; independent of local plan/observation,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_catalogues,plan_id,TEXT,1,,0,,archive/discovery; independent of local plan/observation,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_catalogues,plan_fingerprint,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_catalogues,root,TEXT,1,,0,,archive/discovery; independent of local plan/observation,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+archive_catalogues,root_identity,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_catalogues,state,TEXT,1,,0,,archive/discovery; independent of local plan/observation,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+archive_catalogues,created,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+archive_catalogues,verified,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_catalogues,detail,TEXT,1,,0,,archive/discovery; independent of local plan/observation,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+archive_lineage,id,TEXT,0,,1,,lineage; byte-preserving copy vs transformation,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_lineage,source_catalogue_id,TEXT,0,,0,archive_catalogues.id,lineage; byte-preserving copy vs transformation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_lineage,replica_id,TEXT,1,,0,replicas.id,lineage; byte-preserving copy vs transformation,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+archive_lineage,batch_id,TEXT,0,,0,archive_batches.id,lineage; byte-preserving copy vs transformation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_lineage,operation_id,TEXT,0,,0,operations.id,lineage; byte-preserving copy vs transformation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_lineage,operation,TEXT,1,,0,,lineage; byte-preserving copy vs transformation,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+archive_lineage,created,TEXT,1,,0,,lineage; byte-preserving copy vs transformation,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+archive_lineage,detail,TEXT,1,,0,,lineage; byte-preserving copy vs transformation,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+artifact_locations,id,TEXT,0,,1,,object_location; generic keyed by immutable blob digest and copy,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+artifact_locations,plan_id,TEXT,1,,0,packages.plan_id;plans.id,object_location; generic keyed by immutable blob digest and copy,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+artifact_locations,package_id,TEXT,1,,0,packages.id,object_location; generic keyed by immutable blob digest and copy,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+artifact_locations,build_id,TEXT,0,,0,builds.id,object_location; generic keyed by immutable blob digest and copy,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+artifact_locations,volume_id,TEXT,0,,0,volumes.id,object_location; generic keyed by immutable blob digest and copy,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+artifact_locations,root,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+artifact_locations,artifact_sha256,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+artifact_locations,artifact_bytes,INTEGER,1,,0,,object_location; generic keyed by immutable blob digest and copy,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+artifact_locations,receipt_sha256,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+artifact_locations,footprint_bytes,INTEGER,1,,0,,object_location; generic keyed by immutable blob digest and copy,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+artifact_locations,observed,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+artifact_locations,state,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+artifact_locations,detail,TEXT,1,,0,,object_location; generic keyed by immutable blob digest and copy,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+build_accepted_packages,build_id,TEXT,1,,1,builds.id,archive_pack; manifest closure and verified objects,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+build_accepted_packages,package_id,TEXT,1,,2,,archive_pack; manifest closure and verified objects,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+build_accepted_packages,receipt_sha256,TEXT,1,,0,,archive_pack; manifest closure and verified objects,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+build_accepted_packages,artifact_sha256,TEXT,1,,0,,archive_pack; manifest closure and verified objects,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+build_generations,build_id,TEXT,1,,1,builds.id,archive_manifest + generation; immutable receipt digest,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+build_generations,generation,INTEGER,1,,2,,archive_manifest + generation; immutable receipt digest,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+build_generations,catalogue_sha256,TEXT,1,,0,,archive_manifest + generation; immutable receipt digest,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+build_generations,packages,INTEGER,1,,0,,archive_manifest + generation; immutable receipt digest,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+build_generations,path,TEXT,1,,0,,archive_manifest + generation; immutable receipt digest,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+build_generations,observed,TEXT,1,,0,,archive_manifest + generation; immutable receipt digest,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+build_generations,basis,TEXT,1,,0,,archive_manifest + generation; immutable receipt digest,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+builds,id,TEXT,0,,1,,build_attempt or job; state separate from immutable committed archive,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+builds,plan_id,TEXT,1,,0,plans.id,build_attempt or job; state separate from immutable committed archive,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+builds,path,TEXT,1,,0,,build_attempt or job; state separate from immutable committed archive,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+builds,state,TEXT,1,,0,,build_attempt or job; state separate from immutable committed archive,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+builds,created,TEXT,1,,0,,build_attempt or job; state separate from immutable committed archive,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+builds,updated,TEXT,1,,0,,build_attempt or job; state separate from immutable committed archive,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+builds,detail,TEXT,1,,0,,build_attempt or job; state separate from immutable committed archive,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+destinations,id,TEXT,0,,1,,medium + attachment + role; no target permission stored,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+destinations,label,TEXT,1,,0,,medium + attachment + role; no target permission stored,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+destinations,path,TEXT,1,,0,,medium + attachment + role; no target permission stored,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+destinations,kind,TEXT,1,,0,,medium + attachment + role; no target permission stored,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+destinations,identity,TEXT,1,,0,,medium + attachment + role; no target permission stored,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+destinations,capacity,INTEGER,0,,0,,medium + attachment + role; no target permission stored,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+destinations,max_file,INTEGER,0,,0,,medium + attachment + role; no target permission stored,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+destinations,reserve,INTEGER,1,,0,,medium + attachment + role; no target permission stored,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+destinations,enabled,INTEGER,1,1,0,,medium + attachment + role; no target permission stored,Explicit evidence/policy flag; no durable write authority; unknown distinct
+frozen_selection_members,selection_id,TEXT,1,,1,frozen_selections.id,selection_member; closure,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+frozen_selection_members,plan_id,TEXT,1,,0,packages.plan_id;frozen_selections.plan_id,selection_member; closure,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+frozen_selection_members,package_id,TEXT,1,,2,packages.id,selection_member; closure,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+frozen_selections,id,TEXT,0,,1,,selection; immutable review input not grant,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+frozen_selections,plan_id,TEXT,1,,0,plans.id,selection; immutable review input not grant,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+frozen_selections,plan_fingerprint,TEXT,1,,0,,selection; immutable review input not grant,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+frozen_selections,package_digest,TEXT,1,,0,,selection; immutable review input not grant,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+frozen_selections,package_count,INTEGER,1,,0,,selection; immutable review input not grant,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+frozen_selections,created,TEXT,1,,0,,selection; immutable review input not grant,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+frozen_selections,receipt,TEXT,1,,0,,selection; immutable review input not grant,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+issues,id,INTEGER,0,,1,,finding; typed severity/error/provenance,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+issues,snapshot_id,TEXT,1,,0,snapshots.id,finding; typed severity/error/provenance,observation_id (never imply filesystem snapshot)
+issues,node_id,INTEGER,0,,0,,finding; typed severity/error/provenance,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+issues,path,TEXT,1,,0,,finding; typed severity/error/provenance,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+issues,severity,TEXT,1,,0,,finding; typed severity/error/provenance,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+issues,code,TEXT,1,,0,,finding; typed severity/error/provenance,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+issues,detail,TEXT,1,,0,,finding; typed severity/error/provenance,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+job_attempts,id,TEXT,0,,1,,"attempt; worker lease, outcome, primary failure","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+job_attempts,job_id,TEXT,1,,0,jobs.id,"attempt; worker lease, outcome, primary failure",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_attempts,ordinal,INTEGER,1,,0,,"attempt; worker lease, outcome, primary failure",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_attempts,owner,TEXT,1,,0,,"attempt; worker lease, outcome, primary failure",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_attempts,state,TEXT,1,,0,,"attempt; worker lease, outcome, primary failure","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+job_attempts,started,TEXT,1,,0,,"attempt; worker lease, outcome, primary failure",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+job_attempts,completed,TEXT,0,,0,,"attempt; worker lease, outcome, primary failure",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+job_attempts,error,TEXT,0,,0,,"attempt; worker lease, outcome, primary failure",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+job_control_receipts,request_id,TEXT,0,,1,,control_receipt; durable pause/cancel intent,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_control_receipts,job_id,TEXT,1,,0,jobs.id,control_receipt; durable pause/cancel intent,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_control_receipts,generation,INTEGER,1,,0,,control_receipt; durable pause/cancel intent,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_control_receipts,request,TEXT,1,,0,,control_receipt; durable pause/cancel intent,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_control_receipts,created,TEXT,1,,0,,control_receipt; durable pause/cancel intent,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+job_control_receipts,audited,TEXT,1,,0,,control_receipt; durable pause/cancel intent,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_events,cursor,INTEGER,0,,1,,event; bounded cursor stream with significant receipts retained,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_events,job_id,TEXT,1,,0,jobs.id,event; bounded cursor stream with significant receipts retained,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_events,attempt_id,TEXT,0,,0,job_attempts.id,event; bounded cursor stream with significant receipts retained,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_events,created,TEXT,1,,0,,event; bounded cursor stream with significant receipts retained,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+job_events,kind,TEXT,1,,0,,event; bounded cursor stream with significant receipts retained,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+job_events,data,TEXT,1,,0,,event; bounded cursor stream with significant receipts retained,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+job_steps,id,INTEGER,0,,1,,"step; phase, totals, progress","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+job_steps,job_id,TEXT,1,,0,jobs.id,"step; phase, totals, progress",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_steps,attempt_id,TEXT,1,,0,job_attempts.id,"step; phase, totals, progress",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_steps,ordinal,INTEGER,1,,0,,"step; phase, totals, progress",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_steps,phase,TEXT,1,,0,,"step; phase, totals, progress","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+job_steps,unit,TEXT,1,,0,,"step; phase, totals, progress","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+job_steps,total,INTEGER,0,,0,,"step; phase, totals, progress",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_steps,done,INTEGER,1,0,0,,"step; phase, totals, progress",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+job_steps,state,TEXT,1,,0,,"step; phase, totals, progress","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+job_steps,started,TEXT,1,,0,,"step; phase, totals, progress",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+job_steps,updated,TEXT,1,,0,,"step; phase, totals, progress",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+jobs,id,TEXT,0,,1,,"job; immutable intent, typed state and progress; authority ephemeral","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+jobs,protocol,INTEGER,1,1,0,,"job; immutable intent, typed state and progress; authority ephemeral",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+jobs,action,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+jobs,arguments,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+jobs,settings_revision,INTEGER,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+jobs,settings_origins,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+jobs,intent_digest,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+jobs,idempotency_key,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+jobs,state,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+jobs,control,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+jobs,created,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+jobs,updated,TEXT,1,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+jobs,completed,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+jobs,attempt_count,INTEGER,1,0,0,,"job; immutable intent, typed state and progress; authority ephemeral",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+jobs,control_generation,INTEGER,1,1,0,,"job; immutable intent, typed state and progress; authority ephemeral",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+jobs,local_authority,INTEGER,1,1,0,,"job; immutable intent, typed state and progress; authority ephemeral",Explicit evidence/policy flag; no durable write authority; unknown distinct
+jobs,progress,TEXT,1,'{}',0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+jobs,result,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+jobs,error,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+jobs,wait_reason,TEXT,0,,0,,"job; immutable intent, typed state and progress; authority ephemeral",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+legacy_refs,kind,TEXT,1,,1,,RETIRE; optional importer outside core,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+legacy_refs,legacy_id,TEXT,1,,2,,RETIRE; optional importer outside core,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+legacy_refs,new_id,TEXT,1,,0,,RETIRE; optional importer outside core,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+legacy_refs,fingerprint,TEXT,0,,0,,RETIRE; optional importer outside core,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+measurements,id,TEXT,0,,1,,measurement; source basis/codec/digests/units,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+measurements,plan_id,TEXT,1,,0,,measurement; source basis/codec/digests/units,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+measurements,package_id,TEXT,1,,0,,measurement; source basis/codec/digests/units,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+measurements,created,TEXT,1,,0,,measurement; source basis/codec/digests/units,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+measurements,report,TEXT,1,,0,,measurement; source basis/codec/digests/units,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+members,plan_id,TEXT,1,,1,packages.plan_id,pack_member; unique membership and directory metadata,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+members,node_id,INTEGER,1,,2,nodes.id,pack_member; unique membership and directory metadata,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+members,package_id,TEXT,1,,0,packages.id,pack_member; unique membership and directory metadata,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+meta,key,TEXT,0,,1,,project/contract_meta; explicit schema and identity,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+meta,value,TEXT,1,,0,,project/contract_meta; explicit schema and identity,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+nodes,id,INTEGER,0,,1,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+nodes,snapshot_id,TEXT,1,,0,snapshots.id,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",observation_id (never imply filesystem snapshot)
+nodes,parent,INTEGER,0,,0,nodes.id,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+nodes,name,TEXT,1,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+nodes,kind,TEXT,1,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+nodes,size,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+nodes,mtime_ns,INTEGER,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,ctime_ns,INTEGER,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,mode,INTEGER,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,device,TEXT,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,inode,TEXT,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,attributes,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,eligible,INTEGER,1,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit evidence/policy flag; no durable write authority; unknown distinct
+nodes,extension,TEXT,1,'',0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,class,TEXT,1,'unknown',0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+nodes,sha256,TEXT,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+nodes,inferred,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit evidence/policy flag; no durable write authority; unknown distinct
+nodes,total_bytes,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+nodes,total_files,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+nodes,total_cost,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+nodes,text_bytes,INTEGER,1,0,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+nodes,digest,BLOB,0,,0,,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates",Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+operations,id,TEXT,0,,1,,job_event/result and audit receipt; merge duplicated execution state,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+operations,kind,TEXT,1,,0,,job_event/result and audit receipt; merge duplicated execution state,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+operations,state,TEXT,1,,0,,job_event/result and audit receipt; merge duplicated execution state,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+operations,created,TEXT,1,,0,,job_event/result and audit receipt; merge duplicated execution state,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+operations,updated,TEXT,1,,0,,job_event/result and audit receipt; merge duplicated execution state,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+operations,arguments,TEXT,1,,0,,job_event/result and audit receipt; merge duplicated execution state,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+operations,result,TEXT,0,,0,,job_event/result and audit receipt; merge duplicated execution state,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+operations,error,TEXT,0,,0,,job_event/result and audit receipt; merge duplicated execution state,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+packages,plan_id,TEXT,1,,1,plans.id,pack_plan; logical vs encoded object separated,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+packages,id,TEXT,1,,2,,pack_plan; logical vs encoded object separated,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+packages,logical_id,TEXT,1,,0,,pack_plan; logical vs encoded object separated,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+packages,snapshot_id,TEXT,1,,0,snapshots.id,pack_plan; logical vs encoded object separated,observation_id (never imply filesystem snapshot)
+packages,kind,TEXT,1,,0,,pack_plan; logical vs encoded object separated,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+packages,anchor,TEXT,1,,0,,pack_plan; logical vs encoded object separated,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+packages,reason,TEXT,1,,0,,pack_plan; logical vs encoded object separated,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+packages,codec,TEXT,1,,0,,pack_plan; logical vs encoded object separated,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+packages,level,INTEGER,1,,0,,pack_plan; logical vs encoded object separated,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+packages,logical_bytes,INTEGER,1,,0,,pack_plan; logical vs encoded object separated,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+packages,estimated_bytes,INTEGER,1,,0,,pack_plan; logical vs encoded object separated,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+packages,file_count,INTEGER,1,,0,,pack_plan; logical vs encoded object separated,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+packages,dir_count,INTEGER,1,,0,,pack_plan; logical vs encoded object separated,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+packages,status,TEXT,1,,0,,pack_plan; logical vs encoded object separated,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+plan_sources,plan_id,TEXT,1,,1,plans.id,plan_input; immutable observation and restore namespace,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+plan_sources,snapshot_id,TEXT,1,,2,snapshots.id,plan_input; immutable observation and restore namespace,observation_id (never imply filesystem snapshot)
+plan_sources,namespace,TEXT,1,,0,,plan_input; immutable observation and restore namespace,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+plans,id,TEXT,0,,1,,plan_revision; immutable policy and digest,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+plans,label,TEXT,1,,0,,plan_revision; immutable policy and digest,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+plans,created,TEXT,1,,0,,plan_revision; immutable policy and digest,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+plans,policy,TEXT,1,,0,,plan_revision; immutable policy and digest,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+plans,fingerprint,TEXT,1,,0,,plan_revision; immutable policy and digest,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+plans,parent_plan,TEXT,0,,0,,plan_revision; immutable policy and digest,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+plans,state,TEXT,1,,0,,plan_revision; immutable policy and digest,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+plans,counts,TEXT,1,,0,,plan_revision; immutable policy and digest,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+plans,provenance,TEXT,1,,0,,plan_revision; immutable policy and digest,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+replica_lifecycle,replica_id,TEXT,0,,1,replicas.id,verification events / media_event; last qualifying evidence derived,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+replica_lifecycle,finalized_operation_id,TEXT,0,,0,operations.id,verification events / media_event; last qualifying evidence derived,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+replica_lifecycle,detached_operation_id,TEXT,0,,0,operations.id,verification events / media_event; last qualifying evidence derived,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+replica_lifecycle,verified_operation_id,TEXT,0,,0,operations.id,verification events / media_event; last qualifying evidence derived,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+replica_lifecycle,updated,TEXT,1,,0,,verification events / media_event; last qualifying evidence derived,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+replica_verification_events,operation_id,TEXT,0,,1,operations.id,verification; immutable observed context and tested scope,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+replica_verification_events,replica_id,TEXT,1,,0,replicas.id,verification; immutable observed context and tested scope,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+replica_verification_events,created,TEXT,1,,0,,verification; immutable observed context and tested scope,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+replicas,id,TEXT,0,,1,,copy + copy_location; durable identity separate from verification,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+replicas,build_id,TEXT,0,,0,,copy + copy_location; durable identity separate from verification,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+replicas,destination_id,TEXT,0,,0,,copy + copy_location; durable identity separate from verification,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+replicas,path,TEXT,1,,0,,copy + copy_location; durable identity separate from verification,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+replicas,state,TEXT,1,,0,,copy + copy_location; durable identity separate from verification,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+replicas,created,TEXT,1,,0,,copy + copy_location; durable identity separate from verification,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+replicas,detail,TEXT,1,,0,,copy + copy_location; durable identity separate from verification,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+settings,key,TEXT,0,,1,,policy_revision + preference; no execution authority,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+settings,value,TEXT,1,,0,,policy_revision + preference; no execution authority,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+snapshots,id,TEXT,0,,1,,"observation; rename, actual frozen snapshot separately","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+snapshots,source_id,TEXT,1,,0,sources.id,"observation; rename, actual frozen snapshot separately",Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+snapshots,state,TEXT,1,,0,,"observation; rename, actual frozen snapshot separately","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+snapshots,backend,TEXT,1,,0,,"observation; rename, actual frozen snapshot separately","Closed enum/schema when operational, extension must negotiate; presentation text separate"
+snapshots,started,TEXT,1,,0,,"observation; rename, actual frozen snapshot separately",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+snapshots,completed,TEXT,0,,0,,"observation; rename, actual frozen snapshot separately",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+snapshots,fingerprint,TEXT,0,,0,,"observation; rename, actual frozen snapshot separately",Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+snapshots,provenance,TEXT,1,,0,,"observation; rename, actual frozen snapshot separately",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+snapshots,counts,TEXT,1,'{}',0,,"observation; rename, actual frozen snapshot separately",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+sources,id,TEXT,0,,1,,source; selection intent distinct from attachment,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+sources,label,TEXT,1,,0,,source; selection intent distinct from attachment,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+sources,root,TEXT,1,,0,,source; selection intent distinct from attachment,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+sources,identity,TEXT,1,,0,,source; selection intent distinct from attachment,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+sources,created,TEXT,1,,0,,source; selection intent distinct from attachment,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+staging_members,pool_id,TEXT,1,,1,staging_pools.id,pool_member; attachment and capacity domain,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+staging_members,volume_id,TEXT,1,,2,volumes.id,pool_member; attachment and capacity domain,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_members,root,TEXT,1,,0,,pool_member; attachment and capacity domain,"Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+staging_members,capacity_domain,TEXT,1,,0,,pool_member; attachment and capacity domain,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+staging_members,reserve,INTEGER,1,,0,,pool_member; attachment and capacity domain,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+staging_members,enabled,INTEGER,1,,0,,pool_member; attachment and capacity domain,Explicit evidence/policy flag; no durable write authority; unknown distinct
+staging_pools,id,TEXT,0,,1,,staging_pool; policy revision,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_pools,label,TEXT,1,,0,,staging_pool; policy revision,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+staging_pools,policy,TEXT,1,,0,,staging_pool; policy revision,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+staging_pools,created,TEXT,1,,0,,staging_pool; policy revision,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+staging_pools,revision,INTEGER,1,1,0,,staging_pool; policy revision,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+staging_reservations,id,TEXT,0,,1,,reservation; atomic admission/release,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_reservations,pool_id,TEXT,1,,0,staging_pools.id,reservation; atomic admission/release,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+staging_reservations,volume_id,TEXT,1,,0,volumes.id,reservation; atomic admission/release,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_reservations,plan_id,TEXT,1,,0,packages.plan_id;plans.id,reservation; atomic admission/release,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_reservations,package_id,TEXT,1,,0,packages.id,reservation; atomic admission/release,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+staging_reservations,bytes,INTEGER,1,,0,,reservation; atomic admission/release,Explicit bytes suffix; signed DB integer checked; decimal string at JSON/JS boundary for exact large values
+staging_reservations,state,TEXT,1,,0,,reservation; atomic admission/release,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+staging_reservations,created,TEXT,1,,0,,reservation; atomic admission/release,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+staging_reservations,updated,TEXT,1,,0,,reservation; atomic admission/release,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+staging_reservations,detail,TEXT,1,,0,,reservation; atomic admission/release,Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+volume_attachments,id,TEXT,0,,1,,"attachment; host/path, observed volume/backing/validity","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+volume_attachments,volume_id,TEXT,1,,0,volumes.id,"attachment; host/path, observed volume/backing/validity","Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+volume_attachments,path,TEXT,1,,0,,"attachment; host/path, observed volume/backing/validity","Role-specific local path vs portable original path segments, display separate; preserve encoding and verified mapping"
+volume_attachments,identity,TEXT,1,,0,,"attachment; host/path, observed volume/backing/validity",Replace unversioned JSON-shaped bag with typed and versioned record (some typed scalars); normalize queried relationships
+volume_attachments,attached,TEXT,1,,0,,"attachment; host/path, observed volume/backing/validity",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+volume_attachments,detached,TEXT,0,,0,,"attachment; host/path, observed volume/backing/validity",Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology
+volumes,id,TEXT,0,,1,destinations.id,medium; merge destination/volume identity,"Explicit named typed identifier; stable semantics and FK, no path-as-ID"
+volumes,kind,TEXT,1,,0,,medium; merge destination/volume identity,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+volumes,label,TEXT,1,,0,,medium; merge destination/volume identity,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+volumes,media_id,TEXT,0,,0,,medium; merge destination/volume identity,Review meaning/type/units/nullability at contract freeze; retain only if required by target use-case
+volumes,recording_format,TEXT,1,,0,,medium; merge destination/volume identity,"Closed enum/schema when operational, extension must negotiate; presentation text separate"
+volumes,marker_sha256,TEXT,1,,0,,medium; merge destination/volume identity,Type digest with algorithm and domain; immutable evidence not authorization/authenticity
+volumes,created,TEXT,1,,0,,medium; merge destination/volume identity,Typed UTC RFC3339 observation/creation time; nanoseconds where real; no fabricated chronology

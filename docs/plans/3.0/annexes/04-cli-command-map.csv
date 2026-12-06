@@ -1,0 +1,113 @@
+current_command_path,proposed_family,description,epilog,disposition
+operations,help operations,,,PROP
+explain,explain,,,PROP
+invoke,run --intent FILE,,,PROP
+source-media,source protect,,,PROP
+source-media show,source protect,,,PROP
+source-media set,source protect,,,PROP
+history,jobs history / jobs export-history,,,PROP
+history review,jobs history / jobs export-history,,,PROP
+history compact,jobs history / jobs export-history,,,PROP
+history inspect,jobs history / jobs export-history,,,PROP
+settings,settings,,,PROP
+settings show,settings,,,PROP
+settings schema,settings,,,PROP
+settings set,settings,,,PROP
+settings reset,settings,,,PROP
+settings check,settings,,,PROP
+scan,source scan,,,PROP
+import-efu,source scan --backend efu,,,PROP
+list,source list / scan list,,,PROP
+browse,scan browse,,,PROP
+types,scan browse --types,,,PROP
+scan-diff,scan diff,,,PROP
+issues,scan browse --issues,,,PROP
+plan,plan create,,,PROP
+packages,plan show,,,PROP
+package-selection,plan show --selection,,,PROP
+members,plan show --members,,,PROP
+edit,plan revise,,,PROP
+allocate,plan allocate,,,PROP
+batch,archive copy / jobs,,,PROP
+batch plan,archive copy / jobs,,,PROP
+batch review,archive copy / jobs,,,PROP
+batch copy,archive copy / jobs,,,PROP
+batch list,archive copy / jobs,,,PROP
+batch show,archive copy / jobs,,,PROP
+batch history,archive copy / jobs,,,PROP
+batch cancel,archive copy / jobs,,,PROP
+catalogue,archive import/list/show,,,PROP
+catalogue adopt,archive import/list/show,,,PROP
+catalogue list,archive import/list/show,,,PROP
+catalogue show,archive import/list/show,,,PROP
+catalogue packages,archive import/list/show,,,PROP
+artifact-locations,stage list,,,PROP
+register-artifacts,stage reconcile,,,PROP
+allocate-collection,plan allocate,,,PROP
+diff,plan diff,,,PROP
+revert,plan revert,,,PROP
+find,find files,,,PROP
+build,archive build,,,PROP
+dest,media attach/list,,,PROP
+dest-repair,media reconcile,,,PROP
+copy,archive copy,,,PROP
+verify,archive verify,,,PROP
+restore,restore,,,PROP
+collection-restore,restore --from multiple,,,PROP
+verify-replica,archive verify --copy,,,PROP
+finalize-replica,archive finalize,,,PROP
+replica-detached,media detach,,,PROP
+volume-history,media history,,,PROP
+replica-history,archive copies,,,PROP
+bind,source bind,,,PROP
+sample,plan estimate --sample,,,PROP
+review,review,,,PROP
+estimates,plan estimate,,,PROP
+duplicates,find duplicates,,,PROP
+calibrate,plan estimate --calibrate,,,PROP
+health,media inspect --health,,,PROP
+snapshot-create,source snapshot create,,,PROP
+snapshot-list,source snapshot list,,,PROP
+snapshot-remove,source snapshot remove,,,PROP
+export,catalog export,,,PROP
+export-inventory,catalog export --kind inventory,,,PROP
+import,catalog import,,,PROP
+migrate-v13,"optional external legacy importer, absent active writer",,,RETIRE_ACTIVE
+transport-plan,media transport plan,,,PROP
+transport-write,media transport write,,,PROP
+transport-inspect,media transport inspect,,,PROP
+transport-read,media transport read,,,PROP
+tape-inspect,media tape inspect,,,PROP
+tape-write,media tape write,,,PROP
+tape-capture,media tape capture,,,PROP
+media-compatibility,media inspect --compatibility,,,PROP
+doctor,doctor,,,PROP
+diagnostics,doctor report,,,PROP
+inspect-storage,media inspect,,,PROP
+media-profiles,media profiles,,,PROP
+build-resume,jobs resume / stage reconcile,,,PROP
+build-rebind,stage reconcile,,,PROP
+build-rebind-recover,stage reconcile,,,PROP
+status,status,,,PROP
+staging-retire,stage retire,,,PROP
+staging,stage,,,PROP
+staging list,stage,,,PROP
+staging save,stage,,,PROP
+staging reservations,stage,,,PROP
+staging release,stage,,,PROP
+staging allocate,stage,,,PROP
+staging build,stage,,,PROP
+jobs,jobs,,,PROP
+jobs list,jobs,,,PROP
+jobs show,jobs,,,PROP
+jobs follow,jobs,,,PROP
+jobs cancel,jobs,,,PROP
+jobs pause,jobs,,,PROP
+jobs resume,jobs,,,PROP
+jobs retry,jobs,,,PROP
+jobs reconcile,jobs,,,PROP
+jobs events,jobs,,,PROP
+jobs submit,jobs,,,PROP
+jobs run,jobs,,,PROP
+gui,ui,,,PROP
+shell,optional guided interactive shell; not a separate implementation,,,PROP

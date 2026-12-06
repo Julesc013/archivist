@@ -1,0 +1,68 @@
+literal_id,source_occurrences,proposed_disposition
+AP20Archive/1,source/artifacts.py:1186; source/destinations.py:68; source/recovery.py:2,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Archive/2,source/artifacts.py:1186; source/destinations.py:65,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Build/1,source/artifacts.py:933; source/build_rebind.py:159; source/build_rebind.py:307; source/workflow_review.py:25,REPLACE_INTERNAL; one typed ownership/publication/reconciliation contract; no old markers in new project
+AP20BuildRebind/1,source/build_rebind.py:42,REPLACE_INTERNAL; one typed ownership/publication/reconciliation contract; no old markers in new project
+AP20Commit/1,source/destinations.py:142; source/ltfs_publication.py:779; source/recovery.py:2635,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Copy/1,source/destinations.py:455; source/destinations.py:921; source/destinations.py:995; source/ltfs_publication.py:264; source/ltfs_publication.py:340; source/recovery.py:2598,REPLACE_INTERNAL; one typed ownership/publication/reconciliation contract; no old markers in new project
+AP20Destination/1,source/destination_repair.py:44; source/destinations.py:347; source/destinations.py:359; source/replicas.py:42,REPLACE_INTERNAL; one typed ownership/publication/reconciliation contract; no old markers in new project
+AP20Import/1,source/evidence.py:311,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20InventoryJSONL/1,source/evidence.py:353; source/evidence.py:381,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20Launcher/1,source/store.py:92,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20Package/1,source/artifacts.py:790,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Package/2,source/artifacts.py:790,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Replica/1,source/destinations.py:122; source/destinations.py:514; source/destinations.py:750; source/destinations.py:985; source/recovery.py:2652,REPLACE_WRITER; preserve published reader and fixtures; standard-first new pack/manifest/copy protocol
+AP20Workspace/1,source/evidence.py:201; source/evidence.py:248,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20Workspace/2,source/evidence.py:201,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20Workspace/3,source/evidence.py:201,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+AP20Workspace/4,source/evidence.py:201,RETIRE_ACTIVE_WRITER; optional isolated data-only legacy import; new catalog export
+ArchivePlannerKitTransaction/1,source/kit_publication.py:24,REPLACE_INTERNAL; one typed ownership/publication/reconciliation contract; no old markers in new project
+ArchivistAcquisitionReadiness/1,source/acquisition.py:33,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistAllocatedGroup/1,source/allocation_freeze.py:47; source/static/app.js:1642; source/static/app.js:2560,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistArchiveObjects/1,source/archive_catalogues.py:61; source/batches.py:98,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistCalibration/1,source/analytics.py:175,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistCompressionMeasurement/1,source/analytics.py:21,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistCopyObject/1,source/ltfs_publication.py:478; source/ltfs_publication.py:595,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistDiagnostics/1,source/diagnostics.py:35,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistDuplicates/1,source/analytics.py:496; source/cli.py:738,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistEstimates/1,source/analytics.py:343; source/cli.py:725,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistExecutionTrace/1,source/execution_evidence.py:146; source/execution_evidence.py:283,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistFilesystemSnapshot/1,source/snapshots.py:36,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistFrozenAllocation/1,source/allocation_freeze.py:106,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistHealthObservation/1,source/health.py:96,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistJobControl/1,source/jobs.py:473; source/jobs.py:963,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistJobControlBinding/1,source/jobs.py:428; source/jobs.py:439,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistLiveJobs/1,source/jobs.py:210; source/jobs.py:269,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistMediaProfiles/1,source/media_profiles.py:124,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistMigrationBackup/1,source/schema.py:258; source/schema.py:300,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistNativeCaptureWriteApproval/1,source/linux_tape.py:792,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistNativeMetadataCompletion/1,source/recovery.py:1286; source/recovery.py:1404,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistNativeMetadataExport/1,source/recovery.py:937,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistNativeMetadataIntent/1,source/recovery.py:1092; source/recovery.py:1271,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistObservationDiff/1,source/observation_diff.py:190,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistOperationContracts/2,source/operations.py:100,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistOperationExplanation/1,source/operation_explanation.py:22; source/static/app.js:325,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistOperationIntent/1,source/operation_explanation.py:23,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistOperationOutcome/1,source/execution_evidence.py:310; source/static/app.js:852,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistPackageSelection/1,source/selections.py:17; source/static/app.js:1630; source/static/app.js:2359,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistPackageSelectionMembers/1,source/selections.py:189,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistPlanReview/1,source/review.py:159; source/review.py:211,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistProgressHistory/1,source/history_maintenance.py:28,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistReadbackSummary/1,source/ltfs_lifecycle.py:47,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistRebindHistory/1,source/build_rebind.py:612,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistRecoveryWriteApproval/1,source/recovery.py:202,CONVERGE; one typed op/intent/review/result protocol; no persisted grant
+ArchivistReplicationBatch/1,source/batches.py:13; source/static/app.js:2377; source/static/app.js:2382,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistRestorePublication/1,source/collection_restore.py:206,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistRestoreSession/1,source/collection_restore.py:191; source/collection_restore.py:913,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistSettings/1,source/settings.py:20,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistSourceMediaPolicy/1,source/source_media.py:19; source/static/app.js:3034,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistSourceMediaPolicyRequired/1,source/source_media.py:22,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistStagingRetirement/1,source/retention.py:48,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence
+ArchivistTapeFilemark/1,source/linux_tape.py:948; source/tape_transport.py:202; source/tape_transport.py:430; source/transport_reader.py:626,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTapeImage/1,source/linux_tape.py:932; source/tape_transport.py:150; source/tape_transport.py:414; source/transport_reader.py:249; source/transport_reader.py:587,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTransport/1,source/transport_reader.py:2; source/transport_reader.py:37,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTransportGroup/1,source/tape_transport.py:256,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTransportTerminal/1,source/tape_transport.py:380,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTransportVolume/1,source/linux_tape.py:845; source/tape_transport.py:367,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistTransportWriteApproval/1,source/transport_reader.py:265,ISOLATE_OPTIONAL; separate sequential-media protocol qualification; no automatic migration
+ArchivistWriteAccess/1,source/write_access.py:27,REVIEW; assign single domain contract and version; consolidate overlapping record types; old reports retained as evidence

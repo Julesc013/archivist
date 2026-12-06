@@ -1,0 +1,9 @@
+current_lifecycle,proposed_surface
+service_activity,status
+service_start,ui
+service_stop,ui stop
+standalone_native_capture,optional qualified capture
+standalone_restore,standalone verify/restore
+standalone_transport,optional standalone transport
+workspace,project init/review
+workspace_open,project open

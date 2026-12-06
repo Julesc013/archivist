@@ -1,0 +1,416 @@
+path,byte_count,proposed_treatment
+.gitattributes,255,root/build contract; review and update; no duplicated roadmap/todo
+.github/ISSUE_TEMPLATE/bug.md,367,CI/release; keep exact-source receipts and immutable history; revise supported matrices
+.github/ISSUE_TEMPLATE/contract.md,325,CI/release; keep exact-source receipts and immutable history; revise supported matrices
+.github/ISSUE_TEMPLATE/hardware.md,481,CI/release; keep exact-source receipts and immutable history; revise supported matrices
+.github/scripts/configure-apt.sh,1417,CI/release; keep exact-source receipts and immutable history; revise supported matrices
+.github/workflows/test.yml,21573,CI/release; keep exact-source receipts and immutable history; revise supported matrices
+.gitignore,517,root/build contract; review and update; no duplicated roadmap/todo
+AGENTS.md,2401,root/build contract; review and update; no duplicated roadmap/todo
+CHANGELOG.md,49099,retain authoritative history/licence/attributions/security contact; update current scope
+CONTRIBUTING.md,6442,root/build contract; review and update; no duplicated roadmap/todo
+LICENSE,1085,retain authoritative history/licence/attributions/security contact; update current scope
+MANIFEST.in,697,root/build contract; review and update; no duplicated roadmap/todo
+README.md,7870,root/build contract; review and update; no duplicated roadmap/todo
+ROADMAP.md,18722,root/build contract; review and update; no duplicated roadmap/todo
+SECURITY.md,5182,retain authoritative history/licence/attributions/security contact; update current scope
+START-HERE.txt,2162,root/build contract; review and update; no duplicated roadmap/todo
+THIRD-PARTY.md,3559,retain authoritative history/licence/attributions/security contact; update current scope
+TODO.md,36728,root/build contract; review and update; no duplicated roadmap/todo
+archivist.py,890,root/build contract; review and update; no duplicated roadmap/todo
+docs/BACKLOG.md,490,navigation/architecture/history; canonicalize and link
+docs/NAMING.md,1068,navigation/architecture/history; canonicalize and link
+docs/README.md,4125,navigation/architecture/history; canonicalize and link
+docs/ROADMAP.md,259,navigation/architecture/history; canonicalize and link
+docs/SOURCES.md,4284,navigation/architecture/history; canonicalize and link
+docs/architecture/README.md,11055,navigation/architecture/history; canonicalize and link
+docs/architecture/v20-transition.md,2008,navigation/architecture/history; canonicalize and link
+docs/development/2.3-progress.md,6535,navigation/architecture/history; canonicalize and link
+docs/guides/archive-fleet.md,9881,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/collection-recovery.md,6838,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/compatibility.md,10923,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/destination-registration-repair.md,1734,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/durable-jobs.md,9801,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/everything-windows.md,4468,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/extensions.md,7703,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/filesystem-support.md,16106,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/gui-recovery.md,7358,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/jobs.md,2301,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/ltfs-qualification.md,4386,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/migration.md,1868,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/multi-disk-to-tape.md,20574,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/multiple-staging-disks.md,2373,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/native-metadata.md,7899,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/operation-details.md,12812,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/operator.md,18055,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/progress-history-maintenance.md,4079,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/qualification.md,16035,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/quickstart.md,9315,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/replicas-and-health.md,4194,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/review-and-calibration.md,8173,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/sequential-transport.md,13000,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/settings.md,3998,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/guides/staging-retirement.md,5462,operator guide; rewrite as task help; validate against generated CLI/GUI
+docs/history/naming-research-2026-11-17.md,2963,navigation/architecture/history; canonicalize and link
+docs/plans/2.3/archivist-2.3-development-plan.md,39292,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.3/media-design-audit.md,19418,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.3/preferences-partial-save-reproduction.json,1518,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.3/safety-workflow-audit.md,34389,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.3/ux-scanning-audit.md,34394,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/README.md,656,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/archivist-2.4-review-and-plan.md,47358,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/backend-storage-recovery-audit.md,19469,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/README.md,6918,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/adaptation-provenance.json,4419,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/cli-reproduction.json,1875,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/follower-liveness-reproduction.json,480,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/hash-progress-reproduction.json,1453,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/jobs-focus-reproduction.json,569,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/progress-lock-reproduction.json,788,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/baseline/reproduce_storage_recovery.json,3125,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/manifest.json,4810,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/cli-reproduction.json,1875,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/execution-record.json,2607,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/follower-liveness-reproduction.json,480,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/hash-progress-reproduction.json,1453,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/jobs-focus-reproduction.json,569,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/progress-lock-reproduction.json,787,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/recheck/reproduce_storage_recovery.json,3125,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_cli.py,1387,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_follower_liveness.py,1466,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_jobs_dom.cjs,1759,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_progress_lock.py,2493,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_scan_progress.py,1688,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/reproduce_storage_recovery.py,10098,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/evidence/source-inventory.json,11017,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/filesystem-research.md,27459,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/operation-transparency-2.4.2.md,78891,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/ux-progress-performance-audit.md,30911,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/plans/2.4/write-protection-2.4.1.md,3274,historical decision/provenance; preserve; active specs supersede; do not rewrite evidence
+docs/specs/01-object-model.md,4398,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/02-preservation.md,7960,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/03-bundle-format.md,7624,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/04-safety-rules.md,6647,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/05-capacity-and-planning.md,7200,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/06-operations.md,16701,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/07-extension-lifecycle.md,6007,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/08-publication-and-qualification.md,12176,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/09-raw-tape-design.md,22028,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/10-encryption-design.md,8579,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/11-storage-capabilities.md,9631,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/12-settings-and-acquisition.md,7664,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/13-workspace-evolution.md,7258,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/14-durable-jobs.md,15842,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/15-media-capabilities.md,2838,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/16-staging-and-artifact-locations.md,7719,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/17-staging-retirement.md,9446,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/18-native-metadata-streams.md,11196,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/19-package-selections.md,8087,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/20-archive-fleet.md,9882,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/20-ltfs-lifecycle.md,4289,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/21-history-maintenance.md,2803,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/22-write-authority.md,21296,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/23-operation-explanations.md,14054,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/specs/README.md,4538,public/invariant contract; map to new normative specs; archive superseded historical specs
+docs/validation/2.3-observation-diff-microbenchmark.json,816,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.3-query-performance.json,23172,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.3-query-performance.md,5301,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.3-sequential-transport.md,9684,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-acceptance.md,10945,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-bootstrap-measurements.json,6434,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-collection-capacity.md,1670,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-development.md,25422,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-gui-contract.md,4437,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-native-metadata.md,6590,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-native-windows-identity.md,1811,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-platform-fixture.json,3745,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-provisioning.json,3704,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-recovery-readback.md,2290,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-retention-observation.json,2283,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-retention-windows-failures.json,7148,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4-runner-timeout.json,21019,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-development.md,16266,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-interim/SHA256SUMS,351,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-interim/local-first.json,327321,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-interim/local-integrated.json,229646,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-interim/python-distribution-smoke.json,2943,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.1-interim/query-smoke.json,18178,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/2.4.2-development.md,31972,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/BACKLOG.md,163,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/README.md,9047,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/ROADMAP.md,169,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/README.md,5490,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/gui-v2.json,2737,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/gui-v2.md,5836,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/scaling-v2-before-path-cache.json,20345,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/scaling-v2-path-cache-source-drift.json,20958,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/scaling-v2.json,21243,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/scaling-v2.md,14485,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/software-snapshot.json,5542,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/source-SHA256SUMS,10230,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/unit-tests-python312.json,27057,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/unit-tests-python313.json,27035,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/alpha1/v20-transition-baseline.json,14204,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/v2.0.0.md,7251,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/v2.1.0.md,12710,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/v2.2.0.md,6588,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/v2.3.0.md,8013,"historical evidence; immutable, index by release; add new source-bound evidence"
+docs/validation/v2.4.2.md,8871,"historical evidence; immutable, index by release; add new source-bound evidence"
+examples/changes.json,57,regenerate safe demo against new contracts
+examples/media.json,219,regenerate safe demo against new contracts
+launchers/CLI.cmd,724,launcher; simplify from supported platform matrix
+launchers/CLI.command,632,launcher; simplify from supported platform matrix
+launchers/CLI.desktop,265,launcher; simplify from supported platform matrix
+launchers/CLI.sh,632,launcher; simplify from supported platform matrix
+launchers/GUI.cmd,722,launcher; simplify from supported platform matrix
+launchers/GUI.command,630,launcher; simplify from supported platform matrix
+launchers/GUI.desktop,265,launcher; simplify from supported platform matrix
+launchers/GUI.sh,630,launcher; simplify from supported platform matrix
+package-lock.json,635,root/build contract; review and update; no duplicated roadmap/todo
+package.json,278,root/build contract; review and update; no duplicated roadmap/todo
+pyproject.toml,871,root/build contract; review and update; no duplicated roadmap/todo
+requirements-browser.txt,97,root/build contract; review and update; no duplicated roadmap/todo
+requirements-dev.txt,265,root/build contract; review and update; no duplicated roadmap/todo
+scripts/benchmark.py,7315,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/benchmark_queries.py,14372,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/benchmark_v2.py,29975,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/build_release.py,5198,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/build_tutorial.py,18255,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/check_adversarial.py,23917,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/check_gui.py,173260,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/check_js_syntax.cjs,553,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/check_python_distribution.py,19566,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/check_release.py,5199,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/fetch_qualification_tools.py,5292,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/patch_release_support.py,24876,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/prepare_ltfs_fixture.py,3219,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/prepare_release.py,74764,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualification-tools.json,2656,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_additional_filesystems.py,8538,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_cross_host.py,39519,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_everything.py,9934,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_extensions.py,22580,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_filesystems.py,36650,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_ltfs.py,24046,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_native_filesystems.py,28020,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/qualify_native_metadata.py,14856,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/release_support.py,7374,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+scripts/run_tests.py,8933,"build/qualification script; review invocation, owned fixture scope, exact-source gates and maintainers"
+source/__init__.py,167,runtime; see 01
+source/acquisition.py,4493,runtime; see 01
+source/allocation_freeze.py,4674,runtime; see 01
+source/analytics.py,22287,runtime; see 01
+source/application.py,64109,runtime; see 01
+source/archive_catalogues.py,11971,runtime; see 01
+source/archive_html.py,8453,runtime; see 01
+source/artifact_locations.py,11370,runtime; see 01
+source/artifacts.py,55631,runtime; see 01
+source/batches.py,32835,runtime; see 01
+source/build_history.py,3084,runtime; see 01
+source/build_rebind.py,30995,runtime; see 01
+source/build_service.py,1280,runtime; see 01
+source/capacity.py,8963,runtime; see 01
+source/catalogue.py,13902,runtime; see 01
+source/cli.py,62291,runtime; see 01
+source/collection_restore.py,58350,runtime; see 01
+source/compat.py,6782,runtime; see 01
+source/content_signatures.py,1953,runtime; see 01
+source/contracts.py,2326,runtime; see 01
+source/destination_repair.py,5784,runtime; see 01
+source/destinations.py,45284,runtime; see 01
+source/diagnostics.py,16436,runtime; see 01
+source/evidence.py,28272,runtime; see 01
+source/execution_evidence.py,12040,runtime; see 01
+source/health.py,6407,runtime; see 01
+source/history_maintenance.py,26607,runtime; see 01
+source/inventory.py,37200,runtime; see 01
+source/job_schema.py,2287,runtime; see 01
+source/jobs.py,75071,runtime; see 01
+source/kit_publication.py,14123,runtime; see 01
+source/linux_tape.py,41805,runtime; see 01
+source/ltfs_lifecycle.py,16371,runtime; see 01
+source/ltfs_publication.py,31549,runtime; see 01
+source/media_profiles.py,7430,runtime; see 01
+source/native_command_recipes.py,11177,runtime; see 01
+source/native_storage.py,10254,runtime; see 01
+source/native_transport.py,16233,runtime; see 01
+source/observation_diff.py,7394,runtime; see 01
+source/operation_explanation.py,98793,runtime; see 01
+source/operations.py,3666,runtime; see 01
+source/parity.py,3369,runtime; see 01
+source/path_cache.py,3595,runtime; see 01
+source/planning.py,40941,runtime; see 01
+source/preservation.py,11307,runtime; see 01
+source/progress.py,11547,runtime; see 01
+source/recovery.py,155402,runtime; see 01
+source/recovery_commands.py,4293,runtime; see 01
+source/replicas.py,6713,runtime; see 01
+source/retention.py,47017,runtime; see 01
+source/review.py,14547,runtime; see 01
+source/sampling.py,7609,runtime; see 01
+source/schema.py,16253,runtime; see 01
+source/selections.py,18238,runtime; see 01
+source/settings.py,13984,runtime; see 01
+source/snapshot_ioctl.py,9106,runtime; see 01
+source/snapshots.py,20722,runtime; see 01
+source/source_media.py,14727,runtime; see 01
+source/source_media_native.py,20606,runtime; see 01
+source/staging.py,27445,runtime; see 01
+source/static/app.css,27106,runtime; see 01
+source/static/app.js,323207,runtime; see 01
+source/static/bootstrap.js,4615,runtime; see 01
+source/static/index.html,30266,runtime; see 01
+source/storage_capabilities.py,11083,runtime; see 01
+source/storage_probe.py,1394,runtime; see 01
+source/store.py,15567,runtime; see 01
+source/tape_transport.py,32883,runtime; see 01
+source/tooling.py,8557,runtime; see 01
+source/transport_reader.py,30031,runtime; see 01
+source/traversal.py,4337,runtime; see 01
+source/util.py,12768,runtime; see 01
+source/volumes.py,4472,runtime; see 01
+source/web.py,17053,runtime; see 01
+source/workflow_review.py,2928,runtime; see 01
+source/workspace_access.py,3684,runtime; see 01
+source/write_access.py,43175,runtime; see 01
+source/write_policy.py,9279,runtime; see 01
+tests/approval_helpers.py,1650,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/browser_capabilities.test.cjs,4160,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/FIXTURE.txt,252,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/SHA256SUMS.json,439,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/ai-summary.json,869,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/audit.json,1754,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/console.log,3800,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/events.jsonl.gz,1738,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/inventory.json,1359,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/inventory.sqlite,36864,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/LEGACY__20261023T053617Z-fd6e2f78/report.html,1214,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/plans/plan-0081f0535aff0e63-34711f/README.txt,278,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/plans/plan-0081f0535aff0e63-34711f/SHA256SUMS.json,242,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/plans/plan-0081f0535aff0e63-34711f/plan.json,453,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/legacy-v13/plans/plan-0081f0535aff0e63-34711f/plan.sqlite,20480,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/readers/README.md,653,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/readers/RESTORE-v2.4.0.py.txt,145475,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/workspace-v1.sql,4033,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/workspace-v2.sql,8656,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/fixtures/workspace-v3.sql,9660,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/gui_state.test.cjs,215082,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_additional_filesystem_qualification.py,6415,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_adversarial_qualification.py,5228,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_allocation_closure.py,7916,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_allocation_freeze_v24.py,13381,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_analytics_v21.py,25458,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_application_v2.py,11403,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_archive_catalogues_v24.py,6779,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_artifact_locations_v23.py,7444,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_batches_v24.py,23404,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_build_destination_identity.py,6185,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_build_generations.py,5188,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_build_rebind.py,17378,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_build_rebind_recovery_v24.py,7712,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_cache_v2.py,6616,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_collection_publication.py,8042,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_collection_restore.py,26872,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_compat.py,19356,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_configure_apt.py,4772,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_console_batch_progress.py,1451,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_copy_commit_reader.py,13234,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_copy_resume_v2.py,6459,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_core.py,34857,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_cross_host_qualification.py,16719,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_destination_repair_v24.py,7342,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_diagnostics_v24.py,18069,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_execution_boundaries.py,4481,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_execution_evidence_v242.py,7987,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_filesystem_qualification.py,18501,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_gui_v2.py,10772,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_health_v21.py,5374,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_history_maintenance.py,17196,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_history_races.py,7107,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_independent_write_approvals.py,8400,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_job_exit_v24.py,5423,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_job_liveness_v24.py,11426,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_job_status_v24.py,36888,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_jobs.py,40537,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_jobs_write_scope.py,3759,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_linux_tape.py,25731,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_locking.py,7204,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_ltfs_copy.py,12800,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_ltfs_lifecycle_v24.py,10350,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_ltfs_publication.py,20729,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_media_capabilities.py,2966,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_migration.py,3009,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_capture.py,18021,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_collection.py,11886,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_fixture_safety.py,7847,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_identity.py,6584,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_metadata.py,10889,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_metadata_qualification.py,3300,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_probe.py,4402,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_release_gates.py,2728,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_restore.py,11452,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_storage_v24.py,12316,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_stream_write_access.py,8921,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_native_write_guards.py,6706,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_observation_diff_v23.py,5920,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_operation_contract_v24.py,6524,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_operation_details_http_v242.py,4049,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_operation_explanation_adversarial.py,12699,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_operation_explanation_v242.py,48955,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_patch_release_support.py,22057,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_planning_v2.py,15023,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_platform_description.py,11834,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_pool_accounting_v24.py,5834,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_preservation_parity.py,22299,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_publication_v2.py,11405,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_qualification_harness.py,6178,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_query_ordering.py,6036,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_recovery_commands_v242.py,5046,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_recovery_v2.py,16629,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_release_preparation.py,86597,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_release_review_v21.py,4922,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_release_v2.py,5787,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_replicas_v21.py,5321,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_restore_metadata_application.py,5329,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_restore_names.py,11976,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_restore_readback.py,10160,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_retention_application.py,6225,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_retention_progress_v24.py,25761,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_retention_v23.py,30035,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_review_scope_v2.py,1132,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_runtime.py,25850,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_runtime_diagnostics.py,4665,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_scan_benchmark_gate.py,1754,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_scan_frontier_v24.py,6081,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_scan_progress_v24.py,4276,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_scratch_files_v241.py,7547,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_selections_v24.py,15648,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_settings_cli_v23.py,4278,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_settings_v23.py,12650,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_snapshot_ioctl.py,6496,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_snapshots_v21.py,14146,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_source_alias_boundaries.py,10157,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_source_media_policy.py,27664,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_staging_v23.py,12551,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_storage_capabilities.py,16639,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_storage_preflight.py,9101,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_storage_roles_v24.py,3698,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_tape_read_only_v241.py,9633,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_tape_transport.py,20367,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_test_runner_diagnostics.py,27791,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_test_runner_reports.py,7416,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_tooling_v21.py,6702,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_transport_paths.py,4980,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_transport_reader.py,13582,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_tutorial_builder.py,10718,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_v21_operations.py,8382,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_volumes_v23.py,4166,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_windows_paths.py,4572,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_workflow_v22.py,7355,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_workspace_bootstrap.py,8571,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_workspace_v23.py,10426,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_workspace_v24.py,9633,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_write_access.py,29072,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_write_access_portability.py,2068,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_write_approval_adapters.py,7984,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite
+tests/test_write_namespaces.py,4964,test or fixture; retain behavioral cases/golden bytes; rewrite harness only; classify old-format-only tests into legacy suite

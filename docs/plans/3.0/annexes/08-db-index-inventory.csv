@@ -1,0 +1,67 @@
+table,index,unique,origin,partial,ddl
+archive_batch_items,batch_target_dependency,0,c,0,"CREATE INDEX batch_target_dependency ON archive_batch_items(destination_id,state,batch_id)"
+archive_batch_items,batch_source_dependency,0,c,0,"CREATE INDEX batch_source_dependency ON archive_batch_items(source_build_id,state,batch_id)"
+archive_batch_items,sqlite_autoindex_archive_batch_items_1,1,pk,0,SQLite autoindex
+archive_batches,sqlite_autoindex_archive_batches_2,1,u,0,SQLite autoindex
+archive_batches,sqlite_autoindex_archive_batches_1,1,pk,0,SQLite autoindex
+archive_catalogues,archive_catalogue_plan,0,c,0,"CREATE INDEX archive_catalogue_plan ON archive_catalogues(plan_id,plan_fingerprint)"
+archive_catalogues,sqlite_autoindex_archive_catalogues_2,1,u,0,SQLite autoindex
+archive_catalogues,sqlite_autoindex_archive_catalogues_1,1,pk,0,SQLite autoindex
+archive_lineage,archive_lineage_source,0,c,0,"CREATE INDEX archive_lineage_source ON archive_lineage(source_catalogue_id,created)"
+archive_lineage,sqlite_autoindex_archive_lineage_2,1,u,0,SQLite autoindex
+archive_lineage,sqlite_autoindex_archive_lineage_1,1,pk,0,SQLite autoindex
+artifact_locations,artifact_lookup,0,c,0,"CREATE INDEX artifact_lookup ON artifact_locations(plan_id,package_id,state)"
+artifact_locations,sqlite_autoindex_artifact_locations_2,1,u,0,SQLite autoindex
+artifact_locations,sqlite_autoindex_artifact_locations_1,1,pk,0,SQLite autoindex
+build_accepted_packages,sqlite_autoindex_build_accepted_packages_1,1,pk,0,SQLite autoindex
+build_generations,sqlite_autoindex_build_generations_2,1,u,0,SQLite autoindex
+build_generations,sqlite_autoindex_build_generations_1,1,pk,0,SQLite autoindex
+builds,sqlite_autoindex_builds_2,1,u,0,SQLite autoindex
+builds,sqlite_autoindex_builds_1,1,pk,0,SQLite autoindex
+destinations,sqlite_autoindex_destinations_1,1,pk,0,SQLite autoindex
+frozen_selection_members,sqlite_autoindex_frozen_selection_members_1,1,pk,0,SQLite autoindex
+frozen_selections,sqlite_autoindex_frozen_selections_3,1,u,0,SQLite autoindex
+frozen_selections,sqlite_autoindex_frozen_selections_2,1,u,0,SQLite autoindex
+frozen_selections,sqlite_autoindex_frozen_selections_1,1,pk,0,SQLite autoindex
+issues,issue_scan,0,c,0,CREATE INDEX issue_scan ON issues(snapshot_id)
+job_attempts,sqlite_autoindex_job_attempts_2,1,u,0,SQLite autoindex
+job_attempts,sqlite_autoindex_job_attempts_1,1,pk,0,SQLite autoindex
+job_control_receipts,sqlite_autoindex_job_control_receipts_1,1,pk,0,SQLite autoindex
+job_events,job_events_job_cursor,0,c,0,"CREATE INDEX job_events_job_cursor ON job_events(job_id,cursor)"
+job_steps,job_steps_attempt,0,c,0,"CREATE INDEX job_steps_attempt ON job_steps(attempt_id,ordinal)"
+job_steps,sqlite_autoindex_job_steps_1,1,u,0,SQLite autoindex
+jobs,jobs_state_created,0,c,0,"CREATE INDEX jobs_state_created ON jobs(state,created,id)"
+jobs,sqlite_autoindex_jobs_2,1,u,0,SQLite autoindex
+jobs,sqlite_autoindex_jobs_1,1,pk,0,SQLite autoindex
+legacy_refs,sqlite_autoindex_legacy_refs_1,1,pk,0,SQLite autoindex
+measurements,sqlite_autoindex_measurements_1,1,pk,0,SQLite autoindex
+members,package_members,0,c,0,"CREATE INDEX package_members ON members(plan_id,package_id,node_id)"
+members,sqlite_autoindex_members_1,1,pk,0,SQLite autoindex
+meta,sqlite_autoindex_meta_1,1,pk,0,SQLite autoindex
+nodes,node_scan,0,c,0,"CREATE INDEX node_scan ON nodes(snapshot_id,kind,eligible)"
+nodes,node_children,0,c,0,"CREATE INDEX node_children ON nodes(parent,kind,name)"
+nodes,node_root,1,c,1,CREATE UNIQUE INDEX node_root ON nodes(snapshot_id) WHERE parent IS NULL
+nodes,sqlite_autoindex_nodes_1,1,u,0,SQLite autoindex
+operations,sqlite_autoindex_operations_1,1,pk,0,SQLite autoindex
+packages,sqlite_autoindex_packages_1,1,pk,0,SQLite autoindex
+plan_sources,sqlite_autoindex_plan_sources_2,1,u,0,SQLite autoindex
+plan_sources,sqlite_autoindex_plan_sources_1,1,pk,0,SQLite autoindex
+plans,sqlite_autoindex_plans_1,1,pk,0,SQLite autoindex
+replica_lifecycle,sqlite_autoindex_replica_lifecycle_1,1,pk,0,SQLite autoindex
+replica_verification_events,replica_verification_lookup,0,c,0,"CREATE INDEX replica_verification_lookup ON replica_verification_events(replica_id,created,operation_id)"
+replica_verification_events,sqlite_autoindex_replica_verification_events_1,1,pk,0,SQLite autoindex
+replicas,sqlite_autoindex_replicas_1,1,pk,0,SQLite autoindex
+settings,sqlite_autoindex_settings_1,1,pk,0,SQLite autoindex
+snapshots,sqlite_autoindex_snapshots_1,1,pk,0,SQLite autoindex
+sources,sqlite_autoindex_sources_1,1,pk,0,SQLite autoindex
+staging_members,sqlite_autoindex_staging_members_2,1,u,0,SQLite autoindex
+staging_members,sqlite_autoindex_staging_members_1,1,pk,0,SQLite autoindex
+staging_pools,sqlite_autoindex_staging_pools_1,1,pk,0,SQLite autoindex
+staging_reservations,active_package_reservation,1,c,1,"CREATE UNIQUE INDEX active_package_reservation ON staging_reservations(pool_id,plan_id,package_id,volume_id)
+ WHERE state IN ('RESERVED','BUILDING')"
+staging_reservations,sqlite_autoindex_staging_reservations_1,1,pk,0,SQLite autoindex
+volume_attachments,attachment_history,0,c,0,"CREATE INDEX attachment_history ON volume_attachments(volume_id,attached)"
+volume_attachments,active_volume_id,1,c,1,CREATE UNIQUE INDEX active_volume_id ON volume_attachments(volume_id) WHERE detached IS NULL
+volume_attachments,active_volume_path,1,c,1,CREATE UNIQUE INDEX active_volume_path ON volume_attachments(path) WHERE detached IS NULL
+volume_attachments,sqlite_autoindex_volume_attachments_1,1,pk,0,SQLite autoindex
+volumes,sqlite_autoindex_volumes_1,1,pk,0,SQLite autoindex

@@ -1,0 +1,139 @@
+operation_id,registered_category,heavy,review_required,approval_id,proposed_cli_task,disposition,note
+allocate,read,yes,no,,plan allocate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+artifact_locations,read,no,no,,stage list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batch,read,no,no,,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batch_cancel,write/control,no,no,,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batch_copy,write/control,no,yes,preflight_batch_copy,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batch_history,read,no,no,,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batch_plan,read,yes,no,,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+batches,read,no,no,,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+bind,write/control,no,no,,source bind,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+browse,read,no,no,,scan browse,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+build,write/control,no,yes,preflight_build,archive build,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+build_resume,read,no,no,,stage reconcile,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+builds,read,no,no,,archive list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+calibrate,write/control,no,no,,plan estimate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+catalogue,read,no,no,,archive show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+catalogue_adopt,write/control,no,no,,archive import,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+catalogue_packages,read,no,no,,archive show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+catalogues,read,no,no,,archive list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+collection_allocate,read,yes,no,,plan allocate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+collection_restore,write/control,no,yes,preflight_collection_restore,restore,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+copy,write/control,no,yes,preflight_copy,archive copy,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+destination,write/control,no,yes,preflight_destination,media attach,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+destination_repair,write/control,no,yes,preflight_destination_repair,media attach,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+destinations,read,no,no,,media list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+diagnostics_report,read,no,no,,doctor report,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+doctor,read,no,no,,doctor,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+drive_health,write/control,no,no,,media inspect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+duplicates,read,yes,no,,find duplicates,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+estimates,read,yes,no,,plan estimate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+export,write/control,no,yes,preflight_export,catalog export,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+export_diagnostics,write/control,no,yes,preflight_export_diagnostics,doctor report,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+export_inventory,write/control,no,yes,preflight_export_inventory,catalog export,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+export_review,write/control,no,yes,preflight_export_review,catalog export,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+filesystem_snapshots,read,no,no,,source snapshot,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+freeze_allocation,write/control,no,no,,plan allocate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+history,read,no,no,,jobs history,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+history_compact,write/control,no,yes,preflight_history_compact,jobs export-history,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+history_inspect,read,yes,no,,jobs history,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+history_review,read,yes,no,,jobs history,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+import,write/control,no,yes,preflight_import,catalog import,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+import_efu,write/control,no,no,,source scan,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+issues,read,no,no,,scan browse,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job,read,no,no,,jobs show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_cancel,write/control,no,no,,jobs cancel,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_events,read,no,no,,jobs show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_lookup,read,no,no,,jobs show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_pause,write/control,no,no,,jobs pause,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_reconcile,read,no,no,,jobs resume,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_resume,write/control,no,no,,jobs resume,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+job_submit,write/control,no,no,,jobs submit,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+jobs,read,no,no,,jobs list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+media_compatibility,read,no,no,,media inspect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+media_profiles,read,no,no,,media inspect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+members,read,no,no,,plan show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+migrate,write/control,no,no,,(retire from default; optional offline importer),RETIRE_OPTIONAL,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+operation_explain,read,no,no,,explain,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+operations,read,no,no,,help operations,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+package,read,no,no,,plan show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+package_selection,read,yes,no,,plan show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+packages,read,no,no,,plan show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+plan,write/control,no,no,,plan create,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+plan_diff,read,no,no,,plan diff,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+plan_review,read,yes,no,,plan show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+plans,read,no,no,,plan list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preferences,read,no,no,,settings show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_batch_copy,read,yes,no,,review archive copy,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_build,read,no,no,,review archive build,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_collection_restore,read,no,no,,review restore,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_copy,read,no,no,,review archive copy,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_destination,read,no,no,,review media attach,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_destination_repair,read,no,no,,review media attach,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_export,read,no,no,,review catalog export,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_export_diagnostics,read,no,no,,review doctor report,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_export_inventory,read,no,no,,review catalog export,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_export_review,read,no,no,,review catalog export,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_history_compact,read,yes,no,,review jobs export-history,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_import,read,no,no,,review catalog import,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_rebase_rebind,read,no,no,,review stage reconcile,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_rebind_build,read,no,no,,review stage reconcile,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_replica_finalize,read,no,no,,review archive finalize,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_replica_verify,read,no,no,,review archive verify,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_restore,read,no,no,,review restore,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_snapshot_create,read,no,no,,review source snapshot,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_snapshot_remove,read,no,no,,review source snapshot,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_source_media_update,read,no,no,,review source protect,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_staging_build,read,yes,no,,review archive build,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_staging_retire,read,yes,no,,review stage retire,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_tape_capture,read,yes,no,,review media tape,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_tape_write,read,yes,no,,review media tape,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_transport_read,read,yes,no,,review media transport,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+preflight_transport_write,read,yes,no,,review media transport,MERGE_REVIEW,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+rebase_rebind,write/control,no,yes,preflight_rebase_rebind,stage reconcile,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+rebind_build,write/control,no,yes,preflight_rebind_build,stage reconcile,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+recovery_find,read,yes,no,,find files,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+register_artifacts,write/control,no,no,,stage reconcile,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+replica_detached,write/control,no,no,,media detach,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+replica_finalize,write/control,no,yes,preflight_replica_finalize,archive finalize,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+replica_history,read,no,no,,archive copies,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+replica_verify,write/control,no,yes,preflight_replica_verify,archive verify,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+replicas,read,no,no,,archive copies,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+restore,write/control,no,yes,preflight_restore,restore,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+revert,write/control,no,no,,plan revert,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+revise,write/control,no,no,,plan revise,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+sample,write/control,no,no,,plan estimate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+scan,write/control,no,no,,source scan,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+scan_diff,read,yes,no,,scan diff,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+scans,read,no,no,,scan list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+set_preferences,write/control,no,no,,settings set,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings,read,no,no,,settings show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings_check,read,no,no,,settings show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings_reset,write/control,no,no,,settings reset,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings_resolve,read,no,no,,settings show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings_schema,read,no,no,,settings show,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+settings_update,write/control,no,no,,settings set,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+snapshot_create,write/control,no,yes,preflight_snapshot_create,source snapshot,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+snapshot_remove,write/control,no,yes,preflight_snapshot_remove,source snapshot,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+source_media,read,no,no,,source protect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+source_media_update,write/control,no,yes,preflight_source_media_update,source protect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+sources,read,no,no,,source list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_allocate,read,yes,no,,plan allocate,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_build,write/control,no,yes,preflight_staging_build,archive build,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_pool_save,write/control,no,no,,stage configure,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_pools,read,no,no,,stage list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_release,write/control,no,no,,stage reconcile,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_reservations,read,no,no,,stage list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+staging_retire,write/control,no,yes,preflight_staging_retire,stage retire,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+status,read,no,no,,status,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+storage_inspect,read,no,no,,media inspect,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+tape_capture,write/control,no,yes,preflight_tape_capture,media tape,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+tape_inspect,read,yes,no,,media tape,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+tape_write,write/control,no,yes,preflight_tape_write,media tape,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+transport_inspect,read,yes,no,,media transport,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+transport_read,write/control,no,yes,preflight_transport_read,media transport,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+transport_write,write/control,no,yes,preflight_transport_write,media transport,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+types,read,no,no,,scan browse,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+verify,write/control,no,no,,archive verify,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+volume_history,read,no,no,,media history,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category
+volumes,read,no,no,,media list,MAP_AND_TEST,Original registry category; retain exact role/IO effects in new descriptor; never infer storage write safety from category

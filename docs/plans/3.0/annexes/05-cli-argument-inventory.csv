@@ -1,0 +1,334 @@
+current_command_path,argument,destination,parser_action,required,nargs,default,choices,help,proposed_family
+(global),--version,version,_VersionAction,False,0,SUPPRESS,null,show program's version number and exit,global
+operations,name,name,_StoreAction,False,"""?""",null,null,Optional application operation name,help operations
+explain,action,action,_StoreAction,True,null,null,null,Shared Application action or lifecycle name,explain
+explain,--arguments-json,arguments_json,_StoreAction,False,null,"""{}""",null,Inline JSON inputs; never a shell command or filename,explain
+explain,--previous-digest,previous_digest,_StoreAction,False,null,null,null,Mark changed material inputs as stale,explain
+invoke,--intent-json,intent_json,_StoreAction,False,null,null,null,Versioned complete frozen intent JSON,run --intent FILE
+invoke,--intent-base64,intent_base64,_StoreAction,False,null,null,null,Base64 transport of the same JSON for legacy PowerShell,run --intent FILE
+source-media set,--source,roots,_AppendAction,False,null,null,null,Protected existing source directory; repeat for each medium,source protect
+source-media set,--clear,clear,_StoreTrueAction,False,0,false,null,Explicitly remove all designations after current review,source protect
+source-media set,--revision,expected_revision,_StoreAction,True,null,null,null,,source protect
+history review,--job,job_ids,_AppendAction,False,null,null,null,Completed/cancelled job ID; repeat up to 50 times,jobs history / jobs export-history
+history review,--keep-steps,keep_steps,_StoreAction,False,null,100,null,,jobs history / jobs export-history
+history review,--output,output,_StoreAction,False,null,null,null,New private JSONL export outside all working/source/archive roots,jobs history / jobs export-history
+history compact,--job,job_ids,_AppendAction,False,null,null,null,Completed/cancelled job ID; repeat up to 50 times,jobs history / jobs export-history
+history compact,--keep-steps,keep_steps,_StoreAction,False,null,100,null,,jobs history / jobs export-history
+history compact,--output,output,_StoreAction,True,null,null,null,New private JSONL export outside all working/source/archive roots,jobs history / jobs export-history
+history compact,--yes,yes,_StoreTrueAction,False,0,false,null,,jobs history / jobs export-history
+history inspect,path,path,_StoreAction,True,null,null,null,,jobs history / jobs export-history
+settings set,values,values,_StoreAction,True,"""+""",null,null,,settings
+settings set,--revision,revision,_StoreAction,False,null,null,null,Reject a save unless this revision is still current,settings
+settings reset,keys,keys,_StoreAction,False,"""*""",null,null,,settings
+settings reset,--all,all,_StoreTrueAction,False,0,false,null,,settings
+settings reset,--revision,revision,_StoreAction,False,null,null,null,,settings
+settings check,tool,tool,_StoreAction,True,null,null,"[""everything""]",,settings
+settings check,--root,root,_StoreAction,False,null,null,null,Check this source's availability and bounded IPC query,settings
+settings check,--es,es,_StoreAction,False,null,null,null,,settings
+settings check,--instance,instance,_StoreAction,False,null,null,null,,settings
+scan,root,root,_StoreAction,False,"""?""",null,null,,source scan
+scan,--filesystem-snapshot,filesystem_snapshot_id,_StoreAction,False,null,null,null,Scan an owned read-only filesystem snapshot,source scan
+scan,--label,label,_StoreAction,False,null,null,null,,source scan
+scan,--source-id,source_id,_StoreAction,False,null,null,null,,source scan
+scan,--backend,backend,_StoreAction,False,null,null,"[""everything"", ""filesystem"", ""auto""]",,source scan
+scan,--es,es,_StoreAction,False,null,null,null,,source scan
+scan,--instance,instance,_StoreAction,False,null,null,null,,source scan
+scan,--timeout,timeout,_StoreAction,False,null,null,null,,source scan
+scan,--index-policy,index_policy,_StoreAction,False,null,null,"[""report"", ""require-complete"", ""reconcile""]",,source scan
+scan,--hash-files,hash_files,_StoreTrueAction,False,0,null,null,,source scan
+scan,--no-hash-files,hash_files,_StoreFalseAction,False,0,true,null,,source scan
+scan,--cross-mounts,cross_mounts,_StoreTrueAction,False,0,null,null,,source scan
+scan,--no-cross-mounts,cross_mounts,_StoreFalseAction,False,0,true,null,,source scan
+import-efu,input,input,_StoreAction,True,null,null,null,,source scan --backend efu
+import-efu,--root,root,_StoreAction,True,null,null,null,,source scan --backend efu
+import-efu,--label,label,_StoreAction,False,null,null,null,,source scan --backend efu
+list,kind,kind,_StoreAction,True,null,null,"[""sources"", ""scans"", ""plans"", ""destinations"", ""volumes"", ""builds"", ""replicas"", ""history""]",,source list / scan list
+list,--limit,limit,_StoreAction,False,null,100,null,,source list / scan list
+list,--offset,offset,_StoreAction,False,null,0,null,,source list / scan list
+browse,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,,scan browse
+browse,--node-id,node_id,_StoreAction,False,null,null,null,,scan browse
+browse,--limit,limit,_StoreAction,False,null,100,null,,scan browse
+browse,--offset,offset,_StoreAction,False,null,0,null,,scan browse
+types,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,,scan browse --types
+types,--limit,limit,_StoreAction,False,null,1000,null,,scan browse --types
+scan-diff,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,Later observation,scan diff
+scan-diff,target_snapshot_id,target_snapshot_id,_StoreAction,True,null,null,null,Earlier observation,scan diff
+scan-diff,--limit,limit,_StoreAction,False,null,100,null,,scan diff
+scan-diff,--offset,offset,_StoreAction,False,null,0,null,,scan diff
+issues,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,,scan browse --issues
+issues,--limit,limit,_StoreAction,False,null,1000,null,,scan browse --issues
+plan,snapshots,snapshots,_StoreAction,True,"""+""",null,null,,plan create
+plan,--label,label,_StoreAction,False,null,"""Archive plan""",null,,plan create
+plan,--minimum,minimum,_StoreAction,False,null,null,null,,plan create
+plan,--target,target,_StoreAction,False,null,null,null,,plan create
+plan,--maximum,maximum,_StoreAction,False,null,null,null,,plan create
+plan,--codec,codec,_StoreAction,False,null,null,"[""auto"", ""none"", ""zstd"", ""gzip""]",,plan create
+plan,--level,level,_StoreAction,False,null,null,null,,plan create
+plan,--outer-depth,outer_depth,_StoreAction,False,null,null,null,,plan create
+plan,--keep-whole,keep_whole,_StoreAction,False,null,null,null,,plan create
+plan,--merge-below,merge_below,_StoreAction,False,null,null,null,,plan create
+packages,plan_id,plan_id,_StoreAction,True,null,null,null,,plan show
+packages,--limit,limit,_StoreAction,False,null,100,null,,plan show
+packages,--offset,offset,_StoreAction,False,null,0,null,,plan show
+packages,--query,query,_StoreAction,False,null,null,null,,plan show
+packages,--kind,kind,_StoreAction,False,null,null,"[""data"", ""directories""]",,plan show
+package-selection,plan_id,plan_id,_StoreAction,True,null,null,null,,plan show --selection
+package-selection,--snapshot,snapshot_ids,_AppendAction,False,null,null,null,,plan show --selection
+package-selection,--package,package_ids,_AppendAction,False,null,null,null,,plan show --selection
+package-selection,--query,query,_StoreAction,False,null,null,null,,plan show --selection
+package-selection,--kind,kind,_StoreAction,False,null,null,"[""data"", ""directories""]",,plan show --selection
+members,plan_id,plan_id,_StoreAction,True,null,null,null,,plan show --members
+members,package_id,package_id,_StoreAction,True,null,null,null,,plan show --members
+members,--limit,limit,_StoreAction,False,null,100,null,,plan show --members
+members,--offset,offset,_StoreAction,False,null,0,null,,plan show --members
+edit,plan_id,plan_id,_StoreAction,True,null,null,null,,plan revise
+edit,--changes,changes,_StoreAction,True,null,null,null,"JSON file with codec_changes, merge and/or move",plan revise
+allocate,--freeze-selections,freeze_selections,_StoreTrueAction,False,0,false,null,Retain exact group membership in the workspace and return compact copy handoffs,plan allocate
+allocate,plan_id,plan_id,_StoreAction,True,null,null,null,,plan allocate
+allocate,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,plan allocate
+allocate,--media,media,_StoreAction,True,null,null,null,"JSON file listing id, capacity, reserve, occupied, max_file",plan allocate
+allocate,--bundle,bundle,_StoreAction,False,null,null,null,Use this checked build for measured encoded sizes,plan allocate
+allocate,--preservation,preservation,_StoreAction,False,null,null,"[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",Estimate this profile; default uses the selected build profile or logical-files-v1,plan allocate
+batch plan,--copies,copies,_StoreAction,True,null,null,null,"JSON list of bundle/catalogue, destination and optional package selections",archive copy / jobs
+batch plan,--label,label,_StoreAction,False,null,"""Archive replication""",null,,archive copy / jobs
+batch plan,--purpose,purpose,_StoreAction,False,null,"""duplicate""","[""duplicate"", ""migrate""]",,archive copy / jobs
+batch review,--manifest,manifest,_StoreAction,False,null,null,null,JSON manifest or batch plan output,archive copy / jobs
+batch review,--batch-id,batch_id,_StoreAction,False,null,null,null,Continue a recorded immutable batch,archive copy / jobs
+batch copy,--manifest,manifest,_StoreAction,False,null,null,null,JSON manifest or batch plan output,archive copy / jobs
+batch copy,--batch-id,batch_id,_StoreAction,False,null,null,null,Continue a recorded immutable batch,archive copy / jobs
+batch copy,--yes,yes,_StoreTrueAction,False,0,false,null,,archive copy / jobs
+batch list,--limit,limit,_StoreAction,False,null,100,null,,archive copy / jobs
+batch list,--offset,offset,_StoreAction,False,null,0,null,,archive copy / jobs
+batch show,batch_id,batch_id,_StoreAction,True,null,null,null,,archive copy / jobs
+batch history,batch_id,batch_id,_StoreAction,True,null,null,null,,archive copy / jobs
+batch history,--limit,limit,_StoreAction,False,null,100,null,,archive copy / jobs
+batch history,--offset,offset,_StoreAction,False,null,0,null,,archive copy / jobs
+batch cancel,batch_id,batch_id,_StoreAction,True,null,null,null,,archive copy / jobs
+catalogue adopt,bundle,bundle,_StoreAction,True,null,null,null,,archive import/list/show
+catalogue adopt,--label,label,_StoreAction,False,null,"""""",null,,archive import/list/show
+catalogue list,--limit,limit,_StoreAction,False,null,100,null,,archive import/list/show
+catalogue list,--offset,offset,_StoreAction,False,null,0,null,,archive import/list/show
+catalogue show,catalogue_id,catalogue_id,_StoreAction,True,null,null,null,,archive import/list/show
+catalogue packages,catalogue_id,catalogue_id,_StoreAction,True,null,null,null,,archive import/list/show
+catalogue packages,--limit,limit,_StoreAction,False,null,100,null,,archive import/list/show
+catalogue packages,--offset,offset,_StoreAction,False,null,0,null,,archive import/list/show
+artifact-locations,--plan-id,plan_id,_StoreAction,False,null,null,null,,stage list
+artifact-locations,--limit,limit,_StoreAction,False,null,100,null,,stage list
+artifact-locations,--offset,offset,_StoreAction,False,null,0,null,,stage list
+register-artifacts,bundle,bundle,_StoreAction,True,null,null,null,,stage reconcile
+register-artifacts,--packages,packages,_StoreAction,False,"""*""",null,null,,stage reconcile
+allocate-collection,--freeze-selections,freeze_selections,_StoreTrueAction,False,0,false,null,Retain exact staged-group membership for compact copy handoffs,plan allocate
+allocate-collection,plan_id,plan_id,_StoreAction,True,null,null,null,,plan allocate
+allocate-collection,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,plan allocate
+allocate-collection,--media,media,_StoreAction,True,null,null,null,,plan allocate
+allocate-collection,--preservation,preservation,_StoreAction,False,null,null,"[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,plan allocate
+diff,plan_id,plan_id,_StoreAction,True,null,null,null,,plan diff
+diff,target_plan_id,target_plan_id,_StoreAction,True,null,null,null,,plan diff
+diff,--limit,limit,_StoreAction,False,null,100,null,,plan diff
+diff,--offset,offset,_StoreAction,False,null,0,null,,plan diff
+revert,plan_id,plan_id,_StoreAction,True,null,null,null,,plan revert
+revert,target_plan_id,target_plan_id,_StoreAction,True,null,null,null,,plan revert
+find,bundle,bundle,_StoreAction,True,null,null,null,,find files
+find,query,query,_StoreAction,True,null,null,null,,find files
+find,--mode,mode,_StoreAction,False,null,"""substring""","[""substring"", ""subtree""]",,find files
+find,--kind,kind,_StoreAction,False,null,null,"[""file"", ""directory""]",,find files
+find,--min-bytes,min_bytes,_StoreAction,False,null,null,null,,find files
+find,--max-bytes,max_bytes,_StoreAction,False,null,null,null,,find files
+find,--package,package_ids,_AppendAction,False,null,null,null,Restrict search to these packages,find files
+find,--limit,limit,_StoreAction,False,null,100,null,,find files
+find,--offset,offset,_StoreAction,False,null,0,null,,find files
+build,plan_id,plan_id,_StoreAction,True,null,null,null,,archive build
+build,--output,output,_StoreAction,True,null,null,null,,archive build
+build,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,archive build
+build,--package,packages,_AppendAction,False,null,null,null,,archive build
+build,--accept-exclusions,accept_exclusions,_StoreTrueAction,False,0,false,null,,archive build
+build,--preservation,preservation,_StoreAction,False,null,null,"[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,archive build
+build,--parity-percent,parity_percent,_StoreAction,False,null,null,null,Optional PAR2 redundancy percentage (0 disables it),archive build
+build,--yes,yes,_StoreTrueAction,False,0,false,null,,archive build
+dest,path,path,_StoreAction,True,null,null,null,,media attach/list
+dest,--label,label,_StoreAction,True,null,null,null,,media attach/list
+dest,--yes,yes,_StoreTrueAction,False,0,false,null,Approve this exact destination registration,media attach/list
+dest,--kind,kind,_StoreAction,False,null,"""disk""","[""disk"", ""ltfs""]",,media attach/list
+dest,--capacity,capacity,_StoreAction,False,null,null,null,,media attach/list
+dest,--max-file,max_file,_StoreAction,False,null,null,null,,media attach/list
+dest,--reserve,reserve,_StoreAction,False,null,0,null,,media attach/list
+dest,--experimental,experimental,_StoreTrueAction,False,0,false,null,,media attach/list
+dest,--media-id,media_id,_StoreAction,False,null,null,null,"Cartridge barcode or disk label, recorded in the medium marker",media attach/list
+dest-repair,--destination,destination,_StoreAction,True,null,null,null,,media reconcile
+dest-repair,--kind,kind,_StoreAction,False,null,"""ltfs""","[""ltfs""]",,media reconcile
+dest-repair,--experimental,experimental,_StoreTrueAction,False,0,false,null,,media reconcile
+dest-repair,--yes,yes,_StoreTrueAction,False,0,false,null,,media reconcile
+copy,bundle,bundle,_StoreAction,True,null,null,null,,archive copy
+copy,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,archive copy
+copy,--destination,destination,_StoreAction,True,null,null,null,,archive copy
+copy,--package,packages,_AppendAction,False,null,null,null,,archive copy
+copy,--yes,yes,_StoreTrueAction,False,0,false,null,,archive copy
+verify,bundle,bundle,_StoreAction,True,null,null,null,,archive verify
+verify,--package,packages,_AppendAction,False,null,null,null,,archive verify
+restore,bundle,bundle,_StoreAction,True,null,null,null,,restore
+restore,--output,output,_StoreAction,True,null,null,null,,restore
+restore,--package,packages,_AppendAction,False,null,null,null,,restore
+restore,--permissions,permissions,_StoreTrueAction,False,0,false,null,,restore
+restore,--discard-xattrs,discard_xattrs,_StoreTrueAction,False,0,false,null,Explicitly accept loss of recorded user xattrs on this restore,restore
+restore,--native-metadata,native_metadata,_StoreAction,False,null,null,"[""native"", ""portable"", ""discard""]",,restore
+restore,--yes,yes,_StoreTrueAction,False,0,false,null,,restore
+collection-restore,bundles,bundles,_StoreAction,False,"""*""",null,null,Currently attached archive-set roots,restore --from multiple
+collection-restore,--output,output,_StoreAction,False,null,null,null,,restore --from multiple
+collection-restore,--session,session,_StoreAction,False,null,null,null,Continue this owned restore session,restore --from multiple
+collection-restore,--package,packages,_AppendAction,False,null,null,null,,restore --from multiple
+collection-restore,--permissions,permissions,_StoreTrueAction,False,0,null,null,,restore --from multiple
+collection-restore,--discard-xattrs,discard_xattrs,_StoreTrueAction,False,0,null,null,,restore --from multiple
+collection-restore,--native-metadata,native_metadata,_StoreAction,False,null,null,"[""native"", ""portable"", ""discard""]",,restore --from multiple
+collection-restore,--yes,yes,_StoreTrueAction,False,0,false,null,,restore --from multiple
+verify-replica,replica_id,replica_id,_StoreAction,True,null,null,null,,archive verify --copy
+verify-replica,--path,path,_StoreAction,False,null,null,null,Current replica directory if its mount location changed,archive verify --copy
+verify-replica,--kind,kind,_StoreAction,False,null,"""readback""","[""readback"", ""after_remount"", ""independent_readback""]",,archive verify --copy
+verify-replica,--note,note,_StoreAction,False,null,"""""",null,Operator context; not inferred proof of a physical reload,archive verify --copy
+verify-replica,--yes,yes,_StoreTrueAction,False,0,false,null,,archive verify --copy
+finalize-replica,replica_id,replica_id,_StoreAction,True,null,null,null,,archive finalize
+finalize-replica,--path,path,_StoreAction,False,null,null,null,,archive finalize
+finalize-replica,--adapter,adapter,_StoreAction,False,null,"""ltfs-sync-xattr-v1""","[""ltfs-sync-xattr-v1""]",,archive finalize
+finalize-replica,--yes,yes,_StoreTrueAction,False,0,false,null,,archive finalize
+replica-detached,replica_id,replica_id,_StoreAction,True,null,null,null,,media detach
+volume-history,volume_id,volume_id,_StoreAction,True,null,null,null,,media history
+volume-history,--limit,limit,_StoreAction,False,null,100,null,,media history
+volume-history,--offset,offset,_StoreAction,False,null,0,null,,media history
+replica-history,replica_id,replica_id,_StoreAction,True,null,null,null,,archive copies
+replica-history,--limit,limit,_StoreAction,False,null,100,null,,archive copies
+replica-history,--offset,offset,_StoreAction,False,null,0,null,,archive copies
+bind,source_id,source_id,_StoreAction,True,null,null,null,,source bind
+bind,root,root,_StoreAction,True,null,null,null,,source bind
+sample,plan_id,plan_id,_StoreAction,True,null,null,null,,plan estimate --sample
+sample,package_id,package_id,_StoreAction,True,null,null,null,,plan estimate --sample
+sample,--max-bytes,max_bytes,_StoreAction,False,null,33554432,null,,plan estimate --sample
+review,plan_id,plan_id,_StoreAction,True,null,null,null,,review
+review,--media,media,_StoreAction,False,null,null,null,Optional media JSON used by allocation,review
+review,--bundle,bundle,_StoreAction,False,null,null,null,,review
+review,--output,output,_StoreAction,False,null,null,null,New report filename; omit to print the review,review
+review,--yes,yes,_StoreTrueAction,False,0,false,null,Approve workspace and any selected export target,review
+review,--format,format,_StoreAction,False,null,"""json""","[""json"", ""html""]",,review
+review,--limit,limit,_StoreAction,False,null,100,null,,review
+review,--offset,offset,_StoreAction,False,null,0,null,,review
+review,--preservation,preservation,_StoreAction,False,null,"""logical-files-v1""","[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,review
+estimates,plan_id,plan_id,_StoreAction,True,null,null,null,,plan estimate
+estimates,--limit,limit,_StoreAction,False,null,100,null,,plan estimate
+estimates,--offset,offset,_StoreAction,False,null,0,null,,plan estimate
+estimates,--preservation,preservation,_StoreAction,False,null,"""logical-files-v1""","[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,plan estimate
+duplicates,plan_id,plan_id,_StoreAction,True,null,null,null,,find duplicates
+duplicates,--bundle,bundle,_StoreAction,False,null,null,null,Use sealed manifests for files that were not hashed during scan,find duplicates
+duplicates,--limit,limit,_StoreAction,False,null,100,null,,find duplicates
+duplicates,--offset,offset,_StoreAction,False,null,0,null,,find duplicates
+duplicates,--member-limit,member_limit,_StoreAction,False,null,10,null,,find duplicates
+calibrate,bundle,bundle,_StoreAction,True,null,null,null,,plan estimate --calibrate
+health,device,device,_StoreAction,True,null,null,null,,media inspect --health
+health,--tool,tool,_StoreAction,False,null,"""smartctl""","[""smartctl"", ""sg_logs""]",,media inspect --health
+health,--tape,tape,_StoreTrueAction,False,0,false,null,,media inspect --health
+health,--device-type,device_type,_StoreAction,False,null,null,null,Optional smartctl device type,media inspect --health
+health,--timeout,timeout,_StoreAction,False,null,15,null,,media inspect --health
+snapshot-create,source,source,_StoreAction,True,null,null,null,,source snapshot create
+snapshot-create,--output,output,_StoreAction,True,null,null,null,New owned snapshot container on the same filesystem,source snapshot create
+snapshot-create,--yes,yes,_StoreTrueAction,False,0,false,null,,source snapshot create
+snapshot-list,--limit,limit,_StoreAction,False,null,100,null,,source snapshot list
+snapshot-list,--offset,offset,_StoreAction,False,null,0,null,,source snapshot list
+snapshot-remove,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,,source snapshot remove
+snapshot-remove,--yes,yes,_StoreTrueAction,False,0,false,null,,source snapshot remove
+export,output,output,_StoreAction,True,null,null,null,,catalog export
+export,--yes,yes,_StoreTrueAction,False,0,false,null,,catalog export
+export-inventory,snapshot_id,snapshot_id,_StoreAction,True,null,null,null,,catalog export --kind inventory
+export-inventory,output,output,_StoreAction,True,null,null,null,,catalog export --kind inventory
+export-inventory,--yes,yes,_StoreTrueAction,False,0,false,null,,catalog export --kind inventory
+import,input,input,_StoreAction,True,null,null,null,,catalog import
+import,--output,output,_StoreAction,True,null,null,null,,catalog import
+import,--yes,yes,_StoreTrueAction,False,0,false,null,,catalog import
+migrate-v13,input,input,_StoreAction,True,null,null,null,,"optional external legacy importer, absent active writer"
+transport-plan,--bundle,bundles,_AppendAction,True,null,null,null,,media transport plan
+transport-plan,--media,media,_StoreAction,True,null,null,null,"JSON list of id, path, native byte capacity and reserve for each NEW image",media transport plan
+transport-write,--bundle,bundles,_AppendAction,True,null,null,null,,media transport write
+transport-write,--media,media,_StoreAction,True,null,null,null,"JSON list of id, path, native byte capacity and reserve for each NEW image",media transport write
+transport-write,--yes,yes,_StoreTrueAction,False,0,false,null,,media transport write
+transport-inspect,image,image,_StoreAction,True,null,null,null,,media transport inspect
+transport-inspect,--expected-volume,expected_volume,_StoreAction,False,null,null,null,,media transport inspect
+transport-read,image,image,_StoreAction,True,null,null,null,,media transport read
+transport-read,--output,output,_StoreAction,True,null,null,null,,media transport read
+transport-read,--expected-volume,expected_volume,_StoreAction,False,null,null,null,,media transport read
+transport-read,--yes,yes,_StoreTrueAction,False,0,false,null,,media transport read
+tape-inspect,device,device,_StoreAction,True,null,null,null,,media tape inspect
+tape-write,image,image,_StoreAction,True,null,null,null,,media tape write
+tape-write,--device,device,_StoreAction,True,null,null,null,,media tape write
+tape-write,--expected-drive-serial,expected_drive_serial,_StoreAction,True,null,null,null,,media tape write
+tape-write,--expected-medium-serial,expected_medium_serial,_StoreAction,True,null,null,null,,media tape write
+tape-write,--blank-medium,blank_medium,_StoreTrueAction,False,0,false,null,,media tape write
+tape-write,--experimental,experimental,_StoreTrueAction,False,0,false,null,,media tape write
+tape-write,--yes,yes,_StoreTrueAction,False,0,false,null,,media tape write
+tape-capture,device,device,_StoreAction,True,null,null,null,,media tape capture
+tape-capture,--expected-drive-serial,expected_drive_serial,_StoreAction,True,null,null,null,,media tape capture
+tape-capture,--expected-medium-serial,expected_medium_serial,_StoreAction,True,null,null,null,,media tape capture
+tape-capture,--output,output,_StoreAction,True,null,null,null,,media tape capture
+tape-capture,--max-bytes,max_bytes,_StoreAction,True,null,null,null,,media tape capture
+tape-capture,--expected-volume,expected_volume,_StoreAction,False,null,null,null,,media tape capture
+tape-capture,--rewind,rewind,_StoreTrueAction,False,0,false,null,,media tape capture
+tape-capture,--experimental,experimental,_StoreTrueAction,False,0,false,null,,media tape capture
+tape-capture,--yes,yes,_StoreTrueAction,False,0,false,null,,media tape capture
+media-compatibility,--drive-generation,drive_generation,_StoreAction,True,null,null,null,,media inspect --compatibility
+media-compatibility,--media-type,media_type,_StoreAction,True,null,null,null,,media inspect --compatibility
+media-compatibility,--operation,operation,_StoreAction,False,null,"""write""",null,,media inspect --compatibility
+media-compatibility,--recording-format,recording_format,_StoreAction,False,null,"""ltfs""",null,,media inspect --compatibility
+diagnostics,--yes,yes,_StoreTrueAction,False,0,false,null,,doctor report
+diagnostics,--job,job_ids,_AppendAction,False,null,null,null,Select a durable job ID; repeat up to 50 times,doctor report
+diagnostics,--limit,limit,_StoreAction,False,null,20,null,"Recent jobs (1–50), plus bounded active jobs",doctor report
+diagnostics,--include-paths,include_paths,_StoreTrueAction,False,0,false,null,Explicitly disclose bounded recorded filesystem paths; arguments and tokens stay excluded,doctor report
+diagnostics,--output,output,_StoreAction,False,null,null,null,Export JSON into a new file outside workspace/source/archive roots,doctor report
+inspect-storage,path,path,_StoreAction,True,null,null,null,,media inspect
+inspect-storage,--role,role,_StoreAction,False,null,"""source""","[""archive_source"", ""destination"", ""replica"", ""restore"", ""scratch"", ""source"", ""staging"", ""workspace""]",,media inspect
+build-resume,build_id,build_id,_StoreAction,True,null,null,null,,jobs resume / stage reconcile
+build-rebind,build_id,build_id,_StoreAction,True,null,null,null,,stage reconcile
+build-rebind,--path,path,_StoreAction,True,null,null,null,,stage reconcile
+build-rebind,--yes,yes,_StoreTrueAction,False,0,false,null,,stage reconcile
+build-rebind-recover,build_id,build_id,_StoreAction,True,null,null,null,,stage reconcile
+build-rebind-recover,--path,path,_StoreAction,True,null,null,null,,stage reconcile
+build-rebind-recover,--yes,yes,_StoreTrueAction,False,0,false,null,,stage reconcile
+staging-retire,build_id,build_id,_StoreAction,True,null,null,null,,stage retire
+staging-retire,--action,action,_StoreAction,False,null,"""retire""","[""retire"", ""undo"", ""reclaim""]",,stage retire
+staging-retire,--replica,replica_ids,_AppendAction,False,null,null,null,,stage retire
+staging-retire,--minimum-copies,minimum_copies,_StoreAction,False,null,null,null,,stage retire
+staging-retire,--yes,yes,_StoreTrueAction,False,0,false,null,,stage retire
+staging save,definition,definition,_StoreAction,True,null,null,null,,stage
+staging reservations,--pool-id,pool_id,_StoreAction,False,null,null,null,,stage
+staging reservations,--limit,limit,_StoreAction,False,null,100,null,,stage
+staging reservations,--offset,offset,_StoreAction,False,null,0,null,,stage
+staging release,reservation_ids,reservation_ids,_StoreAction,True,"""+""",null,null,,stage
+staging allocate,pool_id,pool_id,_StoreAction,True,null,null,null,,stage
+staging allocate,plan_id,plan_id,_StoreAction,True,null,null,null,,stage
+staging allocate,--packages,packages,_StoreAction,False,"""+""",null,null,,stage
+staging allocate,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,stage
+staging allocate,--preservation,preservation,_StoreAction,False,null,null,"[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,stage
+staging allocate,--parity-percent,parity_percent,_StoreAction,False,null,null,null,,stage
+staging build,pool_id,pool_id,_StoreAction,True,null,null,null,,stage
+staging build,plan_id,plan_id,_StoreAction,True,null,null,null,,stage
+staging build,--packages,packages,_StoreAction,False,"""+""",null,null,,stage
+staging build,--selection,selection,_StoreAction,False,null,null,null,JSON file containing a frozen package-selection receipt,stage
+staging build,--preservation,preservation,_StoreAction,False,null,null,"[""logical-files-v1"", ""posix-user-xattrs-v1"", ""apple-forks-v1"", ""windows-ads-v1""]",,stage
+staging build,--parity-percent,parity_percent,_StoreAction,False,null,null,null,,stage
+staging build,--accept-exclusions,accept_exclusions,_StoreTrueAction,False,0,false,null,,stage
+staging build,--yes,yes,_StoreTrueAction,False,0,false,null,,stage
+jobs list,--limit,limit,_StoreAction,False,null,100,null,,jobs
+jobs list,--offset,offset,_StoreAction,False,null,0,null,,jobs
+jobs show,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs follow,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs cancel,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs pause,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs resume,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs retry,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs reconcile,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs events,job_id,job_id,_StoreAction,True,null,null,null,,jobs
+jobs events,--after,after,_StoreAction,False,null,0,null,,jobs
+jobs events,--limit,limit,_StoreAction,False,null,100,null,,jobs
+jobs submit,action,action,_StoreAction,True,null,null,null,,jobs
+jobs submit,--arguments,arguments,_StoreAction,True,null,null,null,JSON file with operation arguments,jobs
+jobs submit,--idempotency-key,idempotency_key,_StoreAction,False,null,null,null,,jobs
+jobs submit,--yes,yes,_StoreTrueAction,False,0,false,null,Approve fresh write preflight,jobs
+jobs submit,--run,run,_StoreTrueAction,False,0,false,null,Own and drain this workspace queue,jobs
+jobs run,--watch,watch,_StoreTrueAction,False,0,false,null,Stay available for newly queued jobs,jobs
+gui,--port,port,_StoreAction,False,null,8765,null,,ui
+gui,--no-browser,no_browser,_StoreTrueAction,False,0,false,null,,ui
+gui,--yes,yes,_StoreTrueAction,False,0,false,null,Approve this control workspace before opening the GUI,ui

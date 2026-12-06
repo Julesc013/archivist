@@ -1,0 +1,242 @@
+table,columns,proposed_mapping,current_ddl
+archive_batch_items,10,job_target; per-target outcome and reconciliation,"CREATE TABLE archive_batch_items (
+ batch_id TEXT NOT NULL REFERENCES archive_batches(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal>=0),
+ source_build_id TEXT NOT NULL,
+ source_catalogue_sha256 TEXT NOT NULL CHECK(length(source_catalogue_sha256)=64),
+ destination_id TEXT NOT NULL REFERENCES destinations(id),
+ state TEXT NOT NULL CHECK(state IN ('PENDING','RUNNING','COMPLETE','WAITING','INTERRUPTED','CANCELLED','FAILED')),
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ updated TEXT NOT NULL,
+ result TEXT,
+ error TEXT,
+ PRIMARY KEY(batch_id,ordinal)
+)"
+archive_batches,9,job/batch; task group and target list,"CREATE TABLE archive_batches (
+ id TEXT PRIMARY KEY,
+ created TEXT NOT NULL,
+ label TEXT NOT NULL,
+ manifest_sha256 TEXT NOT NULL UNIQUE CHECK(length(manifest_sha256)=64),
+ manifest TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('PENDING','RUNNING','COMPLETE','PARTIAL','WAITING','INTERRUPTED','CANCELLED','FAILED')),
+ updated TEXT NOT NULL,
+ local_authority INTEGER NOT NULL DEFAULT 1 CHECK(local_authority IN (0,1)),
+ detail TEXT NOT NULL
+)"
+archive_catalogues,11,archive/discovery; independent of local plan/observation,"CREATE TABLE archive_catalogues (
+ id TEXT PRIMARY KEY,
+ catalogue_sha256 TEXT NOT NULL UNIQUE CHECK(length(catalogue_sha256)=64),
+ build_id TEXT NOT NULL,
+ plan_id TEXT NOT NULL,
+ plan_fingerprint TEXT NOT NULL,
+ root TEXT NOT NULL,
+ root_identity TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('VERIFIED','HISTORICAL')),
+ created TEXT NOT NULL,
+ verified TEXT NOT NULL,
+ detail TEXT NOT NULL
+)"
+archive_lineage,8,lineage; byte-preserving copy vs transformation,"CREATE TABLE archive_lineage (
+ id TEXT PRIMARY KEY,
+ source_catalogue_id TEXT REFERENCES archive_catalogues(id),
+ replica_id TEXT NOT NULL REFERENCES replicas(id),
+ batch_id TEXT REFERENCES archive_batches(id),
+ operation_id TEXT REFERENCES operations(id),
+ operation TEXT NOT NULL CHECK(operation IN ('REPLICATION','TRANSFORMATION')),
+ created TEXT NOT NULL,
+ detail TEXT NOT NULL,
+ UNIQUE(replica_id,operation)
+)"
+artifact_locations,13,object_location; generic keyed by immutable blob digest and copy,"CREATE TABLE artifact_locations (
+ id TEXT PRIMARY KEY,
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ package_id TEXT NOT NULL,
+ build_id TEXT REFERENCES builds(id),
+ volume_id TEXT REFERENCES volumes(id),
+ root TEXT NOT NULL,
+ artifact_sha256 TEXT NOT NULL,
+ artifact_bytes INTEGER NOT NULL CHECK(artifact_bytes>=0),
+ receipt_sha256 TEXT NOT NULL,
+ footprint_bytes INTEGER NOT NULL CHECK(footprint_bytes>=0),
+ observed TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('VERIFIED','HISTORICAL','RETIRED')),
+ detail TEXT NOT NULL,
+ UNIQUE(root,plan_id,package_id),
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+)"
+build_accepted_packages,4,archive_pack; manifest closure and verified objects,"CREATE TABLE build_accepted_packages (
+ build_id TEXT NOT NULL REFERENCES builds(id),
+ package_id TEXT NOT NULL,
+ receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
+ artifact_sha256 TEXT NOT NULL CHECK(length(artifact_sha256)=64),
+ PRIMARY KEY(build_id,package_id)
+)"
+build_generations,7,archive_manifest + generation; immutable receipt digest,"CREATE TABLE build_generations (
+ build_id TEXT NOT NULL REFERENCES builds(id),
+ generation INTEGER NOT NULL CHECK(generation>0),
+ catalogue_sha256 TEXT NOT NULL CHECK(length(catalogue_sha256)=64),
+ packages INTEGER NOT NULL CHECK(packages>=0),
+ path TEXT NOT NULL,
+ observed TEXT NOT NULL,
+ basis TEXT NOT NULL,
+ PRIMARY KEY(build_id,generation),
+ UNIQUE(build_id,catalogue_sha256)
+)"
+builds,7,build_attempt or job; state separate from immutable committed archive,"CREATE TABLE builds(id TEXT PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plans(id), path TEXT NOT NULL UNIQUE, state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, detail TEXT NOT NULL)"
+destinations,9,medium + attachment + role; no target permission stored,"CREATE TABLE destinations(id TEXT PRIMARY KEY, label TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, identity TEXT NOT NULL, capacity INTEGER, max_file INTEGER, reserve INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1)"
+frozen_selection_members,3,selection_member; closure,"CREATE TABLE frozen_selection_members (
+ selection_id TEXT NOT NULL,
+ plan_id TEXT NOT NULL,
+ package_id TEXT NOT NULL,
+ PRIMARY KEY(selection_id,package_id),
+ FOREIGN KEY(selection_id,plan_id) REFERENCES frozen_selections(id,plan_id),
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+)"
+frozen_selections,7,selection; immutable review input not grant,"CREATE TABLE frozen_selections (
+ id TEXT PRIMARY KEY,
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ plan_fingerprint TEXT NOT NULL,
+ package_digest TEXT NOT NULL CHECK(length(package_digest)=64),
+ package_count INTEGER NOT NULL CHECK(package_count>0),
+ created TEXT NOT NULL,
+ receipt TEXT NOT NULL,
+ UNIQUE(id,plan_id),
+ UNIQUE(plan_id,plan_fingerprint,package_digest)
+)"
+issues,7,finding; typed severity/error/provenance,"CREATE TABLE issues(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), node_id INTEGER, path TEXT NOT NULL, severity TEXT NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL)"
+job_attempts,8,"attempt; worker lease, outcome, primary failure","CREATE TABLE job_attempts (
+ id TEXT PRIMARY KEY,
+ job_id TEXT NOT NULL REFERENCES jobs(id),
+ ordinal INTEGER NOT NULL,
+ owner TEXT NOT NULL,
+ state TEXT NOT NULL,
+ started TEXT NOT NULL,
+ completed TEXT,
+ error TEXT,
+ UNIQUE(job_id,ordinal)
+)"
+job_control_receipts,6,control_receipt; durable pause/cancel intent,"CREATE TABLE job_control_receipts (
+ request_id TEXT PRIMARY KEY,
+ job_id TEXT NOT NULL REFERENCES jobs(id),
+ generation INTEGER NOT NULL,
+ request TEXT NOT NULL CHECK(request IN ('PAUSE','CANCEL')),
+ created TEXT NOT NULL,
+ audited TEXT NOT NULL
+)"
+job_events,6,event; bounded cursor stream with significant receipts retained,"CREATE TABLE job_events (
+ cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+ job_id TEXT NOT NULL REFERENCES jobs(id),
+ attempt_id TEXT REFERENCES job_attempts(id),
+ created TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ data TEXT NOT NULL
+)"
+job_steps,11,"step; phase, totals, progress","CREATE TABLE job_steps (
+ id INTEGER PRIMARY KEY,
+ job_id TEXT NOT NULL REFERENCES jobs(id),
+ attempt_id TEXT NOT NULL REFERENCES job_attempts(id),
+ ordinal INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ unit TEXT NOT NULL,
+ total INTEGER,
+ done INTEGER NOT NULL DEFAULT 0,
+ state TEXT NOT NULL,
+ started TEXT NOT NULL,
+ updated TEXT NOT NULL,
+ UNIQUE(attempt_id,ordinal)
+)"
+jobs,20,"job; immutable intent, typed state and progress; authority ephemeral","CREATE TABLE jobs (
+ id TEXT PRIMARY KEY,
+ protocol INTEGER NOT NULL DEFAULT 1 CHECK(protocol=1),
+ action TEXT NOT NULL,
+ arguments TEXT NOT NULL,
+ settings_revision INTEGER,
+ settings_origins TEXT NOT NULL,
+ intent_digest TEXT NOT NULL,
+ idempotency_key TEXT UNIQUE,
+ state TEXT NOT NULL CHECK(state IN
+  ('QUEUED','RUNNING','WAITING','PAUSED','CANCELLED','INTERRUPTED','FAILED','COMPLETE')),
+ control TEXT CHECK(control IN ('PAUSE','CANCEL')),
+ created TEXT NOT NULL,
+ updated TEXT NOT NULL,
+ completed TEXT,
+ attempt_count INTEGER NOT NULL DEFAULT 0,
+ control_generation INTEGER NOT NULL DEFAULT 1 CHECK(control_generation>=1),
+ local_authority INTEGER NOT NULL DEFAULT 1 CHECK(local_authority IN (0,1)),
+ progress TEXT NOT NULL DEFAULT '{}',
+ result TEXT,
+ error TEXT,
+ wait_reason TEXT
+)"
+legacy_refs,4,RETIRE; optional importer outside core,"CREATE TABLE legacy_refs(kind TEXT NOT NULL, legacy_id TEXT NOT NULL, new_id TEXT NOT NULL, fingerprint TEXT, PRIMARY KEY(kind,legacy_id))"
+measurements,5,measurement; source basis/codec/digests/units,"CREATE TABLE measurements(id TEXT PRIMARY KEY,plan_id TEXT NOT NULL,package_id TEXT NOT NULL,created TEXT NOT NULL,report TEXT NOT NULL)"
+members,3,pack_member; unique membership and directory metadata,"CREATE TABLE members(plan_id TEXT NOT NULL, node_id INTEGER NOT NULL REFERENCES nodes(id), package_id TEXT NOT NULL, PRIMARY KEY(plan_id,node_id), FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id))"
+meta,2,project/contract_meta; explicit schema and identity,"CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+nodes,22,"entry; encoded original name, parent id, type/size/times/metadata; separate scan-derived aggregates","CREATE TABLE nodes(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), parent INTEGER REFERENCES nodes(id), name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('file','directory','link','special')), size INTEGER NOT NULL DEFAULT 0 CHECK(size>=0), mtime_ns INTEGER, ctime_ns INTEGER, mode INTEGER, device TEXT, inode TEXT, attributes INTEGER NOT NULL DEFAULT 0, eligible INTEGER NOT NULL CHECK(eligible IN (0,1)), extension TEXT NOT NULL DEFAULT '', class TEXT NOT NULL DEFAULT 'unknown', sha256 TEXT, inferred INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0, total_files INTEGER NOT NULL DEFAULT 0, total_cost INTEGER NOT NULL DEFAULT 0, text_bytes INTEGER NOT NULL DEFAULT 0, digest BLOB, UNIQUE(snapshot_id,parent,name))"
+operations,8,job_event/result and audit receipt; merge duplicated execution state,"CREATE TABLE operations(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT, error TEXT)"
+packages,14,pack_plan; logical vs encoded object separated,"CREATE TABLE packages(plan_id TEXT NOT NULL REFERENCES plans(id), id TEXT NOT NULL, logical_id TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), kind TEXT NOT NULL, anchor TEXT NOT NULL, reason TEXT NOT NULL, codec TEXT NOT NULL, level INTEGER NOT NULL, logical_bytes INTEGER NOT NULL, estimated_bytes INTEGER NOT NULL, file_count INTEGER NOT NULL, dir_count INTEGER NOT NULL, status TEXT NOT NULL, PRIMARY KEY(plan_id,id))"
+plan_sources,3,plan_input; immutable observation and restore namespace,"CREATE TABLE plan_sources(plan_id TEXT NOT NULL REFERENCES plans(id), snapshot_id TEXT NOT NULL REFERENCES snapshots(id), namespace TEXT NOT NULL, PRIMARY KEY(plan_id,snapshot_id), UNIQUE(plan_id,namespace))"
+plans,9,plan_revision; immutable policy and digest,"CREATE TABLE plans(id TEXT PRIMARY KEY, label TEXT NOT NULL, created TEXT NOT NULL, policy TEXT NOT NULL, fingerprint TEXT NOT NULL, parent_plan TEXT, state TEXT NOT NULL, counts TEXT NOT NULL, provenance TEXT NOT NULL)"
+replica_lifecycle,5,verification events / media_event; last qualifying evidence derived,"CREATE TABLE replica_lifecycle (
+ replica_id TEXT PRIMARY KEY REFERENCES replicas(id),
+ finalized_operation_id TEXT REFERENCES operations(id),
+ detached_operation_id TEXT REFERENCES operations(id),
+ verified_operation_id TEXT REFERENCES operations(id),
+ updated TEXT NOT NULL
+)"
+replica_verification_events,3,verification; immutable observed context and tested scope,"CREATE TABLE replica_verification_events (
+ operation_id TEXT PRIMARY KEY REFERENCES operations(id),
+ replica_id TEXT NOT NULL REFERENCES replicas(id),
+ created TEXT NOT NULL
+)"
+replicas,7,copy + copy_location; durable identity separate from verification,"CREATE TABLE replicas(id TEXT PRIMARY KEY, build_id TEXT, destination_id TEXT, path TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL)"
+settings,2,policy_revision + preference; no execution authority,"CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+snapshots,9,"observation; rename, actual frozen snapshot separately","CREATE TABLE snapshots(id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id), state TEXT NOT NULL, backend TEXT NOT NULL, started TEXT NOT NULL, completed TEXT, fingerprint TEXT, provenance TEXT NOT NULL, counts TEXT NOT NULL DEFAULT '{}')"
+sources,5,source; selection intent distinct from attachment,"CREATE TABLE sources(id TEXT PRIMARY KEY, label TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL, created TEXT NOT NULL)"
+staging_members,6,pool_member; attachment and capacity domain,"CREATE TABLE staging_members (
+ pool_id TEXT NOT NULL REFERENCES staging_pools(id),
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ root TEXT NOT NULL,
+ capacity_domain TEXT NOT NULL,
+ reserve INTEGER NOT NULL CHECK(reserve>=0),
+ enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+ PRIMARY KEY(pool_id,volume_id),
+ UNIQUE(root)
+)"
+staging_pools,5,staging_pool; policy revision,"CREATE TABLE staging_pools (
+ id TEXT PRIMARY KEY,
+ label TEXT NOT NULL,
+ policy TEXT NOT NULL,
+ created TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1
+)"
+staging_reservations,10,reservation; atomic admission/release,"CREATE TABLE staging_reservations (
+ id TEXT PRIMARY KEY,
+ pool_id TEXT NOT NULL REFERENCES staging_pools(id),
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ package_id TEXT NOT NULL,
+ bytes INTEGER NOT NULL CHECK(bytes>=0),
+ state TEXT NOT NULL CHECK(state IN ('RESERVED','BUILDING','VERIFIED','RELEASED','FAILED')),
+ created TEXT NOT NULL,
+ updated TEXT NOT NULL,
+ detail TEXT NOT NULL,
+ FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)
+)"
+volume_attachments,6,"attachment; host/path, observed volume/backing/validity","CREATE TABLE volume_attachments (
+ id TEXT PRIMARY KEY,
+ volume_id TEXT NOT NULL REFERENCES volumes(id),
+ path TEXT NOT NULL,
+ identity TEXT NOT NULL,
+ attached TEXT NOT NULL,
+ detached TEXT
+)"
+volumes,7,medium; merge destination/volume identity,"CREATE TABLE volumes (
+ id TEXT PRIMARY KEY REFERENCES destinations(id),
+ kind TEXT NOT NULL,
+ label TEXT NOT NULL,
+ media_id TEXT,
+ recording_format TEXT NOT NULL,
+ marker_sha256 TEXT NOT NULL,
+ created TEXT NOT NULL
+)"

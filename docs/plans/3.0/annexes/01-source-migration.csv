@@ -1,0 +1,79 @@
+path,physical_lines,functions_ast,classes_ast,proposal,proposed_owner,reason
+source/__init__.py,5,0,0,REWRITE,__init__.py,Product version only; independent version identifiers belong to their respective contracts
+source/acquisition.py,106,1,0,REFINE,scan/backends.py,Filesystem default; explicit Everything adapter and coverage policy
+source/allocation_freeze.py,140,3,0,MERGE,plan/allocation.py,Immutable allocation and selection closure; no separate parallel intent schema
+source/analytics.py,520,9,0,REFINE,catalog/metrics.py,"Measurements, duplicates, calibration and provenance without implying forecast is capacity"
+source/application.py,1506,15,1,SPLIT,ops/dispatch.py; ops/registry.py,"Single dispatch boundary, use-case handlers by domain, no giant application switch"
+source/archive_catalogues.py,305,6,0,REFINE,catalog/imports.py; catalog/index.py,Catalogue adoption and offline file-level index; no fake local source entities
+source/archive_html.py,152,2,0,REFINE,archive/report.py,"Optional static accessible guide, generated from immutable manifest; non-authoritative decoration"
+source/artifact_locations.py,261,6,0,MERGE,media/locations.py,"Make locations generic observations of content, independent of producer build"
+source/artifacts.py,1319,17,2,SPLIT,archive/encode.py; archive/build.py; archive/publish.py,"Separate encoding, file reading, verification and publication"
+source/batches.py,879,20,0,REFINE,ops/batch.py,Generic multi-target execution with per-target outcome and verified resume
+source/build_history.py,81,3,0,MERGE,archive/ledger.py,"Immutable accepted manifests and receipts as content objects, not mutable attempt rows"
+source/build_rebind.py,801,18,0,REFINE,media/attach.py; archive/reconcile.py,"Retain identity-aware reconciliation, eliminate bespoke build-marker taxonomy where possible"
+source/build_service.py,33,1,0,MERGE,archive/build.py,One build orchestration service for direct and pooled staging
+source/capacity.py,235,8,0,KEEP,plan/capacity.py,One measured accounting model; clarify logical/encoded/footprint/reserved
+source/catalogue.py,324,3,0,SPLIT,plan/diff.py; catalog/search.py,Planning diff and archive retrieval not same responsibility
+source/cli.py,1408,11,2,SPLIT,cli/main.py; cli/render.py; cli/commands.py,Generate parser/flags/help from typed operations; keep presentation-only
+source/collection_restore.py,1443,28,0,SPLIT,restore/session.py; restore/apply.py,Unify one/many archives; owned sessions and final verified publish
+source/compat.py,184,6,0,REPLACE,platform/runtime.py,"Modern runtime baseline and tested capability negotiation; remove old API shims, retain concrete safety checks"
+source/content_signatures.py,55,1,0,KEEP,scan/classify.py,"Small advisory media/compression hints, never proof of encoded size"
+source/contracts.py,76,4,2,REFINE,domain/types.py; ops/types.py,Strong boundary models and explicit serialization; avoid duplicate ORM/DTO
+source/destination_repair.py,154,3,0,MERGE,media/register.py; media/reconcile.py,"One attachment and marker correction flow, no permanent authority"
+source/destinations.py,1120,21,0,SPLIT,media/register.py; archive/copy.py; media/locate.py,"Separate storage identity, actual copy and publication"
+source/diagnostics.py,466,10,0,REFINE,ops/diagnostics.py,Redacted bounded report and local explicit export; no background probing
+source/evidence.py,696,10,0,REPLACE,catalog/export.py; catalog/imports.py; legacy/ (optional isolated),"Portable catalogue/job export, retire V12/V13 active migration and AP20 workspace writer"
+source/execution_evidence.py,333,18,1,MERGE,ops/events.py,One versioned durable observed-event type; maintain distinction from intended steps
+source/health.py,163,3,0,REFINE,media/health.py,Explicit bounded observations; absent/unsupported distinct; no hidden device probing
+source/history_maintenance.py,705,14,0,REFINE,jobs/history.py,"Bound delivery/retention of events, preserve receipts and explicit opaque export"
+source/inventory.py,856,16,1,SPLIT,scan/acquire.py; scan/index.py,"Inventory service and data insertion, read physically only once when necessary"
+source/job_schema.py,71,0,0,MERGE,db/schema.sql,Single maintained schema and typed data access
+source/jobs.py,1738,67,3,SPLIT,jobs/queue.py; jobs/worker.py; jobs/state.py; jobs/control.py,"Durable intent, ownership and stop/control; resource admission before parallelism"
+source/kit_publication.py,366,12,0,REPLACE,archive/publish.py,Immutable unique generations and committed manifests; shared directory/sequential publication contract
+source/linux_tape.py,1066,37,4,ISOLATE,media/tape/linux.py,Keep platform-specific native device mechanics experimental until actual HBA evidence; separate consent
+source/ltfs_lifecycle.py,434,16,0,REFINE,media/ltfs.py,"Keep finalization, reload, observed readback distinct; no filesystem semantics assumptions"
+source/ltfs_publication.py,848,37,1,REFINE,media/ltfs.py; archive/publish.py,"Commit-last, append-only reconciliation; avoid bespoke logical package semantics"
+source/media_profiles.py,186,3,0,REFINE,media/profiles.py,Data-driven named media/recording profiles with provenance; actual capability overrides presets
+source/native_command_recipes.py,304,14,0,MERGE,ops/recipes.py,Single structured argv/native tool plan used by actual launch and explain; no redundant text tables
+source/native_storage.py,258,5,0,REFINE,media/platform/*.py,Split concrete OS capability providers; explicit unknowns
+source/native_transport.py,435,8,0,ISOLATE,media/tape/native.py,Adapter for sequential transport; retain optional experimental scope
+source/observation_diff.py,204,4,0,KEEP,scan/diff.py,Immutable observation change comparison; bounded pages
+source/operation_explanation.py,2483,35,0,SPLIT,ops/explain.py; ops/intent.py; cli/quote.py,"Keep passive complete intent, remove long combined module, shared descriptor derived display"
+source/operations.py,109,5,0,REPLACE,ops/registry.py,One typed descriptor per action; review lifecycle not duplicate public commands
+source/parity.py,103,3,0,KEEP,archive/parity.py,"Optional standard PAR2 sidecars, independently verify repair on owned target"
+source/path_cache.py,103,14,1,KEEP,scan/cache.py,Bounded disposable LRU; measure before changing
+source/planning.py,1033,21,2,SPLIT,plan/group.py; plan/revisions.py; plan/allocation.py,"Separation of grouping, revision and physical placement"
+source/preservation.py,261,10,0,REFINE,archive/metadata.py; media/platform/*.py,Versioned field-by-field native capture/restore policies; loss accounting
+source/progress.py,310,21,2,REFINE,jobs/progress.py,Phase/units and reliable freshness; bounded events and throughput; no fabricated percent
+source/recovery.py,3860,120,9,SPLIT,"recoverlib/{manifest,verify,extract,paths,codec}.py",One authoritative reusable recovery library released as standalone capsule; standard basic extraction independent
+source/recovery_commands.py,108,2,0,MERGE,restore/commands.py; ops/registry.py,Derived supported invocation rather than guessing old helper flags; isolate legacy reader
+source/replicas.py,154,4,0,REFINE,media/verify.py; catalog/copies.py,"Immutable copy evidence, present availability and physical independence distinct"
+source/retention.py,1254,40,2,REFINE,media/retention.py,Quarantine/undo then explicitly reviewed reclaim of owned staging only; off by default
+source/review.py,389,5,0,MERGE,ops/review.py; plan/report.py,Shared plan/capacity summaries with effect-specific review; static export optional
+source/sampling.py,193,2,0,KEEP,plan/sample.py,Explicit read-only bounded real codec measurements
+source/schema.py,434,8,0,REPLACE,db/schema.sql; db/open.py,"Fresh schema, no versions 1-4 migrators in new writer; future forward migrations tested"
+source/selections.py,487,13,0,MERGE,plan/selection.py,Immutable bounded selection object and membership; no separate UI-owned authority
+source/settings.py,434,10,1,REFINE,config/schema.py; config/store.py,Typed effective policy; preference vs project vs job vs device; easy human units
+source/snapshot_ioctl.py,239,3,0,ISOLATE,media/snapshots/linux.py,"Named supported ABI only, qualified driver; no generic snapshots"
+source/snapshots.py,548,18,0,REFINE,media/snapshots/base.py,Explicit owned snapshots distinct from observations; Btrfs retained; new adapters gated
+source/source_media.py,422,21,0,REFINE,media/protection.py,Source protection policy and scope; check backing identity and unknown required independence
+source/source_media_native.py,531,8,2,MERGE,media/platform/*.py,"Single OS capability/protection observation layer, avoid conflicting identity representations"
+source/staging.py,694,11,0,REFINE,media/staging.py,"Bound pools, budget capacity once, immutable reservations and availability"
+source/storage_capabilities.py,245,5,0,MERGE,media/capabilities.py,"Single role-specific matrix with observed evidence, not universal support"
+source/storage_probe.py,35,1,0,MERGE,media/capabilities.py; media/probe.py,Read-only observations and explicitly approved write exercise kept distinct
+source/store.py,314,18,1,REPLACE,db/connection.py; db/schema.sql; db/repo/*.py,"Small transactional repositories; named queries, no giant generic store"
+source/tape_transport.py,830,26,2,ISOLATE,media/tape/transport.py,Distinct optional raw transport; retain complete verified groups; do not default custom framing
+source/tooling.py,245,4,1,KEEP,platform/tools.py,"Bounded tool discovery, argv launch, lifecycle and explicit optional availability"
+source/transport_reader.py,771,28,3,REFINE,recoverlib/transport.py,Only if raw transport deliberately supported; independent reader and optional legacy module
+source/traversal.py,127,8,1,KEEP,scan/walk.py,"Bounded traversal frontier with precise errors, source-change evidence"
+source/util.py,402,27,1,SPLIT,"domain/{ids,units,errors}.py; platform/{paths,io,hashes}.py","Remove catch-all helper; name responsibility, keep tested primitives"
+source/volumes.py,123,4,0,REFINE,media/identity.py; media/attach.py,"Separate medium, attachment, storage/capacity/failure-domain observations"
+source/web.py,396,19,2,SPLIT,http/server.py; http/routes.py,"Local same operation registry, bounded queries and job events; not separate planner"
+source/workflow_review.py,67,1,0,MERGE,ops/review.py; archive/reconcile.py,Use same immutable review/continuation intent; no separate approval authority
+source/workspace_access.py,106,6,0,MERGE,ops/authority.py,Explicit control root and per-task authority; retain deny-by-default
+source/write_access.py,1071,27,0,REFINE,ops/authority.py; platform/io.py,Capability-bound mutations and checked IO; limit access to approved scoped roots
+source/write_policy.py,232,7,0,MERGE,media/protection.py; ops/authority.py,Single policy evaluation; immutable source exclusion; no reduction in protections
+source/static/app.css,1115,,,REPLACE,"ui/styles/{tokens,layout,components}.css","Original task-led UI; preserve offline packaging, accessibility and local-only boundaries"
+source/static/app.js,3116,,,REPLACE,"ui/{shell,views,state,api,components}/","Original task-led UI; preserve offline packaging, accessibility and local-only boundaries"
+source/static/bootstrap.js,94,,,REPLACE,ui/bootstrap.ts,"Original task-led UI; preserve offline packaging, accessibility and local-only boundaries"
+source/static/index.html,144,,,REPLACE,ui/index.html,"Original task-led UI; preserve offline packaging, accessibility and local-only boundaries"
