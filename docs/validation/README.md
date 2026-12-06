@@ -18,6 +18,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 - Earlier published records: [v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md),
   [v2.1.0](v2.1.0.md) and [v2.0.0](v2.0.0.md).
 
+The [2.4.3 development ledger](2.4.3-development.md) records the current patch
+implementation and local observations. Its required same-source release gates
+are distinct from previously published receipts.
+
 The [2.4.2 development ledger](2.4.2-development.md),
 [2.4.1 ledger](2.4.1-development.md) and [2.4 ledger](2.4-development.md)
 retain their original interim observations and failures. The
@@ -39,7 +43,7 @@ repository documentation does not requalify or replace published assets.
 | Additional Linux cells | Separate ext2/ext3/F2FS/JFS and read-only original-HFS report with actual driver, clean source and cleanup binding. Available cells must pass; UNAVAILABLE remains an explicit gap, never a successful native result. |
 | Native extensions | Live Everything, kernel Btrfs snapshots and LTFS FUSE file backend with index/remount/readback lifecycle. Physical cartridges and native raw-device hardware are separate. |
 | Scaling | Exact million-record EFU import/planning and repeated real wide/deep/hashed scans. Bounded frontier, hashes, resource envelopes, source identity and cleanup are checked independently. |
-| Adversarial campaign | 128 seeded typed-input outcomes, thirteen passing unchanged baseline oracles and all seven named critical mutations detected; unchanged exact source, resource limits, protected originals and owned cleanup. |
+| Adversarial campaign | 128 seeded typed-input outcomes, thirteen passing unchanged baseline oracles and all seven named critical mutations detected with identified assertion outcomes (report schema /2 from 2.4.3); unchanged exact source, resource limits, protected originals and owned cleanup. |
 | Cross-host recovery | Three native producer corpora and all nine source/target pairs; thirty policy/scenario cells, twenty-six verified restores and four precise native-host refusals, retained original ZIP bytes/hashes and independent metadata/loss observations. |
 | Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
 | Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |
