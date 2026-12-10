@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Published release records
 
+- [v2.4.3](https://github.com/Julesc013/archivist/releases/tag/v2.4.3): the published stabilization release and its [exact release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.3/release-receipt.json), qualification ZIP and checksum list.
+
 - [v2.4.2 — published qualification](v2.4.2.md): completed exact-source matrix,
   checked public assets, local rechecks and remaining limits. The immutable
   [release](https://github.com/Julesc013/archivist/releases/tag/v2.4.2) contains the
@@ -18,8 +20,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 - Earlier published records: [v2.3.0](v2.3.0.md), [v2.2.0](v2.2.0.md),
   [v2.1.0](v2.1.0.md) and [v2.0.0](v2.0.0.md).
 
-The [2.4.3 development ledger](2.4.3-development.md) records the current patch
-implementation and local observations. Its required same-source release gates
+The [2.4.4 development ledger](2.4.4-development.md) covers the current usability correction and its new browser gates. The [2.4.3 development ledger](2.4.3-development.md) retains its historical implementation and local observations. Its required same-source release gates
 are distinct from previously published receipts.
 
 The [2.4.2 development ledger](2.4.2-development.md),

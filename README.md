@@ -57,14 +57,11 @@ python3 archivist.py --help
   outside it. Leave `demo/control` absent and launch
   `python3 archivist.py --workspace ./demo/control gui`. For valuable media,
   first read the [storage safety rules](#storage-safety).
-- **Sources:** review and approve the workspace, scan the chosen source, then
-  inspect included files, exclusions and errors.
+- **Sources:** choose appearance and the control workspace, review permission and approve it, scan the chosen source, then inspect included files, exclusions and errors.
 - **Plan:** choose an observation, create a plan and review its packages and
   storage requirements.
-- **Archive:** choose staging, review the operation, approve the exact output
-  and build. Verify the completed archive before copying it to another medium.
-- **Recover:** open the archive's catalogue and restore a test into a new
-  directory; compare the restored files with the originals.
+- **Archive:** choose staging, review and approve the exact build output, verify the completed archive, then register and copy to another medium with its own readback.
+- **Recover:** choose Recover from the stored copy and restore a test into a new directory; compare the restored files with the originals.
 
 Use [the complete quickstart](docs/guides/quickstart.md) or the screenshot tutorial
 included in each applicable [release](https://github.com/Julesc013/archivist/releases).

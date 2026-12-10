@@ -70,17 +70,14 @@ limits on mounted drivers, roles, metadata and tape.
 python3 archivist.py --workspace ./demo/control gui
 ```
 
-- Review workspace permission, inspect the selected control path and storage
-  identity, then approve the workspace. Editing the path requires another review.
-- In Sources, scan `demo/source` using filesystem traversal, review exclusions,
-  errors and the observation. Optionally enable recorded content hashes.
-- In Plan, select that observation and create a gzip plan. Review package
-  membership, size goals, and any directory metadata dependencies.
-- In Archive, choose `demo/staging/archive-set` as new staging, inspect Operation
-  details, and approve the current build. Wait for completed verification.
-  Register `demo/replica` and review the subsequent copy separately.
-- In Recover, choose the built archive and verify it. Restore into a **new**
-  `demo/restored` directory and compare actual file bytes with the original.
+1. **Open control workspace.** Set Appearance (System, Light or Dark) if needed. Enter the local control directory, optionally designate protected source roots, choose **Review workspace permission**, read the target and protection facts, then choose **Approve control workspace**. Changing either path invalidates the review. The control workspace is the database and job evidence, not a staging disk selection.
+2. **Sources.** Choose **Scan a source**, enter the mounted source directory, choose filesystem traversal and optionally record SHA-256. Review included files, exclusions and errors. Scan additional disks separately, then choose **Create plan**. A recorded scan does not establish that a disconnected disk is available.
+3. **Plan.** Select the wanted observations, choose package size goals and encoding, create the plan and review membership. **Check fit on media** distinguishes estimates from measured staged bytes. Choose **Build this plan**.
+4. **Archive.** Enter a new staging output directory and choose Build scope (all sources, selected observations or package IDs). Review the targets, capacity and preservation choices and confirm the exact operation. A partial build retains its packages; use **Continue build** with the remaining attached disks. Use **Reconnect staging** after an attachment change. Choose **Verify** on the built set to read it back; the result appears in Archive.
+5. **Copy.** Choose **Copy…** on a built set, or Copy this medium from a measured allocation. Register a disk directory or mounted LTFS destination if needed; registration and copying have separate approvals. A completed copy has its own readback evidence. Use the LTFS lifecycle controls to finalize, observe detachment and verify after remount. Raw tape instead uses **Sequential transport → Prepare transport images**, then the separate experimental native Linux tape operations. See the [workshop guide](workshop-first-archive.md) before any physical tape use.
+6. **Recover.** Choose **Recover** on the stored copy. Verify its contents and enter a new recovery output directory. Review and restore; compare actual files and empty directories against the originals. Keep the staging archive and the independent recovery files until you have verified real recovery.
+
+The activity area shows recorded progress, and **Jobs → Details and events** gives durable attempts, outcomes, events and exact evidence. Dialog content scrolls separately from its title and actions in normal-height windows. Short windows scroll the entire dialog; tables may scroll horizontally without widening the document. Operation details exposes guarded CLI equivalents and redacted review copies.
 
 Where provided, the release's downloadable `-tutorial.zip` contains actual
 screenshots from its qualified browser run. Use the tutorial corresponding to your artifact. For
@@ -94,7 +91,7 @@ service; closing its browser tab leaves the service and accepted work running.
 Run the steps in order from the application directory. `SNAPSHOT_ID`, `PLAN_ID`
 and `DESTINATION_ID` are literal placeholders: replace them with the actual
 snapshot, plan and destination IDs printed by the relevant commands. Each
-process reviews its workspace; state-changing output operations also review
+new CLI process reviews its workspace; the interactive shell reuses its approved control workspace (including when opening the GUI). Enter `DETAILS` at the human workspace prompt to display the exact review; `--json` retains structured output. State-changing output operations also review
 their exact targets. Inspect the displayed paths and enter `YES` only for the
 intended review. The examples omit automatic approval.
 

@@ -8,6 +8,26 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 2.5.0 export/file-execution/portable-handoff functionality remains planned.
 
+## [2.4.4] — 2026-12-10
+
+Fix unreadable dark-mode startup and make the scan → plan → staging → copy → recovery workflow navigable, with responsive controls, clearer approvals and readable job/progress evidence.
+
+### Fixed
+
+- Apply one coherent theme to the startup panel, forms, dialogs, active and disabled controls, placeholders, error messages and focus indicators; choose appearance before opening a workspace.
+- Make workspace location, read-only review and explicit approval distinct actionable steps; display storage scope and explicitly protected originals, retain exact evidence, and never retry uncertain writes.
+- Keep primary actions reachable in narrow and short windows: responsive navigation, non-overlapping activity/status areas, scrollable tables and independent dialog content with visible confirmation controls.
+- Show useful empty-state actions and recorded source readiness, accessible archive build/copy/recovery entry points, visible staging verification results, readable field guidance and distinct unknown/error/partial states.
+- Use concise interactive workspace reviews with an optional exact record, retain JSON/JSONL and current approval semantics, reuse the approved workspace when launching the GUI from the interactive CLI, and carry explicit launch-time source-media designations into the browser review.
+- Print complete progress phases, measured versus unknown totals, and explicit active-step progress without implying that a job or media batch is complete.
+- Generate concise summary-first GitHub release notes without repeated headings/download lists or fixed-width prose wrapping; upload assets with consistent display labels and unchanged filenames/checksums.
+
+### Validation and limits
+
+- Add measured text contrast and viewport/confirmation checks before workspace opening, and an actual dark-mode first-use scan/build/copy/restore with byte and empty-directory comparisons. Require the new evidence for all native/fallback Linux browser runs and native Windows/macOS Chromium smoke tests.
+- Retain the existing exact-source qualification, archive format, standalone-reader and storage safety contracts. Actual workshop mounts, LTFS and raw tape hardware remain separate qualification requirements; no new cartridge generation is certified.
+- See the [first-use usability plan](docs/plans/2.4/usability-2.4.4.md) and [workshop procedure](docs/guides/workshop-first-archive.md).
+
 ## [2.4.3] — 2026-12-07
 
 Finite stabilization of the existing Archivist 2.x workflow. AP20, workspace

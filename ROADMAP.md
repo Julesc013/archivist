@@ -9,8 +9,7 @@ the [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns current work;
 
 **Owner revision, 6 December 2026:** continue compatible Archivist 2 now and defer
 the breaking 3.0 implementation for later. The previous final-2.4.3 and default
-skip-2.5 sequence is superseded. The published stable baseline remains
-[v2.4.2](docs/validation/v2.4.2.md); this planning update changes no runtime or release.
+skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.3](https://github.com/Julesc013/archivist/releases/tag/v2.4.3). The 10 December workshop finding justifies a focused 2.4.4 correction; its exact release evidence is separately gated.
 
 Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
 [24 implementation packages and current status](docs/plans/2.4/compatible-2x-backlog.csv) and
@@ -19,6 +18,7 @@ Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan
 | Release | Current recommendation | Completion boundary |
 |---|---|---|
 | **2.4.3** | Finite stabilization of current workflows, qualification, UI/CLI, recovery and distribution | Existing AP20/workspace/command/runtime contracts; exact-source required software gates; truthful conditional claims |
+| **2.4.4** | [First-use usability correction](docs/plans/2.4/usability-2.4.4.md): coherent themes, responsive approvals, guided archival/recovery workflow and logging | Actual rendered controls and first-use data comparisons; retained software gates; no physical-media claim |
 | **Further 2.4 patches** | Only as actual maintenance findings justify | No mandatory patch train or promise of defect-free perfection |
 | **2.5.0** | Focused compatible public additions: operation files, complete export, protection-aware Windows-to-Linux binding and runbook | Complete requested handoff to verified staging/copy/independent recovery; hardware pilot separately evidenced |
 | **Later 2.x** | Useful compatible recovery/export/acquisition/media features, scoped after first use | New functionality in an appropriate minor; maintenance corrections in patches; no temporary archive replacement |

@@ -3,8 +3,8 @@
 This page is the active-work entry point and historical acceptance ledger.
 The [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) is the canonical
 list of current work packages; [delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
-defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.2**
-[tag and release](docs/validation/v2.4.2.md) are published; all required
+defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.3**
+[tag and release](https://github.com/Julesc013/archivist/releases/tag/v2.4.3) are published; all required
 software release gates passed for that exact source. The
 [2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
 interrupted candidates and repairs. The [2.4 acceptance map](docs/validation/2.4-acceptance.md)
@@ -21,11 +21,11 @@ execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
 
-## Active work after v2.4.2
+## Active work after v2.4.3
 
 The [current 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
 supersedes the earlier final-2.4.3 decision. Continue compatible 2.x now:
-2.4.3 maintenance, further corrective patches when justified, and focused
+2.4.3 maintenance, the current 2.4.4 first-use correction, further patches only when justified, and focused
 2.5.0 new public export/file-execution/handoff capabilities. Breaking 3.0 work
 is deferred; its design remains available for learning and later implementation.
 
@@ -48,6 +48,16 @@ command proposals, scope exclusions, evidence limits and commit order. Existing
 AP20, workspaces, commands, runtime floors and supported features remain protected.
 Maintain future 3.0 architecture/format decisions separately; do not close a parent
 redesign task because its smaller 2.x outcome ships.
+
+## 2.4.4 first-use usability
+
+The [2.4.4 acceptance plan](docs/plans/2.4/usability-2.4.4.md) responds to the actual unreadable startup screen reported on Debian/Xfce/Firefox. The [development ledger](docs/validation/2.4.4-development.md) distinguishes observed local checks, release-gated native browser evidence and unperformed hardware pilots.
+
+- UX244-01–03: theme consistency, bounded layouts, visible startup review and permission controls; actual rendered contrast, not palette-token assertions alone.
+- UX244-04–05: actionable workflow, retained staged artifacts, visible readback/recovery outcomes, concise interactive reviews and progress.
+- UX244-06–07: GitHub notes/assets presentation and exact-source release admission including new Linux native/fallback and Windows/macOS first-use evidence.
+
+Implementation does not close the 2.5.0 operation-file/portable-handoff work or the actual workshop hardware/client pilots.
 
 ## 2.4.2 operation transparency and hardening
 
