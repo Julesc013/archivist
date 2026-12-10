@@ -29,12 +29,23 @@ Tasks = Coordinator
 class PendingWorkspace:
     """In-memory startup state: no workspace locks, database or job journal."""
 
-    def __init__(self, path):
+    def __init__(self, path, protected_sources=None):
+        self.protected_sources = None if protected_sources is None else list(protected_sources)
         self.workspace = Path(path) if path is not None else default_workspace()
         self.lock = threading.RLock()
         self.workspace_generation = secrets.token_urlsafe(24)
         self.closed = False
         self.app = None
+
+    def checked_protection(self, provided=None):
+        if self.protected_sources is not None:
+            require(
+                provided is None or provided == self.protected_sources,
+                "SOURCE_MEDIA_STALE",
+                "The launcher's explicit protected source roots cannot be replaced during startup",
+            )
+            return {"protected_sources": self.protected_sources}
+        return {} if provided is None else {"protected_sources": provided}
 
     def require_workspace(self, generation):
         require(
@@ -68,7 +79,7 @@ class PendingWorkspace:
         self.closed = True
 
 
-def make_server(app=None, port=8765, *, workspace=None):
+def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
     token = secrets.token_urlsafe(32)
     lifecycle_lock = threading.RLock()
 
@@ -163,6 +174,11 @@ def make_server(app=None, port=8765, *, workspace=None):
                                     tasks.app.workspace if tasks.app else tasks.workspace
                                 ),
                                 "workspace_generation": tasks.workspace_generation,
+                                **(
+                                    {"protected_sources": tasks.protected_sources}
+                                    if tasks.app is None and tasks.protected_sources is not None
+                                    else {}
+                                ),
                             }
                         )
                 if path == "/api/workspace-review":
@@ -191,6 +207,10 @@ def make_server(app=None, port=8765, *, workspace=None):
                                 "Source-media assignment is too large",
                             )
                             protection["protected_sources"] = json.loads(raw)
+                        if tasks.app is None:
+                            protection = tasks.checked_protection(
+                                protection.get("protected_sources")
+                            )
                         return self.reply(Application.review_workspace(candidate, **protection))
                 if path == "/api/tasks":
                     return self.reply(tasks.list(workspace_generation=generation))
@@ -300,6 +320,10 @@ def make_server(app=None, port=8765, *, workspace=None):
                             if "protected_sources" in body
                             else {}
                         )
+                        if pending:
+                            protection = tasks.checked_protection(
+                                protection.get("protected_sources")
+                            )
                         replacement = Application(
                             candidate, workspace_approval=body.get("approval"), **protection
                         )
@@ -350,7 +374,7 @@ def make_server(app=None, port=8765, *, workspace=None):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     try:
-        tasks = Tasks(app) if app is not None else PendingWorkspace(workspace)
+        tasks = Tasks(app) if app is not None else PendingWorkspace(workspace, protected_sources)
     except BaseException:
         server.server_close()
         raise
@@ -360,12 +384,14 @@ def make_server(app=None, port=8765, *, workspace=None):
     return server
 
 
-def serve(app=None, port=8765, open_browser=True, *, workspace=None):
+def serve(app=None, port=8765, open_browser=True, *, workspace=None, protected_sources=None):
     # Never silently attach to an older application or a different workspace.
     server = None
     for candidate in [port] if port == 0 else range(port, port + 10):
         try:
-            server = make_server(app, candidate, workspace=workspace)
+            server = make_server(
+                app, candidate, workspace=workspace, protected_sources=protected_sources
+            )
             break
         except OSError:
             if port == 0:

@@ -80,6 +80,65 @@ class WorkspaceApprovalAdapterTests(unittest.TestCase):
         )
         self.assertFalse(self.workspace.exists())
 
+    def test_interactive_workspace_summary_and_exact_record_are_read_only(self):
+        for responses, machine, expected_json in (
+            (["NO"], False, False),
+            (["DETAILS", "NO"], False, True),
+            (["NO"], True, True),
+        ):
+            with self.subTest(responses=responses, machine=machine):
+                output = io.StringIO()
+                with mock.patch("archivist.cli.sys.stdin.isatty", return_value=True), mock.patch(
+                    "builtins.input", side_effect=responses
+                ), contextlib.redirect_stderr(output):
+                    with self.assertRaises(Exception) as caught:
+                        cli.approve_workspace(self.workspace, machine=machine)
+                self.assertEqual(getattr(caught.exception, "code", None), "NOT_APPROVED")
+                self.assertEqual('"approval":' in output.getvalue(), expected_json)
+                if not machine:
+                    self.assertIn("Protected original media: 0 explicit root(s)", output.getvalue())
+                    self.assertIn("Other writes need separate approval", output.getvalue())
+                self.assertFalse(self.workspace.exists())
+
+    def test_shell_gui_reuses_only_its_approved_control_workspace(self):
+        approval = cli.approve_workspace(self.workspace, yes=True)
+        app = cli.Application(self.workspace, workspace_approval=approval)
+        with mock.patch("archivist.web.serve", return_value="opened") as serve, mock.patch(
+            "archivist.cli.approve_workspace", side_effect=AssertionError("Duplicate approval")
+        ):
+            result = cli.execute(
+                ["--workspace", str(self.workspace), "gui", "--no-browser"], session_app=app
+            )
+            self.assertEqual(result, "opened")
+            serve.assert_called_once_with(app, port=8765, open_browser=False)
+            serve.reset_mock()
+            other = self.base / "other-control"
+            cli.execute(["--workspace", str(other), "gui", "--no-browser"], session_app=app)
+            serve.assert_called_once_with(None, workspace=str(other), port=8765, open_browser=False)
+            self.assertFalse(other.exists())
+
+    def test_protected_source_cli_argument_reaches_pending_gui(self):
+        original = str(self.base / "original")
+        with mock.patch("archivist.web.serve", return_value="pending") as serve:
+            cli.execute(
+                [
+                    "--workspace",
+                    str(self.workspace),
+                    "--protect-source",
+                    original,
+                    "gui",
+                    "--no-browser",
+                ]
+            )
+            serve.assert_called_once_with(
+                None,
+                workspace=str(self.workspace),
+                port=8765,
+                open_browser=False,
+                protected_sources=[original],
+            )
+        self.assertFalse(self.workspace.exists())
+
     def test_destination_registration_yes_uses_current_target_preflight(self):
         destination = self.base / "replica"
         result = self.invoke("dest", str(destination), "--label", "Copy A", "--yes")
@@ -127,6 +186,27 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, record)
         return record
+
+    def test_pending_launcher_protection_cannot_be_replaced_or_omitted(self):
+        # A fresh pending server stores the explicit roots only in memory. This
+        # test challenges adapter input binding, not physical separation.
+        original = str(self.base / "original")
+        self.server.tasks.protected_sources = [original]
+        status, record = self.request("/api/session")
+        self.assertEqual(status, 200)
+        self.assertEqual(record["protected_sources"], [original])
+        other = urllib.parse.quote(json.dumps([str(self.base / "other")]))
+        status, record = self.request("/api/workspace-review?protected_sources=" + other)
+        self.assertEqual(status, 400)
+        self.assertEqual(record["error"]["code"], "SOURCE_MEDIA_STALE")
+        status, record = self.request(
+            "/api/workspace",
+            {"path": str(self.workspace), "protected_sources": [], "approval": "not-an-approval"},
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(record["error"]["code"], "SOURCE_MEDIA_STALE")
+        self.assertFalse(self.workspace.exists())
+        self.assertEqual(self.server.tasks.checked_protection(), {"protected_sources": [original]})
 
     def test_startup_session_and_review_do_not_create_workspace_or_jobs(self):
         self.assertIsNone(self.server.tasks.app)

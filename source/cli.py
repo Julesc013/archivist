@@ -847,23 +847,80 @@ def print_result(value, machine=False):
     print(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
 
 
-def approve_workspace(workspace, yes=False, protected_sources=None):
+def _workspace_review_summary(review):
+    """Read-only summary of the selected storage; exact record remains available."""
+
+    def visible(value):
+        # Preserve paths and controls literally in a terminal without executing escapes.
+        return json.dumps(value, ensure_ascii=True)
+
+    storage = review.get("storage_inspection", {})
+    filesystem = storage.get("filesystem", {})
+    free = storage.get("free_bytes")
+    print("\nReview control workspace", file=sys.stderr)
+    print("  Directory: " + visible(review["workspace"]), file=sys.stderr)
+    print("  Scope: " + review["scope"], file=sys.stderr)
+    print(
+        "  Filesystem: "
+        + (filesystem.get("name") or "Unknown")
+        + " | Available: "
+        + (sizes(free) if free is not None else "Unknown"),
+        file=sys.stderr,
+    )
+    for target in review.get("write_targets", []):
+        state = {True: "Read-only", False: "Not mounted read-only"}.get(
+            target.get("read_only"), "Unknown"
+        )
+        print(
+            "  Target: "
+            + visible(target["path"])
+            + " | "
+            + state
+            + " | Existing anchor: "
+            + visible(target.get("anchor")),
+            file=sys.stderr,
+        )
+        print("    " + target["scope"], file=sys.stderr)
+    protected = review.get("source_protection", {}).get("assignments", [])
+    print(f"  Protected original media: {len(protected)} explicit root(s)", file=sys.stderr)
+    for item in protected:
+        print("    " + visible(item["root"]), file=sys.stderr)
+    for warning in storage.get("warnings", []):
+        print("  " + visible(warning["message"]), file=sys.stderr)
+    print(
+        "  This approves only control storage. Other writes need separate approval.",
+        file=sys.stderr,
+    )
+    print("  Operating-system and hardware write protection are unchanged.", file=sys.stderr)
+
+
+def approve_workspace(workspace, yes=False, protected_sources=None, *, machine=False):
     """Review without creating files; the constructor validates the accepted identity."""
     review = Application.review_workspace(
         workspace,
         **({"protected_sources": protected_sources} if protected_sources is not None else {}),
     )
     if not yes:
-        print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+        interactive = sys.stdin.isatty()
+        if machine or not interactive:
+            print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+        else:
+            _workspace_review_summary(review)
         require(
-            sys.stdin.isatty(),
+            interactive,
             "WORKSPACE_APPROVAL_REQUIRED",
             "Opening the control workspace can write its database, locks and job evidence. "
             "Choose --workspace PATH and use --yes after reviewing that path, or launch gui to review it in the browser.",
         )
+        prompt = "Approve writes to this control workspace for this session? Type YES"
+        if not machine:
+            prompt += ", DETAILS for the exact record, or anything else to cancel"
+        answer = input(prompt + ": ").strip()
+        while not machine and answer == "DETAILS":
+            print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
+            answer = input(prompt + ": ").strip()
         require(
-            input("Approve writes to this control workspace for this session? Type YES: ").strip()
-            == "YES",
+            answer == "YES",
             "NOT_APPROVED",
             "Control workspace was not opened; no write performed",
         )
@@ -881,7 +938,7 @@ def _require_intent_policy(intent, workspace):
         )
 
 
-def execute(argv):
+def execute(argv, *, session_app=None):
     global_parser = argparse.ArgumentParser(add_help=False)
     global_parser.add_argument("--workspace")
     global_parser.add_argument(
@@ -958,7 +1015,13 @@ def execute(argv):
         )
         print_result(result, global_args.json)
         return result
-    if command == "gui" and not explicit_yes:
+    if session_app is not None and (
+        global_args.workspace is None
+        or os.path.abspath(global_args.workspace) != str(session_app.workspace)
+        or global_args.protected_sources is not None
+    ):
+        session_app = None
+    if command == "gui" and not explicit_yes and session_app is None:
         from .web import serve
 
         return serve(
@@ -974,7 +1037,10 @@ def execute(argv):
         )
     if command == "jobs" and args["job_command"] in ("pause", "cancel"):
         approval = approve_workspace(
-            global_args.workspace, explicit_yes, global_args.protected_sources
+            global_args.workspace,
+            explicit_yes,
+            global_args.protected_sources,
+            machine=global_args.json,
         )
         result = Application.request_job_control(
             global_args.workspace, args["job_id"], args["job_command"], workspace_approval=approval
@@ -985,12 +1051,20 @@ def execute(argv):
         from .jobs import JobObserver
 
         approval = approve_workspace(
-            global_args.workspace, explicit_yes, global_args.protected_sources
+            global_args.workspace,
+            explicit_yes,
+            global_args.protected_sources,
+            machine=global_args.json,
         )
         app = JobObserver(global_args.workspace, workspace_approval=approval)
+    elif session_app is not None:
+        app = session_app
     else:
         approval = approve_workspace(
-            global_args.workspace, explicit_yes, global_args.protected_sources
+            global_args.workspace,
+            explicit_yes,
+            global_args.protected_sources,
+            machine=global_args.json,
         )
         app = Application(
             global_args.workspace,
@@ -1354,7 +1428,9 @@ def _run_jobs(app, options, watch=False):
 def shell(app, quiet=False):
     print(f"Archivist {__version__}  |  {app.workspace}")
     print("scan -> plan -> build -> copy -> verify / restore")
-    print("Commands: status  list scans  gui  help  quit.  Type any normal CLI command.")
+    print("Start: gui (browser interface), scan --help (CLI acquisition), or help (all commands).")
+    print("Control workspace is approved for this session; media writes still require review.")
+    print("Other commands: status, list scans, quit.")
     while True:
         try:
             line = input("archivist> ").strip()
@@ -1375,7 +1451,12 @@ def shell(app, quiet=False):
                     s[1:-1] if len(s) > 1 and s[0] == s[-1] and s[0] in ("'", '"') else s
                     for s in parts
                 ]
-            execute(["--workspace", str(app.workspace)] + (["--quiet"] if quiet else []) + parts)
+            # The interactive process already has a reviewed control workspace.
+            # Reuse that binding, never propagate --yes to media operations.
+            execute(
+                ["--workspace", str(app.workspace)] + (["--quiet"] if quiet else []) + parts,
+                session_app=app,
+            )
         except SystemExit:
             pass
         except Exception as exc:

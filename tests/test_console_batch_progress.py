@@ -24,6 +24,22 @@ class ConsoleBatchProgressTests(unittest.TestCase):
         self.assertEqual(len(line.splitlines()), 1)
         self.assertNotIn("\x1b", line)
 
+    def test_human_progress_keeps_full_phase_and_known_zero_distinct_from_unknown(self):
+        lines = []
+        for total in (0, None, 10):
+            progress = Progress()
+            progress.phase("Verify complete archive contents", total, "files")
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                ConsoleProgress().output(progress.state())
+            lines.append(output.getvalue())
+        self.assertTrue(all("Verify complete archive contents" in line for line in lines))
+        self.assertIn("0 of 0 files", lines[0])
+        self.assertIn("total unknown", lines[1])
+        self.assertIn("0 of 10 files", lines[2])
+        self.assertNotIn("total unknown", lines[0])
+        self.assertNotIn("ETA", lines[1])
+
     def test_json_progress_preserves_the_shared_batch_evidence(self):
         progress = Progress()
         progress.set_batch("batch-a", 2, 3, 1, "medium-a")

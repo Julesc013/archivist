@@ -272,14 +272,19 @@ class ConsoleProgress:
             )
             return
         done, total = state["done"], state["total"]
-        fraction = min(1, done / total) if total else None
-        bar = (
-            "[" + ("=" * int(20 * fraction)).ljust(20) + "]"
-            if fraction is not None
-            else "[ working; total=?   ]"
-        )
-        amount = sizes(done) if state["unit"] == "bytes" else f"{done:,} {state['unit']}"
-        eta = f"{state['eta_seconds']:.0f}s" if state["eta_seconds"] is not None else "?"
+        fraction = min(1, done / total) if total is not None and total > 0 else None
+        unit = state["unit"]
+        amount = sizes(done) if unit == "bytes" else f"{done:,} {unit}"
+        if total is None:
+            amount += " (total unknown)"
+        elif unit == "bytes":
+            amount += f" of {sizes(total)}"
+        else:
+            amount = f"{done:,} of {total:,} {unit}"
+        if fraction is not None:
+            amount += f" ({fraction:.1%} of step)"
+        eta = f" | ETA {state['eta_seconds']:.0f}s" if state["eta_seconds"] is not None else ""
+        phase = json.dumps(state["phase"], ensure_ascii=True)[1:-1]
         # JSON escaping prevents control sequences in paths from forging console output.
         path = json.dumps(state["path"], ensure_ascii=True)[1:-1]
         batch = state.get("batch")
@@ -291,7 +296,8 @@ class ConsoleProgress:
                 f"verified {batch['completed']}/{batch['total']}; destination {destination}]"
             )
         print(
-            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:7.1f}s {state['phase'][:14]:14} {bar} {amount:28} ETA {eta:>7} {path}{target}",
+            f"{time.strftime('%H:%M:%S')} +{state['elapsed_seconds']:.1f}s | {phase} | {amount}{eta}{target}"
+            + (f" | {path}" if path else ""),
             file=sys.stderr,
             flush=True,
         )
