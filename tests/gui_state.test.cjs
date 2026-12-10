@@ -257,13 +257,37 @@ async function check(name, fn) {
     });
     await check('The common permission review distinguishes application scope from an OS lock', async () => {
         const h = harness(), panel = h.api.writeTargetsReview({ write_targets: [{ path: '/stage/new-set', role: 'staging', anchor: '/stage', scope: 'subtree', read_only: false, storage_identity: { volume: 'fixture-one' } }, { path: '/tape', role: 'destination', anchor: '/tape', scope: 'subtree', read_only: null }] });
-        assert(panel.textContent.includes('write access starts denied')); assert(panel.textContent.includes('/stage/new-set')); assert(panel.textContent.includes('staging')); assert(panel.textContent.includes('does not permanently unlock')); assert(panel.textContent.includes('no operating-system lock is claimed'));
+        assert(panel.textContent.includes('write access starts denied')); assert(panel.textContent.includes('/stage/new-set')); assert(panel.textContent.includes('Staging output')); assert(panel.textContent.includes('does not permanently unlock')); assert(panel.textContent.includes('no operating-system lock is claimed'));
         assert.equal(h.requests.length, 0);
     });
     await check('An incomplete backend permission review cannot offer execution', async () => {
         const h = harness({ incompleteReview: true }); h.respond(baseRead); h.respondWork(() => ({ approval: 'missing-targets' }));
         await assert.rejects(h.api.reviewAndRun('destination', { path: '/unreviewed', label: 'No permission' }), /complete write-target review/);
         assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('Empty workflow links to Sources; failed scans do not imply plan readiness', async () => {
+        const h = harness(); h.api.S.scans = [{id:'failed',state:'FAILED',label:'Failed scan',counts:{files:0}}];
+        h.api.renderScans(); assert.equal(h.node('use-plan').disabled,true); assert.equal(h.node('new-plan').disabled,true);
+        assert(h.node('sources-next').textContent.includes('No usable observation'));
+        h.api.S.scans.push({id:'observed',state:'REVIEW',label:'Review',counts:{files:1}});
+        h.api.renderScans(); assert.equal(h.node('use-plan').disabled,false);
+        assert(h.node('sources-next').textContent.includes('exclusions'));
+        assert.equal(h.requests.length,0);
+    });
+    await check('Archive verification shows its own result and source path without claiming other media', async () => {
+        const h = harness(); h.api.S.view='archive';
+        h.api.showRecovery({state:'CONTENTS_VERIFIED',packages:1,members:2,logical_bytes:10},'archive-verification-result','/stage/archive');
+        assert.equal(h.node('archive-verification-result').hidden,false);
+        assert(h.node('archive-verification-result').textContent.includes('/stage/archive'));
+        assert(h.node('archive-verification-result').textContent.includes('CONTENTS_VERIFIED'));
+        assert(!h.node('recovery-result').textContent.includes('CONTENTS_VERIFIED'));
+    });
+    await check('Startup mode changes do not submit permission or settings writes before approval', async () => {
+        const h = harness(); h.api.showWorkspaceApproval({workspace:'/control',workspace_approved:false});
+        h.node('startup-appearance').value='dark'; h.node('startup-appearance').onchange();
+        assert.equal(h.document.documentElement.dataset.appearance,'dark');
+        assert.equal(h.node('workspace-approval-accept').disabled,true);
+        assert.equal(h.requests.length,0);
     });
     await check('Initial workspace page reviews read-only and invalidates permission after path edits', async () => {
         const h = harness();
@@ -1252,6 +1276,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.status.operational_settings = workspaceSettings({ 'defaults.build.preservation': 'posix-user-xattrs-v1', 'defaults.build.parity_percent': 5, 'defaults.plan.codec': 'gzip', 'defaults.plan.target': 50000000000, 'defaults.plan.text_fraction': 0.8 });
         h.api.buildDialog(); assert.equal(input(h, 'Preservation profile').value, 'posix-user-xattrs-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 5);
         h.api.buildDialog({ preservation: 'logical-files-v1', parity_percent: 0 }); assert.equal(input(h, 'Preservation profile').value, 'logical-files-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 0);
+        h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: { eligible_bytes: 1 } }]; h.api.S.scan = 'scan-one';
         h.api.newPlan(); assert.equal(input(h, 'Encoding').value, 'gzip'); assert.equal(Number(input(h, 'Target · GB').value), 50); assert(h.node('dialog-body').textContent.includes('80% text share'));
     });
     await check('Persistent Jobs displays waiting and interrupted work without replaying it', async () => {
