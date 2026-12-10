@@ -58,6 +58,74 @@ def synthetic_operation_details():
     }
 
 
+def synthetic_usability():
+    """Strict parser test data, never native execution evidence."""
+    from scripts.release_support import STARTUP_CASES, STARTUP_CONTROLS, REVIEW_CONTROLS
+
+    def colors(selectors):
+        return [
+            {
+                "selector": selector,
+                "foreground": [0, 0, 0],
+                "background": [255, 255, 255],
+                "ratio": 21.0,
+            }
+            for selector in selectors
+        ]
+
+    digests = {
+        "sample.txt": hashlib.sha256(b"Archivist first-use smoke\n").hexdigest(),
+        "資料.bin": hashlib.sha256(bytes(range(256))).hexdigest(),
+    }
+    return {
+        "status": "PASS",
+        "startup_cases": [
+            {
+                "preference": preference,
+                "system": system,
+                "width": width,
+                "height": height,
+                "scroll_width": width,
+                "scheme": system if preference == "system" else preference,
+                "focus_outline": True,
+                "approval_reachable": True,
+                "workspace_absent_after_review": True,
+                "initial": colors(STARTUP_CONTROLS),
+                "reviewed": colors(REVIEW_CONTROLS),
+            }
+            for preference, system, width, height in STARTUP_CASES
+        ],
+        "first_use": {
+            "status": "PASS",
+            "viewport": [830, 860],
+            "appearance": "dark",
+            "empty_state_actions": True,
+            "missing_path_error_visible": True,
+            "error_colors": colors(("#dialog-error", "#dialog-submit")),
+            "dialog_layout": [
+                {
+                    "width": width,
+                    "height": height,
+                    "confirmation_visible_and_uncovered": True,
+                    "colors": colors(("#dialog-title", "#dialog-submit", "#dialog-cancel")),
+                }
+                for width, height in ((830, 860), (390, 700))
+            ],
+            "source_files": digests,
+            "restored_files": dict(digests),
+            "empty_directory_restored": True,
+            "source_bytes_unchanged": True,
+            "staging_retained": True,
+            "archive_verification_visible": True,
+            "new_outputs_absent_before_confirmation": True,
+            "build_state": "COMPLETE",
+            "copy_state": "COPY_READBACK",
+            "restore_state": "RESTORED_VERIFIED",
+            "physical_tape_qualification": "NOT_PERFORMED",
+        },
+    }
+
+
 def synthetic_tutorial_images(root):
     """Write test-only PNG parser fixtures, never native browser evidence."""
 
@@ -103,6 +171,7 @@ class TutorialBuilderTests(unittest.TestCase):
             "screenshots": synthetic_tutorial_images(root),
             **{key: {"status": "PASS"} for key in build_tutorial.WORKFLOWS},
             "operation_details_workflow": synthetic_operation_details(),
+            "usability_workflow": synthetic_usability(),
             "workspace_permission_workflow": {
                 "status": "PASS",
                 "startup_created_workspace": False,

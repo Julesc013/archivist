@@ -2,9 +2,142 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from pathlib import Path, PurePosixPath
 import shutil
+
+
+STARTUP_CASES = (
+    ("system", "light", 830, 860),
+    ("system", "dark", 830, 860),
+    ("light", "dark", 320, 700),
+    ("dark", "light", 320, 700),
+    ("dark", "light", 683, 384),
+    ("light", "dark", 1680, 1050),
+    ("dark", "light", 830, 860),
+)
+STARTUP_CONTROLS = (
+    "#workspace-title",
+    "#workspace-approval-path",
+    "#startup-appearance",
+    "#workspace-source-protection > summary",
+    "#workspace-protected-sources",
+    "#workspace-protected-sources::placeholder",
+    "#workspace-approval-review",
+    "#workspace-approval-accept",
+    "#workspace-approval-state",
+)
+REVIEW_CONTROLS = (
+    "#workspace-approval-report h3",
+    "#workspace-approval-report .path",
+    "#workspace-approval-report summary",
+    "#workspace-approval-accept",
+)
+
+
+def usability_evidence(workflow):
+    """Reject absent/failed rendered-control evidence and incomplete first use."""
+
+    def check(condition, reason):
+        if not condition:
+            raise ValueError("Native browser usability_workflow: " + reason)
+
+    def luminance(color):
+        check(
+            isinstance(color, list)
+            and len(color) == 3
+            and all(type(v) in (int, float) and math.isfinite(v) and 0 <= v <= 255 for v in color),
+            "invalid rendered RGB evidence",
+        )
+        values = [v / 255 for v in color]
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values]
+        return sum(a * b for a, b in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    def colors(rows, expected):
+        check(
+            isinstance(rows, list)
+            and len(rows) == len(expected)
+            and all(isinstance(row, dict) for row in rows)
+            and [row.get("selector") for row in rows] == list(expected),
+            "missing or duplicate rendered control measurements",
+        )
+        for row in rows:
+            a, b = sorted((luminance(row.get("foreground")), luminance(row.get("background"))))
+            ratio = row.get("ratio")
+            check(
+                type(ratio) in (int, float)
+                and math.isfinite(ratio)
+                and ratio >= 4.5
+                and abs(ratio - ((b + 0.05) / (a + 0.05))) <= 0.001,
+                "rendered text contrast below 4.5:1 or inconsistent with measured colors",
+            )
+
+    check(isinstance(workflow, dict) and workflow.get("status") == "PASS", "not completed")
+    cases = workflow.get("startup_cases")
+    check(
+        isinstance(cases, list) and len(cases) == len(STARTUP_CASES), "missing viewport/theme cases"
+    )
+    for row, (preference, system, width, height) in zip(cases, STARTUP_CASES):
+        check(
+            isinstance(row, dict)
+            and (row.get("preference"), row.get("system"), row.get("width"), row.get("height"))
+            == (preference, system, width, height)
+            and type(row.get("scroll_width")) is int
+            and 0 < row["scroll_width"] <= width + 1
+            and row.get("scheme") == (system if preference == "system" else preference)
+            and all(
+                row.get(key) is True
+                for key in ("focus_outline", "approval_reachable", "workspace_absent_after_review")
+            ),
+            "startup case has wrong theme, unsafe approval or inaccessible layout",
+        )
+        colors(row.get("initial"), STARTUP_CONTROLS)
+        colors(row.get("reviewed"), REVIEW_CONTROLS)
+    first = workflow.get("first_use")
+    check(
+        isinstance(first, dict) and first.get("status") == "PASS",
+        "first archive workflow not completed",
+    )
+    required = {
+        "viewport": [830, 860],
+        "appearance": "dark",
+        "build_state": "COMPLETE",
+        "copy_state": "COPY_READBACK",
+        "restore_state": "RESTORED_VERIFIED",
+        "physical_tape_qualification": "NOT_PERFORMED",
+    }
+    check(all(first.get(key) == val for key, val in required.items()), "first-use state or scope")
+    flags = (
+        "empty_state_actions",
+        "missing_path_error_visible",
+        "empty_directory_restored",
+        "source_bytes_unchanged",
+        "staging_retained",
+        "archive_verification_visible",
+        "new_outputs_absent_before_confirmation",
+    )
+    check(all(first.get(key) is True for key in flags), "first-use behavior or write boundary")
+    expected_digests = {
+        "sample.txt": hashlib.sha256(b"Archivist first-use smoke\n").hexdigest(),
+        "資料.bin": hashlib.sha256(bytes(range(256))).hexdigest(),
+    }
+    check(
+        first.get("source_files") == expected_digests == first.get("restored_files"),
+        "restored bytes differ",
+    )
+    colors(first.get("error_colors"), ("#dialog-error", "#dialog-submit"))
+    layout = first.get("dialog_layout")
+    check(isinstance(layout, list) and len(layout) == 2, "missing confirmation layout measurements")
+    for row, dimensions in zip(layout, ((830, 860), (390, 700))):
+        check(
+            isinstance(row, dict)
+            and (row.get("width"), row.get("height")) == dimensions
+            and row.get("confirmation_visible_and_uncovered") is True,
+            "confirmation control covered or wrong viewport",
+        )
+        colors(row.get("colors"), ("#dialog-title", "#dialog-submit", "#dialog-cancel"))
+    return workflow
 
 
 def workspace_permission_evidence(report):

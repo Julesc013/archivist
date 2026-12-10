@@ -32,6 +32,7 @@ from archivist.compat import platform_description
 from archivist.store import Store
 from archivist.util import canonical
 from archivist.web import make_server
+from scripts import gui_usability
 
 
 class PreferenceDelayApplication(Application):
@@ -190,6 +191,7 @@ def main():
     preference_ordering = {"status": "NOT_RUN"}
     workspace_binding = {"status": "NOT_RUN"}
     workspace_permission_workflow = {"status": "NOT_RUN"}
+    usability_workflow = {"status": "NOT_RUN"}
     operation_details_workflow = {"status": "NOT_RUN"}
     multi_source_staging = {"status": "NOT_RUN"}
     staging_reconnect = {"status": "NOT_RUN"}
@@ -430,6 +432,10 @@ def main():
                         ).to_be_disabled()
                         assert not pending_workspace.exists()
                         assert pending_server.tasks.app is None
+                        startup_cases, original_viewport = gui_usability.startup(
+                            page, pending_workspace
+                        )
+                        assert pending_server.tasks.app is None
                         page.get_by_role(
                             "button", name="Review workspace permission", exact=True
                         ).click()
@@ -480,6 +486,18 @@ def main():
                         passed(
                             "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write"
                         )
+                        first_use = gui_usability.first_use(page, base, pending_server.tasks.app)
+                        usability_workflow = {
+                            "status": "PASS",
+                            "startup_cases": startup_cases,
+                            "first_use": first_use,
+                        }
+                        passed(
+                            "Rendered theme contrast and constrained-window first-use archive, copy and recovery"
+                        )
+                        page.set_viewport_size(original_viewport)
+                        page.emulate_media(color_scheme="light")
+
                     finally:
                         pending_server.shutdown()
                         pending_server.server_close()
@@ -2857,6 +2875,7 @@ def main():
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
                         "workspace_permission_workflow": workspace_permission_workflow,
+                        "usability_workflow": usability_workflow,
                         "operation_details_workflow": operation_details_workflow,
                         "multi_source_staging": multi_source_staging,
                         "staging_reconnect": staging_reconnect,

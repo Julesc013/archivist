@@ -12,7 +12,11 @@ from unittest import mock
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
 from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
-from test_tutorial_builder import synthetic_operation_details, synthetic_tutorial_images
+from test_tutorial_builder import (
+    synthetic_operation_details,
+    synthetic_tutorial_images,
+    synthetic_usability,
+)
 
 
 def synthetic_additional_filesystems(commit, core):
@@ -179,6 +183,7 @@ class ReleasePreparationTests(unittest.TestCase):
                 "failure": None,
                 "javascript_errors": [],
                 "operation_details_workflow": synthetic_operation_details(),
+                "usability_workflow": synthetic_usability(),
                 "screenshots": synthetic_tutorial_images(
                     inputs / ("browser-" + engine) / ("fallback" if fallback else "native")
                 ),
@@ -879,6 +884,20 @@ class ReleasePreparationTests(unittest.TestCase):
         (root / "CHANGELOG.md").write_text("## [" + __version__ + "]\nFixture release.\n")
         write_adversarial_evidence(inputs, commit, __version__)
         write_cross_host_evidence(inputs, commit, __version__)
+        for host, system in (("windows-2022", "Windows"), ("macos-15-intel", "Darwin")):
+            write(
+                "browser-usability-" + host + "/usability.json",
+                {
+                    **synthetic_usability(),
+                    "product_version": __version__,
+                    "source_commit": commit,
+                    "source_dirty": False,
+                    "system": system,
+                    "browser": "chromium",
+                    "browser_version": "100.0.0",
+                    "javascript_errors": [],
+                },
+            )
         return inputs, commit
 
     def test_changed_distribution_is_rejected_before_assets_are_created(self):
@@ -961,6 +980,59 @@ class ReleasePreparationTests(unittest.TestCase):
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
                 self.assertFalse((root / "out").exists())
+
+    def test_release_notes_begin_with_changes_and_keep_markdown_structure(self):
+        changelog = """# Changelog
+
+## [9.0.1] — date
+
+Fix the unreadable screen and
+make review usable.
+
+### Fixed
+
+- Readable buttons
+  and input fields.
+- Preserve the example.
+
+```sh
+echo text
+echo second
+```
+
+## [9.0.0]
+
+History.
+"""
+        notes = prepare_release.release_notes(
+            changelog, "9.0.1", "a" * 40, "https://example.com/run"
+        )
+        self.assertEqual(notes.splitlines()[0], "Fix the unreadable screen and make review usable.")
+        self.assertIn("- Readable buttons and input fields.", notes)
+        self.assertIn("```sh\necho text\necho second\n```", notes)
+        self.assertNotIn("## [9.0.1]", notes)
+        self.assertNotIn("Downloads include", notes)
+        self.assertNotIn("History.", notes)
+
+    def test_rendered_usability_gate_refuses_wrong_colors_geometry_and_restored_bytes(self):
+        from scripts.release_support import usability_evidence
+
+        valid = synthetic_usability()
+        self.assertIs(usability_evidence(valid), valid)
+        for mutation in (
+            lambda row: row["startup_cases"].pop(),
+            lambda row: row["startup_cases"][1]["initial"][1].update(foreground=[255, 255, 255]),
+            lambda row: row["startup_cases"][1].update(scheme="light"),
+            lambda row: row["first_use"]["dialog_layout"][1].update(
+                confirmation_visible_and_uncovered=False
+            ),
+            lambda row: row["first_use"]["restored_files"].update({"sample.txt": "0" * 64}),
+            lambda row: row["first_use"].update(physical_tape_qualification="PASS"),
+        ):
+            broken = copy.deepcopy(valid)
+            mutation(broken)
+            with self.assertRaisesRegex(ValueError, "usability_workflow"):
+                usability_evidence(broken)
 
     def test_every_browser_path_requires_each_new_completed_workflow(self):
         with tempfile.TemporaryDirectory() as temporary:

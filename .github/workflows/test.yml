@@ -173,6 +173,28 @@ jobs:
           path: browser-validation/
           if-no-files-found: error
 
+  browser-first-use:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-browser.txt
+      - run: python -m playwright install chromium
+      - run: python scripts/gui_usability.py --output browser-usability/usability.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: browser-usability-${{ matrix.os }}
+          path: browser-usability/
+          if-no-files-found: error
+
   everything:
     runs-on: windows-2022
     timeout-minutes: 15
@@ -400,7 +422,7 @@ jobs:
           if-no-files-found: error
 
   release-evidence-rehearsal:
-    needs: [core, quality-and-build, python-floor-build, browser, everything, btrfs, ltfs, filesystems, native-filesystems, scaling, adversarial, cross-host-restore]
+    needs: [core, quality-and-build, python-floor-build, browser, browser-first-use, everything, btrfs, ltfs, filesystems, native-filesystems, scaling, adversarial, cross-host-restore]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -463,4 +485,13 @@ jobs:
           fi
           # Atomic ref creation also refuses a tag added after this checkout.
           gh api --silent --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
-          gh release create "v$version" release-assets/* --verify-tag --target "$GITHUB_SHA" --title "Archivist $version" --notes-file release-notes.md
+          gh release create "v$version" \
+            "release-assets/archivist-$version-tutorial.zip#Archivist $version (tutorial)" \
+            "release-assets/archivist-$version.tar.gz#Archivist $version (portable TAR.GZ)" \
+            "release-assets/archivist-$version.zip#Archivist $version (portable ZIP)" \
+            "release-assets/archivist_archive-$version-py3-none-any.whl#Archivist $version (wheel)" \
+            "release-assets/archivist_archive-$version.tar.gz#Archivist $version (source)" \
+            "release-assets/qualification-evidence.zip#Archivist $version (qualification evidence)" \
+            "release-assets/release-receipt.json#Archivist $version (release receipt)" \
+            "release-assets/SHA256SUMS#Archivist $version (SHA-256 checksums)" \
+            --verify-tag --target "$GITHUB_SHA" --title "Archivist $version" --notes-file release-notes.md

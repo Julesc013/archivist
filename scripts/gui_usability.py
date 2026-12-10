@@ -1,0 +1,349 @@
+"""Native-browser first-use acceptance, using disposable directories only.
+
+Measure rendered element styles (including inherited colors), not merely the
+palette variables. No physical media, vendor drive or OS read-only change is
+attempted. Standalone mode also supports native Windows/macOS runner smoke tests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from archivist import __version__
+from archivist.web import make_server
+from scripts.release_support import STARTUP_CASES, STARTUP_CONTROLS, REVIEW_CONTROLS
+
+# CSS viewports, not claims of native browser zoom or a physical screen DPI.
+MEASURE = """selectors => {
+    function rgba(value) {
+        const match = /^rgba?\\(([^)]+)\\)$/.exec(value);
+        if (!match) throw new Error('Unexpected computed color: ' + value);
+        const values = match[1].split(/[, ]+/).map(Number);
+        if (values.length === 3) values.push(1);
+        if (values.length !== 4 || values.some(v => !Number.isFinite(v))) throw new Error(value);
+        return values;
+    }
+    function composite(front, back) {
+        return front.slice(0, 3).map((v, i) => v * front[3] + back[i] * (1 - front[3])).concat(1);
+    }
+    function background(element) {
+        const layers = [];
+        for (let e = element; e; e = e.parentElement) {
+            const css = getComputedStyle(e);
+            if (Number(css.opacity) !== 1) throw new Error('Unexpected opacity for ' + element.id);
+            layers.unshift(rgba(css.backgroundColor));
+        }
+        return layers.reduce((back, front) => composite(front, back), [255, 255, 255, 1]);
+    }
+    function luminance(rgb) {
+        const linear = rgb.slice(0, 3).map(v => {
+            const x = v / 255;
+            return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+        });
+        return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+    }
+    return selectors.map(selector => {
+        const [query, pseudo] = selector.split('::'), element = document.querySelector(query);
+        if (!element || !element.getClientRects().length) throw new Error('Not rendered: ' + selector);
+        const css = getComputedStyle(element, pseudo ? '::' + pseudo : null), bg = background(element);
+        const fg = rgba(css.color);
+        if (pseudo) fg[3] *= Number(css.opacity);
+        const foreground = composite(fg, bg);
+        const a = luminance(foreground), b = luminance(bg);
+        return {selector, foreground: foreground.slice(0, 3), background: bg.slice(0, 3),
+            ratio: Math.round(((Math.max(a, b) + .05) / (Math.min(a, b) + .05)) * 1000) / 1000};
+    });
+}"""
+
+
+def contrast(page, selectors):
+    result = page.evaluate(MEASURE, list(selectors))
+    assert len(result) == len(selectors), result
+    assert all(item["ratio"] >= 4.5 for item in result), result
+    return result
+
+
+def page_geometry(page):
+    row = page.evaluate("""() => ({width:innerWidth, height:innerHeight,
+        scroll_width:document.documentElement.scrollWidth,
+        scheme:getComputedStyle(document.documentElement).colorScheme})""")
+    assert row["scroll_width"] <= row["width"] + 1, row
+    return row
+
+
+def startup(page, pending_workspace):
+    from playwright.sync_api import expect
+
+    original = page.viewport_size
+    records = []
+    selection = page.locator("#startup-appearance")
+    review = page.locator("#workspace-approval-review")
+    accept = page.locator("#workspace-approval-accept")
+    path = page.locator("#workspace-approval-path")
+    for preference, system, width, height in STARTUP_CASES:
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(color_scheme=system)
+        selection.select_option(preference)
+        # Editing even the same path intentionally invalidates its prior review.
+        path.fill(str(pending_workspace) + " ")
+        path.fill(str(pending_workspace))
+        expect(accept).to_be_disabled()
+        disclosure = page.locator("#workspace-source-protection")
+        if not disclosure.evaluate("node => node.open"):
+            disclosure.locator("summary").click()
+        initial = contrast(page, STARTUP_CONTROLS)
+        path.focus()
+        focus = path.evaluate("""el => {
+            const css = getComputedStyle(el);
+            return css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2;
+        }""")
+        assert focus, "Workspace input has no visible focus outline"
+        geometry = page_geometry(page)
+        assert geometry["scheme"] == (system if preference == "system" else preference), geometry
+        review.click()
+        expect(accept).to_be_enabled()
+        expect(page.locator("#workspace-approval-state")).to_contain_text(
+            "No files have been created"
+        )
+        assert not pending_workspace.exists()
+        reviewed = contrast(page, REVIEW_CONTROLS)
+        assert page_geometry(page)["width"] == width
+        accept.scroll_into_view_if_needed()
+        expect(accept).to_be_in_viewport()
+        records.append(
+            {
+                "preference": preference,
+                "system": system,
+                **geometry,
+                "initial": initial,
+                "reviewed": reviewed,
+                "focus_outline": focus,
+                "approval_reachable": True,
+                "workspace_absent_after_review": not pending_workspace.exists(),
+            }
+        )
+    # The caller captures/approves the final dark review, then tests first use.
+    return records, original
+
+
+def first_use(page, base, app):
+    from playwright.sync_api import expect
+
+    source = base / "ui-originals"
+    staging = base / "ui-staging"
+    destination = base / "ui-copy"
+    restored = base / "ui-restored"
+    source.mkdir()
+    (source / "empty").mkdir()
+    files = {"sample.txt": b"Archivist first-use smoke\n", "資料.bin": bytes(range(256))}
+    for name, data in files.items():
+        (source / name).write_bytes(data)
+
+    def control(name, owner=None):
+        return (owner or page).get_by_role("button", name=name, exact=True)
+
+    def fill(label, value):
+        page.get_by_label(label, exact=True).fill(str(value))
+
+    def confirm(name):
+        control(name).click()
+        expect(page.locator("#dialog")).to_be_hidden(timeout=30000)
+
+    def verify_dialog_actions():
+        geometry = page_geometry(page)
+        item = page.locator("#dialog-submit")
+        expect(item).to_be_enabled()
+        expect(item).to_be_in_viewport()
+        hit = item.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }""")
+        assert hit, "Confirmation control is covered"
+        return {
+            "width": geometry["width"],
+            "height": geometry["height"],
+            "confirmation_visible_and_uncovered": hit,
+            "colors": contrast(page, ("#dialog-title", "#dialog-submit", "#dialog-cancel")),
+        }
+
+    page.set_viewport_size({"width": 830, "height": 860})
+    expect(page.locator("#app-shell")).to_be_visible()
+    expect(page.locator("#appearance")).to_have_value("dark")
+    control("2 Plan").click()
+    expect(control("New plan…")).to_be_disabled()
+    control("Go to Sources").click()
+    expect(page.locator("#view-sources")).to_be_visible()
+    expect(control("Create plan…")).to_be_disabled()
+    control("Scan a source…").click()
+    # A missing path produces an in-dialog, legible error instead of silence.
+    control("Scan").click()
+    expect(page.locator("#dialog-error")).to_contain_text("Enter a source directory")
+    error_colors = contrast(page, ("#dialog-error", "#dialog-submit"))
+    fill("Source directory", source)
+    fill("Label (optional)", "First use")
+    page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+    confirm("Scan")
+    expect(page.locator("#scan-list")).to_contain_text("First use", timeout=30000)
+    expect(control("Create plan…")).to_be_enabled()
+    control("Create plan…").click()
+    fill("Minimum goal · GB", "0")
+    fill("Target · GB", "0.001")
+    fill("Maximum · GB", "0.005")
+    page.get_by_label("Encoding", exact=True).select_option("none")
+    confirm("Create plan")
+    expect(page.locator("#package-rows tr[data-select]").first).to_be_visible(timeout=30000)
+    control("Build this plan…").click()
+    fill("Staging output directory", staging)
+    control("Review build").click()
+    expect(page.locator("#dialog-title")).to_have_text("Review build", timeout=30000)
+    assert not staging.exists()
+    layout = [verify_dialog_actions()]
+    page.set_viewport_size({"width": 390, "height": 700})
+    layout.append(verify_dialog_actions())
+    confirm("Confirm build")
+    expect(page.locator("#build-rows")).to_contain_text(str(staging), timeout=30000)
+    expect(page.locator("#notice")).to_contain_text("build: COMPLETE", timeout=30000)
+    page.set_viewport_size({"width": 830, "height": 860})
+    row = page.locator("#build-rows tr").filter(has_text=str(staging))
+    control("Verify", row).click()
+    expect(page.locator("#archive-verification-result")).to_contain_text(
+        "CONTENTS_VERIFIED", timeout=30000
+    )
+    assert page.locator("#archive-verification-result").is_visible()
+    # Copy with no registered destination explicitly guides the operator into
+    # registration, then returns to the same reviewed copy form.
+    control("Copy…", row).click()
+    expect(page.locator("#dialog-title")).to_have_text("Register destination")
+    fill("Destination directory", destination)
+    control("Review registration").click()
+    expect(page.locator("#dialog-title")).to_have_text(
+        "Review destination registration", timeout=30000
+    )
+    assert not destination.exists()
+    control("Confirm destination registration").click()
+    expect(page.locator("#dialog-title")).to_have_text("Copy verified artifacts", timeout=30000)
+    control("Review copy").click()
+    expect(page.locator("#dialog-title")).to_have_text("Review copy", timeout=30000)
+    assert not list(destination.glob("*/ARCHIVE.json"))
+    confirm("Confirm copy")
+    expect(page.locator("#notice")).to_contain_text("copy: COPY_READBACK", timeout=30000)
+    replicas = app.call("replicas")
+    assert len(replicas) == 1, replicas
+    replica = Path(replicas[0]["path"])
+    expect(page.locator("#replica-rows")).to_contain_text(str(replica), timeout=30000)
+    control("Recover", page.locator("#replica-rows")).click()
+    expect(page.locator("#recover-source")).to_have_value(str(replica))
+    fill("Restore into a new directory", restored)
+    control("Review restoration…").click()
+    expect(page.locator("#dialog-title")).to_have_text("Review restore", timeout=30000)
+    assert not restored.exists()
+    confirm("Confirm restore")
+    expect(page.locator("#recovery-result")).to_contain_text("RESTORED_VERIFIED", timeout=30000)
+    observed = {path.name: path.read_bytes() for path in restored.rglob("*") if path.is_file()}
+    assert observed == files, observed.keys()
+    assert (source / "empty").is_dir() and any(
+        path.is_dir() and path.name == "empty" for path in restored.rglob("*")
+    )
+    assert all((source / name).read_bytes() == data for name, data in files.items())
+    assert (staging / "ARCHIVE.json").is_file() and (replica / "ARCHIVE.json").is_file()
+    digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    return {
+        "status": "PASS",
+        "viewport": [830, 860],
+        "appearance": "dark",
+        "empty_state_actions": True,
+        "missing_path_error_visible": True,
+        "error_colors": error_colors,
+        "dialog_layout": layout,
+        "source_files": digests,
+        "restored_files": {
+            name: hashlib.sha256(data).hexdigest() for name, data in observed.items()
+        },
+        "empty_directory_restored": True,
+        "source_bytes_unchanged": True,
+        "staging_retained": True,
+        "archive_verification_visible": True,
+        "new_outputs_absent_before_confirmation": True,
+        "build_state": "COMPLETE",
+        "copy_state": "COPY_READBACK",
+        "restore_state": "RESTORED_VERIFIED",
+        "physical_tape_qualification": "NOT_PERFORMED",
+    }
+
+
+def main():
+    from playwright.sync_api import expect, sync_playwright
+
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--browser", choices=("chromium", "firefox", "webkit"), default="chromium")
+    p.add_argument("--executable")
+    args = p.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    report = {
+        "status": "FAILED",
+        "product_version": __version__,
+        "platform": platform.platform(),
+        "system": platform.system(),
+        "browser": args.browser,
+        "source_commit": os.environ.get("GITHUB_SHA")
+        or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "source_dirty": bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True
+            ).strip()
+        ),
+        "javascript_errors": [],
+    }
+    with tempfile.TemporaryDirectory(prefix="archivist-ui-") as td:
+        base = Path(td).resolve()
+        workspace = base / "control"
+        os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
+        server = make_server(None, 0, workspace=workspace)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with sync_playwright() as pw:
+                launch = {"headless": True}
+                if args.executable:
+                    launch["executable_path"] = args.executable
+                if args.browser == "chromium":
+                    launch["chromium_sandbox"] = True
+                browser = getattr(pw, args.browser).launch(**launch)
+                report["browser_version"] = browser.version
+                page = browser.new_page(viewport={"width": 830, "height": 860}, color_scheme="dark")
+                page.set_default_timeout(15000)
+                page.on("pageerror", lambda error: report["javascript_errors"].append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_port}/", wait_until="networkidle")
+                expect(page.locator("#workspace-onboarding")).to_be_visible()
+                report["startup_cases"], _ = startup(page, workspace)
+                page.locator("#workspace-approval-accept").click()
+                expect(page.locator("#app-shell")).to_be_visible()
+                report["first_use"] = first_use(page, base, server.tasks.app)
+                assert not report["javascript_errors"], report["javascript_errors"]
+                browser.close()
+                report["status"] = "PASS"
+        except BaseException as error:
+            report["failure"] = {"type": type(error).__name__, "message": str(error)[:8000]}
+            raise
+        finally:
+            server.shutdown()
+            server.server_close()
+            server.tasks.close()
+            thread.join(timeout=10)
+            args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

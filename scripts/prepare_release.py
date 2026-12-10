@@ -22,7 +22,11 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
 from scripts.patch_release_support import adversarial_evidence, cross_host_evidence
-from scripts.release_support import operation_details_evidence, workspace_permission_evidence
+from scripts.release_support import (
+    operation_details_evidence,
+    usability_evidence,
+    workspace_permission_evidence,
+)
 
 REQUIRED_NATIVE_JOBS = frozenset(
     ["tests-ubuntu-22.04-3.8"]
@@ -39,6 +43,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Native localhost navigation and capability bootstrap under the server CSP",
         "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout",
         "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
+        "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
         "Snapshot controls expose the native boundary and list actual workspace records",
         "Retried filesystem scan via GUI calls the actual acquisition code",
         "Preference saves finish before task submission without retrying user work",
@@ -368,6 +373,7 @@ def browser_evidence(row, engine, *, fallback=False):
         "Native browser extension flows were not exercised",
     )
     workspace_permission_evidence(row)
+    usability_evidence(row.get("usability_workflow"))
     operation_details_evidence(row)
     ordering = row.get("preference_ordering")
     require(isinstance(ordering, dict), "Native browser preference ordering evidence is missing")
@@ -1452,6 +1458,34 @@ def prepare(inputs, output, commit, run_url):
         "chromium",
         fallback=True,
     )
+    usability_hosts = []
+    for host, system in (("windows-2022", "Windows"), ("macos-15-intel", "Darwin")):
+        path = inputs / ("browser-usability-" + host) / "usability.json"
+        row = read(path)
+        provenance(row, commit, "First-use browser host")
+        require(
+            row.get("status") == "PASS"
+            and row.get("source_dirty") is False
+            and row.get("system") == system
+            and row.get("browser") == "chromium"
+            and isinstance(row.get("browser_version"), str)
+            and re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]+)+", row["browser_version"])
+            and row.get("javascript_errors") == []
+            and row.get("failure") is None,
+            "First-use browser host evidence is incomplete or failed",
+        )
+        usability_evidence(row)
+        usability_hosts.append(
+            {
+                "host": host,
+                "system": system,
+                "report": path.relative_to(inputs).as_posix(),
+                "sha256": sha256(path),
+                "browser_version": row["browser_version"],
+                "source_commit": commit,
+                "status": "PASS",
+            }
+        )
     package = read(qualified / "python-distribution-check" / "qualification.json")
     floor = read(inputs / "python38-distribution-proof" / "qualification.json")
     for row in (package, floor):
@@ -1502,9 +1536,7 @@ def prepare(inputs, output, commit, run_url):
         "Expected four distinct, qualified distributions",
     )
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    marker = "## [" + __version__ + "]"
-    require(marker in changelog, "Changelog has no entry for this version")
-    section = changelog.split(marker, 1)[1].split("\n## ", 1)[0]
+    notes = release_notes(changelog, __version__, commit, run_url)
     output.mkdir(parents=True)
     tutorial_name = "archivist-" + __version__ + "-tutorial.zip"
     tutorial = build_tutorial.build(
@@ -1528,6 +1560,7 @@ def prepare(inputs, output, commit, run_url):
             {"engine": row["browser"], "version": row["browser_version"]} for row in browser
         ],
         "browser_workflows": browser_workflows,
+        "browser_usability_hosts": usability_hosts,
         "tutorial": {
             "artifact": tutorial_name,
             "sha256": tutorial["sha256"],
@@ -1562,17 +1595,37 @@ def prepare(inputs, output, commit, run_url):
                 archive.write(path, path.relative_to(inputs).as_posix())
     seal = "".join(sha256(path) + "  " + path.name + "\n" for path in sorted(output.iterdir()))
     (output / "SHA256SUMS").write_text(seal, encoding="ascii")
-    notes = "# Archivist " + __version__ + section + "\n\n"
-    notes += (
-        "Qualified source commit: `"
-        + commit
-        + "`. [Complete workflow evidence]("
-        + run_url
-        + ").\n\n"
-    )
-    notes += "Downloads include portable ZIP/TAR.GZ, wheel, source distribution, an offline screenshot tutorial, SHA-256 checksums and qualification evidence. No PyPI publication is performed.\n"
     (ROOT / "release-notes.md").write_text(notes, encoding="utf-8")
     return receipt
+
+
+def release_notes(changelog, version, commit, run_url):
+    """Use the changelog summary first; let GitHub wrap ordinary Markdown prose."""
+    marker = re.compile(r"^## \[" + re.escape(version) + r"\][^\n]*\n", re.MULTILINE)
+    section = marker.search(changelog)
+    require(section is not None, "Changelog has no entry for this version")
+    body = changelog[section.end() :].split("\n## ", 1)[0].strip()
+    require(body and not body.startswith("#"), "Release notes need a concise summary first")
+    lines = []
+    fenced = False
+    for line in body.splitlines():
+        value = line.rstrip()
+        if value.lstrip().startswith(("```", "~~~")):
+            lines.append(line)
+            fenced = not fenced
+            continue
+        # Blank lines, headings, list starts, tables, quotes and indented
+        # code are structural, not wrapped prose. Preserve intentional blocks.
+        structural = not value or re.match(r"^\s*(?:#{1,6} |[-*+] |\d+\. |\| |>| {4}|\t)", line)
+        previous = lines[-1] if lines else ""
+        previous_structural = not previous or re.match(r"^\s*(?:#{1,6} |\||>| {4}|\t)", previous)
+        if fenced or structural or previous_structural:
+            lines.append(line)
+        else:
+            lines[-1] = previous.rstrip() + " " + value.lstrip()
+    return "\n".join(lines).strip() + (
+        "\n\nQualified source: `" + commit + "`. [Workflow evidence](" + run_url + ").\n"
+    )
 
 
 def main():

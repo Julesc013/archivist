@@ -19,13 +19,22 @@ import struct
 import zipfile
 
 if __package__:
-    from .release_support import operation_details_evidence, workspace_permission_evidence
+    from .release_support import (
+        operation_details_evidence,
+        usability_evidence,
+        workspace_permission_evidence,
+    )
 else:
-    from release_support import operation_details_evidence, workspace_permission_evidence
+    from release_support import (
+        operation_details_evidence,
+        usability_evidence,
+        workspace_permission_evidence,
+    )
 
 
 WORKFLOWS = (
     "workspace_permission_workflow",
+    "usability_workflow",
     "operation_details_workflow",
     "settings_workflow",
     "durable_jobs_workflow",
@@ -135,6 +144,7 @@ def load_evidence(input_directory, source_commit):
         if not isinstance(report.get(key), dict) or report[key].get("status") != "PASS":
             raise ValueError("Missing passing browser workflow: " + key)
     workspace_permission_evidence(report)
+    usability_evidence(report.get("usability_workflow"))
     operation_details_evidence(report)
     images = report.get("screenshots")
     if not isinstance(images, list) or not len(REQUIRED_IMAGES) <= len(images) <= 64:
