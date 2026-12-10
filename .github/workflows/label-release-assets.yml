@@ -16,7 +16,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^v2\\.[0-4]\\.[0-9]+$")) | [.tag_name, (.assets[] | [.id, .name] | @tsv)] | @tsv' > /tmp/archivist-assets.tsv
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^v2\\.[0-4]\\.[0-9]+$")) | .tag_name as $tag | .assets[] | [$tag, .id, .name] | @tsv' > /tmp/archivist-assets.tsv
           while IFS=$'\t' read -r tag id name; do
             version="${tag#v}"
             case "$name" in
