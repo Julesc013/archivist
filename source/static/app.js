@@ -307,11 +307,17 @@ function focusDialog() {
     (target || $('dialog-close')).focus();
 }
 function resetDialogScroll() { $('dialog').scrollTop = $('dialog-content').scrollTop = 0; }
+function clearTaskInspector() {
+    const inspector = $('task-inspector');
+    inspector.hidden = true; clear(inspector);
+    $('dialog-content').classList.remove('split-inspection');
+}
 function hideSurface() {
     const node = $('dialog');
     if (typeof node.close === 'function' && dialogOpen()) node.close(); else node.removeAttribute('open');
     $('dialog-backdrop').hidden = true; $('app-shell').removeAttribute('aria-hidden'); $('workspace-onboarding').removeAttribute('aria-hidden');
     document.body.classList.remove('modal-open'); document.body.classList.remove('task-open');
+    clearTaskInspector();
     node.classList.remove('task-page'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-modal', 'true');
 }
 function presentSurface(kind) {
@@ -385,6 +391,9 @@ function renderSuspendedDrafts() {
 }
 function suspendTask() {
     if (!dialogOpen() || surfaceKind !== 'task') return;
+    // A split inspector is transient; retain the original draft, not its
+    // explanation or any nested file-export review.
+    if (inspectionReturn) inspectionReturn(false);
     const saved = reviewDraft || captureForm(); // never retain an approval
     if (!suspendedDrafts.has(saved.context) && suspendedDrafts.size >= 8) throw new Error('Resume or discard an existing draft before leaving this task (eight-draft limit).');
     suspendedDrafts.set(saved.context, saved);
@@ -394,7 +403,7 @@ function suspendTask() {
 function dialog(title, body, submit = 'Continue', handler = null, kind = 'modal') {
     if (!dialogOpen()) dialogReturnFocus = document.activeElement;
     dialogVersion++; submitBusy = false; operationDetailsState = null; reviewDraft = null; inspectionReturn = null; activeFormContext = { revision: 0 };
-    $('dialog').classList.remove('operation-dialog');
+    $('dialog').classList.remove('operation-dialog'); clearTaskInspector();
     $('dialog-operation-details').hidden = true; $('dialog-operation-details').disabled = false; $('dialog-edit').hidden = true;
     $('dialog-cancel').textContent = handler ? 'Cancel' : 'Close'; $('dialog-cancel').onclick = closeDialog;
     $('dialog-title').textContent = title; clear($('dialog-body')).append(...(Array.isArray(body) ? body : [body]));
@@ -425,8 +434,12 @@ document.addEventListener('keydown', e => {
     else if (!e.shiftKey && (document.activeElement === last || !$('dialog').contains(document.activeElement))) { e.preventDefault(); first.focus(); }
 });
 document.addEventListener('focusin', e => { if (dialogOpen() && surfaceKind === 'modal' && !$('dialog').contains(e.target)) focusDialog(); });
-$('dialog-body').addEventListener('input', () => { if (activeFormContext && !reviewDraft) activeFormContext.revision++; });
-$('dialog-body').addEventListener('change', () => { if (activeFormContext && !reviewDraft) activeFormContext.revision++; });
+function taskInputsChanged() {
+    if (activeFormContext && !reviewDraft) activeFormContext.revision++;
+    if (operationDetailsState && !$('task-inspector').hidden) operationDetailsCurrent();
+}
+$('dialog-body').addEventListener('input', taskInputsChanged);
+$('dialog-body').addEventListener('change', taskInputsChanged);
 $('dialog-form').addEventListener('submit', async (e) => {
     e.preventDefault(); if (!onSubmit || submitBusy) return;
     const handler = onSubmit, version = dialogVersion; submitBusy = true; $('dialog-submit').disabled = true;
@@ -553,9 +566,10 @@ function operationExplanation(report, options = {}) {
 function operationDetailsCurrent() {
     const state = operationDetailsState;
     if (!state) return true;
-    let same = state.workspace === workspaceVersion && state.generation === workspaceGeneration && state.settings === explanationSettingsRevision();
+    let same = !state.stale && state.workspace === workspaceVersion && state.generation === workspaceGeneration && state.settings === explanationSettingsRevision();
     try { same = same && state.key === explanationKey(state.input()) && (!state.current || state.current()); } catch (error) { same = false; }
     if (!same) {
+        state.stale = true;
         state.panel.operationParts.status.textContent = 'Stale explanation · inputs, settings or workspace changed. Return to the form and open Operation details again.';
         state.panel.operationParts.commandCopy.disabled = true;
     }
@@ -579,7 +593,34 @@ async function showOperationDetails(action, argumentsValue, options = {}) {
     const report = await describeOperation(submitted);
     if (workspace !== workspaceVersion || generation !== workspaceGeneration || version !== dialogVersion || settings !== explanationSettingsRevision() || key !== explanationKey(input()) || options.current && !options.current()) throw new Error('The inputs, settings or workspace changed while the explanation loaded. Open Operation details again.');
     const panel = operationExplanation(report), preserve = options.preserveForm && dialogOpen();
-    if (preserve) {
+    if (preserve && surfaceKind === 'task' && !reviewDraft) {
+        if (inspectionReturn) inspectionReturn(false);
+        const inspector = $('task-inspector'), submit = $('dialog-submit'), cancel = $('dialog-cancel'), detail = $('dialog-operation-details');
+        const saved = { handler: onSubmit, hidden: submit.hidden, disabled: submit.disabled,
+            cancel: cancel.textContent, cancelClick: cancel.onclick, detailsHidden: detail.hidden,
+            scroll: $('dialog-content').scrollTop || 0 };
+        // Keep the actual draft nodes in the page. It is still editable, but
+        // an inspection never submits it. Any edit permanently stales this
+        // particular explanation until the current form is described again.
+        const heading = el('h3', operationVisible(report.title || 'Operation details'));
+        heading.id = 'task-inspector-title'; heading.tabIndex = -1;
+        inspector.hidden = false; clear(inspector).append(heading, panel);
+        $('dialog-content').classList.add('split-inspection');
+        onSubmit = null; submit.hidden = true; detail.hidden = true; cancel.textContent = 'Back to form';
+        inspectionReturn = (restoreFocus = true) => {
+            inspectionReturn = null; operationDetailsState = null; clearTaskInspector();
+            onSubmit = saved.handler; submit.hidden = saved.hidden; submit.disabled = saved.disabled;
+            cancel.textContent = saved.cancel; cancel.onclick = saved.cancelClick; detail.hidden = saved.detailsHidden;
+            $('dialog-content').scrollTop = saved.scroll;
+            if (restoreFocus && trigger && $('dialog').contains(trigger)) trigger.focus();
+            else if (restoreFocus) focusDialog();
+        };
+        cancel.onclick = () => inspectionReturn();
+        operationDetailsState = { panel, workspace, generation, settings, key, input, current: options.current };
+        if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(panel);
+        heading.focus();
+        return report;
+    } else if (preserve) {
         const body = $('dialog-body'), saved = { nodes: Array.from(body.childNodes || body.children), title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent, hidden: $('dialog-submit').hidden, disabled: $('dialog-submit').disabled, error: $('dialog-error').textContent, cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick, detailsHidden: $('dialog-operation-details').hidden, operationStyle: $('dialog').classList.contains('operation-dialog'), surface: surfaceKind };
         if (saved.surface === 'task') presentSurface('modal');
         clear(body).append(panel); $('dialog-title').textContent = operationVisible(report.title || 'Operation details'); $('dialog-error').textContent = ''; onSubmit = null;

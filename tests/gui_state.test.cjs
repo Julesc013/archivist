@@ -201,6 +201,19 @@ async function check(name, fn) {
         assert.equal(body.arguments.root, '/offline/source'); assert.equal(body.arguments.label, 'Originals'); assert.equal(body.arguments.hash_files, false); assert.equal(body.arguments.cross_mounts, false); assert.equal(body.arguments.timeout, 1800); assert.equal(body.arguments.backend, 'filesystem');
         assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => item.url.includes('storage_inspect')).length, 0);
     });
+    await check('Task inspector keeps input nodes visible, blocks submit, stales edited commands, and returns to same draft', async () => {
+        const h = harness(); h.respond(() => explanation('scan')); h.api.newScan();
+        const root = input(h, 'Source directory'); root.value = '/chosen';
+        await h.node('dialog-operation-details').onclick();
+        assert.equal(h.node('dialog').getAttribute('aria-modal'), 'false');
+        assert.equal(input(h, 'Source directory'), root); assert.equal(h.node('task-inspector').hidden, false);
+        assert.equal(h.node('dialog-submit').hidden, true); await submit(h); assert.equal(posted(h, 'scan').length, 0);
+        root.value = '/changed'; h.node('dialog-body').listeners.input[0]();
+        const panel = h.node('task-inspector').children[1]; assert.equal(panel.operationParts.commandCopy.disabled, true);
+        root.value = '/chosen'; h.node('dialog-body').listeners.input[0](); assert.equal(h.api.operationDetailsCurrent(), false);
+        h.node('dialog-cancel').onclick(); assert.equal(h.node('task-inspector').hidden, true);
+        assert.equal(input(h, 'Source directory'), root); assert.equal(h.node('dialog-submit').hidden, false);
+    });
     await check('Build description preserves every selected package and does not freeze a selection or run preflight', async () => {
         const h = harness(); h.api.S.plan = 'plan-one'; h.respond(() => explanation('build')); h.api.buildDialog();
         input(h, 'Staging output directory').value = '/stage/new'; input(h, 'Build scope').value = 'packages';
@@ -213,7 +226,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = 'plan-one'; h.respond(url => url === '/api/describe' ? explanation('build', { command: { copyable: false, text: 'Incomplete', reason: 'Selection unresolved' }, copy: { command: null, summary: 'redacted', structured: '{}' } }) : { sources: [{label: 'Source A', root:'/source/A', snapshot_id:'scan-a'}, {label:'Source B', root:'/source/B', snapshot_id:'scan-b'}] });
         h.api.buildDialog(); const scope = input(h, 'Build scope'); scope.value = 'sources'; await scope.listeners.change[0](); input(h, 'Build source scan-b').checked = true;
         await h.node('dialog-operation-details').onclick(); const call = h.requests.find(item => item.url === '/api/describe'), body = JSON.parse(call.options.body);
-        assert.deepEqual(body.draft, { selection_scope: 'sources', source_snapshot_ids:['scan-b'] }); assert.equal(body.arguments.packages, undefined); assert.equal(body.arguments.selection, undefined); assert.equal(posted(h, 'package_selection').length, 0); assert.equal(h.node('dialog-body').children[0].operationParts.commandCopy.disabled, true);
+        assert.deepEqual(body.draft, { selection_scope: 'sources', source_snapshot_ids:['scan-b'] }); assert.equal(body.arguments.packages, undefined); assert.equal(body.arguments.selection, undefined); assert.equal(posted(h, 'package_selection').length, 0); assert.equal(h.node('task-inspector').children[1].operationParts.commandCopy.disabled, true);
     });
     await check('Current approval review includes the common procedure while describe carries no approval', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ approval:'current-secret', write_targets:[{path:'/stage/new',role:'staging',scope:'subtree'}] }));

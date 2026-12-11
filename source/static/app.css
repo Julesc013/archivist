@@ -1291,3 +1291,16 @@ body.task-open main > .view { display:none !important; }
 #dialog-status:empty { display:none; }
 .task-context-label { display:none; }
 #dialog.task-page .task-context-label { display:block; color:var(--muted); font-size:.83rem; max-width:38ch; margin-left:12px; }
+
+/* A task-level explanation is an inspector, not a modal. Both columns are
+   allowed to shrink; internal evidence tables own their own scrolling. */
+.task-inspector { min-width:0; border:1px solid var(--rule); border-radius:var(--radius); padding:12px; background:var(--surface); overflow-wrap:anywhere; }
+.task-inspector[hidden] { display:none; }
+.task-inspector > h3 { margin:0 0 12px; overflow-wrap:anywhere; }
+#dialog.task-page .split-inspection { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start; }
+#dialog.task-page .split-inspection > * { min-width:0; }
+#dialog.task-page .split-inspection > #dialog-status,
+#dialog.task-page .split-inspection > #dialog-error { grid-column:1/-1; }
+@media(min-width:1050px) {
+  #dialog.task-page .split-inspection { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+}

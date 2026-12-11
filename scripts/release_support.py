@@ -183,6 +183,10 @@ def operation_details_evidence(report):
         "stale_cached_revision_disables_command": True,
         "form_retained": True,
         "keyboard_focus_contained": True,
+        "task_draft_visible": True,
+        "task_inspector_nonmodal": True,
+        "inspector_focus_return": True,
+        "edited_draft_permanently_stales_copy": True,
     }
     if (
         not isinstance(workflow, dict)
@@ -197,7 +201,18 @@ def operation_details_evidence(report):
             "Native browser operation_details_workflow evidence is incomplete or misstates its method"
         )
     geometries = workflow.get("geometries")
-    required = {(1366, 768), (683, 384), (320, 700)}
+    required = {
+        (1366, 768),
+        (683, 384),
+        (320, 700),
+        (390, 700),
+        (480, 600),
+        (768, 860),
+        (1024, 700),
+        (1280, 800),
+        (1920, 1080),
+        (2560, 1200),
+    }
     if not isinstance(geometries, list) or len(geometries) != len(required):
         raise ValueError("Operation details reflow evidence is incomplete")
     observed = set()
@@ -211,6 +226,8 @@ def operation_details_evidence(report):
             "bottom",
             "body_scroll_width",
             "body_client_width",
+            "draft_scroll_width",
+            "draft_client_width",
             "page_scroll_width",
             "device_pixel_ratio",
         )
@@ -226,6 +243,9 @@ def operation_details_evidence(report):
             or not -1 <= item["top"] < item["bottom"] <= item["height"] + 1
             or item["page_scroll_width"] > item["width"] + 1
             or not 0 < item["body_scroll_width"] <= item["body_client_width"] + 1
+            or not 0 < item["draft_scroll_width"] <= item["draft_client_width"] + 1
+            or item.get("layout") != ("split" if item["width"] >= 1050 else "stacked")
+            or item.get("back_reachable") is not True
             or item["device_pixel_ratio"] <= 0
         ):
             raise ValueError("Operation details reflow overflows or omits a required viewport")

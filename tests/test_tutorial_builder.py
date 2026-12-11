@@ -27,6 +27,10 @@ def synthetic_operation_details():
         "stale_cached_revision_disables_command": True,
         "form_retained": True,
         "keyboard_focus_contained": True,
+        "task_draft_visible": True,
+        "task_inspector_nonmodal": True,
+        "inspector_focus_return": True,
+        "edited_draft_permanently_stales_copy": True,
         "zoom_method": "Native browser zoom was not invoked or qualified; synthetic parser fixture.",
         "geometries": [
             {
@@ -38,10 +42,25 @@ def synthetic_operation_details():
                 "bottom": height - 1,
                 "body_scroll_width": width - 4,
                 "body_client_width": width - 4,
+                "draft_scroll_width": width - 4,
+                "draft_client_width": width - 4,
+                "layout": "split" if width >= 1050 else "stacked",
+                "back_reachable": True,
                 "page_scroll_width": width,
                 "device_pixel_ratio": 1,
             }
-            for width, height in ((1366, 768), (683, 384), (320, 700))
+            for width, height in (
+                (1366, 768),
+                (683, 384),
+                (320, 700),
+                (390, 700),
+                (480, 600),
+                (768, 860),
+                (1024, 700),
+                (1280, 800),
+                (1920, 1080),
+                (2560, 1200),
+            )
         ],
         "contrast_pairs": [
             {"theme": theme, "foreground": foreground, "background": background, "ratio": 5.0}

@@ -629,7 +629,9 @@ def main():
                     page.locator("#dialog-operation-details").click()
                     expect(page.locator(".operation-status")).to_contain_text("Draft explanation")
                     expect(page.locator("#dialog-submit")).to_be_hidden()
-                    expect(page.locator("#dialog-close")).to_be_focused()
+                    expect(page.locator("#task-inspector-title")).to_be_focused()
+                    expect(page.get_by_label("Source directory", exact=True)).to_be_visible()
+                    expect(page.locator("#dialog")).to_have_attribute("aria-modal", "false")
                     operation_report = page.evaluate(
                         "operationDetailsState.panel.operationParts.report"
                     )
@@ -641,11 +643,11 @@ def main():
                     assert operation_report["privacy"]["passive_io"] == "NONE"
                     assert operation_report["command"]["copyable"] is True
                     assert "--yes" not in operation_report["command"]["argv"]
-                    page.locator("#dialog-close").focus()
-                    page.keyboard.press("Shift+Tab")
-                    expect(page.locator("#dialog-cancel")).to_be_focused()
+                    page.locator("#task-inspector-title").focus()
                     page.keyboard.press("Tab")
-                    expect(page.locator("#dialog-close")).to_be_focused()
+                    assert page.evaluate(
+                        "document.getElementById('task-inspector').contains(document.activeElement)"
+                    ), "Inspector keyboard entry failed"
                     # Controlled clipboard adapters exercise the actual browser
                     # click handlers, success notice and denied-permission fallback.
                     page.evaluate("""() => {
@@ -681,15 +683,29 @@ def main():
                         and str(app.workspace) not in copied_structured
                     )
                     geometries = []
-                    for width, height in ((1366, 768), (683, 384), (320, 700)):
+                    for width, height in (
+                        (1366, 768),
+                        (683, 384),
+                        (320, 700),
+                        (390, 700),
+                        (480, 600),
+                        (768, 860),
+                        (1024, 700),
+                        (1280, 800),
+                        (1920, 1080),
+                        (2560, 1200),
+                    ):
                         page.set_viewport_size({"width": width, "height": height})
-                        page.evaluate("document.querySelector('#dialog').scrollTop = 0")
-                        geometry = page.locator("#dialog").evaluate("""node => {
-                            const r=node.getBoundingClientRect(), body=document.querySelector('#dialog-body');
+                        heading = page.locator("#task-inspector-title")
+                        heading.scroll_into_view_if_needed()
+                        geometry = heading.evaluate("""node => {
+                            const r=node.getBoundingClientRect(), body=document.querySelector('#task-inspector'), draft=document.querySelector('#dialog-body');
+                            const d=draft.getBoundingClientRect(), i=body.getBoundingClientRect();
                             return { width:innerWidth, height:innerHeight, left:r.left, right:r.right,
-                                top:r.top, bottom:r.bottom, scroll_height:node.scrollHeight,
-                                client_height:node.clientHeight, body_scroll_width:body.scrollWidth,
-                                body_client_width:body.clientWidth, page_scroll_width:document.documentElement.scrollWidth,
+                                top:r.top, bottom:r.bottom, body_scroll_width:body.scrollWidth,
+                                body_client_width:body.clientWidth, draft_scroll_width:draft.scrollWidth,
+                                draft_client_width:draft.clientWidth, page_scroll_width:document.documentElement.scrollWidth,
+                                layout:i.left >= d.right-1 ? 'split' : i.top >= d.bottom-1 ? 'stacked' : 'overlap',
                                 device_pixel_ratio:devicePixelRatio };
                         }""")
                         assert geometry["left"] >= -1 and geometry["right"] <= width + 1, geometry
@@ -698,20 +714,29 @@ def main():
                         assert geometry["body_scroll_width"] <= geometry["body_client_width"] + 1, (
                             geometry
                         )
-                        page.locator("#dialog-close").focus()
-                        expect(page.locator("#dialog-close")).to_be_in_viewport()
+                        assert (
+                            geometry["draft_scroll_width"] <= geometry["draft_client_width"] + 1
+                        ), geometry
+                        assert geometry["layout"] == ("split" if width >= 1050 else "stacked"), (
+                            geometry
+                        )
+                        back = page.get_by_role("button", name="Back to form", exact=True)
+                        back.scroll_into_view_if_needed()
+                        expect(back).to_be_in_viewport()
+                        geometry["back_reachable"] = True
                         geometries.append(geometry)
+                        heading.scroll_into_view_if_needed()
                         if width == 1366:
                             screenshot(
                                 "tutorial-33-operation-details.png",
-                                "Inspect an operation before any scan",
-                                "The passive explanation shows source/control roles, effects, procedure and the equivalent guarded CLI. Describing and copying do not submit a job or grant write authority. The input here is a disposable synthetic source.",
+                                "Inspect an operation beside its draft",
+                                "The passive explanation appears beside the actual inputs and shows source/control roles, effects, procedure and equivalent guarded CLI. Describing and copying do not submit a job or grant write authority.",
                             )
                         if width == 320:
                             screenshot(
                                 "tutorial-34-operation-details-narrow.png",
                                 "Read operation details on a narrow screen",
-                                "At 320 CSS pixels the same details reflow inside one bounded dialog. Long operations may scroll; material warnings and exact copy text remain available.",
+                                "At 320 CSS pixels the retained draft and its inspector stack in one scrolling task. Long evidence tables scroll locally; the Back to form action stays reachable.",
                             )
                     page.set_viewport_size({"width": 1440, "height": 1000})
                     # Measure normal text tokens in both shipped themes, rather
@@ -792,6 +817,25 @@ def main():
                     assert source_signature() == original_signature
                     # A controlled cached-revision change exercises the displayed
                     # stale state; backend stale authority is tested separately.
+                    page.get_by_label("Label (optional)", exact=True).fill(
+                        "Changed during inspection"
+                    )
+                    expect(page.locator(".operation-status")).to_contain_text("Stale explanation")
+                    expect(
+                        page.get_by_role("button", name="Copy command", exact=True)
+                    ).to_be_disabled()
+                    page.get_by_label("Label (optional)", exact=True).fill(
+                        "Workshop sample · synthetic"
+                    )
+                    expect(
+                        page.get_by_role("button", name="Copy command", exact=True)
+                    ).to_be_disabled()
+                    page.get_by_role("button", name="Back to form", exact=True).click()
+                    page.locator("#dialog-operation-details").click()
+                    expect(page.locator(".operation-status")).to_contain_text("Draft explanation")
+                    expect(
+                        page.get_by_role("button", name="Copy command", exact=True)
+                    ).to_be_enabled()
                     old_revision = page.evaluate("S.status.operational_settings.revision")
                     page.evaluate(
                         "S.status.operational_settings.revision++; operationDetailsCurrent()"
@@ -824,7 +868,11 @@ def main():
                         "clipboard_fallback_selectable": True,
                         "stale_cached_revision_disables_command": True,
                         "form_retained": True,
-                        "keyboard_focus_contained": True,
+                        "keyboard_focus_contained": True,  # actual short modal above
+                        "task_draft_visible": True,
+                        "task_inspector_nonmodal": True,
+                        "inspector_focus_return": True,
+                        "edited_draft_permanently_stales_copy": True,
                         "geometries": geometries,
                         "zoom_method": "683x384 CSS viewport exercises the reflow area of a 1366x768 screen at 200% zoom. Native browser zoom was not invoked or qualified; device pixel ratio is recorded separately.",
                         "contrast_pairs": contrasts,
