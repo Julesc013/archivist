@@ -24,7 +24,7 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
         out.write("""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Archive catalogue</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 20px;color:#17252b;background:#fafbf8}h1{font-size:2rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid #bdc9c7}code{overflow-wrap:anywhere;font-size:.86em}.scope{padding:12px;border-left:5px solid #356962;background:#eaf2ed}.small{font-size:.9em}a{color:#195950}@media print{body{margin:0;max-width:none}tr{break-inside:avoid}}</style>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 20px;color:#17252b;background:#fafbf8}h1{font-size:2rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid #bdc9c7;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}code{overflow-wrap:anywhere;font-size:.86em}main{min-width:0}table{table-layout:fixed}a{overflow-wrap:anywhere}.scope{padding:12px;border-left:5px solid #356962;background:#eaf2ed}.small{font-size:.9em}a{color:#195950}@media print{body{margin:0;max-width:none}tr{break-inside:avoid}}</style>
 <main><h1>Archive catalogue</h1>
 <p>This page describes the accompanying archive set. It works offline and contains no JavaScript.</p>
 """)

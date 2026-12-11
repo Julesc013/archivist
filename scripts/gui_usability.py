@@ -208,6 +208,12 @@ def first_use(page, base, app):
     control("Review build").click()
     expect(page.locator("#dialog-title")).to_have_text("Review build", timeout=30000)
     assert not staging.exists()
+    control("Back to edit").click()
+    expect(page.get_by_label("Staging output directory", exact=True)).to_have_value(str(staging))
+    assert not staging.exists()
+    control("Review build").click()
+    expect(page.locator("#dialog-title")).to_have_text("Review build", timeout=30000)
+    assert not staging.exists()
     layout = [verify_dialog_actions()]
     page.set_viewport_size({"width": 390, "height": 700})
     layout.append(verify_dialog_actions())

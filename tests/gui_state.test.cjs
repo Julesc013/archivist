@@ -842,7 +842,7 @@ async function check(name, fn) {
     await check('Unsupported native snapshot preflight stops before creation with a visible failure', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => { const e = new Error('Linux Btrfs is required'); e.code = 'SNAPSHOT_UNSUPPORTED'; throw e; });
         h.node('snapshot-create').onclick(); input(h, 'Btrfs source subvolume').value = '/source'; input(h, 'New snapshot container').value = '/snapshot';
-        await submit(h); assert(h.node('notice').textContent.includes('SNAPSHOT_UNSUPPORTED')); assert.equal(posted(h, 'snapshot_create').length, 0);
+        await submit(h); assert(h.node('dialog-error').textContent.includes('SNAPSHOT_UNSUPPORTED')); assert.equal(input(h, 'Btrfs source subvolume').value, '/source'); assert.equal(posted(h, 'snapshot_create').length, 0);
     });
     await check('Owned snapshot removal has a separate review and never starts from listing alone', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_snapshot_remove' ? { approval: 'remove-review', id: args.snapshot_id, path: '/frozen/root', already_removed: false } : { state: 'REMOVED' });
@@ -1087,6 +1087,13 @@ async function check(name, fn) {
         assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(h.node('dialog-title').textContent, 'Review staging reconnection');
         const review = h.node('dialog-body').textContent; assert(review.includes('/staging/old')); assert(review.includes('/reconnected/archive-set')); assert(review.includes('checks identity and metadata only')); assert(review.includes('2 committed packages'));
         path.value = '/unreviewed/path'; await submit(h);
+        assert.equal(posted(h, 'rebind_build').length, 0);
+        assert(h.node('dialog-error').textContent.includes('changed'));
+        h.node('dialog-edit').onclick();
+        assert.equal(input(h, 'Current staging archive-set directory').value, '/unreviewed/path');
+        path.value = '/reconnected/archive-set'; await submit(h);
+        assert.equal(posted(h, 'rebind_build').length, 0);
+        await submit(h);
         assert.deepEqual(posted(h, 'rebind_build')[0].args, { build_id: build.id, path: '/reconnected/archive-set', approval: 'reconnect-review' });
         assert.equal(posted(h, 'build').length, 0); assert.equal(posted(h, 'preflight_build').length, 0); assert(h.node('notice').textContent.includes('2 packages read back'));
     });
@@ -1109,7 +1116,7 @@ async function check(name, fn) {
         h.api.rebindBuildDialog({ id: 'build-one', plan_id: plan.id, path: '/staging/old' }); input(h, 'Current staging archive-set directory').value = ' ';
         await submit(h); assert.equal(h.requests.length, 0); assert(h.node('dialog-error').textContent.includes('Enter the current'));
         input(h, 'Current staging archive-set directory').value = '/different/build'; await submit(h);
-        assert.equal(posted(h, 'preflight_rebind_build').length, 1); assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(posted(h, 'build').length, 0); assert(h.node('notice').textContent.includes('different build'));
+        assert.equal(posted(h, 'preflight_rebind_build').length, 1); assert.equal(posted(h, 'rebind_build').length, 0); assert.equal(posted(h, 'build').length, 0); assert(h.node('dialog-error').textContent.includes('different build'));
     });
     await check('Changed pending reconnect offers a separate current recovery review without replay', async () => {
         const h = harness(), build = { id: 'build-one', plan_id: plan.id, path: '/old/set' }; h.respond(baseRead);
@@ -1128,7 +1135,7 @@ async function check(name, fn) {
     await check('An unrecognized reconnect recovery journal refuses without changing staging', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => { const error = new Error('Unrecognized owned journal'); error.code = 'BUILD_REBIND_JOURNAL'; throw error; });
         h.api.rebindBuildDialog({ id: 'build-one', plan_id: plan.id, path: '/set' }, { recovery: true }); await submit(h);
-        assert.equal(posted(h, 'preflight_rebase_rebind').length, 1); assert.equal(posted(h, 'rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0); assert(h.node('notice').textContent.includes('Unrecognized owned journal'));
+        assert.equal(posted(h, 'preflight_rebase_rebind').length, 1); assert.equal(posted(h, 'rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0); assert(h.node('dialog-error').textContent.includes('Unrecognized owned journal'));
     });
     await check('Measured media handoff retains all metadata IDs and the original plan through copy review', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.destinations = [{ id: 'dest-one', label: 'Tape A', kind: 'ltfs', path: '/tape', enabled: true }];

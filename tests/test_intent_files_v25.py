@@ -1,10 +1,12 @@
 """File/inline equivalence, fresh review, bounded reads and clean CLI streams."""
+
 import contextlib
 import io
 import json
+import os
+import unittest
 import subprocess
 import sys
-from pathlib import Path
 from unittest import mock
 
 from archivist import cli, intent_files
@@ -30,9 +32,21 @@ class IntentFilesTests(Fixture):
         self.assertEqual(target.read_bytes(), canonical(value) + b"\n")
         self.assertFalse(bundle.exists())
         # Actual subprocess invocation, with an explicit new CLI review.
-        proc = subprocess.run([sys.executable, str(ROOT / "archivist.py"), "--json", "--yes",
-                               "--quiet", "invoke", "--intent-file", str(target)],
-                              capture_output=True, text=True, timeout=90)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--json",
+                "--yes",
+                "--quiet",
+                "invoke",
+                "--intent-file",
+                str(target),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue((bundle / "ARCHIVE.json").is_file(), proc.stdout)
         self.assertIsInstance(json.loads(proc.stdout), dict)
@@ -44,11 +58,27 @@ class IntentFilesTests(Fixture):
     def test_rejects_invalid_file_before_opening_workspace(self):
         path = self.base / "invalid.json"
         destination = self.base / "absent"
-        for data in (b'{"format":"bad","format":"other"}', b"\xff", b"x" * (intent_files.MAX_BYTES + 1)):
+        for data in (
+            b'{"format":"bad","format":"other"}',
+            b"\xff",
+            b"x" * (intent_files.MAX_BYTES + 1),
+        ):
             path.write_bytes(data)
-            result = subprocess.run([sys.executable, str(ROOT / "archivist.py"), "--workspace",
-                                    str(destination), "--yes", "invoke", "--intent-file", str(path)],
-                                    capture_output=True, text=True, timeout=15)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "archivist.py"),
+                    "--workspace",
+                    str(destination),
+                    "--yes",
+                    "invoke",
+                    "--intent-file",
+                    str(path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(destination.exists())
         path.write_bytes(canonical(self.make_intent("status", {})))
@@ -59,7 +89,9 @@ class IntentFilesTests(Fixture):
         other.mkdir()
         intent = self.make_intent("scan", {"root": str(other)})
         with self.assertRaises(Problem):
-            approved_call(self.app, "export_intent", {"intent": intent, "output": str(other / "intent.json")})
+            approved_call(
+                self.app, "export_intent", {"intent": intent, "output": str(other / "intent.json")}
+            )
         self.assertEqual(list(other.iterdir()), [])
 
     def test_interactive_json_reviews_and_prompts_do_not_pollute_stdout(self):
@@ -69,7 +101,55 @@ class IntentFilesTests(Fixture):
         with mock.patch("archivist.cli.sys.stdin.isatty", return_value=True), mock.patch(
             "builtins.input", side_effect=["YES", "YES"]
         ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            cli.execute(["--workspace", str(self.app.workspace), "--json", "--quiet",
-                         "dest", str(target), "--label", "Reviewed"])
+            cli.execute(
+                [
+                    "--workspace",
+                    str(self.app.workspace),
+                    "--json",
+                    "--quiet",
+                    "dest",
+                    str(target),
+                    "--label",
+                    "Reviewed",
+                ]
+            )
         self.assertIsInstance(json.loads(out.getvalue()), dict)
         self.assertIn("Type YES", err.getvalue())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX terminal fixture")
+    def test_real_terminal_stdin_redirected_machine_stdout(self):
+        import pty
+
+        master, slave = pty.openpty()
+        try:
+            cmd = [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.app.workspace),
+                "--json",
+                "--quiet",
+                "dest",
+                str(self.base / "terminal-approved"),
+                "--label",
+                "TTY",
+            ]
+            child = subprocess.Popen(
+                cmd, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
+            os.close(slave)
+            slave = None
+            os.write(master, b"YES\nYES\n")
+            try:
+                out, err = child.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+                raise
+            self.assertEqual(child.returncode, 0, err.decode())
+            self.assertIsInstance(json.loads(out), dict)
+            self.assertIn(b"Type YES", err)
+        finally:
+            if slave is not None:
+                os.close(slave)
+            os.close(master)

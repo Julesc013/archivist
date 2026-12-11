@@ -553,6 +553,7 @@ def preflight_build(
         )
     }
     summary["approval"] = digest(binding)
+    summary["approval_components"] = {key: digest(value) for key, value in binding.items()}
     return summary
 
 
@@ -881,6 +882,7 @@ def build(
         "APPROVAL",
         "Build requires confirmation of the current preflight",
         required=review["approval"],
+        current_approval_components=review["approval_components"],
     )
     output = Path(review["output"])
     if review["kit_publication"]["pending"]:

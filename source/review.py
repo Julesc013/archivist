@@ -259,7 +259,7 @@ def render_html(report: dict[str, Any]) -> str:
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'\">"
         "<title>Archivist plan review</title><style>body{font:16px sans-serif;margin:2em;max-width:90em;line-height:1.5}"
         "table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;padding:.4em;text-align:left;overflow-wrap:anywhere}"
-        "pre{white-space:pre-wrap;overflow-wrap:anywhere}.scroll{overflow:auto}</style>"
+        "pre{white-space:pre-wrap;overflow-wrap:anywhere}.scroll{overflow:auto;max-width:100%}body{overflow-wrap:anywhere}@media(max-width:520px){body{margin:1em}}@media print{body{margin:0;max-width:none}.scroll{overflow:visible}tr{break-inside:avoid}}</style>"
         "<h1>Archivist plan review</h1><p>"
         + escape(plan["label"])
         + "</p><p>Plan: "

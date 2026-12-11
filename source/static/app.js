@@ -246,7 +246,7 @@ function planActions() {
     workflowGuidance();
     $('merge-packages').disabled = !S.plan || S.selected.size < 2;
     $('open-build').disabled = $('build-plan').disabled = !S.plan;
-    for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review']) $(id).disabled = !S.plan;
+    for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff']) $(id).disabled = !S.plan;
     const selected = S.packageRecord && S.packagePlan === S.plan && S.packageRecord.id === S.package;
     $('edit-codec').disabled = !selected || S.packageRecord.kind !== 'data';
     $('sample-codec').disabled = !selected || S.packageRecord.kind !== 'data';
@@ -299,52 +299,134 @@ function select(title, options, value) { const label = el('label', title), input
 } input.value = value; label.append(input); return { label, input }; }
 function checkbox(title, value = false) { const label = el('label', undefined, 'check'), input = el('input'); input.type = 'checkbox'; input.checked = value; label.append(input, document.createTextNode(title)); return { label, input }; }
 let onSubmit = null, submitBusy = false, dialogVersion = 0, dialogReturnFocus = null;
-let operationDetailsState = null;
+let operationDetailsState = null, surfaceKind = 'modal', activeFormContext = null, reviewDraft = null, inspectionReturn = null;
+const suspendedDrafts = new Map();
 function dialogOpen() { return $('dialog').hasAttribute('open'); }
 function focusDialog() {
-    // A read-only review starts at its heading, not scrolled to its final confirmation.
     const target = Array.from($('dialog-body').querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)')).find(control => !control.hidden && control.getClientRects().length);
     (target || $('dialog-close')).focus();
 }
 function resetDialogScroll() { $('dialog').scrollTop = $('dialog-content').scrollTop = 0; }
-function dialog(title, body, submit = 'Continue', handler = null) {
+function hideSurface() {
+    const node = $('dialog');
+    if (typeof node.close === 'function' && dialogOpen()) node.close(); else node.removeAttribute('open');
+    $('dialog-backdrop').hidden = true; $('app-shell').removeAttribute('aria-hidden'); $('workspace-onboarding').removeAttribute('aria-hidden');
+    document.body.classList.remove('modal-open'); document.body.classList.remove('task-open');
+    node.classList.remove('task-page'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-modal', 'true');
+}
+function presentSurface(kind) {
+    const node = $('dialog'), real = typeof window !== 'undefined' && typeof document.createElement === 'function';
+    // A live task uses normal navigation rather than a modal top layer. Older
+    // browsers and the modal path continue using the existing fallback.
+    const task = kind === 'task' && !$('app-shell').hidden;
+    if (dialogOpen()) hideSurface();
+    surfaceKind = task ? 'task' : 'modal';
+    node.classList.remove('fallback-dialog');
+    if (task && real) {
+        $('main').append(node); node.classList.add('task-page'); node.setAttribute('role', 'region'); node.setAttribute('aria-modal', 'false');
+        document.body.classList.add('task-open');
+        if (typeof node.show === 'function') node.show(); else node.setAttribute('open', '');
+    } else if (task) {
+        node.classList.add('task-page'); node.setAttribute('role', 'region'); node.setAttribute('aria-modal', 'false'); node.setAttribute('open', '');
+        document.body.classList.add('task-open');
+    } else {
+        if (real) document.body.append(node);
+        document.body.classList.add('modal-open');
+        if (typeof node.showModal === 'function') node.showModal();
+        else { node.setAttribute('open', ''); node.classList.add('fallback-dialog'); $('dialog-backdrop').hidden = false; $('app-shell').setAttribute('aria-hidden', 'true'); $('workspace-onboarding').setAttribute('aria-hidden', 'true'); }
+    }
+}
+function formKey(nodes) {
+    const values = [];
+    for (const node of nodes) {
+        const controls = node.querySelectorAll ? Array.from(node.querySelectorAll('input, select, textarea')) : [];
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(node.tagName)) controls.unshift(node);
+        for (const input of controls) values.push([input.value, !!input.checked, !!input.disabled]);
+    }
+    return JSON.stringify(values);
+}
+function captureForm() {
+    const nodes = Array.from($('dialog-body').childNodes || $('dialog-body').children);
+    return { nodes, key: formKey(nodes), revision: activeFormContext && activeFormContext.revision,
+        title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent,
+        hidden: $('dialog-submit').hidden, error: $('dialog-error').textContent,
+        cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick,
+        detailsHidden: $('dialog-operation-details').hidden, detailsClick: $('dialog-operation-details').onclick,
+        operationStyle: $('dialog').classList.contains('operation-dialog'), surface: surfaceKind,
+        context: activeFormContext, workspace: workspaceVersion, view: S.view, focus: document.activeElement,
+        returnFocus: dialogReturnFocus, scroll: $('dialog-content').scrollTop || 0 };
+}
+function restoreForm(saved) {
+    if (!saved || saved.workspace !== workspaceVersion) throw new Error('Workspace changed; open a new task.');
+    dialogVersion++; submitBusy = false; operationDetailsState = null; reviewDraft = null; inspectionReturn = null; activeFormContext = saved.context;
+    presentSurface(saved.surface);
+    clear($('dialog-body')).append(...saved.nodes); $('dialog-title').textContent = saved.title;
+    $('dialog-error').textContent = saved.error; $('dialog-status').textContent = ''; $('dialog-submit').textContent = saved.submit;
+    $('dialog-submit').hidden = saved.hidden; $('dialog-submit').disabled = false; onSubmit = saved.handler;
+    $('dialog-cancel').textContent = saved.cancel; $('dialog-cancel').onclick = saved.cancelClick;
+    $('dialog-edit').hidden = true; $('dialog-operation-details').hidden = saved.detailsHidden;
+    $('dialog-operation-details').onclick = saved.detailsClick; $('dialog-operation-details').disabled = false;
+    $('dialog').classList.toggle('operation-dialog', saved.operationStyle);
+    dialogReturnFocus = saved.returnFocus;
+    $('dialog-content').scrollTop = saved.scroll;
+    if (saved.focus && $('dialog').contains(saved.focus)) saved.focus.focus(); else focusDialog();
+}
+function renderSuspendedDrafts() {
+    const box = clear($('task-drafts')); box.hidden = !suspendedDrafts.size;
+    if (!suspendedDrafts.size) return;
+    box.append(el('span', 'Unsubmitted drafts · in this tab only', 'muted'));
+    for (const [key, draft] of suspendedDrafts) {
+        box.append(button('Resume ' + draft.title, async () => {
+            if (dialogOpen() && surfaceKind === 'task') suspendTask();
+            if (dialogOpen()) throw new Error('Close the current decision before resuming a task.');
+            suspendedDrafts.delete(key); renderSuspendedDrafts(); view(draft.view); restoreForm(draft);
+        }), button('Discard ' + draft.title, () => { suspendedDrafts.delete(key); renderSuspendedDrafts(); }));
+    }
+}
+function suspendTask() {
+    if (!dialogOpen() || surfaceKind !== 'task') return;
+    const saved = reviewDraft || captureForm(); // never retain an approval
+    if (!suspendedDrafts.has(saved.context) && suspendedDrafts.size >= 8) throw new Error('Resume or discard an existing draft before leaving this task (eight-draft limit).');
+    suspendedDrafts.set(saved.context, saved);
+    hideSurface(); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null; reviewDraft = null; activeFormContext = null;
+    renderSuspendedDrafts();
+}
+function dialog(title, body, submit = 'Continue', handler = null, kind = 'modal') {
     if (!dialogOpen()) dialogReturnFocus = document.activeElement;
-    dialogVersion++; submitBusy = false; operationDetailsState = null;
+    dialogVersion++; submitBusy = false; operationDetailsState = null; reviewDraft = null; inspectionReturn = null; activeFormContext = { revision: 0 };
     $('dialog').classList.remove('operation-dialog');
-    $('dialog-operation-details').hidden = true; $('dialog-operation-details').disabled = false;
+    $('dialog-operation-details').hidden = true; $('dialog-operation-details').disabled = false; $('dialog-edit').hidden = true;
     $('dialog-cancel').textContent = handler ? 'Cancel' : 'Close'; $('dialog-cancel').onclick = closeDialog;
     $('dialog-title').textContent = title; clear($('dialog-body')).append(...(Array.isArray(body) ? body : [body]));
-    $('dialog-error').textContent = ''; $('dialog-submit').textContent = submit; $('dialog-submit').hidden = !handler; $('dialog-submit').disabled = false; onSubmit = handler;
-    const modal = $('dialog');
-    document.body.classList.add('modal-open');
-    if (!dialogOpen()) {
-        if (typeof modal.showModal === 'function') modal.showModal();
-        else { modal.setAttribute('open', ''); modal.classList.add('fallback-dialog'); $('dialog-backdrop').hidden = false; $('app-shell').setAttribute('aria-hidden', 'true'); $('workspace-onboarding').setAttribute('aria-hidden', 'true'); }
-    }
+    $('dialog-error').textContent = ''; $('dialog-status').textContent = ''; $('dialog-submit').textContent = submit; $('dialog-submit').hidden = !handler; $('dialog-submit').disabled = false; onSubmit = handler;
+    presentSurface(kind);
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures($('dialog-body'));
     resetDialogScroll(); focusDialog();
 }
+function taskPage(title, body, submit = 'Continue', handler = null) {
+    dialog(title, body, submit, handler, 'task');
+}
 function closeDialog() {
-    const modal = $('dialog'); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null;
-    if (typeof modal.close === 'function' && dialogOpen()) modal.close(); else modal.removeAttribute('open');
-    $('dialog-backdrop').hidden = true; $('app-shell').removeAttribute('aria-hidden'); $('workspace-onboarding').removeAttribute('aria-hidden');
-    document.body.classList.remove('modal-open');
+    hideSurface(); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null; reviewDraft = null; inspectionReturn = null; activeFormContext = null;
+    $('dialog-edit').hidden = true;
     if (dialogReturnFocus && document.documentElement.contains(dialogReturnFocus)) dialogReturnFocus.focus();
 }
-$('dialog-close').onclick = closeDialog;
+$('dialog-close').onclick = () => inspectionReturn ? inspectionReturn() : closeDialog();
 $('dialog-cancel').onclick = closeDialog;
-$('dialog').addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
+$('dialog').addEventListener('cancel', e => { e.preventDefault(); if (inspectionReturn) inspectionReturn(); else closeDialog(); });
 document.addEventListener('keydown', e => {
     if (!dialogOpen()) { if (e.key === 'Escape') $('file-menu').open = false; return; }
-    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); return; }
-    if (e.key !== 'Tab') return;
+    if (e.key === 'Escape') { e.preventDefault(); if (inspectionReturn) inspectionReturn(); else closeDialog(); return; }
+    if (e.key !== 'Tab' || surfaceKind === 'task') return;
     const controls = Array.from($('dialog').querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]')).filter(x => !x.disabled && !x.hidden && x.tabIndex !== -1 && x.getClientRects().length);
     if (!controls.length) { e.preventDefault(); $('dialog').focus(); return; }
     const first = controls[0], last = controls[controls.length - 1];
     if (e.shiftKey && (document.activeElement === first || !$('dialog').contains(document.activeElement))) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && (document.activeElement === last || !$('dialog').contains(document.activeElement))) { e.preventDefault(); first.focus(); }
 });
-document.addEventListener('focusin', e => { if (dialogOpen() && !$('dialog').contains(e.target)) focusDialog(); });
+document.addEventListener('focusin', e => { if (dialogOpen() && surfaceKind === 'modal' && !$('dialog').contains(e.target)) focusDialog(); });
+$('dialog-body').addEventListener('input', () => { if (activeFormContext && !reviewDraft) activeFormContext.revision++; });
+$('dialog-body').addEventListener('change', () => { if (activeFormContext && !reviewDraft) activeFormContext.revision++; });
 $('dialog-form').addEventListener('submit', async (e) => {
     e.preventDefault(); if (!onSubmit || submitBusy) return;
     const handler = onSubmit, version = dialogVersion; submitBusy = true; $('dialog-submit').disabled = true;
@@ -417,6 +499,28 @@ function operationExplanation(report, options = {}) {
     const commandCopy = button('Copy command', () => copyOperationText(report.copy.command, panel, 'Command copied. Local paths are included.', true));
     commandCopy.disabled = command.copyable !== true || typeof report.copy.command !== 'string' || report.status === 'STALE';
     const commandHeading = el('div', undefined, 'toolbar'); commandHeading.append(el('h3', 'Equivalent Archivist command'), commandCopy);
+    if (command.file_exportable === true && command.decoded_intent) {
+        const save = el('details'), path = field('New execution file path'), result = el('div'), saveButton = button('Review file export', async () => {
+            if (!operationDetailsCurrent()) throw new Error('The original operation is stale; describe it again.');
+            const workspace = workspaceVersion, version = dialogVersion, chosen = path.input.value.trim();
+            if (!chosen) throw new Error('Choose a new file on this host outside protected storage.');
+            const args = { output: chosen, intent: command.decoded_intent };
+            const reviewed = await work('preflight_export_intent', args);
+            if (workspace !== workspaceVersion || version !== dialogVersion || path.input.value.trim() !== chosen || !operationDetailsCurrent()) return;
+            if (!Array.isArray(reviewed.write_targets) || !reviewed.approval) throw new Error('File export has no current write review.');
+            const confirm = button('Save execution file', async () => {
+                if (workspace !== workspaceVersion || version !== dialogVersion || path.input.value.trim() !== chosen || !operationDetailsCurrent()) throw new Error('The file export review expired. Review again.');
+                confirm.disabled = true;
+                try { const exported = await work('export_intent', Object.assign({}, args, { approval: reviewed.approval }));
+                    clear(result).append(el('p', 'Saved: ' + exported.path, 'path'), el('p', 'No operation executed. Run archivist invoke --intent-file with the saved file and fresh approval.', 'review-note'));
+                } catch (error) { confirm.disabled = false; throw error; }
+            }, 'primary');
+            clear(result).append(writeTargetsReview(reviewed), confirm);
+        });
+        path.input.addEventListener('input', () => clear(result));
+        save.append(el('summary', 'Save execution file…'), el('p', 'Host-bound, complete data only. The saved file contains local paths and never grants execution approval.', 'muted'), path.label, saveButton, result);
+        commandBox.append(save);
+    }
     commandBox.append(commandHeading, el('p', shell, 'muted'), code, el('p', command.copyable ? 'Contains exact local paths. ' + (command.explanation || 'Running this command still requires the current workspace and operation approvals.') : command.reason || 'Review information only. Missing inputs or an unsupported shell prevent runnable copying.', command.copyable ? 'muted' : 'review-note'));
     panel.append(commandBox);
     const parameters = report.parameters || [];
@@ -476,15 +580,17 @@ async function showOperationDetails(action, argumentsValue, options = {}) {
     if (workspace !== workspaceVersion || generation !== workspaceGeneration || version !== dialogVersion || settings !== explanationSettingsRevision() || key !== explanationKey(input()) || options.current && !options.current()) throw new Error('The inputs, settings or workspace changed while the explanation loaded. Open Operation details again.');
     const panel = operationExplanation(report), preserve = options.preserveForm && dialogOpen();
     if (preserve) {
-        const body = $('dialog-body'), saved = { nodes: Array.from(body.childNodes || body.children), title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent, hidden: $('dialog-submit').hidden, disabled: $('dialog-submit').disabled, error: $('dialog-error').textContent, cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick, detailsHidden: $('dialog-operation-details').hidden, operationStyle: $('dialog').classList.contains('operation-dialog') };
+        const body = $('dialog-body'), saved = { nodes: Array.from(body.childNodes || body.children), title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent, hidden: $('dialog-submit').hidden, disabled: $('dialog-submit').disabled, error: $('dialog-error').textContent, cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick, detailsHidden: $('dialog-operation-details').hidden, operationStyle: $('dialog').classList.contains('operation-dialog'), surface: surfaceKind };
+        if (saved.surface === 'task') presentSurface('modal');
         clear(body).append(panel); $('dialog-title').textContent = operationVisible(report.title || 'Operation details'); $('dialog-error').textContent = ''; onSubmit = null;
         $('dialog-submit').hidden = true; $('dialog-operation-details').hidden = true; $('dialog-cancel').textContent = 'Back to form';
-        $('dialog-cancel').onclick = () => {
-            operationDetailsState = null; clear(body).append(...saved.nodes); $('dialog-title').textContent = saved.title; onSubmit = saved.handler;
+        inspectionReturn = () => {
+            inspectionReturn = null; operationDetailsState = null; if (saved.surface === 'task') presentSurface('task'); clear(body).append(...saved.nodes); $('dialog-title').textContent = saved.title; onSubmit = saved.handler;
             $('dialog-submit').textContent = saved.submit; $('dialog-submit').hidden = saved.hidden; $('dialog-submit').disabled = saved.disabled; $('dialog-error').textContent = saved.error;
             $('dialog-cancel').textContent = saved.cancel; $('dialog-cancel').onclick = saved.cancelClick; $('dialog-operation-details').hidden = saved.detailsHidden; $('dialog').classList.toggle('operation-dialog', saved.operationStyle);
             if (trigger && $('dialog').contains(trigger)) trigger.focus(); else focusDialog();
         };
+        $('dialog-cancel').onclick = inspectionReturn;
     } else dialog(operationVisible(report.title || 'Operation details'), panel, '', null);
     $('dialog').classList.add('operation-dialog');
     operationDetailsState = { panel, workspace, generation, settings, key, input, current: options.current };
@@ -560,13 +666,31 @@ function appearance(value, persist = true) {
     if (persist) { appearancePending = true; prefs(); }
 }
 $('startup-appearance').onchange = () => { startupAppearance = $('startup-appearance').value; appearance(startupAppearance, false); };
-function view(name) { const changed = S.view !== name; S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
+function view(name) { if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return; const changed = S.view !== name; S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
     workflowGuidance();
     if (changed) { $('main').scrollTop = 0; if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
     prefs();
 }
-document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(async () => { view(b.dataset.view); if (S.view === 'archive')
-    await archiveView(); if (S.view === 'settings') await openSettings(); if (S.view === 'jobs') await openJobs(); }));
+const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'restore', 'media', 'jobs', 'settings'];
+function routeView() {
+    if (typeof window === 'undefined' || !window.location) return null;
+    const match = /^#view=(sources|plan|archive|restore|media|jobs|settings)$/.exec(window.location.hash || '');
+    return match && match[1];
+}
+async function navigateView(name, push = true) {
+    if (!ROUTE_VIEWS.includes(name)) return;
+    if (dialogOpen() && surfaceKind === 'task') suspendTask();
+    if (dialogOpen()) return;
+    view(name);
+    if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
+        window.history.pushState(null, '', '#view=' + name);
+    if (S.view === 'archive') await archiveView();
+    if (S.view === 'media') renderMediaOverview();
+    if (S.view === 'settings') await openSettings();
+    if (S.view === 'jobs') await openJobs();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(() => navigateView(b.dataset.view)));
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('popstate', safe(() => navigateView(routeView() || 'sources', false)));
 $('appearance').onchange = () => appearance($('appearance').value);
 function defaultOption(key) {
     const record = S.status && S.status.operational_settings;
@@ -716,12 +840,12 @@ function diagnosticsDialog(jobIds = []) {
         } finally { inspect.disabled = false; }
     });
     for (const control of [selected.input, limit.input, paths.input]) for (const event of ['input', 'change']) control.addEventListener(event, () => { beginRead('diagnostics'); clear(preview).append(el('p', 'Report choices changed. Preview again to inspect this scope.', 'muted')); });
-    dialog('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, operationDetailsButton('diagnostics_report', options, { label: 'diagnostic preview', preserveForm: true }), preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted')], 'Export diagnostic report', async () => {
+    taskPage('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, operationDetailsButton('diagnostics_report', options, { label: 'diagnostic preview', preserveForm: true }), preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted')], 'Export diagnostic report', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen diagnostics.');
         if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
         const args = Object.assign(options(), { output: output.input.value.trim() });
         await reviewAndRun('export_diagnostics', args, result => {
-            dialog('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
+            taskPage('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
         });
     });
     setDialogOperation('export_diagnostics', () => Object.assign(options(), { output: output.input.value.trim() }));
@@ -729,7 +853,7 @@ function diagnosticsDialog(jobIds = []) {
 function historyMaintenanceDialog() {
     const workspace = workspaceVersion, output = field('Progress history export file'), jobs = field('Completed or cancelled job IDs (optional)'), keep = field('Recent phases and steps to keep per job', '100', 'number');
     keep.input.step = '1'; keep.input.min = '1'; keep.input.max = '10000';
-    dialog('Export and compact progress history', [output.label, jobs.label, keep.label, el('p', 'Empty job IDs choose a bounded eligible group of completed or cancelled jobs. The next review lists the exact selection before any files or history change.', 'muted'), el('p', 'The export contains private progress history, including paths and event text. Choose a file outside source, archive, destination and workspace roots. A matching previous export can be verified for interrupted continuation; unrelated files are never replaced.', 'review-note'), el('p', 'Active, paused, waiting and interrupted job evidence is retained. Compaction makes SQLite pages reusable and does not promise that the database file shrinks.', 'muted')], 'Review history compaction', async () => {
+    taskPage('Export and compact progress history', [output.label, jobs.label, keep.label, el('p', 'Empty job IDs choose a bounded eligible group of completed or cancelled jobs. The next review lists the exact selection before any files or history change.', 'muted'), el('p', 'The export contains private progress history, including paths and event text. Choose a file outside source, archive, destination and workspace roots. A matching previous export can be verified for interrupted continuation; unrelated files are never replaced.', 'review-note'), el('p', 'Active, paused, waiting and interrupted job evidence is retained. Compaction makes SQLite pages reusable and does not promise that the database file shrinks.', 'muted')], 'Review history compaction', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen history maintenance.');
         const ids = jobs.input.value.trim().split(/[\s,]+/).filter(Boolean), count = Number(keep.input.value), path = output.input.value.trim();
         if (!path) throw new Error('Choose the progress-history export filename.');
@@ -1265,23 +1389,30 @@ async function reviewWorkspace(path, protectedSources = []) {
     });
 }
 async function reviewAndRun(action, args, completed) {
-    const workspace = workspaceVersion; closeDialog(); const opened = dialogVersion, ticket = beginRead('operation-review');
-    const r = await work('preflight_' + action, args);
+    const workspace = workspaceVersion, saved = dialogOpen() ? captureForm() : null;
+    const opened = dialogVersion, ticket = beginRead('operation-review');
+    if (saved) $('dialog-status').textContent = 'Checking current conditions… Your inputs remain in this task.';
+    let r;
+    try { r = await work('preflight_' + action, args); }
+    finally { if (opened === dialogVersion) $('dialog-status').textContent = ''; }
+    if (saved && opened === dialogVersion && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed during the check. Review the current choices again.');
     if (workspace !== workspaceVersion) return;
-    if (opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
+    if (opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     if (!Array.isArray(r.write_targets) || !r.approval) throw new Error('The service did not return a complete write-target review. No operation was approved.');
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
-    if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket)) { notice('The current operation view changed. Reopen it before confirming.'); return; }
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
+    if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
-    dialog(`Review ${label}`, [writeTargetsReview(r), explanationPanel, currentEvidence], `Confirm ${label}`, async () => {
-        if (workspace !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
+    const showReview = saved && saved.surface === 'task' ? taskPage : dialog;
+    showReview(`Review ${label}`, [writeTargetsReview(r), explanationPanel, currentEvidence], `Confirm ${label}`, async () => {
+        if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
         catch (error) {
@@ -1289,6 +1420,10 @@ async function reviewAndRun(action, args, completed) {
             throw error;
         }
     });
+    if (saved) {
+        reviewDraft = saved; $('dialog-edit').hidden = false;
+        $('dialog-edit').onclick = () => { beginRead('operation-review'); restoreForm(saved); };
+    }
     $('dialog').classList.add('operation-dialog');
     const input = () => explanationInput(action, args);
     operationDetailsState = { panel: explanationPanel, workspace, generation: workspaceGeneration, settings: explanationSettingsRevision(), key: explanationKey(input()), input };
@@ -1378,7 +1513,7 @@ function newScan(snapshot = null, source = null) {
     const advancedScan = el('details'); advancedScan.append(el('summary', 'Advanced source and acquisition options'), frozen.label, mounts.label);
     advancedScan.open = !!snapshot || mounts.input.checked;
     const context = source ? el('p', 'Source ' + source.source_id + '. This creates another observation; the selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note') : el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live scan is an observation. Everything requires explicit opt-in and cannot prove complete current index coverage.', 'muted');
-    dialog(source ? 'Rescan source' : 'Scan source', [context, root.label, inspectStorage(root.input, 'source'), label.label, backend.label, hash.label, indexedOptions, advancedScan], 'Scan', async () => {
+    taskPage(source ? 'Rescan source' : 'Scan source', [context, root.label, inspectStorage(root.input, 'source'), label.label, backend.label, hash.label, indexedOptions, advancedScan], 'Scan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this scan in the current workspace.');
         const snapshotId = frozen.input.value.trim(), seconds = Number(timeout.input.value);
         if (!snapshotId && !root.input.value.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
@@ -1418,7 +1553,7 @@ function compareObservationDialog() {
     const choices = S.scans.filter(record => record.source_id === selected.source_id && record.id !== selected.id && ['COMPLETE', 'REVIEW'].includes(record.state));
     if (!choices.length) throw new Error('This source needs another completed observation. Rescan it or load older scans, then compare.');
     const baseline = select('Baseline observation', choices.map(record => [record.id, (record.started || '') + ' · ' + record.backend + ' · ' + record.id]), choices[0].id);
-    dialog('Compare source observations', [el('p', 'Selected observation: ' + selected.id, 'path'), baseline.label, el('p', 'Reads recorded metadata only. It does not reopen disks or prove that equal size and modification time mean equal contents. Existing observations and plans remain unchanged.', 'muted')], 'Compare', async () => {
+    taskPage('Compare source observations', [el('p', 'Selected observation: ' + selected.id, 'path'), baseline.label, el('p', 'Reads recorded metadata only. It does not reopen disks or prove that equal size and modification time mean equal contents. Existing observations and plans remain unchanged.', 'muted')], 'Compare', async () => {
         if (workspace !== workspaceVersion || S.scan !== selected.id) throw new Error('The workspace or source selection changed; reopen the comparison.');
         const args = { snapshot_id: selected.id, target_snapshot_id: baseline.input.value };
         closeDialog(); await scanDiff(args);
@@ -1446,7 +1581,7 @@ async function snapshotList(offset = 0) {
 $('snapshot-refresh').onclick = safe(() => snapshotList());
 $('snapshot-create').onclick = () => {
     const source = field('Btrfs source subvolume'), output = field('New snapshot container');
-    dialog('Create managed filesystem snapshot', [source.label, output.label, el('p', 'Linux Btrfs only. Choose an existing parent on the same filesystem, separate from the source and evidence workspace. No application pause is performed. VSS, APFS and other snapshot systems are not silently substituted.', 'muted')], 'Review snapshot creation', () => {
+    taskPage('Create managed filesystem snapshot', [source.label, output.label, el('p', 'Linux Btrfs only. Choose an existing parent on the same filesystem, separate from the source and evidence workspace. No application pause is performed. VSS, APFS and other snapshot systems are not silently substituted.', 'muted')], 'Review snapshot creation', () => {
         if (!source.input.value.trim() || !output.input.value.trim()) throw new Error('Enter the source subvolume and new container path.');
         return reviewAndRun('snapshot_create', { source: source.input.value, output: output.input.value }, () => snapshotList());
     });
@@ -1479,7 +1614,7 @@ function newPlan() {
         if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
         return value;
     }
-    dialog('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, advanced, heuristic, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => {
+    taskPage('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, advanced, heuristic, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
@@ -1500,7 +1635,10 @@ function renderPlanSelector() {
     const sel = clear($('plan-select')); sel.append(new Option('Select a saved plan', ''));
     const visible = S.planRecord && S.planRecord.id === S.plan && !S.plans.some(p => p.id === S.plan) ? [S.planRecord, ...S.plans] : S.plans;
     for (const p of visible) sel.append(new Option(planLabel(p), p.id));
-    sel.value = S.plan || ''; workflowGuidance();
+    sel.value = S.plan || ''; const archiveSelector = clear($('archive-plan-select'));
+    archiveSelector.append(new Option('Select a saved plan', ''));
+    for (const p of visible) archiveSelector.append(new Option(planLabel(p), p.id)); archiveSelector.value = S.plan || '';
+    workflowGuidance();
 }
 $('plan-select').onchange = safe(async () => { selectPlan($('plan-select').value); await packages(); prefs(); });
 $('scan-load-more').onclick = safe(async () => { await loadList('scans', true); renderScans(); });
@@ -1579,7 +1717,7 @@ $('move-members').onclick = safe(async () => {
         pager(pages, r.total, offset, PAGE_SIZE, loadTargets);
     }
     search.input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => loadTargets())(); } });
-    dialog('Move selected files', [search.label, button('Search targets', () => loadTargets()), target.label, hint, pages, el('p', 'Manual movement can reduce restore locality. Coverage is checked again; the old plan is not edited.', 'muted')], 'Save revision', async () => {
+    taskPage('Move selected files', [search.label, button('Search targets', () => loadTargets()), target.label, hint, pages, el('p', 'Manual movement can reduce restore locality. Coverage is checked again; the old plan is not edited.', 'muted')], 'Save revision', async () => {
         const args = { plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } };
         closeDialog(); await work('revise', args, edited);
     });
@@ -1694,7 +1832,7 @@ $('report-bundle').addEventListener('input', invalidatePlanReport);
 $('export-review').onclick = safe(() => {
     const args = reportArgs('plan_review', S.report && S.report.action === 'plan_review' ? S.report.args.offset : 0), workspace = workspaceVersion;
     const output = field('New plan review filename'), format = select('Report format', [['html', 'Offline HTML'], ['json', 'JSON evidence']], 'html');
-    dialog('Export bounded plan review', [output.label, format.label, el('p', `Exports at most ${args.limit} packages from offset ${args.offset}, plus bounded source and media selections. Omitted counts are explicit. The current review is regenerated when exported; this is not an execution approval. Choose a new file outside sources, the workspace and archive set.`, 'muted')], 'Export review', async () => {
+    taskPage('Export bounded plan review', [output.label, format.label, el('p', `Exports at most ${args.limit} packages from offset ${args.offset}, plus bounded source and media selections. Omitted counts are explicit. The current review is regenerated when exported; this is not an execution approval. Choose a new file outside sources, the workspace and archive set.`, 'muted')], 'Export review', async () => {
         if (workspace !== workspaceVersion || S.plan !== args.plan_id) throw new Error('Plan or workspace changed; reopen export.');
         if (!output.input.value.trim()) throw new Error('Enter a new report filename.');
         await reviewAndRun('export_review', Object.assign({}, args, { output: output.input.value, format: format.input.value }), result => notice(`Review exported: ${result.path} · ${result.packages_omitted} packages omitted · SHA-256 ${result.sha256}`));
@@ -1828,7 +1966,7 @@ function buildDialog(options = {}) {
         scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
     let sourceChecks = null, sourceLoad = null, opened;
     parity.input.min = '0'; parity.input.max = '100'; parity.input.step = '1';
-    function current() { return workspace === workspaceVersion && opened === dialogVersion && S.plan === planId; }
+    function current() { return workspace === workspaceVersion && opened === activeFormContext && dialogOpen() && S.plan === planId; }
     function loadSources() {
         if (sourceChecks) return Promise.resolve();
         if (sourceLoad) return sourceLoad;
@@ -1853,7 +1991,7 @@ function buildDialog(options = {}) {
     }
     scope.input.addEventListener('change', safe(showScope));
     const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
-    dialog('Build archive set', [resumeNote, output.label, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+    taskPage('Build archive set', [resumeNote, output.label, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
@@ -1877,7 +2015,7 @@ function buildDialog(options = {}) {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
     });
-    opened = dialogVersion; showScope();
+    opened = activeFormContext; showScope();
     setDialogOperation('build', () => {
         const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: Number(parity.input.value) };
         if (scope.input.value === 'packages') args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
@@ -1903,7 +2041,7 @@ function rebindBuildDialog(build, options = {}) {
         const advanced = el('details'); advanced.append(el('summary', 'An earlier reconnect was interrupted'), el('p', 'If another remount changed the reviewed attachment while a reconnect was pending, use its separate recovery review. Unknown or conflicting journals still refuse.', 'muted'), button('Recover pending reconnection…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })));
         body.push(advanced);
     }
-    dialog(recovery ? 'Recover interrupted staging reconnection' : 'Reconnect staging', body, recovery ? 'Review reconnect recovery' : 'Review reconnection', async () => {
+    taskPage(recovery ? 'Recover interrupted staging reconnection' : 'Reconnect staging', body, recovery ? 'Review reconnect recovery' : 'Review reconnection', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this reconnection.');
         if (!path.input.value.trim()) throw new Error('Enter the current staging archive-set directory.');
         try {
@@ -1913,7 +2051,7 @@ function rebindBuildDialog(build, options = {}) {
             });
         } catch (error) {
             if (!recovery && workspace === workspaceVersion && ['BUILD_REBIND_CHANGED', 'BUILD_REBIND_JOURNAL'].includes(error.code)) {
-                dialog('Staging reconnection needs review', [el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure')], '', null);
+                taskPage('Staging reconnection needs review', [el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure')], '', null);
                 return;
             }
             throw error;
@@ -1936,7 +2074,7 @@ function renderBuilds() {
         if (!['RETIRED', 'RECLAIMED'].includes(b.state)) {
             const complete = b.state === 'COMPLETE';
             primary.append(button(complete ? 'Copy…' : 'Continue build…', () => complete ? copyDialog(b.path) : resumeBuild(b), 'primary'), button('Verify', () => { $('archive-verification-result').hidden = true; return work('verify', { bundle: b.path }, result => showRecovery(result, 'archive-verification-result', b.path)); }), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
-            more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
+            more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
         }
         if (b.state !== 'RECLAIMED') more.push({ label: 'Retention…', run: () => stagingRetentionDialog(b), danger: true });
         more.push({ label: 'Evidence', run: () => dialog('Build evidence', exactRecord(b), '', null) });
@@ -2062,7 +2200,7 @@ $('transport-write').onclick = safe(() => {
         rows.push(row); mediaBox.append(row.node);
     }
     addMedium();
-    dialog('Prepare transport images', [el('p', 'Select one or more verified staging sets and native byte budgets for one or more new image directories. Complete groups are never silently split. Use explicit capacity and reserve values; advertised compressed capacity is not a native budget.'), bundles.label, mediaBox, button('Add image volume', addMedium)], 'Review images', async () => {
+    taskPage('Prepare transport images', [el('p', 'Select one or more verified staging sets and native byte budgets for one or more new image directories. Complete groups are never silently split. Use explicit capacity and reserve values; advertised compressed capacity is not a native budget.'), bundles.label, mediaBox, button('Add image volume', addMedium)], 'Review images', async () => {
         transportFormCurrent(workspace);
         const roots = bundles.input.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
         if (!roots.length) throw new Error('Enter at least one staged archive-set directory.');
@@ -2077,7 +2215,7 @@ $('transport-write').onclick = safe(() => {
 });
 $('image-inspect').onclick = safe(() => {
     const workspace = workspaceVersion, image = field('Transport image directory'), expected = field('Expected recorded volume ID (optional)');
-    dialog('Inspect transport image', [el('p', 'Read the recorded volume, complete filemarks and group hashes. No destination is created. Incomplete tails remain explicit.'), image.label, expected.label], 'Inspect image', async () => {
+    taskPage('Inspect transport image', [el('p', 'Read the recorded volume, complete filemarks and group hashes. No destination is created. Incomplete tails remain explicit.'), image.label, expected.label], 'Inspect image', async () => {
         transportFormCurrent(workspace);
         const args = { image: transportRequired(image.input, 'Transport image directory') };
         if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
@@ -2087,7 +2225,7 @@ $('image-inspect').onclick = safe(() => {
 });
 $('image-read').onclick = safe(() => {
     const workspace = workspaceVersion, image = field('Transport image directory'), output = field('Recovered archive groups directory'), expected = field('Expected recorded volume ID (optional)');
-    dialog('Recover transport image', [el('p', 'Extract complete synchronized archive groups into a new directory under an existing parent. The recovered archive sets are then verified and can be used in Recover.'), image.label, output.label, expected.label], 'Review recovery', async () => {
+    taskPage('Recover transport image', [el('p', 'Extract complete synchronized archive groups into a new directory under an existing parent. The recovered archive sets are then verified and can be used in Recover.'), image.label, output.label, expected.label], 'Review recovery', async () => {
         transportFormCurrent(workspace);
         const args = { image: transportRequired(image.input, 'Transport image directory'), output: transportRequired(output.input, 'Recovered archive groups directory') };
         if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
@@ -2097,7 +2235,7 @@ $('image-read').onclick = safe(() => {
 });
 $('tape-inspect').onclick = safe(() => {
     const workspace = workspaceVersion, device = field('Tape device');
-    dialog('Inspect native tape', [el('p', 'Query the explicit Linux non-rewinding /dev/nstN device. No rewind or payload write is requested. A status query can consume the recovered-error count reported by the driver. It requires access to the device and the kernel privileges needed for the status queries.'), device.label], 'Inspect device', async () => {
+    taskPage('Inspect native tape', [el('p', 'Query the explicit Linux non-rewinding /dev/nstN device. No rewind or payload write is requested. A status query can consume the recovered-error count reported by the driver. It requires access to the device and the kernel privileges needed for the status queries.'), device.label], 'Inspect device', async () => {
         transportFormCurrent(workspace);
         const args = { device: transportRequired(device.input, 'Tape device') };
         closeDialog(); await work('tape_inspect', args, result => showTransportResult(result, 'Native tape observation'));
@@ -2110,7 +2248,7 @@ function nativeTapeForm(capture) {
     if (capture) body.push(output.label, maximum.label, expected.label, rewind.label);
     else body.push(image.label, blank.label);
     body.push(experimental.label, el('p', 'These choices apply only to this operation. After interruption, inspect the device and recorded evidence before requesting another reviewed operation.', 'review-note'));
-    dialog(capture ? 'Capture native tape' : 'Write native tape', body, capture ? 'Review capture' : 'Review tape write', async () => {
+    taskPage(capture ? 'Capture native tape' : 'Write native tape', body, capture ? 'Review capture' : 'Review tape write', async () => {
         transportFormCurrent(workspace);
         if (!experimental.input.checked) throw new Error('Explicitly enable this experimental native operation.');
         const args = { device: transportRequired(device.input, 'Tape device'), expected_drive_serial: transportRequired(drive.input, 'Drive serial'), expected_medium_serial: transportRequired(medium.input, 'Cartridge serial'), experimental: true };
@@ -2139,7 +2277,7 @@ function stagingRetentionDialog(build) {
     minimum.input.step = '1'; minimum.input.min = '1'; minimum.input.max = '64';
     const show = () => { const undo = action.input.value === 'undo', reclaim = action.input.value === 'reclaim'; minimum.label.hidden = ids.label.hidden = undo; permanent.label.hidden = !reclaim; permanent.input.checked = false; note.textContent = reclaim ? 'Reclaim permanently removes inventoried staging bytes after current replica and ownership checks. It cannot be undone. Source files are outside this operation.' : undo ? 'Undo restores this owned quarantined set to its original staging path after current identity checks. It does not overwrite another directory.' : 'Retire moves the owned set to reversible quarantine. It frees no disk capacity; retained replicas are checked against the explicit policy first.'; };
     action.input.addEventListener('change', show); show();
-    dialog('Staging retention', [el('p', build.id + ' · ' + build.path, 'path'), action.label, note, minimum.label, ids.label, permanent.label, el('p', 'Use replica IDs from Stored copies. Copies on the same observed filesystem as staging do not satisfy an independent-copy policy. Automatic eviction remains disabled.', 'muted')], 'Review retention', () => {
+    taskPage('Staging retention', [el('p', build.id + ' · ' + build.path, 'path'), action.label, note, minimum.label, ids.label, permanent.label, el('p', 'Use replica IDs from Stored copies. Copies on the same observed filesystem as staging do not satisfy an independent-copy policy. Automatic eviction remains disabled.', 'muted')], 'Review retention', () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen retention review.');
         const args = { build_id: build.id, action: action.input.value };
         if (args.action !== 'undo') {
@@ -2198,7 +2336,7 @@ async function stagingPoolDialog(pool = null) {
         const unavailable = pool.members.filter(member => !disks.some(disk => disk.id === member.volume_id));
         if (unavailable.length) body.append(el('p', 'Unavailable registrations: ' + unavailable.map(member => member.destination_label).join(', ') + '. Saving cannot silently discard these members; re-register them first.', 'error'));
     }
-    dialog(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
+    taskPage(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the staging pool.');
         if (!label.input.value.trim()) throw new Error('Enter a pool label.');
         if (pool && pool.members.some(member => !disks.some(disk => disk.id === member.volume_id))) throw new Error('Re-register unavailable members before editing this pool.');
@@ -2244,7 +2382,7 @@ function stagingBuildDialog(pool) {
         const id = plan.input.value, version = ++requestVersion; load.disabled = true;
         try {
             const result = await read('packages', { plan_id: id, limit: 1 });
-            if (workspace !== workspaceVersion || opened !== dialogVersion || id !== plan.input.value || version !== requestVersion) return;
+            if (workspace !== workspaceVersion || opened !== activeFormContext || id !== plan.input.value || version !== requestVersion) return;
             if (!Array.isArray(result.sources) || !result.sources.length) throw new Error('No source observations were returned for this plan.');
             sourceChecks = []; sourcePlan = id; clear(sourceChoices);
             for (const source of result.sources) {
@@ -2262,19 +2400,19 @@ function stagingBuildDialog(pool) {
         if (snapshots.length && sourcePlan !== plan.input.value) throw new Error('Reload source observations for the selected plan.');
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: amount, accept_exclusions: accept.input.checked };
         if (ids.length) value.packages = ids;
-        else value.selection = await (snapshots.length ? sourcePackageSelection(value.plan_id, snapshots, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()) : frozenPackageSelection(value.plan_id, {}, () => workspace === workspaceVersion && opened === dialogVersion && chosenKey === choiceKey()));
+        else value.selection = await (snapshots.length ? sourcePackageSelection(value.plan_id, snapshots, () => workspace === workspaceVersion && opened === activeFormContext && chosenKey === choiceKey()) : frozenPackageSelection(value.plan_id, {}, () => workspace === workspaceVersion && opened === activeFormContext && chosenKey === choiceKey()));
         return value;
     };
     const preview = button('Preview placement', async () => {
         const version = ++requestVersion; preview.disabled = true;
-        try { const values = await args(); delete values.accept_exclusions; const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === dialogVersion) { clear(report).append(stagingPlacementReport(result)); if (result.selection) report.append(selectionSummary(result.selection)); } }
+        try { const values = await args(); delete values.accept_exclusions; const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === activeFormContext) { clear(report).append(stagingPlacementReport(result)); if (result.selection) report.append(selectionSummary(result.selection)); } }
         finally { if (version === requestVersion) preview.disabled = false; }
     });
     for (const control of [plan, selected, preservation, parity, accept]) { const invalidate = () => { requestVersion++; clear(report); preview.disabled = false; }; control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
     plan.input.addEventListener('change', () => { sourceChecks = []; sourcePlan = null; clear(sourceChoices); });
-    dialog('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, sourcePanel, el('p', 'Empty package IDs and no checked source observations explicitly select the full plan. Whole-plan and source scopes are frozen by the backend, including required directory metadata; a large scope never requires copying every ID into this page.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
+    taskPage('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, sourcePanel, el('p', 'Empty package IDs and no checked source observations explicitly select the full plan. Whole-plan and source scopes are frozen by the backend, including required directory metadata; a large scope never requires copying every ID into this page.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
         view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
-    })); opened = dialogVersion;
+    })); opened = activeFormContext;
     setDialogOperation('staging_build', () => {
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: accept.input.checked }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT);
         if (ids.length) value.packages = ids; return value;
@@ -2293,7 +2431,7 @@ async function stagingReservations(pool, offset = 0) {
         return [row.package_id, row.state, size(row.bytes), row.volume_id, action];
     })));
     boundedPage(pages, offset, rows.length, next => stagingReservations(pool, next)); body.append(pages);
-    dialog('Staging reservations', body, '', null); setDialogOperation('staging_reservations', { pool_id: pool.id, limit: PAGE_SIZE, offset });
+    taskPage('Staging reservations', body, '', null); setDialogOperation('staging_reservations', { pool_id: pool.id, limit: PAGE_SIZE, offset });
 }
 async function volumeHistory(destination, offset = 0) {
     const ticket = beginRead('volume-history'), rows = await read('volume_history', { volume_id: destination.id, limit: PAGE_SIZE, offset });
@@ -2301,11 +2439,11 @@ async function volumeHistory(destination, offset = 0) {
     const body = el('div'), pages = el('div', undefined, 'pager');
     body.append(el('p', destination.label + ' · ' + destination.id, 'path'), el('p', 'Attachment records identify observed mount bindings. They are historical evidence; no physical cartridge reload or current readability is inferred.', 'muted'));
     body.append(reportTable(['Attached', 'Detached', 'Endpoint', 'Identity'], rows.map(row => [row.attached, row.detached || 'No detachment recorded', row.path, exactRecord(row.identity, 'Observed identity')])));
-    boundedPage(pages, offset, rows.length, next => volumeHistory(destination, next)); body.append(pages); dialog('Medium attachment history', body, '', null); setDialogOperation('volume_history', { volume_id: destination.id, limit: PAGE_SIZE, offset });
+    boundedPage(pages, offset, rows.length, next => volumeHistory(destination, next)); body.append(pages); taskPage('Medium attachment history', body, '', null); setDialogOperation('volume_history', { volume_id: destination.id, limit: PAGE_SIZE, offset });
 }
 function registerArtifactsDialog(bundle = '') {
     const workspace = workspaceVersion, root = field('Existing archive-set directory', bundle), selected = field('Existing set package IDs (optional)');
-    dialog('Register existing archive set', [root.label, selected.label, el('p', 'Fully reads and decodes the selected contents before recording their staging locations. The matching immutable plan must already exist in this workspace. Registration does not copy, modify, or adopt payloads by filename alone.', 'muted')], 'Verify and register', async () => {
+    taskPage('Register existing archive set', [root.label, selected.label, el('p', 'Fully reads and decodes the selected contents before recording their staging locations. The matching immutable plan must already exist in this workspace. Registration does not copy, modify, or adopt payloads by filename alone.', 'muted')], 'Verify and register', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive registration.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
         const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
@@ -2443,7 +2581,7 @@ async function batchDialog(seed = {}) {
         if (draft.some(other => JSON.stringify(canonicalArguments(other)) === JSON.stringify(canonicalArguments(item)))) throw new Error('This exact source, target and selection are already in the batch.');
         draft.push(item); render();
     });
-    dialog('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, scopeHelp, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
+    taskPage('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, scopeHelp, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the batch.');
         if (!draft.length) throw new Error('Add at least one copy target.');
         if (!label.input.value.trim()) throw new Error('Enter a batch label.');
@@ -2456,7 +2594,7 @@ async function batchDialog(seed = {}) {
 }
 function savedBatchDialog() {
     const manifest = transportText('Saved batch manifest JSON', ''), workspace = workspaceVersion;
-    dialog('Review saved batch manifest', [el('p', 'Paste an ArchivistReplicationBatch/1 manifest or the complete CLI batch-plan result. Existing source and destination bindings are checked again; imported JSON grants no write permission.', 'muted'), manifest.label], 'Review saved batch', async () => {
+    taskPage('Review saved batch manifest', [el('p', 'Paste an ArchivistReplicationBatch/1 manifest or the complete CLI batch-plan result. Existing source and destination bindings are checked again; imported JSON grants no write permission.', 'muted'), manifest.label], 'Review saved batch', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the manifest.');
         if (manifest.input.value.length > 1024 * 1024) throw new Error('The pasted document exceeds 1 MiB. Use the bounded batch manifest.');
         let record; try { record = JSON.parse(manifest.input.value); } catch (error) { throw new Error('Paste valid JSON from the batch plan.'); }
@@ -2494,7 +2632,7 @@ async function catalogueAdoptDialog(record = {}) {
         record = Object.assign({}, current, { label: current.detail.label });
     }
     const root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
-    dialog(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
+    taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
         const args = { bundle: root.input.value.trim(), label: label.input.value.trim() }; closeDialog();
@@ -2514,11 +2652,40 @@ $('adopt-catalogue').onclick = safe(() => catalogueAdoptDialog());
 $('refresh-catalogues').onclick = safe(() => loadCatalogues(0));
 $('catalogue-close').onclick = () => { selectedCatalogue = null; beginRead('catalogue-packages'); $('catalogue-details').hidden = true; };
 
+async function archiveContext() {
+    const visible = $('archive-context-facts'), plan = S.plan, ticket = beginRead('archive-context');
+    if (!plan) { clear(visible).append(el('p', 'Create a plan from recorded source observations or inspect a portable plan. Existing independent recovery stays available.', 'empty')); return; }
+    const record = await read('archive_overview', { plan_id: plan });
+    if (!currentRead('archive-context', ticket) || S.plan !== plan) return;
+    clear(visible).append(el('p', record.label + ' · ' + record.plan_id + ' · ' + record.state, 'path'),
+        reportTable(['Recorded scope', 'Coverage'], [['Original observations', record.observations], ['Planned packages', record.planned_packages], ['Groups with recorded verified locations', record.verified_groups], ['Staging sets', record.staging_sets], ['Recorded copies linked to these builds', record.copies]]),
+        el('p', record.next, 'review-note'), el('p', 'Recorded evidence is not a current media attachment or health check; use the relevant operation review.', 'muted'));
+}
+function renderMediaOverview() {
+    const out = clear($('media-overview'));
+    if (!S.destinations.length) out.append(el('p', 'No registered destinations. Attach a suitable mounted disk or LTFS medium and review registration.', 'empty'));
+    for (const d of S.destinations) {
+        const row = el('section', undefined, 'destination-row');
+        row.append(el('strong', d.label + ' · ' + d.kind), el('p', d.id + ' · ' + d.path, 'path'), el('p', d.enabled ? 'Bound record; current approval required for writes.' : 'Unbound historical registration.', 'muted'),
+            button('Attachment history', () => volumeHistory(d)));
+        out.append(row);
+    }
+}
+$('archive-plan-select').onchange = safe(async () => { selectPlan($('archive-plan-select').value); await packages(); await archiveContext(); prefs(); });
+$('archive-context-refresh').onclick = safe(archiveContext);
+$('archive-context-packages').onclick = safe(() => navigateView('plan'));
+$('archive-context-handoff').onclick = safe(exportHandoffTask);
+$('archive-context-bind').onclick = safe(handoffTask);
+$('media-register').onclick = () => destDialog(() => renderMediaOverview());
+$('media-prepare-images').onclick = () => $('transport-write').onclick();
+$('media-native-write').onclick = () => nativeTapeForm(false);
+$('media-native-capture').onclick = () => nativeTapeForm(true);
 async function archiveView() {
     const ticket = beginRead('archive');
     const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
+    if (S.plan) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
     const dests = clear($('destination-list'));
     if (!S.destinations.length) dests.append(el('p', 'No destinations registered. Choose Register destination to review a disk directory or mounted LTFS volume.', 'empty'));
     for (const d of S.destinations) {
@@ -2545,7 +2712,7 @@ function destinationRepairDialog(destination) {
 }
 function destDialog(completed = null) {
     const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
-    dialog('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
+    taskPage('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         const args = { path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked };
         for (const key of ['capacity', 'max_file', 'reserve']) if (args[key] !== null && (!Number.isSafeInteger(args[key]) || args[key] < 0)) throw new Error('Capacity, file size and reserve must be nonnegative exact byte amounts.');
@@ -2556,7 +2723,7 @@ function destDialog(completed = null) {
 $('new-destination').onclick = destDialog;
 function calibrateDialog(bundle = '') {
     const source = field('Archive-set directory to calibrate', bundle);
-    dialog('Measure a verified archive set', [source.label, el('p', 'Reads and decodes the archive set before recording compression measurements. The saved plan must exist in this workspace. Repeated measurements of the same artifact are counted once; plans and capacity limits are unchanged.', 'muted')], 'Verify and calibrate', async () => {
+    taskPage('Measure a verified archive set', [source.label, el('p', 'Reads and decodes the archive set before recording compression measurements. The saved plan must exist in this workspace. Repeated measurements of the same artifact are counted once; plans and capacity limits are unchanged.', 'muted')], 'Verify and calibrate', async () => {
         if (!source.input.value.trim()) throw new Error('Enter an archive-set directory.');
         closeDialog(); await work('calibrate', { bundle: source.input.value }, result => {
             const out = clear($('calibration-result')); out.append(el('h3', 'Compression evidence recorded'), el('p', `${result.recorded} new samples · ${result.already_recorded} already recorded · ${result.ignored_metadata_or_empty} directory or empty packages omitted.`), el('p', result.basis, 'muted'), exactRecord(result));
@@ -2583,11 +2750,11 @@ function replicaLifecycleDialog(replica, result = null) {
     body.append(button('Review index finalization…', () => { const selected = current(); return reviewAndRun('replica_finalize', { replica_id: selected.id, path: selected.path, adapter: 'ltfs-sync-xattr-v1' }, outcome => replicaLifecycleDialog(selected, outcome)); }), button('Record detached mount', async () => {
         const selected = current(); closeDialog(); await work('replica_detached', { replica_id: selected.id }, outcome => replicaLifecycleDialog(selected, outcome));
     }), operationDetailsButton('replica_detached', { replica_id: replica.id }, { label: 'record detached mount', preserveForm: true }), button('Verify after remount…', () => replicaVerifyDialog(current(), 'after_remount')), button('Lifecycle history', () => replicaHistory(replica.id)));
-    dialog('LTFS copy lifecycle', body, '', null); setDialogOperation('replica_finalize', () => ({ replica_id: replica.id, path: path.input.value.trim(), adapter: 'ltfs-sync-xattr-v1' }));
+    taskPage('LTFS copy lifecycle', body, '', null); setDialogOperation('replica_finalize', () => ({ replica_id: replica.id, path: path.input.value.trim(), adapter: 'ltfs-sync-xattr-v1' }));
 }
 function replicaVerifyDialog(replica, initialKind = 'readback') {
     const path = field('Current replica directory', replica.path), kind = select('Verification context', [['readback', 'Current readback'], ['after_remount', 'After remount · native evidence checked for LTFS'], ['independent_readback', 'Independent readback · operator declared']], initialKind), note = field('Verification note (optional)');
-    dialog('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'For LTFS, an after-remount result is promoted only when completed index finalization and independently observed mount/index evidence agree with full readback. An unchanged mount remains mounted readback. Physical reload or independent-drive labels alone are operator declarations. This operation never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
+    taskPage('Verify recorded copy', [el('p', replica.id), path.label, kind.label, note.label, el('p', 'For LTFS, an after-remount result is promoted only when completed index finalization and independently observed mount/index evidence agree with full readback. An unchanged mount remains mounted readback. Physical reload or independent-drive labels alone are operator declarations. This operation never rebinds a destination for writes.', 'muted')], 'Review verification', () => reviewAndRun('replica_verify', { replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }, result => {
         const verification = result.verification, degraded = verification.parity_state === 'DEGRADED';
         showRecovery(verification, 'recovery-result', path.input.value); const observed = durabilityEvidence(result); if (observed) $('recovery-result').append(observed);
         notice('Replica contents verified · ' + (result.durability && result.durability.level || result.kind.replace(/_/g, ' ')) + ' · separate event recorded.' + (degraded ? ' PAR2 protection is degraded.' : '') + (verification.metadata_loss ? ' Metadata loss recorded.' : ''), degraded || !!verification.metadata_loss);
@@ -2597,7 +2764,7 @@ function replicaVerifyDialog(replica, initialKind = 'readback') {
 }
 async function replicaHistory(replicaId, offset = 0) {
     const ticket = beginRead('replica-history');
-    dialog('Replica verification history', el('p', 'Reading recorded verification events…'), '', null);
+    taskPage('Replica verification history', el('p', 'Reading recorded verification events…'), '', null);
     const version = dialogVersion, result = await read('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
     if (!currentRead('replica-history', ticket) || version !== dialogVersion || !dialogOpen()) return;
     const body = el('div'), pages = el('div', undefined, 'pager');
@@ -2614,13 +2781,13 @@ async function replicaHistory(replicaId, offset = 0) {
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n)); body.append(pages, exactRecord(result));
-    dialog('Replica verification history', body, '', null); setDialogOperation('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
+    taskPage('Replica verification history', body, '', null); setDialogOperation('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
 }
 $('drive-health').onclick = () => {
     const device = field('Device path'), tool = select('Health query tool', [['smartctl', 'smartctl · SMART or tape statistics'], ['sg_logs', 'sg_logs · read-only SCSI logs']], 'smartctl'), tape = checkbox('This is a tape drive'), deviceType = field('smartctl device type (optional)'), timeout = field('Query timeout · seconds', '15', 'number');
     timeout.input.min = '1'; timeout.input.max = '120';
     tool.input.addEventListener('change', () => { deviceType.input.disabled = tool.input.value !== 'smartctl'; });
-    dialog('Observe one explicit device', [device.label, tool.label, tape.label, deviceType.label, timeout.label, el('p', 'Choose the exact operating-system device path. No device discovery or automatic tape query is performed. Read-only queries can wake a device. TapeAlert is not fetched because reading it can clear pending alerts; raw observations do not imply an overall health pass.', 'muted')], 'Read device health', async () => {
+    taskPage('Observe one explicit device', [device.label, tool.label, tape.label, deviceType.label, timeout.label, el('p', 'Choose the exact operating-system device path. No device discovery or automatic tape query is performed. Read-only queries can wake a device. TapeAlert is not fetched because reading it can clear pending alerts; raw observations do not imply an overall health pass.', 'muted')], 'Read device health', async () => {
         if (!device.input.value.trim()) throw new Error('Enter one explicit device path.');
         const seconds = Number(timeout.input.value);
         if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 120) throw new Error('Choose a timeout above 0 and at most 120 seconds.');
@@ -2653,7 +2820,7 @@ function copyDialog(bundle, selection = null) {
     const body = [context, source.label, dest.label, packages.label];
     if (receipt) body.push(selectionSummary(receipt));
     body.push(el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted'));
-    dialog('Copy verified artifacts', body, 'Review copy', () => {
+    taskPage('Copy verified artifacts', body, 'Review copy', () => {
         if (workspace !== workspaceVersion || selection && S.plan !== selection.plan_id) throw new Error('Plan or workspace changed. Reopen the copy selection.');
         if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
@@ -2818,9 +2985,62 @@ $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
 $('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') })));
 $('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
-    throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); dialog('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); setDialogOperation('bind', () => ({ source_id: source.input.value, root: root.input.value })); });
-async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'help') {
-    dialog('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set\npython RESTORE.py /path/to/archive-set --to /path/to/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
+    throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); taskPage('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); setDialogOperation('bind', () => ({ source_id: source.input.value, root: root.input.value })); });
+function sealedCopyTask(bundle) {
+    const output = field('New complete checksum file');
+    const args = () => ({ bundle, output: output.input.value.trim() });
+    taskPage('Export complete sealed object checksums', [el('p', bundle, 'path'), el('p', 'Reads every stored object and compares its sealed SHA-256. Exports a GNU checksum list to a new ordinary file. This does not copy or decode archive payloads and is not a tape recipe.', 'review-note'), output.label], 'Review checksum export', () => reviewAndRun('sealed_copy_manifest', args(), result => notice('Checksums saved: ' + result.path + ' · ' + result.objects + ' objects. Verify any independent copy and run the sealed reader.')));
+    setDialogOperation('sealed_copy_manifest', args);
+}
+function exportHandoffTask() {
+    if (!S.plan) throw new Error('Choose a saved immutable plan.');
+    const plan = S.plan, workspace = workspaceVersion, output = field('New portable plan file'),
+        scope = select('Build selection', [['all', 'Entire saved plan'], ['selected', 'Checked package IDs and required directory metadata']], 'all'),
+        preservation = preservationChoice('Preservation profile', defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(defaultOption('defaults.build.parity_percent')), 'number'),
+        exclusions = checkbox('I accept the recorded exclusions for a future build');
+    function args() {
+        if (workspace !== workspaceVersion || S.plan !== plan) throw new Error('Workspace or plan changed; reopen export.');
+        if (!output.input.value.trim()) throw new Error('Choose a new portable file path.');
+        const criteria = scope.input.value === 'selected' ? { package_ids: Array.from(S.selected).sort() } : {};
+        if (criteria.package_ids && (!criteria.package_ids.length || criteria.package_ids.length > 512)) throw new Error('Select 1–512 packages explicitly, or export the whole plan.');
+        return { plan_id: plan, output: output.input.value.trim(), criteria, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: exclusions.input.checked };
+    }
+    taskPage('Export complete portable plan', [el('p', 'Includes every recorded plan member, directory metadata, exclusions and protected-source designations. No original payloads or execution approval. A receiving host must reobserve its own sources.', 'review-note'), output.label, scope.label, preservation.label, parity.label, exclusions.label], 'Review export', () => reviewAndRun('handoff_export', args(), result => notice('Portable plan exported: ' + result.path + ' · ' + result.counts.packages + ' complete packages · SHA-256 ' + result.sha256)));
+    setDialogOperation('handoff_export', args);
+}
+$('export-handoff').onclick = safe(exportHandoffTask);
+function handoffTask() {
+    const path = field('Portable handoff file'), panel = el('div'), bind = button('Inspect portable file', async () => {
+        const workspace = workspaceVersion, context = activeFormContext, value = path.input.value.trim();
+        if (!value) throw new Error('Choose a complete portable handoff file on the current host.');
+        const report = await work('handoff_inspect', { input: value });
+        if (workspace !== workspaceVersion || context !== activeFormContext || !dialogOpen() || value !== path.input.value.trim()) return;
+        const header = report.header, mappings = header.sources.map(source => [source, field('Current mounted directory for ' + source.snapshot_id)]),
+            protection = header.protection.map(source => [source, field('Current protected root for ' + source.root)]),
+            differences = checkbox('Explicitly accept receiving-host ordinary timestamp/mode differences when recorded bytes match'),
+            unhashed = checkbox('Accept historical files without recorded content hashes only under the documented matching evidence rule');
+        clear(panel).append(el('h3', header.plan.label), el('p', 'Complete control digest: ' + report.sha256, 'path'), el('p', 'Produced on ' + header.producer_host + ' · ' + report.counts.packages + ' packages · ' + report.counts.selected_members + ' selected members. No payloads or authority included.'));
+        for (const [source, control] of mappings) panel.append(el('p', source.root + ' · ' + source.namespace, 'path'), control.label);
+        if (protection.length) {
+            panel.append(el('p', 'All designations and mapped source volumes must already be protected in this control workspace. To prepare a previously absent workspace safely, use the CLI handoff bind procedure before opening it.', 'review-note'));
+            for (const [source, control] of protection) panel.append(el('p', source.root, 'path'), control.label);
+        }
+        panel.append(differences.label, unhashed.label, exactRecord(report, 'Complete portable report'),
+            button('Review local reconciliation', () => {
+                if (workspace !== workspaceVersion || context !== activeFormContext || path.input.value.trim() !== value) throw new Error('Input changed; inspect the current file again.');
+                const bindings = { format: 'ArchivistHandoffBindings/1', sources: mappings.map(([source, control]) => ({ snapshot_id: source.snapshot_id, root: control.input.value.trim() })), protection: protection.map(([source, control]) => ({ original_root: source.root, root: control.input.value.trim() })) };
+                if ([...bindings.sources, ...bindings.protection].some(item => !item.root)) throw new Error('Choose every required current local root.');
+                return reviewAndRun('handoff_bind', { input: value, bindings, expected_digest: report.sha256, accept_metadata_differences: differences.input.checked, accept_unhashed: unhashed.input.checked }, async result => {
+                    selectPlan(result.plan_id); await refresh(); await packages(); view('plan');
+                    notice('Local plan reconciled: ' + result.plan_id + '. Choose staging and request a fresh build review. ' + result.differences.metadata + ' accepted metadata differences.');
+                });
+            }, 'primary'));
+    });
+    path.input.addEventListener('input', () => clear(panel));
+    taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
+}
+async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+    taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set\npython RESTORE.py /path/to/archive-set --to /path/to/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {
     const r = await read('doctor'); S.doctor = r; renderEnvironment();
@@ -2832,7 +3052,7 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
         body.append(item);
     }
     const details = el('details'); details.append(el('summary', 'Exact runtime details'), el('pre', JSON.stringify(r, null, 2))); body.append(details);
-    dialog('Runtime and tools', body, '', null); setDialogOperation('doctor', {});
+    taskPage('Runtime and tools', body, '', null); setDialogOperation('doctor', {});
     return;
 } if (action === 'quit') {
     dialog('Quit local service', el('p', 'Active work must finish or be cancelled first. Closing this browser tab alone does not stop the service.'), 'Quit', async () => { await request('/api/stop', {}); serviceStopped = true; clearTimeout(pollingTimer); $('connection-state').textContent = 'Service stopped'; closeDialog(); notice('Service stopped. This tab can be closed.'); });
@@ -2840,29 +3060,29 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
     return;
 } if (action === 'open') {
     const path = field('Existing workspace directory');
-    dialog('Open workspace', [path.label, el('p', 'Choose a workspace supported by this release. Use the V12/V13 import command for those older evidence formats.', 'muted')], 'Review workspace', async () => { await reviewWorkspace(path.input.value); });
+    taskPage('Open workspace', [path.label, el('p', 'Choose a workspace supported by this release. Use the V12/V13 import command for those older evidence formats.', 'muted')], 'Review workspace', async () => { await reviewWorkspace(path.input.value); });
     setDialogOperation('workspace', () => ({ path: path.input.value }));
     return;
 } if (action === 'efu') {
     const input = field('Everything export path (.efu / .csv)'), root = field('Original Windows root', 'D:\\'), label = field('Source label', 'Imported drive');
-    dialog('Import indexed observations', [input.label, root.label, label.label], 'Import', async () => { const args = { input: input.input.value, root: root.input.value, label: label.input.value }; closeDialog(); await work('import_efu', args, async (r) => { S.scan = r.snapshot_id; S.node = null; view('sources'); await refresh(); }); });
+    taskPage('Import indexed observations', [input.label, root.label, label.label], 'Import', async () => { const args = { input: input.input.value, root: root.input.value, label: label.input.value }; closeDialog(); await work('import_efu', args, async (r) => { S.scan = r.snapshot_id; S.node = null; view('sources'); await refresh(); }); });
     setDialogOperation('import_efu', () => ({ input: input.input.value, root: root.input.value, label: label.input.value }));
     return;
 } if (action === 'legacy') {
     const input = field('Old V12/V13 results directory');
-    dialog('Read-only legacy migration', [input.label, el('p', 'Imports scans and supported PAX plan membership. Old workspaces and approvals are not modified or executed; source paths must be rebound.', 'muted')], 'Migrate', async () => { const args = { input: input.input.value }; closeDialog(); await work('migrate', args, r => { dialog('Migration results', el('pre', JSON.stringify(r, null, 2)), '', null); }); });
+    taskPage('Read-only legacy migration', [input.label, el('p', 'Imports scans and supported PAX plan membership. Old workspaces and approvals are not modified or executed; source paths must be rebound.', 'muted')], 'Migrate', async () => { const args = { input: input.input.value }; closeDialog(); await work('migrate', args, r => { taskPage('Migration results', el('pre', JSON.stringify(r, null, 2)), '', null); }); });
     setDialogOperation('migrate', () => ({ input: input.input.value }));
     return;
 } if (action === 'import') {
     const input = field('Input .ap20 evidence file'), output = field('New workspace directory');
-    dialog('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted')], 'Import', async () => { const args = { input: input.input.value, output: output.input.value }; await reviewAndRun('import', args, r => { dialog('Workspace imported', el('p', r.workspace), 'Review imported workspace', async () => { await reviewWorkspace(r.workspace); }); }); });
+    taskPage('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted')], 'Import', async () => { const args = { input: input.input.value, output: output.input.value }; await reviewAndRun('import', args, r => { taskPage('Workspace imported', el('p', r.workspace), 'Review imported workspace', async () => { await reviewWorkspace(r.workspace); }); }); });
     setDialogOperation('import', () => ({ input: input.input.value, output: output.input.value }));
     return;
 } if (action === 'export' || action === 'scan-export') {
     if (action === 'scan-export' && !S.scan)
         throw new Error('Select a recorded scan.');
     const output = field('New output filename', `${base}/exports/${action === 'export' ? 'workspace-' + Date.now() + '.ap20' : S.scan + '.jsonl.gz'}`);
-    dialog(action === 'export' ? 'Export workspace evidence' : 'Export full scan listing', [output.label, el('p', 'The complete working evidence remains in SQLite. This is a deliberate additional export, not a payload backup.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
+    taskPage(action === 'export' ? 'Export workspace evidence' : 'Export full scan listing', [output.label, el('p', 'The complete working evidence remains in SQLite. This is a deliberate additional export, not a payload backup.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
     setDialogOperation(action === 'export' ? 'export' : 'export_inventory', () => action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value });
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
@@ -2904,7 +3124,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
             throw new Error(message);
         }
         switched = true;
-        workspaceVersion++;
+        workspaceVersion++; suspendedDrafts.clear(); renderSuspendedDrafts();
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; S.destinations = [];
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
@@ -3168,7 +3388,7 @@ async function sourceMediaDialog() {
     if (!policy || policy.format !== 'ArchivistSourceMediaPolicy/1' || !Array.isArray(policy.assignments) || !Number.isInteger(policy.revision)) throw new Error('The service did not return the protected-source policy.');
     const roots = transportText('Protected source roots', policy.assignments.map(item => item.root).join('\n'));
     const args = () => ({ roots: protectedSourceRoots(roots.input.value), expected_revision: policy.revision });
-    dialog('Preserve source media', [el('p', 'Policy revision ' + policy.revision + ' · ' + policy.assignments.length + ' explicitly designated source roots.', 'muted'), roots.label, el('p', 'Every writable role, including control workspace, scratch, staging, exports, recovery and snapshot metadata changes, must be separate from the designated source volumes and backing media. Current identity or separation that cannot be established refuses the operation.', 'review-note'), el('p', 'Use one existing directory per line, up to 64. Removing a root from this list removes its additional whole-media designation after separate approval; ordinary recorded-source folder protection remains. This does not change operating-system flags or cartridge write protection.', 'muted'), exactRecord(policy, 'Current source-media identities')], 'Review policy change', () => reviewAndRun('source_media_update', args(), result => {
+    taskPage('Preserve source media', [el('p', 'Policy revision ' + policy.revision + ' · ' + policy.assignments.length + ' explicitly designated source roots.', 'muted'), roots.label, el('p', 'Every writable role, including control workspace, scratch, staging, exports, recovery and snapshot metadata changes, must be separate from the designated source volumes and backing media. Current identity or separation that cannot be established refuses the operation.', 'review-note'), el('p', 'Use one existing directory per line, up to 64. Removing a root from this list removes its additional whole-media designation after separate approval; ordinary recorded-source folder protection remains. This does not change operating-system flags or cartridge write protection.', 'muted'), exactRecord(policy, 'Current source-media identities')], 'Review policy change', () => reviewAndRun('source_media_update', args(), result => {
         const out = clear($('source-media-state')); out.append(el('p', 'Protected source policy revision ' + result.revision + ' · ' + result.assignments.length + ' designated roots.'), exactRecord(result, 'Recorded source-media policy'));
     }));
     setDialogOperation('source_media_update', args);
@@ -3234,9 +3454,10 @@ async function start() {
     const chosenAppearance = startupAppearance; startupAppearance = null;
     appearance(chosenAppearance || pref.appearance || 'system', chosenAppearance !== null);
     S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;
-    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(pref.view || 'sources');
+    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || pref.view || 'sources');
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
+    if (S.view === 'media') renderMediaOverview();
     if (S.view === 'settings') await openSettings();
     if (S.view === 'jobs') await openJobs(0);
     $('workspace-onboarding').hidden = true;

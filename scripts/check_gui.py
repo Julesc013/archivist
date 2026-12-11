@@ -589,8 +589,30 @@ def main():
                     passed(
                         "Snapshot controls expose the native boundary and list actual workspace records"
                     )
-                    page.get_by_role("button", name="Scan a source…", exact=True).focus()
+                    # Draft tasks are non-modal; verify actual intra-app navigation
+                    # and then test focus containment on a genuine short decision.
+                    page.get_by_role("button", name="Scan a source…", exact=True).click()
+                    expect(page.locator("#dialog")).to_have_attribute("aria-modal", "false")
+                    page.get_by_label("Source directory", exact=True).fill(str(source))
+                    page.get_by_label("Label (optional)", exact=True).fill("Navigation draft")
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    page.get_by_role("button", name="Resume Scan source", exact=True).click()
+                    expect(page.get_by_label("Source directory", exact=True)).to_have_value(
+                        str(source)
+                    )
+                    expect(page.get_by_label("Label (optional)", exact=True)).to_have_value(
+                        "Navigation draft"
+                    )
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    expect(page.locator("#new-scan")).to_be_focused()
+                    passed("Task navigation retains unsubmitted draft without submission")
+                    page.locator("#file-menu summary").click()
+                    quit_button = page.locator('[data-file="quit"]')
+                    quit_button.focus()
                     page.keyboard.press("Enter")
+                    expect(page.locator("#dialog")).to_have_attribute("aria-modal", "true")
                     page.locator("#dialog-submit").focus()
                     page.keyboard.press("Tab")
                     expect(page.locator("#dialog-close")).to_be_focused()
@@ -598,7 +620,6 @@ def main():
                     expect(page.locator("#dialog-submit")).to_be_focused()
                     page.keyboard.press("Escape")
                     assert not page.locator("#dialog").is_visible()
-                    expect(page.locator("#new-scan")).to_be_focused()
                     passed(
                         "Modal keyboard focus cycle, Escape dismissal and focus return"
                         + (

@@ -48,6 +48,7 @@ from . import (
     retention,
     review as reviews,
     sampling,
+    sealed_copy,
     selections,
     settings as configuration,
     snapshots,
@@ -93,6 +94,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "types",
         "issues",
         "plans",
+        "archive_overview",
         "packages",
         "package_selection",
         "package",
@@ -143,6 +145,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_export_review",
         "preflight_export_intent",
         "preflight_handoff_export",
+        "preflight_sealed_copy_manifest",
         "preflight_handoff_bind",
         "handoff_inspect",
         "preflight_export_diagnostics",
@@ -202,6 +205,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "export_review",
         "export_intent",
         "handoff_export",
+        "sealed_copy_manifest",
         "handoff_bind",
         "export_diagnostics",
         "history_compact",
@@ -606,10 +610,15 @@ class Application:
                                 call_args.get("approval") == expected,
                                 "APPROVAL",
                                 "Write target or operation changed; review and approve again",
+                                current_approval_components=raw.get("approval_components"),
                             )
                             execution_evidence.stage("current_approval_validated")
                             if action in write_policy.NEW_APPROVALS:
                                 execution.pop("approval", None)
+                                if action == "sealed_copy_manifest":
+                                    execution["_checked_closure"] = raw["closure"]
+                                if action == "handoff_export":
+                                    execution["_checked_header"] = raw["handoff"]
                             else:
                                 execution["approval"] = raw["approval"]
                         else:
@@ -844,6 +853,41 @@ class Application:
                 "SELECT * FROM issues WHERE snapshot_id=? ORDER BY CASE severity WHEN 'error' THEN 0 ELSE 1 END,id LIMIT ? OFFSET ?",
                 (a["snapshot_id"], limit, offset),
             )
+        if action == "archive_overview":
+            plan = s.need("plans", a["plan_id"])
+            ident = plan["id"]
+
+            def count(query):
+                return s.db.execute(query, (ident,)).fetchone()[0]
+
+            planned = count("SELECT COUNT(*) FROM packages WHERE plan_id=?")
+            verified = count(
+                "SELECT COUNT(DISTINCT package_id) FROM artifact_locations WHERE plan_id=? AND state='VERIFIED'"
+            )
+            builds = count("SELECT COUNT(*) FROM builds WHERE plan_id=?")
+            copies = count(
+                "SELECT COUNT(*) FROM replicas r JOIN builds b ON b.id=r.build_id WHERE b.plan_id=?"
+            )
+            return {
+                "plan_id": ident,
+                "label": plan["label"],
+                "state": plan["state"],
+                "observations": count("SELECT COUNT(*) FROM plan_sources WHERE plan_id=?"),
+                "planned_packages": planned,
+                "verified_groups": verified,
+                "staging_sets": builds,
+                "copies": copies,
+                "availability_checked": False,
+                "next": (
+                    "Review blocked observations or groups"
+                    if plan["state"] == "BLOCKED"
+                    else "Review staging or continuation for outstanding groups"
+                    if verified < planned
+                    else "Review a copy from checked staging"
+                    if not copies
+                    else "Inspect recorded copies and perform an independent recovery test"
+                ),
+            }
         if action == "plans":
             return [
                 decoded_record(r, ["policy", "counts", "provenance"])
@@ -1285,11 +1329,12 @@ class Application:
             return ltfs_lifecycle.finalize(s, progress=p, **a)
         if action == "replica_detached":
             return ltfs_lifecycle.detached(s, progress=p, **a)
+        if action == "sealed_copy_manifest":
+            return sealed_copy.export(a["bundle"], a["output"], p, expected=a["_checked_closure"])
         if action == "handoff_export":
             return handoff.export(s, progress=p, **a)
         if action == "handoff_bind":
-            args = {key: value for key, value in a.items() if key != "approval"}
-            return handoff.bind(s, progress=p, **args)
+            return handoff.bind(s, progress=p, **a)
         if action == "export_intent":
             return intent_files.publish(s, a["output"], a["intent"], p)
         if action == "export_review":
@@ -1374,7 +1419,8 @@ class Application:
                     )
                 elif key == "view":
                     require(
-                        value in ("sources", "plan", "archive", "restore", "settings", "jobs"),
+                        value
+                        in ("sources", "plan", "archive", "restore", "media", "settings", "jobs"),
                         "VIEW",
                         "Unknown view",
                     )

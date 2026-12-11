@@ -18,6 +18,7 @@ APPROVALS = {
         "export_review",
         "export_intent",
         "handoff_export",
+        "sealed_copy_manifest",
         "handoff_bind",
         "export_diagnostics",
         "import",

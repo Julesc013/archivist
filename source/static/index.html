@@ -46,7 +46,7 @@
 <header class="appbar">
   <strong>Archivist <span id="app-version" class="muted"></span></strong>
   <details id="file-menu" class="menu"><summary>File</summary><div role="group" aria-label="File commands">
-    <button data-file="open">Open workspace…</button><button data-file="export">Export workspace…</button><button data-file="import">Import workspace…</button><button data-file="legacy">Import V12/V13 evidence…</button><hr>
+    <button data-file="open">Open workspace…</button><button data-file="export">Export workspace…</button><button data-file="handoff">Inspect / reconcile portable plan…</button><button data-file="import">Import workspace…</button><button data-file="legacy">Import V12/V13 evidence…</button><hr>
     <button data-file="efu">Import Everything export…</button><button data-file="scan-export">Export selected scan…</button><hr>
     <button data-file="doctor">Check tools</button><button data-file="help">Recovery instructions</button><button data-file="quit">Quit service</button>
   </div></details>
@@ -55,7 +55,8 @@
   <span id="preference-state" class="error" role="status" hidden></span>
   <label class="appearance">Appearance <select id="appearance" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 </header>
-<nav class="workflow" aria-label="Workflow"><button data-view="sources" aria-current="page">1 Sources</button><button data-view="plan">2 Plan</button><button data-view="archive">3 Archive</button><button data-view="restore">4 Recover</button><button data-view="jobs" class="end">Jobs</button><button data-view="settings">Settings</button><button id="refresh" title="Reload recorded evidence; does not rescan source files">Refresh</button></nav>
+<nav class="workflow" aria-label="Workflow"><button data-view="sources" aria-current="page">1 Sources</button><button data-view="plan">2 Plan</button><button data-view="archive">3 Archive</button><button data-view="restore">4 Recover</button><button data-view="media" id="media-nav">Media</button><button data-view="jobs" class="end">Jobs</button><button data-view="settings">Settings</button><button id="refresh" title="Reload recorded evidence; does not rescan source files">Refresh</button></nav>
+<div id="task-drafts" class="task-drafts toolbar" hidden aria-label="Unsubmitted tasks"></div>
 <div id="notice-bar" hidden><div id="notice" role="status" aria-live="polite"></div><button id="notice-dismiss" type="button">Dismiss</button></div>
 <main id="main" tabindex="-1">
   <section id="view-sources" class="view">
@@ -83,7 +84,7 @@
       <p class="muted">Reports use recorded observations and sealed metadata. They do not reread source files or approve an archive operation. Pages show at most 100 packages or duplicate groups, with at most 10 members per duplicate group.</p>
       <div class="row"><label>Report preservation profile <select id="report-preservation" aria-label="Report preservation profile"><option value="logical-files-v1">Ordinary files and paths</option><option value="posix-user-xattrs-v1">Ordinary files + POSIX user xattrs</option></select></label><label class="grow">Built archive-set directory (optional) <input id="report-bundle" spellcheck="false" placeholder="Use sealed metadata and measured package lengths"></label></div>
       <label class="check"><input id="review-media" type="checkbox">Include the current Check fit on media settings in the plan review</label>
-      <div class="toolbar"><button id="review-plan" disabled>Review plan</button><button id="estimate-plan" disabled>Compression estimates</button><button id="duplicate-plan" disabled>Duplicate evidence</button><button id="export-review" disabled>Export plan review…</button></div>
+      <div class="toolbar"><button id="review-plan" disabled>Review plan</button><button id="estimate-plan" disabled>Compression estimates</button><button id="duplicate-plan" disabled>Duplicate evidence</button><button id="export-review" disabled>Export plan review…</button><button id="export-handoff" disabled>Export complete portable plan…</button></div>
       <div id="plan-report" aria-live="polite"></div><div id="plan-report-pages" class="pager"></div>
     </details>
     <div class="workpair package-pair"><section class="panel"><div class="table-scroll" tabindex="0" role="region" aria-label="Plan packages"><table><thead><tr><th class="select-col"><span class="sr-only">Select</span></th><th>Package / group</th><th>Files</th><th>Logical size</th><th>Encoding</th><th>State</th></tr></thead><tbody id="package-rows"></tbody></table></div><div id="package-pages" class="pager"></div></section>
@@ -94,6 +95,7 @@
   </section>
   <section id="view-archive" class="view" hidden>
     <div class="view-head"><div><h1>Archive</h1><p id="archive-next">Build and verify on the staging disk, then copy the same artifacts to a separate disk or mounted tape.</p></div><div class="view-actions"><button id="build-plan" class="primary" disabled>Build saved plan…</button><button id="archive-go-plan" type="button" hidden>Go to Plan</button></div></div>
+    <section class="panel" id="archive-context"><div class="toolbar"><h2>Selected archive revision</h2><label class="grow">Archive plan <select id="archive-plan-select" aria-label="Archive plan"></select></label><button id="archive-context-refresh">Refresh recorded coverage</button></div><div id="archive-context-facts" aria-live="polite"></div><div class="toolbar"><button id="archive-context-packages">Open packages</button><button id="archive-context-handoff">Export portable plan…</button><button id="archive-context-bind">Inspect / reconcile portable plan…</button></div></section>
     <div class="workflow-help archive-guide">
       <strong>Archive workflow</strong>
       <ol>
@@ -125,6 +127,11 @@
       <div id="transport-result" aria-live="polite"></div>
     </section>
     <details><summary>Operation history</summary><div id="history-list"></div></details>
+  </section>
+  <section id="view-media" class="view" hidden>
+    <div class="view-head"><div><h1>Media</h1><p>Recorded storage roles and current inspections are separate. Registration does not confer write permission.</p></div><button id="media-register" class="primary">Register destination…</button></div>
+    <section class="panel"><h2>Registered storage</h2><div id="media-overview"></div></section>
+    <section class="panel"><h2>Tape and transport</h2><p>Mounted LTFS and native Linux sequential transport remain experimental. Retain staging. Physical reload, finalization and readback are separate evidence.</p><div class="toolbar"><button id="media-prepare-images">Prepare transport images…</button><button id="media-native-write">Write native tape…</button><button id="media-native-capture">Capture native tape…</button></div></section>
   </section>
   <section id="view-restore" class="view" hidden>
     <div class="view-head"><div><h1>Recover</h1><p>Works from the archive set and its receipts. Original sources and working databases are not required.</p></div></div>
@@ -170,5 +177,5 @@
 <footer class="activity activity-idle" id="activity-bar"><div class="toolbar"><strong id="task-phase">Ready</strong><span id="task-metrics" class="muted"></span><button id="pause-task" class="end" disabled>Pause</button><button id="cancel-task" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-batch" hidden></span><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>
 </div>
 <div id="dialog-backdrop" hidden></div>
-<dialog id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><form id="dialog-form"><header class="toolbar"><h2 id="dialog-title"></h2><button id="dialog-close" type="button" class="end" aria-label="Close dialog">×</button></header><div id="dialog-content" class="dialog-content"><div id="dialog-body"></div><p id="dialog-error" class="error" role="alert"></p></div><footer class="toolbar"><button id="dialog-cancel" type="button">Cancel</button><button id="dialog-operation-details" type="button" hidden>Operation details</button><button id="dialog-submit" type="submit" class="end primary">Continue</button></footer></form></dialog>
+<dialog id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><form id="dialog-form"><header class="toolbar"><h2 id="dialog-title"></h2><span class="task-context-label">Draft in this tab only · navigation keeps choices; Cancel discards</span><button id="dialog-close" type="button" class="end" aria-label="Close dialog">×</button></header><div id="dialog-content" class="dialog-content"><div id="dialog-body"></div><p id="dialog-status" role="status" aria-live="polite" class="muted"></p><p id="dialog-error" class="error" role="alert"></p></div><footer class="toolbar"><button id="dialog-cancel" type="button">Cancel</button><button id="dialog-edit" type="button" hidden>Back to edit</button><button id="dialog-operation-details" type="button" hidden>Operation details</button><button id="dialog-submit" type="submit" class="end primary">Continue</button></footer></form></dialog>
 </body></html>

@@ -32,7 +32,7 @@ MAX_ROLES = 256
 # a classification fails registry validation, rather than acquiring a generic
 # "read-only" explanation from its dispatcher category.
 GROUPS = {
-    "catalogue": "status sources scans browse types issues plans packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
+    "catalogue": "status sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
     "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
     "acquire": "scan import_efu handoff_bind".split(),
@@ -40,7 +40,7 @@ GROUPS = {
     "copy": ["copy", "batch_copy"],
     "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
     "restore": ["restore", "collection_restore"],
-    "export": "export export_inventory export_review export_diagnostics export_intent handoff_export".split(),
+    "export": "export export_inventory export_review export_diagnostics export_intent handoff_export sealed_copy_manifest".split(),
     "import": ["import", "migrate"],
     "rebind": ["build_resume", "rebind_build", "rebase_rebind"],
     "destination": ["destination", "destination_repair"],
@@ -123,6 +123,7 @@ _arguments("plan", "snapshots label policy", "snapshots", label="Archive plan")
 _arguments("revise", "plan_id codec_changes merge move", "plan_id")
 _arguments("revert", "plan_id target_plan_id", "plan_id target_plan_id")
 _arguments("bind", "source_id root", "source_id root")
+_arguments("archive_overview", "plan_id", "plan_id")
 _arguments("package_selection", "plan_id criteria", "plan_id", criteria={})
 _arguments(
     "allocate",
@@ -208,11 +209,24 @@ _arguments(
 )
 _arguments("export", "output", "output")
 _arguments("export_intent", "output intent", "output intent")
-_arguments("handoff_export", "plan_id output criteria preservation parity_percent accept_exclusions",
-           "plan_id output", criteria={}, preservation="logical-files-v1", parity_percent=0, accept_exclusions=False)
+_arguments(
+    "handoff_export",
+    "plan_id output criteria preservation parity_percent accept_exclusions",
+    "plan_id output",
+    criteria={},
+    preservation="logical-files-v1",
+    parity_percent=0,
+    accept_exclusions=False,
+)
 _arguments("handoff_inspect", "input", "input")
-_arguments("handoff_bind", "input bindings expected_digest accept_metadata_differences accept_unhashed",
-           "input bindings expected_digest", accept_metadata_differences=False, accept_unhashed=False)
+_arguments("sealed_copy_manifest", "bundle output", "bundle output")
+_arguments(
+    "handoff_bind",
+    "input bindings expected_digest accept_metadata_differences accept_unhashed",
+    "input bindings expected_digest",
+    accept_metadata_differences=False,
+    accept_unhashed=False,
+)
 _arguments("export_inventory", "snapshot_id output", "snapshot_id output")
 _arguments(
     "export_review",
@@ -1141,6 +1155,8 @@ def _effects(action, arguments):
             result.add("subprocess")
     if base in ("import_efu", "handoff_bind", "handoff_inspect"):
         result.add("content_read")
+    if base == "sealed_copy_manifest":
+        result |= {"metadata_read", "content_read", "host_read_effects"}
     if base == "handoff_inspect":
         result |= {"metadata_read", "host_read_effects"}
     if base in (
@@ -1820,7 +1836,8 @@ def parse_intent(text, *, encoded=False):
     require(
         isinstance(action, str)
         and action in registry_actions()
-        and action not in ("job_submit", "job_lookup", "operation_explain", "export_intent", "handoff_bind"),
+        and action
+        not in ("job_submit", "job_lookup", "operation_explain", "export_intent", "handoff_bind"),
         "INTENT_ACTION",
         "This action cannot be invoked from copied intent",
     )
@@ -1930,6 +1947,12 @@ def parse_arguments(text):
 
 def _command(intent, blockers):
     payload = json.dumps(intent, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+    file_error = None
+    if not blockers:
+        try:
+            parse_intent(payload)
+        except Problem as exc:
+            file_error = str(exc)
     encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
     posix_argv = _launcher() + ["invoke", "--intent-json", payload]
     powershell_argv = _launcher() + ["invoke", "--intent-base64", encoded]
@@ -1947,6 +1970,8 @@ def _command(intent, blockers):
             reason = "Complete intent exceeds the bounded copyable command; use explicit CLI inputs or a separately reviewed selection receipt export."
         if blockers:
             reason = "Resolve the displayed missing or incomplete inputs before copying a runnable invocation."
+        elif file_error:
+            reason = file_error
         alternatives[shell] = {
             "argv": argv,
             "text": text,
@@ -1962,7 +1987,7 @@ def _command(intent, blockers):
         "contains_local_paths": True,
         "alternatives": alternatives,
         "decoded_intent": intent,
-        "file_exportable": not blockers,
+        "file_exportable": not blockers and file_error is None,
         "explanation": "This supported Archivist invoke command carries the complete version-bound effective inputs. It requests fresh workspace and operation approval when run; the encoded Windows form prevents native shell argument corruption.",
     }
 
@@ -2133,7 +2158,13 @@ def describe(
                 "message": "Only built-in defaults are available; workspace settings have not been observed in this session.",
             }
         )
-    if withheld or base in ("job_submit", "job_lookup", "operation_explain", "export_intent", "handoff_bind"):
+    if withheld or base in (
+        "job_submit",
+        "job_lookup",
+        "operation_explain",
+        "export_intent",
+        "handoff_bind",
+    ):
         blockers.append(
             {
                 "code": "NO_COPY_AUTHORITY",

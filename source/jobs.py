@@ -71,6 +71,7 @@ PATH_ARGUMENTS = {
     "export_review": ("bundle", "output"),
     "export_intent": ("output",),
     "handoff_export": ("output",),
+    "sealed_copy_manifest": ("bundle", "output"),
     "handoff_bind": ("input",),
     "handoff_inspect": ("input",),
     "export_diagnostics": ("output",),

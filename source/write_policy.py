@@ -4,12 +4,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import handoff, intent_files, source_media, write_access
+from . import handoff, intent_files, sealed_copy, source_media, write_access
 from .recovery import path_is_within
 from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
-    ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "export_intent", "handoff_export", "import")
+    (
+        "destination",
+        "export",
+        "export_inventory",
+        "export_review",
+        "export_diagnostics",
+        "export_intent",
+        "handoff_export",
+        "sealed_copy_manifest",
+        "import",
+    )
 )
 
 
@@ -33,7 +43,9 @@ def protected_paths(store, action, arguments, raw=None):
         roots.update(intent["protected_sources"])
     if action == "handoff_bind":
         roots.update(str(no_links(Path(item["root"]))) for item in arguments["bindings"]["sources"])
-        roots.update(str(no_links(Path(item["root"]))) for item in arguments["bindings"]["protection"])
+        roots.update(
+            str(no_links(Path(item["root"]))) for item in arguments["bindings"]["protection"]
+        )
         roots.add(str(no_links(Path(arguments["input"]))))
     # These inputs must stay readable without acquiring destination authority.
     for key in ("bundle", "image", "source"):
@@ -98,14 +110,28 @@ def output_review(store, action, arguments, progress):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    if action == "sealed_copy_manifest":
+        require(target.parent.is_dir(), "SEALED_COPY_TARGET", "Choose an existing export parent")
+        value["closure"] = sealed_copy.review(arguments["bundle"], progress)
     if action == "handoff_export":
         header, receipt = handoff.review_export(
-            store, arguments["plan_id"], progress, arguments.get("criteria"),
+            store,
+            arguments["plan_id"],
+            progress,
+            arguments.get("criteria"),
             arguments.get("preservation", "logical-files-v1"),
-            arguments.get("parity_percent", 0), arguments.get("accept_exclusions", False))
+            arguments.get("parity_percent", 0),
+            arguments.get("accept_exclusions", False),
+        )
         require(target.parent.is_dir(), "HANDOFF_TARGET", "Choose an existing export parent")
-        value.update({"handoff": header, "selection": receipt,
-                      "contains_payload": False, "execution_approved": False})
+        value.update(
+            {
+                "handoff": header,
+                "selection": receipt,
+                "contains_payload": False,
+                "execution_approved": False,
+            }
+        )
     return {**value, "approval": digest(value)}
 
 
@@ -205,10 +231,16 @@ def access_review(store, action, arguments, raw):
         "export_diagnostics",
         "export_intent",
         "handoff_export",
+        "sealed_copy_manifest",
         "history_compact",
     ):
         file(arguments["output"], create=action in ("export", "export_inventory"))
-    elif action not in ("replica_verify", "destination_repair", "source_media_update", "handoff_bind"):
+    elif action not in (
+        "replica_verify",
+        "destination_repair",
+        "source_media_update",
+        "handoff_bind",
+    ):
         require(
             False, "WRITE_POLICY", "No write policy is defined for this operation", action=action
         )
