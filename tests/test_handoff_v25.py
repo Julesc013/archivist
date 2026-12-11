@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -161,6 +162,88 @@ class HandoffTests(Fixture):
         self.assertEqual(caught.exception.code, "HANDOFF_CONTENT_CHANGED")
         self.assertEqual(app.call("plans"), [])
         self.assertEqual(len(app.call("scans")), 1)
+
+    def test_same_count_renamed_membership_refuses_without_publishing_plan(self):
+        original = self.file("original", b"same contents")
+        path, report = self.export(self.plan(self.scan(hash_files=True)["snapshot_id"]))
+        original.rename(self.source / "renamed")
+        app = reviewed_app(self.base / "receiver")
+        args = {
+            "input": str(path),
+            "bindings": self.bindings(report),
+            "expected_digest": report["sha256"],
+            "accept_metadata_differences": True,
+        }
+        with self.assertRaises(Problem) as caught:
+            approved_call(app, "handoff_bind", args)
+        self.assertEqual(caught.exception.code, "HANDOFF_CHANGED")
+        self.assertEqual(app.call("plans"), [])
+        self.assertEqual(len(app.call("scans")), 1)
+
+    def test_unavailable_root_and_wrong_digest_refuse_before_workspace(self):
+        self.file("file")
+        path, report = self.export(self.plan(self.scan(hash_files=True)["snapshot_id"]))
+        target = self.base / "must-not-bootstrap"
+        for bindings, expected, code in (
+            (self.bindings(report, self.base / "offline"), report["sha256"], "MISSING_PATH"),
+            (self.bindings(report), "a" * 64, "HANDOFF_FORMAT"),
+        ):
+            with self.subTest(code=code):
+                with self.assertRaises(Problem) as caught:
+                    handoff.prepare_bind(path, bindings, target, expected_digest=expected)
+                self.assertEqual(caught.exception.code, code)
+                self.assertFalse(target.exists())
+
+    def test_unhashed_acceptance_does_not_allow_changed_recorded_timestamp(self):
+        original = self.file("unhashed", b"ordinary logical file")
+        path, report = self.export(self.plan(self.scan(hash_files=False)["snapshot_id"]))
+        app = reviewed_app(self.base / "receiving-unhashed")
+        args = {
+            "input": str(path),
+            "bindings": self.bindings(report),
+            "expected_digest": report["sha256"],
+        }
+        with self.assertRaises(Problem) as caught:
+            approved_call(app, "handoff_bind", args)
+        self.assertEqual(caught.exception.code, "HANDOFF_UNHASHED")
+        self.assertEqual(app.call("plans"), [])
+        result = approved_call(app, "handoff_bind", {**args, "accept_unhashed": True})
+        self.assertEqual(result["differences"]["unhashed"], 1)
+        modified = original.stat()
+        os.utime(original, ns=(modified.st_atime_ns, modified.st_mtime_ns + 5_000_000_000))
+        previous = {row["id"] for row in app.call("plans")}
+        with self.assertRaises(Problem) as caught:
+            approved_call(
+                app,
+                "handoff_bind",
+                {
+                    **args,
+                    "accept_unhashed": True,
+                    "accept_metadata_differences": True,
+                },
+            )
+        self.assertEqual(caught.exception.code, "HANDOFF_UNHASHED")
+        self.assertEqual({row["id"] for row in app.call("plans")}, previous)
+
+    def test_hashed_metadata_difference_requires_separate_acceptance(self):
+        original = self.file("hashed", b"same recorded bytes")
+        path, report = self.export(self.plan(self.scan(hash_files=True)["snapshot_id"]))
+        modified = original.stat()
+        os.utime(original, ns=(modified.st_atime_ns, modified.st_mtime_ns + 5_000_000_000))
+        app = reviewed_app(self.base / "receiving-metadata")
+        args = {
+            "input": str(path),
+            "bindings": self.bindings(report),
+            "expected_digest": report["sha256"],
+        }
+        with self.assertRaises(Problem) as caught:
+            approved_call(app, "handoff_bind", args)
+        self.assertEqual(caught.exception.code, "HANDOFF_METADATA")
+        self.assertEqual(app.call("plans"), [])
+        result = approved_call(app, "handoff_bind", {**args, "accept_metadata_differences": True})
+        self.assertGreater(result["differences"]["metadata"], 0)
+        self.assertEqual(result["differences"]["unhashed"], 0)
+        self.assertFalse(result["execution_approved"])
 
     def test_incomplete_stream_refuses_before_workspace_bootstrap(self):
         self.file("file")
