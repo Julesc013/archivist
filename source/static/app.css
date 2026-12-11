@@ -1278,4 +1278,4 @@ body.task-open main > .view { display:none !important; }
 }
 #dialog-status:empty { display:none; }
 .task-context-label { display:none; }
-#dialog.task-page .task-context-label { display:block; color:var(--muted); font-size:.83rem; max-width:38ch; }
+#dialog.task-page .task-context-label { display:block; color:var(--muted); font-size:.83rem; max-width:38ch; margin-left:12px; }

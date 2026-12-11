@@ -800,7 +800,7 @@ function resetSettingsDialog() {
         $('dialog-submit').disabled = !keys.length;
     }
     for (const control of [scope, group, key]) control.input.addEventListener('change', update);
-    dialog('Reset saved workspace defaults', [scope.label, group.label, key.label, preview], 'Reset selected defaults', async () => {
+    taskPage('Reset saved workspace defaults', [scope.label, group.label, key.label, preview], 'Reset selected defaults', async () => {
         if (workspace !== workspaceVersion || revision !== settingsRecord.revision) throw new Error('Workspace or saved revision changed; review the reset again.');
         if (!keys.length) throw new Error('Choose at least one saved override.');
         const selected = keys.slice(); settingsBusy = true; $('settings-reset').disabled = $('settings-reload').disabled = true;
@@ -1017,7 +1017,7 @@ async function controlJob(id, action) {
 async function reviewJobRetry(id) {
     const workspace = workspaceVersion, report = await controlJob(id, 'reconcile');
     if (workspace !== workspaceVersion) return;
-    dialog('Review job recovery', [el('p', report.guidance || 'Review current evidence before another attempt.'), el('p', 'Retry creates a new attempt with the job’s frozen arguments. The service rechecks current approvals, source/destination identities and owned partial work; changed evidence can require a new review.', 'muted'), exactRecord(report, 'Reconciliation evidence')], report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
+    taskPage('Review job recovery', [el('p', report.guidance || 'Review current evidence before another attempt.'), el('p', 'Retry creates a new attempt with the job’s frozen arguments. The service rechecks current approvals, source/destination identities and owned partial work; changed evidence can require a new review.', 'muted'), exactRecord(report, 'Reconciliation evidence')], report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this job again.');
         await controlJob(id, 'resume'); closeDialog();
     } : null);
@@ -1379,21 +1379,32 @@ function writeTargetsReview(review, workspace = false) {
     return panel;
 }
 async function reviewWorkspace(path, protectedSources = []) {
-    const version = workspaceVersion;
+    const version = workspaceVersion, saved = dialogOpen() ? captureForm() : null, opened = dialogVersion, ticket = beginRead('workspace-review');
     const review = await request('/api/workspace-review?path=' + encodeURIComponent(path) + (protectedSources.length ? '&protected_sources=' + encodeURIComponent(JSON.stringify(protectedSources)) : ''));
     if (version !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
+    if (opened !== dialogVersion || !currentRead('workspace-review', ticket)) { notice('Workspace review completed; reopen the task and review again.'); return; }
+    if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Workspace choices changed; request a new review.');
     if (!Array.isArray(review.write_targets) || !review.approval) throw new Error('The service did not return a complete workspace permission review.');
-    dialog('Review control workspace', [writeTargetsReview(review, true), exactRecord(review, 'Exact workspace review')], 'Approve control workspace', async () => {
-        if (version !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
+    taskPage('Review control workspace', [writeTargetsReview(review, true), exactRecord(review, 'Exact workspace review')], 'Approve control workspace', async () => {
+        if (version !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Workspace choices changed; request a new review.');
         await activateWorkspace(path, review.approval, protectedSources); closeDialog(); notice('Control workspace opened. Media writes require separate approval.');
     });
+    if (saved) { reviewDraft = saved; $('dialog-edit').hidden = false; $('dialog-edit').onclick = () => { beginRead('workspace-review'); restoreForm(saved); }; }
 }
 async function reviewAndRun(action, args, completed) {
     const workspace = workspaceVersion, saved = dialogOpen() ? captureForm() : null;
     const opened = dialogVersion, ticket = beginRead('operation-review');
-    if (saved) $('dialog-status').textContent = 'Checking current conditions… Your inputs remain in this task.';
+    if (saved) { $('dialog-error').textContent = ''; $('dialog-status').textContent = 'Checking current conditions… Your inputs remain in this task.'; }
     let r;
     try { r = await work('preflight_' + action, args); }
+    catch (error) {
+        if (saved && workspace === workspaceVersion && opened === dialogVersion && currentRead('operation-review', ticket) && dialogOpen()) {
+            const problem = $('dialog-error'); problem.textContent = error.message;
+            notice(error.message, true);
+            if (typeof problem.scrollIntoView === 'function') problem.scrollIntoView({ block: 'nearest' });
+        }
+        throw error;
+    }
     finally { if (opened === dialogVersion) $('dialog-status').textContent = ''; }
     if (saved && opened === dialogVersion && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed during the check. Review the current choices again.');
     if (workspace !== workspaceVersion) return;
@@ -1410,13 +1421,24 @@ async function reviewAndRun(action, args, completed) {
     }
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
-    const showReview = saved && saved.surface === 'task' ? taskPage : dialog;
-    showReview(`Review ${label}`, [writeTargetsReview(r), explanationPanel, currentEvidence], `Confirm ${label}`, async () => {
+    taskPage(`Review ${label}`, [writeTargetsReview(r), explanationPanel, currentEvidence], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
+        const closedVersion = dialogVersion;
         try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
         catch (error) {
             if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
+            // A refused approval is a recorded failed attempt, not permission to
+            // replay it. Only restore the input form, never the old approval.
+            if (saved && error.code === 'APPROVAL' && workspace === workspaceVersion) {
+                const current = error.detail && error.detail.detail && error.detail.detail.current_approval_components;
+                const prior = r.approval_components;
+                const changed = prior && current ? Object.keys(prior).filter(key => prior[key] !== current[key]) : [];
+                const message = error.message + (changed.length ? ' · Changed review components: ' + changed.join(', ') + '.' : '') + ' Review the recorded attempt in Jobs. Review the current choices again; nothing will be resubmitted automatically.';
+                const retained = Object.assign({}, saved, { error: message });
+                if (!dialogOpen() && dialogVersion === closedVersion && S.view === saved.view) { restoreForm(retained); notice(message, true); return; }
+                if (saved.context && (suspendedDrafts.has(saved.context) || suspendedDrafts.size < 8)) { suspendedDrafts.set(saved.context, retained); renderSuspendedDrafts(); notice(message + ' Resume the retained draft to review it.', true); return; }
+            }
             throw error;
         }
     });
@@ -1695,7 +1717,7 @@ async function edited(result) { selectPlan(result.id); await refresh(); view('pl
 $('edit-codec').onclick = safe(async () => { if (!S.package)
     throw new Error('Select a package.'); const p = await packageDetail(), planId = S.plan, packageId = p.id; if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.'); const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip']], p.codec), level = field('Level', p.level, 'number'); dialog(`Encoding · ${packageId}`, [codec.label, level.label, el('p', 'This creates a new immutable plan revision. Directory metadata stays uncompressed.', 'muted')], 'Save revision', async () => { const args = { plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } }; closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', () => ({ plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } })); });
 $('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
-    throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; dialog('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', args); });
+    throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', args); });
 $('move-members').onclick = safe(async () => {
     if (!S.members.size) throw new Error('Select one or more file members.');
     const source = await packageDetail(), planId = S.plan, nodeIds = [...S.members];
@@ -1725,7 +1747,7 @@ $('move-members').onclick = safe(async () => {
     await loadTargets();
 });
 $('sample-codec').onclick = safe(async () => { if (!S.package)
-    throw new Error('Select a payload package.'); const planId = S.plan, packageId = S.package; dialog('Read compression samples', el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.'), 'Read and test', async () => { closeDialog(); await work('sample', { plan_id: planId, package_id: packageId }, r => { if (S.plan !== planId || S.package !== packageId) { notice('Sample complete for ' + packageId + '. Select that package to run a fresh sample.'); return; } const out = clear($('sample-results')); out.append(el('h2', 'Measured sample only')); for (const v of r.results)
+    throw new Error('Select a payload package.'); const planId = S.plan, packageId = S.package; taskPage('Read compression samples', el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.'), 'Read and test', async () => { closeDialog(); await work('sample', { plan_id: planId, package_id: packageId }, r => { if (S.plan !== planId || S.package !== packageId) { notice('Sample complete for ' + packageId + '. Select that package to run a fresh sample.'); return; } const out = clear($('sample-results')); out.append(el('h2', 'Measured sample only')); for (const v of r.results)
     out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`)); out.append(el('p', r.basis, 'muted'));
     if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
         out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
@@ -2425,7 +2447,7 @@ async function stagingReservations(pool, offset = 0) {
     body.append(el('p', pool.label + ' · recorded space claims and placement pins', 'muted'));
     body.append(reportTable(['Package', 'State', 'Reserved', 'Disk', 'Action'], rows.map(row => {
         const action = button('Release claim…', () => {
-            dialog('Release staging reservation', [el('p', row.package_id + ' · ' + row.id), el('p', 'Releases the reserved space and placement pin. Archive files remain owned and are not deleted. Later placement must still respect the existing archive directory.', 'review-note')], 'Release claim', async () => { closeDialog(); await work('staging_release', { reservation_ids: [row.id] }, () => stagingReservations(pool, offset)); });
+            taskPage('Release staging reservation', [el('p', row.package_id + ' · ' + row.id), el('p', 'Releases the reserved space and placement pin. Archive files remain owned and are not deleted. Later placement must still respect the existing archive directory.', 'review-note')], 'Release claim', async () => { closeDialog(); await work('staging_release', { reservation_ids: [row.id] }, () => stagingReservations(pool, offset)); });
             setDialogOperation('staging_release', { reservation_ids: [row.id] });
         }); action.disabled = row.state === 'BUILDING' || row.state === 'RELEASED';
         return [row.package_id, row.state, size(row.bytes), row.volume_id, action];
@@ -2703,7 +2725,7 @@ async function archiveView() {
 function destinationRepairDialog(destination) {
     if (!destination.enabled || destination.kind !== 'disk') throw new Error('Correction requires a currently bound disk registration. Refresh its current state.');
     const workspace = workspaceVersion, ack = checkbox('I understand that the mounted-LTFS adapter is experimental and not hardware-qualified');
-    dialog('Correct an empty LTFS registration', [el('p', destination.label + ' · ' + destination.id, 'path'), el('p', destination.path, 'path'), el('p', 'Use this only when an existing LTFS mount was registered as a disk. The review requires the original marker to be the only directory entry and no recorded archive or staging references. It changes the workspace registration, not files or media formatting.', 'muted'), ack.label], 'Review correction', async () => {
+    taskPage('Correct an empty LTFS registration', [el('p', destination.label + ' · ' + destination.id, 'path'), el('p', destination.path, 'path'), el('p', 'Use this only when an existing LTFS mount was registered as a disk. The review requires the original marker to be the only directory entry and no recorded archive or staging references. It changes the workspace registration, not files or media formatting.', 'muted'), ack.label], 'Review correction', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the destination correction.');
         if (!ack.input.checked) throw new Error('Acknowledge the experimental mounted-LTFS adapter before review.');
         await reviewAndRun('destination_repair', { destination: destination.id, kind: 'ltfs', experimental: true });

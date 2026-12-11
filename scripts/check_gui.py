@@ -310,45 +310,19 @@ def main():
                         )
                         hidden_chrome = []
                         treatment = "Unmodified live viewport."
-                        if target:
-                            treatment = "Unmodified live dialog."
-                            if target != "#dialog":
-                                # Element screenshots expand beyond the viewport. Its
-                                # fixed dock/sticky navigation would otherwise cover
-                                # unrelated portions of that live panel. Visibility
-                                # preserves geometry and all application content;
-                                # CSSOM avoids adding a CSP-exempt stylesheet.
-                                hidden_chrome = ["nav.workflow", "footer.activity"]
-                                chrome = page.locator(", ".join(hidden_chrome))
-                                original_visibility = chrome.evaluate_all(
-                                    """elements => elements.map(element => {
-                                        const original = {
-                                            value: element.style.getPropertyValue('visibility'),
-                                            priority: element.style.getPropertyPriority('visibility')
-                                        };
-                                        element.style.setProperty('visibility', 'hidden', 'important');
-                                        return original;
-                                    })"""
-                                )
-                                try:
-                                    page.locator(target).screenshot(path=str(path))
-                                finally:
-                                    chrome.evaluate_all(
-                                        """(elements, originals) => elements.forEach((element, i) => {
-                                            const original = originals[i];
-                                            if (original.value) element.style.setProperty(
-                                                'visibility', original.value, original.priority);
-                                            else element.style.removeProperty('visibility');
-                                        })""",
-                                        original_visibility,
-                                    )
-                                treatment = (
-                                    "Live panel; only the sticky workflow navigation and fixed "
-                                    "activity dock outside it were hidden during capture, then restored. "
-                                    "Panel content and layout were unchanged."
-                                )
-                            else:
-                                page.locator(target).screenshot(path=str(path))
+                        if target == "#dialog":
+                            page.locator(target).screenshot(path=str(path))
+                            treatment = "Unmodified live task or dialog; the visible scroll area is captured."
+                        elif target:
+                            # The modern frame scrolls long panels within main.
+                            # An element screenshot larger than its scrollport may
+                            # capture blank/clipped areas. Photograph the actual
+                            # window at the panel instead, including all chrome.
+                            page.locator(target).evaluate(
+                                "element => element.scrollIntoView({block:'start', inline:'nearest'})"
+                            )
+                            page.screenshot(path=str(path), full_page=False)
+                            treatment = "Unmodified live viewport scrolled to the named panel; longer content continues below."
                         else:
                             page.locator("#notice").scroll_into_view_if_needed()
                             page.screenshot(path=str(path), full_page=False)
@@ -1681,8 +1655,16 @@ def main():
                         expect(page.locator("#notice")).to_contain_text(
                             "LTFS_OBSERVATION", timeout=30000
                         )
+                        expect(page.locator("#dialog-error")).to_contain_text("LTFS_OBSERVATION")
+                        expect(page.locator("#dialog-title")).to_have_text("LTFS copy lifecycle")
+                        expect(
+                            page.get_by_label("Current LTFS replica directory", exact=True)
+                        ).to_have_value(str(replicas[0]))
                         assert submitted_actions.count("replica_finalize") == before_syncs
                         assert medium_hashes() == lifecycle_before
+                        expect(page.locator("#dialog-submit")).to_be_hidden()
+                        page.locator("#dialog-cancel").click()
+                        expect(page.locator("#dialog")).to_be_hidden()
                         ltfs_lifecycle_workflow = {
                             "status": "PASS",
                             "explicit_steps_visible": True,
@@ -2321,6 +2303,15 @@ def main():
                     expect(page.locator("#notice")).to_contain_text("NATIVE_TAPE", timeout=30000)
                     assert submitted_actions.count("tape_write") == 0
                     assert not (base / "not-a-tape-device").exists()
+                    expect(page.locator("#dialog-error")).to_contain_text("NATIVE_TAPE")
+                    expect(page.get_by_label("Tape device", exact=True)).to_have_value(
+                        str(base / "not-a-tape-device")
+                    )
+                    expect(
+                        page.get_by_label("Designate a new empty cartridge", exact=True)
+                    ).to_be_checked()
+                    page.locator("#dialog-cancel").click()
+                    expect(page.locator("#dialog")).to_be_hidden()
                     native_controls_workflow = {
                         "status": "PASS",
                         "opt_ins_default_false": True,
@@ -2349,6 +2340,10 @@ def main():
                     )
                     assert submitted_actions.count("staging_retire") == 0
                     assert staging.is_dir() and replicas[0].is_dir()
+                    expect(page.locator("#dialog-error")).to_contain_text("RETENTION_COPIES")
+                    expect(page.get_by_label("Qualifying replica IDs", exact=True)).to_have_value(
+                        original_replica["id"]
+                    )
                     screenshot(
                         "tutorial-22-retention-boundary.png",
                         "Review independent-copy retention",
@@ -2364,6 +2359,8 @@ def main():
                     passed(
                         "Retention review refuses same-filesystem replica independence without moving or deleting staging"
                     )
+                    page.locator("#dialog-cancel").click()
+                    expect(page.locator("#dialog")).to_be_hidden()
                     if a.parity_percent:
                         # Damage only an owned disposable fixture after its full
                         # recovery comparison. Real contents remain intact.

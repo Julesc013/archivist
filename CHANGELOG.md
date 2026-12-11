@@ -25,6 +25,8 @@ Compatible candidate for portable planning and a less interruptive archival work
 - Interactive CLI prompts and reviews no longer contaminate machine JSON stdout.
 - Initial source-media policy is persisted before database initialization; redacted build-approval component digests help diagnose identity drift without weakening refusal.
 - Newly generated script-free catalogue/review layouts wrap long paths, checksums and commands.
+- Narrow task reviews retain reachable confirmation; failed preflight and stale approval keep the current choices visible, state the actual refusal and require fresh review.
+- Tutorial captures show the live scrolled application viewport rather than obscured nested panels.
 
 ### Qualification boundaries
 

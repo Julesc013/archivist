@@ -92,7 +92,7 @@ function harness(options = {}) {
                 // Simulate the documented task transport, while executing the actual UI handlers.
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
                 try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
-                catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message }; }
+                catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message, detail: error.detail || {} }; }
                 if (task.result && submission.action.startsWith('preflight_') && !incompleteReview && task.result.write_targets === undefined) task.result.write_targets = [];
                 if (task.result && task.result.execution_state === 'WAITING') task.state = 'WAITING';
                 queuedTasks.set(id, task); value = { task_id: id };
@@ -814,6 +814,21 @@ async function check(name, fn) {
         assert(h.node('dialog-body').textContent.includes('posix-user-xattrs-v1'));
         await submit(h); const args = posted(h, 'build')[0].args;
         assert.equal(args.approval, 'build-review'); assert.equal(args.parity_percent, 5); assert.equal(args.preservation, 'posix-user-xattrs-v1');
+    });
+    await check('A refused stale build approval retains input, identifies changed components and never replays work', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        let reviews = 0, builds = 0;
+        h.respondWork((action, args) => {
+            if (action === 'preflight_build') { reviews++; return { approval: 'review-' + reviews, output: args.output, packages: ['P000001'], approval_components: { staging_location: reviews === 1 ? 'old' : 'new', policy: 'same' } }; }
+            if (action === 'build' && ++builds === 1) { const error = new Error('Write target or operation changed; review and approve again'); error.code = 'APPROVAL'; error.detail = { current_approval_components: { staging_location: 'new', policy: 'same' } }; throw error; }
+            return { state: 'COMPLETE' };
+        });
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/staging';
+        await submit(h); assert.equal(posted(h, 'preflight_build').length, 1); assert.equal(posted(h, 'build').length, 0);
+        await submit(h); assert.equal(posted(h, 'build').length, 1); assert.equal(posted(h, 'build')[0].args.approval, 'review-1');
+        assert.equal(input(h, 'Staging output directory').value, '/staging'); assert(h.node('dialog-error').textContent.includes('Changed review components: staging_location')); assert(h.node('notice').textContent.includes('nothing will be resubmitted automatically'));
+        await submit(h); assert.equal(posted(h, 'preflight_build').length, 2); assert.equal(posted(h, 'build').length, 1);
+        await submit(h); assert.equal(posted(h, 'build').length, 2); assert.equal(posted(h, 'build')[1].args.approval, 'review-2');
     });
     await check('Invalid parity percentage cannot begin preflight or silently downgrade', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); h.api.buildDialog();
