@@ -4,8 +4,8 @@ include requirements-dev.txt requirements-browser.txt package.json package-lock.
 recursive-include source *.py *.html *.css *.js
 recursive-include launchers *.sh *.command *.cmd *.desktop
 recursive-include scripts *.py *.js *.cjs *.json
-recursive-include .github *.yml *.md
-recursive-include docs *.md *.json *.txt
+recursive-include .github *.yml *.md *.py *.sh
+recursive-include docs *.md *.json *.txt *.csv
 recursive-include docs *SHA256SUMS
 recursive-include tests *.py *.cjs *.json *.jsonl *.txt *.sqlite *.gz *.log *.html
 recursive-include examples *.json
