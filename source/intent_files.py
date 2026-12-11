@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 import stat
 from pathlib import Path
 
@@ -13,11 +15,38 @@ from .util import canonical, digest, fsync_dir, no_links, require, uid
 MAX_BYTES = 192 * 1024
 
 
-def read_regular(path, maximum, *, code="INTENT_FILE"):
+def _identity(value):
+    return (
+        value.st_dev,
+        value.st_ino,
+        stat.S_IFMT(value.st_mode),
+        value.st_size,
+        value.st_mtime_ns,
+    )
+
+
+def _state(value):
+    return (*_identity(value), value.st_ctime_ns)
+
+
+@contextlib.contextmanager
+def checked_input(path, maximum, *, code="INTENT_FILE", nonempty=False):
+    """Pin an ordinary input, compare like stat APIs, and recheck after reading.
+
+    Windows Python path stat may report creation time as ctime while fstat
+    reports change time (the scanner already handles this distinction).
+    Compare native identity, type, length and mtime across APIs. Compare the
+    complete ctime-inclusive state within each API before/after; do not discard
+    descriptor change-time evidence.
+    """
     path = no_links(Path(path))
     before = path.lstat()
+    parent = path.parent
+    parent_before = parent.stat()
     require(
-        stat.S_ISREG(before.st_mode) and before.st_size <= maximum,
+        stat.S_ISREG(before.st_mode)
+        and not (nonempty and before.st_size == 0)
+        and before.st_size <= maximum,
         code,
         "Choose a bounded ordinary file; links, devices and oversized files are refused",
     )
@@ -31,23 +60,34 @@ def read_regular(path, maximum, *, code="INTENT_FILE"):
         opened = os.fstat(stream.fileno())
         require(
             stat.S_ISREG(opened.st_mode)
-            and (opened.st_dev, opened.st_ino) == (before.st_dev, before.st_ino),
+            and _identity(opened) == _identity(before)
+            and (sys.platform == "win32" or opened.st_ctime_ns == before.st_ctime_ns),
             code,
-            "File identity changed while opening",
+            "File identity, length or timestamps changed while opening",
         )
-        data = stream.read(maximum + 1)
+        yield stream, before
         after = os.fstat(stream.fileno())
+        visible = no_links(path).lstat()
+        parent_after = parent.stat()
+        require(
+            _state(opened) == _state(after)
+            and _state(before) == _state(visible)
+            and _identity(after) == _identity(visible)
+            and (parent_before.st_dev, parent_before.st_ino)
+            == (parent_after.st_dev, parent_after.st_ino),
+            code,
+            "File or parent changed while reading",
+        )
 
-    def identity(s):
-        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
-    require(
-        len(data) <= maximum
-        and len(data) == before.st_size
-        and identity(before) == identity(after) == identity(path.lstat()),
-        code,
-        "File changed or exceeded its limit while reading",
-    )
+def read_regular(path, maximum, *, code="INTENT_FILE"):
+    with checked_input(path, maximum, code=code) as (stream, before):
+        data = stream.read(maximum + 1)
+        require(
+            len(data) <= maximum and len(data) == before.st_size,
+            code,
+            "File length changed or exceeded its limit while reading",
+        )
     return data
 
 

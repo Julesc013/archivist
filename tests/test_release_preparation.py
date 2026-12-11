@@ -138,7 +138,7 @@ def unavailable_additional_cells(report, names):
 
 
 class ReleasePreparationTests(unittest.TestCase):
-    def fixture(self, root):
+    def setUp(self):
         # Unit fixture only: actual native cross-host evidence is exercised by
         # qualify_handoff.py and the real release workflow, not by fake receipts.
         gate = mock.patch.object(
@@ -146,6 +146,8 @@ class ReleasePreparationTests(unittest.TestCase):
         )
         gate.start()
         self.addCleanup(gate.stop)
+
+    def fixture(self, root):
         inputs = root / "inputs"
         commit = "a" * 40
 

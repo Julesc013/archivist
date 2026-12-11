@@ -1257,11 +1257,24 @@ body.task-open main > .view { display:none !important; }
   #dialog.task-page[open] { width:100%; padding:12px; }
   #dialog.task-page footer > button { flex:1 1 auto; }
 }
-@media (min-width:701px) and (min-height:640px) {
-  body.task-open main { display:flex; flex-direction:column; margin:0 auto; }
+/* Task reviews keep their actions in reach even after resizing to a narrow
+   window. Scroll the form contents, not the review controls; on very short
+   windows use document flow so nothing is clipped by an undersized frame. */
+@media (min-width:300px) and (min-height:640px) {
+  body.task-open #app-shell { height:100vh; min-height:0; overflow:hidden; }
+  body.task-open .appbar, body.task-open .workflow,
+  body.task-open .task-drafts, body.task-open .activity { flex-shrink:0; }
+  body.task-open .task-drafts, body.task-open #notice-bar,
+  body.task-open .activity { max-height:14vh; overflow:auto; }
+  body.task-open main { flex:1 1 0; min-height:0; overflow:hidden; display:flex; flex-direction:column; margin:0 auto; }
   #dialog.task-page[open] { flex:1 1 0; min-height:0; overflow:hidden; }
   #dialog.task-page[open] form { height:100%; max-height:100%; }
-  #dialog.task-page .dialog-content { flex:1 1 auto; overflow:auto; }
+  #dialog.task-page .dialog-content { flex:1 1 auto; min-height:0; overflow:auto; }
+}
+@media (min-width:300px) and (max-width:700px) and (min-height:640px) {
+  body.task-open main { padding:8px; }
+  #dialog.task-page header { padding-bottom:8px; }
+  #dialog.task-page footer { padding-top:8px; margin-top:8px; }
 }
 #dialog-status:empty { display:none; }
 .task-context-label { display:none; }

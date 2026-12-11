@@ -11,11 +11,11 @@ import json
 import os
 import re
 import sqlite3
-import stat
 import sys
 from pathlib import Path
 
 from . import __version__, inventory, planning, preservation, selections, source_media
+from .intent_files import checked_input
 from .path_cache import PathCache
 from .progress import Progress
 from .recovery import publish_new
@@ -567,33 +567,14 @@ class Validator:
         return self.counts
 
 
-def _file_state(s):
-    return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
-
-
 def inspect(path, progress=None, visitor=None):
     """Inspect the entire stream without probing source paths or opening a workspace."""
     progress = progress or Progress()
     path = no_links(Path(path))
-    before = path.lstat()
-    _check(
-        stat.S_ISREG(before.st_mode) and 0 < before.st_size <= MAX_BYTES,
-        "Choose a bounded ordinary portable handoff file",
-    )
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
     hasher = hashlib.sha256()
     total = 0
-    progress.phase("Read portable control evidence", before.st_size, "bytes")
-    with os.fdopen(os.open(path, flags), "rb") as stream:
-        _check(
-            _file_state(os.fstat(stream.fileno())) == _file_state(before),
-            "Handoff changed while opening",
-        )
+    with checked_input(path, MAX_BYTES, code="HANDOFF_FORMAT", nonempty=True) as (stream, before):
+        progress.phase("Read portable control evidence", before.st_size, "bytes")
 
         def line():
             nonlocal total
@@ -628,13 +609,7 @@ def inspect(path, progress=None, visitor=None):
             hasher.update(data)
             if visitor is not None:
                 visitor(value)
-        _check(
-            _file_state(os.fstat(stream.fileno()))
-            == _file_state(before)
-            == _file_state(path.lstat())
-            and total == before.st_size,
-            "Handoff changed while reading",
-        )
+        _check(total == before.st_size, "Handoff length changed while reading")
     progress.update(total)
     return {
         "format": FORMAT,
