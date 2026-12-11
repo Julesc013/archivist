@@ -31,6 +31,29 @@ def synthetic_operation_details():
         "task_inspector_nonmodal": True,
         "inspector_focus_return": True,
         "edited_draft_permanently_stales_copy": True,
+        "text_scale_method": "Actual CSS root-font resizing, not native browser zoom",
+        "text_scale_layout": [
+            {
+                "percent": percent,
+                "font_px": 16 * percent / 100,
+                "page_width": 1440,
+                "document_width": 1440,
+                "draft_width": 400,
+                "draft_scroll_width": 400,
+                "inspector_width": 500,
+                "inspector_scroll_width": 500,
+                "back_reachable": True,
+            }
+            for percent in (100, 150, 200)
+        ],
+        "forced_color_layout": {
+            "state": "PASS",
+            "focus_outline": True,
+            "contrast": [
+                {"selector": s, "ratio": 5.0}
+                for s in ("#dialog-title", "#dialog-cancel", "#task-inspector-title")
+            ],
+        },
         "zoom_method": "Native browser zoom was not invoked or qualified; synthetic parser fixture.",
         "geometries": [
             {

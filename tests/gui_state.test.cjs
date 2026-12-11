@@ -337,6 +337,27 @@ async function check(name, fn) {
         assert.equal(h.node('dialog').open, false);
         assert.equal(h.requests.length, 1);
     });
+    await check('A retained package editor cannot revise a different selected package', async () => {
+        const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(baseRead); await h.node('edit-codec').onclick(); const save = descendants(h.node('encoding-editor'), 'BUTTON').find(node => node.textContent==='Save revision');
+        h.api.selectPlan('other-plan'); await save.listeners.click[0]();
+        assert.equal(posted(h,'revise').length,0); assert.equal(h.node('encoding-editor').hidden,true);
+    });
+    await check('Snapshot evidence stays in the owning record list without replacing the browser task', async () => {
+        const h = harness(), record={id:'snapshot-1',state:'READY',path:'/snapshot',created_at:'now'};
+        h.respond(() => ({total:1, rows:[record]})); await h.api.snapshotList();
+        await clickIn(h,'snapshot-list','Details'); assert.equal(h.node('dialog').open,false);
+        assert(h.node('snapshot-evidence').textContent.includes('snapshot-1')); assert.equal(h.node('snapshot-evidence').hidden,false);
+        await clickIn(h,'snapshot-evidence','Close snapshot evidence'); assert.equal(h.node('snapshot-evidence').hidden,true);
+    });
+    await check('Build evidence selection survives an unchanged refresh; changed records replace controls', async () => {
+        const h=harness(), b={id:'build-one',plan_id:plan.id,path:'/stage/one',state:'COMPLETE'};
+        h.api.S.builds=[b]; h.api.renderBuilds(); const original=h.node('build-rows').children[0];
+        await clickIn(h,'build-rows','Evidence'); assert(h.node('build-evidence').textContent.includes('/stage/one')); assert.equal(original.classList.contains('selected'),true);
+        h.api.renderBuilds(); assert.equal(h.node('build-rows').children[0],original);
+        h.api.S.builds=[{...b,state:'PARTIAL'}]; h.api.renderBuilds(); assert.notEqual(h.node('build-rows').children[0], original);
+        await clickIn(h,'build-evidence','Close build evidence'); assert.equal(h.node('build-rows').children[0].classList.contains('selected'),false);
+    });
     await check('Clearing plan removes stale rows, inspector and enabled actions', async () => {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
         h.node('package-rows').append(new Element('tr')); h.node('member-rows').append(new Element('tr'));
@@ -1655,6 +1676,14 @@ async function check(name, fn) {
         input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h); assert.equal(posted(h, 'export_diagnostics').length, 0); await submit(h);
         assert.deepEqual(posted(h, 'export_diagnostics')[0].args, { limit: 20, include_paths: true, job_ids: [id], output: '/support/new-report.json', approval: 'diagnostic-export' });
         assert.equal(h.node('dialog-title').textContent, 'Prepare support diagnostics'); assert(h.node('dialog-body').textContent.includes('Diagnostic report exported')); assert(h.node('dialog-body').textContent.includes('Review the file before sharing')); assert(h.node('diagnostics-receipt').textContent.includes('/support/new-report.json')); assert.equal(input(h, 'New diagnostic JSON file').value, '/support/new-report.json');
+    });
+    await check('Workspace import result remains in its request with no implicit workspace activation', async () => {
+        const h=harness(); h.respond(baseRead); h.respondWork((action,args)=>action==='preflight_import'?{approval:'import-current',write_targets:[]}:{workspace:args.output,state:'IMPORTED'});
+        await h.api.fileAction('import'); input(h,'Input .ap20 evidence file').value='/safe/old.ap20'; input(h,'New workspace directory').value='/safe/imported';
+        await submit(h); assert.equal(posted(h,'import').length,0); await submit(h);
+        assert.equal(posted(h,'import').length,1); assert.equal(h.node('dialog-title').textContent,'Import portable evidence');
+        assert.equal(input(h,'New workspace directory').value,'/safe/imported'); assert(h.node('workspace-import-receipt').textContent.includes('/safe/imported'));
+        assert.equal(h.requests.filter(r=>r.url==='/api/workspace').length,0);
     });
     await check('Diagnostics rejects unbounded or non-durable selection before submission', async () => {
         const h = harness(); h.api.diagnosticsDialog(); input(h, 'New diagnostic JSON file').value = '/report.json'; input(h, 'Diagnostic job IDs (optional)').value = 'operator free text';

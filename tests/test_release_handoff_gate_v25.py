@@ -83,6 +83,8 @@ class HandoffReleaseGateTests(unittest.TestCase):
                     "host": source,
                     "qualification": "native-" + source + "-producer",
                     "file_sha256": file_hash,
+                    "control_bytes": stream.stat().st_size,
+                    "producer_seconds": 0.5,
                     "handoff_sha256": control_hash,
                 },
             )
@@ -107,6 +109,12 @@ class HandoffReleaseGateTests(unittest.TestCase):
                         "source_workspace_staging_absent": True,
                         "overlap_refusal_before_bootstrap": True,
                         "build_and_copy_intent_files": "PASS",
+                        "seconds": {
+                            "reconcile": 1,
+                            "build": 2,
+                            "register_and_copy": 3,
+                            "standalone_restore": 4,
+                        },
                         "protected_volume_independence": "NOT_PERFORMED",
                         "actual_client": "NOT_PERFORMED",
                         "refusals": {

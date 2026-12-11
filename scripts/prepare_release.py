@@ -1411,6 +1411,14 @@ def handoff_evidence(inputs, commit):
             and sha256(stream) == producer.get("file_sha256"),
             "Handoff original control bytes are absent or changed",
         )
+        require(
+            type(producer.get("control_bytes")) is int
+            and producer["control_bytes"] == stream.stat().st_size
+            and type(producer.get("producer_seconds")) in (int, float)
+            and math.isfinite(producer["producer_seconds"])
+            and producer["producer_seconds"] > 0,
+            "Handoff producer measurement missing",
+        )
         observed = handoff.inspect(stream)
         counts = observed["counts"]
         require(
@@ -1429,6 +1437,7 @@ def handoff_evidence(inputs, commit):
             "control_sha256": sha256(stream),
             "counts": counts,
         }
+        expected_digest = None
         for target in ARTIFACTS:
             receiver_path = (
                 inputs / ("extension-cross-host-" + target) / ("handoff-from-" + source + ".json")
@@ -1468,6 +1477,23 @@ def handoff_evidence(inputs, commit):
                 },
                 "Handoff changed or unavailable source refusal evidence is incomplete",
             )
+            if expected_digest is None:
+                expected_digest = receiver["expected_content_digest"]
+            require(
+                receiver["expected_content_digest"] == expected_digest,
+                "Handoff receiver oracle differs between hosts",
+            )
+            seconds = receiver.get("seconds")
+            require(
+                isinstance(seconds, dict)
+                and set(seconds)
+                == {"reconcile", "build", "register_and_copy", "standalone_restore"}
+                and all(
+                    type(value) in (int, float) and math.isfinite(value) and value > 0
+                    for value in seconds.values()
+                ),
+                "Handoff phase measurements missing",
+            )
             cells.append(
                 {
                     "producer_host": source,
@@ -1475,6 +1501,8 @@ def handoff_evidence(inputs, commit):
                     "state": "PASS",
                     "receiver": receiver_path.relative_to(inputs).as_posix(),
                     "receiver_sha256": sha256(receiver_path),
+                    "files_compared": receiver["files_compared"],
+                    "seconds": seconds,
                     **producers[source],
                 }
             )

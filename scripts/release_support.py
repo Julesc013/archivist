@@ -253,6 +253,60 @@ def operation_details_evidence(report):
         ):
             raise ValueError("Operation details reflow overflows or omits a required viewport")
         observed.add(size)
+    scaled = workflow.get("text_scale_layout")
+    if (
+        not isinstance(scaled, list)
+        or len(scaled) != 3
+        or workflow.get("text_scale_method")
+        != "Actual CSS root-font resizing, not native browser zoom"
+    ):
+        raise ValueError("Operation details text scaling evidence missing")
+    for percent, row in zip((100, 150, 200), scaled):
+        if (
+            not isinstance(row, dict)
+            or row.get("percent") != percent
+            or row.get("back_reachable") is not True
+            or any(
+                type(row.get(key)) not in (int, float)
+                or not math.isfinite(row[key])
+                or row[key] <= 0
+                for key in (
+                    "font_px",
+                    "page_width",
+                    "document_width",
+                    "draft_width",
+                    "draft_scroll_width",
+                    "inspector_width",
+                    "inspector_scroll_width",
+                )
+            )
+            or row["document_width"] > row["page_width"] + 1
+            or row["draft_scroll_width"] > row["draft_width"] + 1
+            or row["inspector_scroll_width"] > row["inspector_width"] + 1
+            or abs(row["font_px"] - scaled[0]["font_px"] * percent / 100) > 0.25
+        ):
+            raise ValueError("Operation details text resizing overflow or unobserved scaling")
+    forced = workflow.get("forced_color_layout")
+    if not isinstance(forced, dict) or forced.get("state") not in ("PASS", "NOT_SUPPORTED"):
+        raise ValueError("Operation details forced-color observation missing")
+    if forced["state"] == "PASS":
+        measured = forced.get("contrast")
+        if (
+            forced.get("focus_outline") is not True
+            or not isinstance(measured, list)
+            or len(measured) != 3
+            or {row.get("selector") for row in measured}
+            != {"#dialog-title", "#dialog-cancel", "#task-inspector-title"}
+            or any(
+                type(row.get("ratio")) not in (int, float)
+                or not math.isfinite(row["ratio"])
+                or row["ratio"] < 4.5
+                for row in measured
+            )
+        ):
+            raise ValueError("Operation details forced-color focus or contrast failed")
+    if report.get("browser") == "chromium" and forced["state"] != "PASS":
+        raise ValueError("Chromium forced colors were not observed")
     contrasts = workflow.get("contrast_pairs")
     pairs = {
         (theme, foreground, background)

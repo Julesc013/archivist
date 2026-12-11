@@ -16,7 +16,8 @@ const scanSummaryCache = new Map();
 let scanComparison = null;
 let jobRows = [], jobOffset = 0, selectedJob = null;
 const jobCards = new Map();
-const replicaRowViews = new Map();
+const replicaRowViews = new Map(), buildRowViews = new Map();
+let selectedReplicaHistory = null, selectedBuildEvidence = null;
 let jobPageControls = null;
 let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
@@ -113,6 +114,7 @@ function openContextPanel(id, title, nodes, trigger = document.activeElement, fo
         close: () => {
             if (!context.current()) return;
             closeContextPanel(id);
+            if (context.onClose) context.onClose();
             if (trigger && document.documentElement.contains(trigger)) trigger.focus();
             else if (panel.parentElement) { const fallback = panel.parentElement.querySelector('button'); if (fallback) fallback.focus(); }
         } };
@@ -786,7 +788,7 @@ async function navigateView(name, push = true, persist = true) {
     if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
         window.history.pushState(null, '', '#view=' + name);
     if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') renderMediaOverview();
+    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
     if (S.view === 'settings') await openSettings();
     if (S.view === 'jobs') await openJobs();
 }
@@ -1199,7 +1201,7 @@ async function refresh() {
     if (S.scan) await tree();
     if (S.plan) await packages();
     if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') renderMediaOverview();
+    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
     if (S.view === 'settings' && !settingsRecord) await openSettings();
     if (S.view === 'jobs') await openJobs(jobOffset);
     planActions();
@@ -2222,8 +2224,11 @@ function rowActions(label, entries) {
     details.append(summary, body); return details;
 }
 function renderBuilds() {
-    const rows = clear($('build-rows'));
+    const rows = $('build-rows'), desired = [], ids = new Set();
     for (const b of S.builds) {
+        const key = JSON.stringify([workspaceVersion, workspaceGeneration, b]);
+        let rendered = buildRowViews.get(b.id);
+        if (!rendered || rendered.key !== key) {
         const tr = el('tr'), state = el('td'), actions = el('td'), primary = el('div', undefined, 'table-actions'); state.append(badge(b.state));
         const more = [];
         if (!['RETIRED', 'RECLAIMED'].includes(b.state)) {
@@ -2232,11 +2237,25 @@ function renderBuilds() {
             more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
         }
         if (b.state !== 'RECLAIMED') more.push({ label: 'Retention…', run: () => stagingRetentionDialog(b), danger: true });
-        more.push({ label: 'Evidence', run: () => openContextPanel('build-evidence', 'Build evidence', [el('p', b.id + ' · ' + b.state + ' · ' + b.path, 'path'), el('p', 'Recorded staging scope and committed attempt; verify current availability separately.', 'muted'), exactRecord(b)]) });
+        more.push({ label: 'Evidence', run: () => {
+            selectedBuildEvidence = b.id;
+            const context = openContextPanel('build-evidence', 'Build evidence', [el('p', b.id + ' · ' + b.state + ' · ' + b.path, 'path'), el('p', 'Recorded staging scope and committed attempt; verify current availability separately.', 'muted'), exactRecord(b)]);
+            context.onClose = () => { selectedBuildEvidence = null; renderBuilds(); };
+            renderBuilds();
+        } });
         if (more.length === 1) primary.append(button(more[0].label, more[0].run));
         else primary.append(rowActions('More actions', more));
-        actions.append(primary); tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions); rows.append(tr);
+        actions.append(primary); tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions);
+        rendered = { row: tr, key }; buildRowViews.set(b.id, rendered);
+        }
+        rendered.row.classList.toggle('selected', selectedBuildEvidence === b.id);
+        rendered.row.setAttribute('aria-current', selectedBuildEvidence === b.id ? 'true' : 'false');
+        ids.add(b.id); desired.push(rendered.row);
     }
+    for (const id of buildRowViews.keys()) if (!ids.has(id)) buildRowViews.delete(id);
+    const retained = new Set(desired);
+    for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
+    desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
     if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose Build saved plan to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
 }
@@ -2255,6 +2274,8 @@ function renderReplicas() {
             row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions);
             rendered = { row, key }; replicaRowViews.set(r.id, rendered);
         }
+        rendered.row.classList.toggle('selected', selectedReplicaHistory === r.id);
+        rendered.row.setAttribute('aria-current', selectedReplicaHistory === r.id ? 'true' : 'false');
         ids.add(r.id); desired.push(rendered.row);
     }
     for (const id of replicaRowViews.keys()) if (!ids.has(id)) replicaRowViews.delete(id);
@@ -2820,6 +2841,14 @@ async function archiveContext() {
 }
 function renderMediaOverview() {
     const out = clear($('media-overview'));
+    const sources = Array.from(new Map(S.scans.filter(scan => scan.root).map(scan => [scan.root, scan])).values());
+    out.append(el('h3', 'Recorded source roots'), el('p', 'Loaded observation page only. Paths do not establish current attachment or whole-volume protection; review the current policy separately.', 'muted'));
+    if (sources.length) out.append(reportTable(['Source', 'Recorded path', 'Last loaded observation'], sources.map(scan => [scan.label, scan.root, scan.id])));
+    else out.append(el('p', 'No recorded roots loaded.', 'empty'));
+    out.append(el('h3', 'Recorded staging sets'));
+    if (S.builds.length) out.append(reportTable(['Plan', 'Recorded location', 'State'], S.builds.map(build => [build.plan_id, build.path, build.state])));
+    else out.append(el('p', 'No archive-set records loaded.', 'empty'));
+    out.append(el('h3', 'Registered destinations'));
     if (!S.destinations.length) out.append(el('p', 'No registered destinations. Attach a suitable mounted disk or LTFS medium and review registration.', 'empty'));
     for (const d of S.destinations) {
         const row = el('section', undefined, 'destination-row');
@@ -2834,6 +2863,8 @@ $('archive-context-packages').onclick = safe(() => navigateView('plan'));
 $('archive-context-handoff').onclick = safe(exportHandoffTask);
 $('archive-context-bind').onclick = safe(handoffTask);
 $('media-register').onclick = () => destDialog(() => renderMediaOverview());
+$('media-source-protection').onclick = safe(async () => { await navigateView('settings'); if (S.view === 'settings') await sourceMediaDialog(); });
+$('media-staging-pools').onclick = safe(async () => { await navigateView('archive'); if (S.view === 'archive') { $('staging-pools').open = true; if (typeof $('staging-pools').scrollIntoView === 'function') $('staging-pools').scrollIntoView({block:'start'}); } });
 $('media-prepare-images').onclick = () => $('transport-write').onclick();
 $('media-native-write').onclick = () => nativeTapeForm(false);
 $('media-native-capture').onclick = () => nativeTapeForm(true);
@@ -2926,7 +2957,13 @@ async function replicaHistory(replicaId, offset = 0, existing = null) {
     }
     const context = existing || openContextPanel('replica-history-panel', 'Replica verification history', []);
     if (!context.current()) return;
+    if (!existing) {
+        selectedReplicaHistory = replicaId; renderReplicas();
+        context.onClose = () => { selectedReplicaHistory = null; renderReplicas(); };
+    }
+    if (context.loading && context.loading.parentElement === context.content) context.content.removeChild(context.loading);
     const ticket = beginRead('replica-history'), status = el('p', 'Reading recorded verification events…', 'muted');
+    context.loading = status;
     status.setAttribute('role', 'status');
     const origin = document.activeElement;
     context.content.append(status);
@@ -2951,7 +2988,7 @@ async function replicaHistory(replicaId, offset = 0, existing = null) {
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n, context)); body.append(pages, exactRecord(result), operationDetailsButton('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset }, { current: context.current }));
-    clear(context.content).append(body);
+    clear(context.content).append(body); context.loading = null;
     if (S.view === 'archive' && (!origin || !document.documentElement.contains(origin))) context.heading.focus();
 }
 function healthTask(trigger, target) {
@@ -3320,7 +3357,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; S.destinations = [];
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
         appearancePending = false;
-        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
+        jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); buildRowViews.clear(); selectedReplicaHistory = selectedBuildEvidence = null; jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
         batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
@@ -3652,7 +3689,7 @@ async function start() {
     selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || pref.view || 'sources');
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') renderMediaOverview();
+    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
     if (S.view === 'settings') await openSettings();
     if (S.view === 'jobs') await openJobs(0);
     $('workspace-onboarding').hidden = true;

@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -65,6 +66,7 @@ def produce(output, local=False, dirty=False):
     require(host() in HOSTS, "QUALIFICATION_HOST", "Unsupported native producer host")
     output = Path(output).absolute()
     output.mkdir(parents=True)
+    started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="archivist-handoff-producer-") as temp:
         base = Path(temp).resolve()
         work = base / "producer-control"
@@ -108,6 +110,8 @@ def produce(output, local=False, dirty=False):
                 for name in ("One", "Two")
             ],
             "physical_media": "NOT_PERFORMED",
+            "control_bytes": path.stat().st_size,
+            "producer_seconds": time.perf_counter() - started,
         }
     require(not base.exists(), "QUALIFICATION_CLEANUP", "Owned producer fixture remained")
     _source_unchanged(provenance)
@@ -286,6 +290,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
         first_source.rename(offline)
         unavailable = refused_binding("offline", "MISSING_PATH", before_bootstrap=True)
         offline.rename(first_source)
+        reconciliation_started = time.perf_counter()
         result = cli(
             "--workspace",
             workspace,
@@ -310,7 +315,11 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             "QUALIFICATION_SCOPE",
             "Local reconciliation did not retain the full selection",
         )
+        reconciliation_seconds = time.perf_counter() - reconciliation_started
+        build_started = time.perf_counter()
         cli("invoke", "--intent-file", build_file)
+        build_seconds = time.perf_counter() - build_started
+        copy_started = time.perf_counter()
         registration = cli(
             "--workspace", workspace, "dest", base / "copy-destination", "--label", "Fixture copy"
         )
@@ -331,6 +340,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             copy_file,
         )
         copied = cli("invoke", "--intent-file", copy_file)
+        copy_seconds = time.perf_counter() - copy_started
         replica = Path(copied["path"])
         require(replica.is_dir(), "QUALIFICATION_COPY", "Copy path was not published")
         require(
@@ -346,6 +356,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             require(not original.exists(), "QUALIFICATION_CLEANUP", "Clean-room input remains")
         scratch, output_root = base / "restore-scratch", base / "restored"
         scratch.mkdir()
+        restore_started = time.perf_counter()
         proc = subprocess.run(
             [
                 sys.executable,
@@ -368,6 +379,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             "Independent restore failed",
             stderr=proc.stderr[-4000:],
         )
+        restore_seconds = time.perf_counter() - restore_started
         actual = {
             item.relative_to(output_root).as_posix(): hash_file(item)
             for item in output_root.rglob("*")
@@ -411,6 +423,13 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             },
             "build_and_copy_intent_files": "PASS",
             "metadata_differences": result["differences"],
+            "seconds": {
+                "reconcile": reconciliation_seconds,
+                "build": build_seconds,
+                "register_and_copy": copy_seconds,
+                "standalone_restore": restore_seconds,
+            },
+            "measurement_boundary": "Owned ordinary-file fixtures; no physical media throughput claim",
             "staging_filesystem": storage,
             "protected_volume_independence": "NOT_PERFORMED",
             "actual_client": "NOT_PERFORMED",

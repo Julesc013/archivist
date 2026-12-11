@@ -4,10 +4,9 @@
 All assets and API responses come from the real local server under its CSP.
 Playwright is a development-only dependency; the application does not require it.
 Browser sandboxing stays enabled. A blocked launch is reported, never bypassed.
-Focused panel screenshots temporarily hide only the sticky workflow navigation
-and fixed activity dock outside that panel. Their original inline visibility is
-restored even if capture fails. Dialog and viewport captures are unmodified;
-every screenshot records its capture treatment alongside its original PNG hash.
+Task and viewport captures retain live navigation and activity chrome; short
+modal captures show the actual dialog. No screenshot hides or rewrites
+application content. Every capture records its treatment and original PNG hash.
 """
 
 import argparse
@@ -747,6 +746,53 @@ def main():
                                 "At 320 CSS pixels the retained draft and its inspector stack in one scrolling task. Long evidence tables scroll locally; the Back to form action stays reachable.",
                             )
                     page.set_viewport_size({"width": 1440, "height": 1000})
+                    # Text-resizing via CSS is deliberately not native browser
+                    # zoom. The same live form and inspector are exercised.
+                    text_scale_layout = []
+                    for percent in (100, 150, 200):
+                        page.evaluate(
+                            "percent => document.documentElement.style.fontSize=percent+'%'",
+                            percent,
+                        )
+                        heading = page.locator("#task-inspector-title")
+                        heading.scroll_into_view_if_needed()
+                        scale = page.evaluate("""() => {
+                            const d=document.querySelector('#dialog-body'), i=document.querySelector('#task-inspector');
+                            return {font_px:parseFloat(getComputedStyle(document.documentElement).fontSize),
+                                page_width:innerWidth, document_width:document.documentElement.scrollWidth,
+                                draft_width:d.clientWidth, draft_scroll_width:d.scrollWidth,
+                                inspector_width:i.clientWidth, inspector_scroll_width:i.scrollWidth};
+                        }""")
+                        assert scale["document_width"] <= scale["page_width"] + 1, scale
+                        assert scale["draft_scroll_width"] <= scale["draft_width"] + 1, scale
+                        assert scale["inspector_scroll_width"] <= scale["inspector_width"] + 1, (
+                            scale
+                        )
+                        back = page.get_by_role("button", name="Back to form", exact=True)
+                        back.scroll_into_view_if_needed()
+                        expect(back).to_be_in_viewport()
+                        text_scale_layout.append(
+                            {"percent": percent, "back_reachable": True, **scale}
+                        )
+                    page.evaluate("document.documentElement.style.removeProperty('font-size')")
+                    page.emulate_media(forced_colors="active")
+                    forced_color_layout = {"state": "NOT_SUPPORTED"}
+                    if page.evaluate("matchMedia('(forced-colors: active)').matches"):
+                        back = page.get_by_role("button", name="Back to form", exact=True)
+                        back.scroll_into_view_if_needed()
+                        back.focus()
+                        expect(back).to_be_in_viewport()
+                        assert back.evaluate(
+                            "node=>getComputedStyle(node).outlineStyle!=='none' && parseFloat(getComputedStyle(node).outlineWidth)>=2"
+                        )
+                        forced_color_layout = {
+                            "state": "PASS",
+                            "focus_outline": True,
+                            "contrast": gui_usability.contrast(
+                                page, ("#dialog-title", "#dialog-cancel", "#task-inspector-title")
+                            ),
+                        }
+                    page.emulate_media(forced_colors="none")
                     # Measure normal text tokens in both shipped themes, rather
                     # than assuming the existing palette passes contrast.
                     old_appearance = page.evaluate(
@@ -881,6 +927,9 @@ def main():
                         "task_inspector_nonmodal": True,
                         "inspector_focus_return": True,
                         "edited_draft_permanently_stales_copy": True,
+                        "text_scale_method": "Actual CSS root-font resizing, not native browser zoom",
+                        "text_scale_layout": text_scale_layout,
+                        "forced_color_layout": forced_color_layout,
                         "geometries": geometries,
                         "zoom_method": "683x384 CSS viewport exercises the reflow area of a 1366x768 screen at 200% zoom. Native browser zoom was not invoked or qualified; device pixel ratio is recorded separately.",
                         "contrast_pairs": contrasts,
@@ -2449,10 +2498,12 @@ def main():
                         expect(page.locator("#notice")).to_contain_text(
                             "PAR2 protection is degraded", timeout=30000
                         )
-                        expect(page.locator("#dialog-body")).to_contain_text(
+                        expect(page.locator("#replica-history-panel")).to_contain_text(
                             "Degraded PAR2 protection", timeout=15000
                         )
-                        page.keyboard.press("Escape")
+                        page.get_by_role(
+                            "button", name="Close replica verification history", exact=True
+                        ).click()
                         passed(
                             "Missing real parity sidecar stays visible in replica completion and history"
                         )
