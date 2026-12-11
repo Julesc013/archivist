@@ -70,6 +70,9 @@ PATH_ARGUMENTS = {
     "plan_review": ("bundle",),
     "export_review": ("bundle", "output"),
     "export_intent": ("output",),
+    "handoff_export": ("output",),
+    "handoff_bind": ("input",),
+    "handoff_inspect": ("input",),
     "export_diagnostics": ("output",),
     "history_review": ("output",),
     "history_compact": ("output",),
@@ -114,6 +117,10 @@ def _freeze_paths(action, arguments):
     for key in PATH_ARGUMENTS.get(operation, ()):
         if key in arguments:
             arguments[key] = freeze(arguments[key], key)
+    if operation == "handoff_bind" and isinstance(arguments.get("bindings"), dict):
+        for group in ("sources", "protection"):
+            for row in arguments["bindings"].get(group, []):
+                row["root"] = freeze(row["root"], "root")
     if operation in ("collection_restore", "transport_write") and "bundles" in arguments:
         require(isinstance(arguments["bundles"], list), "ARGUMENTS", "bundles must be a list")
         arguments["bundles"] = [freeze(value, "bundles") for value in arguments["bundles"]]

@@ -293,7 +293,7 @@ class Planner:
         return finalize(self.s, self.id, self.policy, self.p, provenance)
 
 
-def finalize(store, plan_id, policy, progress, provenance=None, persist=True):
+def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *, commit=True):
     from .inventory import tar_cost
 
     h = hashlib.sha256(canonical(asdict(policy)))
@@ -417,7 +417,7 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True):
                 plan_id,
             ),
         )
-    if persist:
+    if persist and commit:
         store.commit()
     return {
         **store.need("plans", plan_id),

@@ -35,12 +35,12 @@ GROUPS = {
     "catalogue": "status sources scans browse types issues plans packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
     "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
-    "acquire": "scan import_efu".split(),
+    "acquire": "scan import_efu handoff_bind".split(),
     "build": ["build", "staging_build"],
     "copy": ["copy", "batch_copy"],
     "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
     "restore": ["restore", "collection_restore"],
-    "export": "export export_inventory export_review export_diagnostics export_intent".split(),
+    "export": "export export_inventory export_review export_diagnostics export_intent handoff_export".split(),
     "import": ["import", "migrate"],
     "rebind": ["build_resume", "rebind_build", "rebase_rebind"],
     "destination": ["destination", "destination_repair"],
@@ -51,7 +51,7 @@ GROUPS = {
     "tape": ["tape_inspect", "tape_write", "tape_capture"],
     "device": ["drive_health"],
     "tools": ["doctor", "settings_check", "sample", "replica_finalize"],
-    "lookup": ["recovery_find", "storage_inspect", "diagnostics_report"],
+    "lookup": ["recovery_find", "storage_inspect", "diagnostics_report", "handoff_inspect"],
     "pure": ["media_profiles", "media_compatibility", "settings_resolve", "operation_explain"],
     "jobs": "jobs job job_events job_lookup job_reconcile job_submit job_pause job_cancel job_resume".split(),
     "protection": ["source_media_update"],
@@ -208,6 +208,11 @@ _arguments(
 )
 _arguments("export", "output", "output")
 _arguments("export_intent", "output intent", "output intent")
+_arguments("handoff_export", "plan_id output criteria preservation parity_percent accept_exclusions",
+           "plan_id output", criteria={}, preservation="logical-files-v1", parity_percent=0, accept_exclusions=False)
+_arguments("handoff_inspect", "input", "input")
+_arguments("handoff_bind", "input bindings expected_digest accept_metadata_differences accept_unhashed",
+           "input bindings expected_digest", accept_metadata_differences=False, accept_unhashed=False)
 _arguments("export_inventory", "snapshot_id output", "snapshot_id output")
 _arguments(
     "export_review",
@@ -808,7 +813,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree".split()
+    "hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
 )
 INT_FIELDS = frozenset(
     "limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()
@@ -817,7 +822,7 @@ LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
-    "policy criteria selection manifest changes codec_changes arguments draft intent".split()
+    "policy criteria selection manifest changes codec_changes arguments draft intent bindings".split()
 )
 SECRET_FIELDS = frozenset(
     "approval workspace_approval write_approval token session_token session_id idempotency_key password credential credentials authorization api_key".split()
@@ -1002,6 +1007,11 @@ def _path_slots(action, arguments):
             require(isinstance(item, dict), "ARGUMENTS", "Batch copies must contain objects")
             if "bundle" in item:
                 yield item, "bundle"
+    if operation == "handoff_bind" and isinstance(arguments.get("bindings"), dict):
+        for group in ("sources", "protection"):
+            for row in arguments["bindings"].get(group, []):
+                if isinstance(row, dict) and "root" in row:
+                    yield row, "root"
     if operation == "source_media_update" and arguments.get("roots") is not None:
         for index in range(len(arguments["roots"])):
             yield arguments["roots"], index
@@ -1129,8 +1139,10 @@ def _effects(action, arguments):
             result.add("content_read")
         if arguments.get("backend") != "filesystem":
             result.add("subprocess")
-    if base == "import_efu":
+    if base in ("import_efu", "handoff_bind", "handoff_inspect"):
         result.add("content_read")
+    if base == "handoff_inspect":
+        result |= {"metadata_read", "host_read_effects"}
     if base in (
         "build",
         "staging_build",
@@ -1248,6 +1260,11 @@ def _roles(action, arguments, workspace):
                     reference=item.get("volume_id") or item.get("id"),
                     access="write-after-current-approval",
                 )
+    if base == "handoff_bind" and isinstance(arguments.get("bindings"), dict):
+        for group in ("sources", "protection"):
+            for item in arguments["bindings"].get(group, []):
+                if isinstance(item, dict) and item.get("root"):
+                    add("protected_source" if group == "protection" else "source", item["root"])
     if base == "source_media_update":
         for path in arguments.get("roots", ()) or ():
             add("protected_source", path, access="excluded-from-writes-after-reviewed-designation")
@@ -1803,7 +1820,7 @@ def parse_intent(text, *, encoded=False):
     require(
         isinstance(action, str)
         and action in registry_actions()
-        and action not in ("job_submit", "job_lookup", "operation_explain", "export_intent"),
+        and action not in ("job_submit", "job_lookup", "operation_explain", "export_intent", "handoff_bind"),
         "INTENT_ACTION",
         "This action cannot be invoked from copied intent",
     )
@@ -2116,7 +2133,7 @@ def describe(
                 "message": "Only built-in defaults are available; workspace settings have not been observed in this session.",
             }
         )
-    if withheld or base in ("job_submit", "operation_explain", "export_intent"):
+    if withheld or base in ("job_submit", "job_lookup", "operation_explain", "export_intent", "handoff_bind"):
         blockers.append(
             {
                 "code": "NO_COPY_AUTHORITY",

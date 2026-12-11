@@ -17,6 +17,8 @@ APPROVALS = {
         "export_inventory",
         "export_review",
         "export_intent",
+        "handoff_export",
+        "handoff_bind",
         "export_diagnostics",
         "import",
         "build",

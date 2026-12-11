@@ -27,6 +27,7 @@ from . import (
     diagnostics,
     evidence,
     health,
+    handoff,
     history_maintenance,
     inventory,
     intent_files,
@@ -141,6 +142,9 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_export_inventory",
         "preflight_export_review",
         "preflight_export_intent",
+        "preflight_handoff_export",
+        "preflight_handoff_bind",
+        "handoff_inspect",
         "preflight_export_diagnostics",
         "preflight_import",
         "preflight_restore",
@@ -197,6 +201,8 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "replica_detached",
         "export_review",
         "export_intent",
+        "handoff_export",
+        "handoff_bind",
         "export_diagnostics",
         "history_compact",
         "freeze_allocation",
@@ -219,6 +225,9 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "handoff_inspect",
+        "preflight_handoff_bind",
+        "preflight_handoff_export",
         "history_review",
         "history_inspect",
         "preflight_history_compact",
@@ -434,6 +443,15 @@ class Application:
         workspace_access.approve(
             self.workspace, workspace_approval, protected_sources=protected_sources
         )
+        # A new whole-media designation must be durable before any database
+        # or lock creation. If policy publication is interrupted, its required
+        # marker fails closed rather than permitting an unprotected reopen.
+        with workspace_access.scope(self.workspace) as access:
+            pending = access["source_media_policy"]["pending_initial"]
+            if pending:
+                self.workspace.mkdir(parents=True, exist_ok=True)
+        if pending:
+            workspace_access.rebind_created(self.workspace)
         with workspace_access.scope(self.workspace):
             self._initialize()
             self._control = workspace_access.rebind_created(self.workspace)
@@ -650,6 +668,10 @@ class Application:
             return source_media.review_update(
                 self.workspace, a.get("roots"), a.get("expected_revision")
             )
+        if action == "handoff_inspect":
+            return handoff.inspect(a["input"], p)
+        if action == "preflight_handoff_bind":
+            return handoff.review_bind(s, progress=p, **a)
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
@@ -1263,6 +1285,11 @@ class Application:
             return ltfs_lifecycle.finalize(s, progress=p, **a)
         if action == "replica_detached":
             return ltfs_lifecycle.detached(s, progress=p, **a)
+        if action == "handoff_export":
+            return handoff.export(s, progress=p, **a)
+        if action == "handoff_bind":
+            args = {key: value for key, value in a.items() if key != "approval"}
+            return handoff.bind(s, progress=p, **args)
         if action == "export_intent":
             return intent_files.publish(s, a["output"], a["intent"], p)
         if action == "export_review":

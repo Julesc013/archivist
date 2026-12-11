@@ -13,6 +13,7 @@ from . import __version__
 from .application import Application, diagnose_runtime
 from . import (
     media_profiles,
+    handoff,
     intent_files,
     operations,
     operation_explanation,
@@ -95,6 +96,25 @@ def parser():
     s.add_argument("action")
     s.add_argument("--arguments-json", default="{}")
     s.add_argument("--output", required=True)
+    hp = sub.add_parser("handoff", help="Export, inspect and reconcile a complete portable plan")
+    hs = hp.add_subparsers(dest="handoff_command", required=True)
+    s = hs.add_parser("inspect", help="Read complete control evidence without a workspace")
+    s.add_argument("input")
+    s = hs.add_parser("export", help="Export the full selected revision and membership, not payloads")
+    s.add_argument("plan_id")
+    s.add_argument("--output", required=True)
+    s.add_argument("--criteria-json", default="{}")
+    s.add_argument("--preservation", choices=list(preservation.PROFILES), default="logical-files-v1")
+    s.add_argument("--parity-percent", type=int, default=0)
+    s.add_argument("--accept-exclusions", action="store_true")
+    s = hs.add_parser("bind", help="Reobserve actual local sources and reconcile a new local plan")
+    s.add_argument("input")
+    s.add_argument("--bindings", required=True, help="Explicit receiving-host mapping JSON file")
+    s.add_argument("--expected-digest", required=True, help="Digest reported by handoff inspect")
+    s.add_argument("--accept-metadata-differences", action="store_true")
+    s.add_argument("--accept-unhashed", action="store_true")
+    s.add_argument("--staging", help="Optional explicit new build output")
+    s.add_argument("--output", help="Optional new local build intent file (requires --staging)")
     source_policy = sub.add_parser(
         "source-media", help="Review explicit whole-source-media protection assignments"
     )
@@ -1027,6 +1047,49 @@ def execute(argv, *, session_app=None):
         )
         # A policy mismatch already known here must not create control files.
         _require_intent_policy(frozen_intent, global_args.workspace)
+    if command == "handoff":
+        method = args.pop("handoff_command")
+        if method == "inspect":
+            with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+                result = handoff.inspect(args["input"], progress)
+            print_result(result, global_args.json)
+            return result
+        if method == "export":
+            args["criteria"] = operation_explanation.parse_arguments(args.pop("criteria_json"))
+            command = "handoff_export"
+        else:
+            require(global_args.workspace, "HANDOFF_WORKSPACE", "Choose an explicit receiving control workspace")
+            require(bool(args["staging"]) == bool(args["output"]), "HANDOFF_ARGUMENTS",
+                    "Choose both an explicit staging output and new intent file, or neither")
+            require(global_args.protected_sources is None, "HANDOFF_PROTECTION",
+                    "Declare receiving source designations in the reviewed bindings, not a second CLI flag")
+            raw = intent_files.read_regular(args["bindings"], 128 * 1024, code="HANDOFF_BINDINGS")
+            args["bindings"] = operation_explanation.parse_arguments(raw.decode("utf-8"))
+            with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+                inspected, mapped, roots = handoff.prepare_bind(args["input"], args["bindings"],
+                    global_args.workspace, progress, args["expected_digest"])
+            require(inspected["header"]["plan"]["state"] != "BLOCKED"
+                    and inspected["header"]["options"]["preservation"] == "logical-files-v1",
+                    "HANDOFF_BLOCKED", "Resolve blocked plan or unsupported cross-host profile before opening control storage")
+            if roots and source_media.read(global_args.workspace) == source_media.empty():
+                global_args.protected_sources = roots
+            if args["staging"]:
+                # All potential output roles must pass current separation before
+                # this receiving operation opens or creates control storage.
+                from .util import disjoint, no_links
+                workspace = no_links(Path(global_args.workspace), missing_ok=True)
+                chosen = no_links(Path(args["staging"]), missing_ok=True)
+                target = no_links(Path(args["output"]), missing_ok=True)
+                require(chosen != target and disjoint(chosen, target) and
+                        not chosen.exists() and not target.exists() and target.parent.is_dir(),
+                        "HANDOFF_TARGET", "Choose distinct new build and intent outputs under reviewed storage")
+                for root in list(mapped.values()) + roots + [inspected["path"], str(workspace)]:
+                    require(disjoint(chosen, Path(root)) and disjoint(target, Path(root)),
+                            "HANDOFF_PROTECTION", "Outputs must not overlap any input or control storage", input=root)
+                bound = source_media.bootstrap(workspace, global_args.protected_sources)
+                source_media.require_targets([{"path": str(chosen), "role": "staging"},
+                    {"path": str(target), "role": "export"}], bound["policy"])
+            command = "handoff_bind"
     if command == "doctor":
         result = diagnose_runtime(global_args.workspace)
         print_result(result, global_args.json)
@@ -1126,6 +1189,32 @@ def execute(argv, *, session_app=None):
         print_result(result, global_args.json)
         if command == "batch_copy" and result.get("execution_state") == "WAITING":
             raise BatchOutcome(result)
+        return result
+    if command == "handoff_bind":
+        staging = args.pop("staging")
+        intent_output = args.pop("output")
+        args = app.resolve_arguments(command, args)
+        with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+            review = app.call("preflight_handoff_bind", args, progress)
+            if not explicit_yes:
+                _print_review(review, global_args.json)
+                require(sys.stdin.isatty() and _prompt("Type YES to reconcile and scan current sources: ") == "YES",
+                        "NOT_APPROVED", "No receiving scan was started")
+            result = app.call("handoff_bind", {**args, "approval": review["approval"]}, progress)
+            if staging:
+                build_args = {**result["build_arguments"], "output": str(Path(staging).absolute())}
+                app.call("preflight_build", build_args, progress)
+                explanation = app.describe_operation("build", build_args)
+                require(explanation["command"]["file_exportable"], "INTENT_INCOMPLETE",
+                        "The new local build is not fully resolved")
+                exp = {"output": intent_output, "intent": explanation["command"]["decoded_intent"]}
+                exp_review = app.call("preflight_export_intent", exp, progress)
+                if not explicit_yes:
+                    _print_review(exp_review, global_args.json)
+                    require(sys.stdin.isatty() and _prompt("Type YES to save the new local build intent: ") == "YES",
+                            "NOT_APPROVED", "The local plan remains saved; no operation file was exported")
+                result["build_intent"] = app.call("export_intent", {**exp, "approval": exp_review["approval"]}, progress)
+        print_result(result, global_args.json)
         return result
     if command == "export-intent":
         report = app.describe_operation(args["action"], operation_explanation.parse_arguments(args["arguments_json"]))
