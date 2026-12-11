@@ -1,9 +1,33 @@
 # Workshop first archive: FAT32, exFAT and NTFS → ext4/Btrfs → tape
 
-This is the Linux-first 2.4.x route for a technician's removable-disk collection.
+This is the compatible Archivist 2.x Linux-first route for a technician's removable-disk collection. For preparation on Windows with execution on Linux see [portable handoff](portable-handoff.md).
 Use disposable originals and a designated expendable cartridge for the first
 rehearsal. Never use the only existing copy for a first experiment. The software
 release and the physical media pilot have separate acceptance decisions.
+
+## Minimal release-candidate workshop acceptance
+
+Do this **once on the actual intended host**, after the candidate's exact-source
+automated release receipt is available. The matrix already exercises algorithms,
+native filesystems, browser workflows, adapters and independent recovery on
+owned software fixtures; do not repeat those permutations manually.
+
+| Record | One selected pilot and retained evidence |
+|---|---|
+| Exact release | Tag/version, portable asset SHA-256 or installed wheel, release receipt, OS/Python/SQLite/browser and tools. |
+| Original media | Use disposable or independently backed-up representative files. Verify actual mount/driver identity and separate backing storage; designate each protected source *before* opening control storage. Do not weaken the protection if any required separation is unknown. |
+| Source and plan | Scan and hash representative roots, review exclusions/selected package count and retained staging fit. If used, transfer the full portable file and review actual receiving roots; reject changed logical scope. |
+| Stage and copy | Build, verify, register the chosen separate destination, approve copy and readback. Keep staging and originals. Store the selected revision, durable job IDs, result/receipt and complete checksum inventory for an ordinary disk set. |
+| Physical tape (only if intended) | On a known expendable cartridge, record HBA/driver, drive/firmware/cartridge, chosen adapter, observed identity, write, explicit finalization/detach/remount or supported native readback. Do not perform erase/format or replay an uncertain operation. If unavailable record NOT_PERFORMED. |
+| Independent recovery | Use the original sealed helper with explicit separate scratch/new restore output; compare restored paths and bytes and required empty directories against the selected original fixture. Retain originals and staging regardless of outcome. |
+| Usability and unexpected behavior | Note any actual blocked, ambiguous, unreadable or sluggish step and its exact job/operation evidence. Export a redacted diagnostics report if useful, keeping path disclosure off by default. |
+
+Only the actual field observations should decide whether the next candidate
+needs changes. A complete software pass is not evidence of a physical tape
+stack or human comprehension. A candidate can publish without these physical
+claims, but stable promotion requires an explicit review of the operator
+results and the appropriate remaining limitations. Never replace published
+candidate assets.
 
 ## Roles and limits
 

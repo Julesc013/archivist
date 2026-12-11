@@ -26,7 +26,9 @@ OS-wide or hardware write blocker. See docs/guides/operator.md.
 
 Operation details explains effective inputs and effects without running the
 operation. Copied private commands require fresh approval when invoked; use
-redacted review copies for sharing. See docs/guides/operation-details.md.
+redacted review copies for sharing. Save a reviewed host-local execution file
+or a complete portable plan for deliberate receiving-host reconciliation; see
+docs/guides/portable-handoff.md and docs/guides/operation-details.md.
 
 Archive sets include an offline catalogue and a sealed independent RESTORE.py.
 Use the original reader's help and recorded instructions; do not replace it.

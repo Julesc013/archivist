@@ -136,3 +136,24 @@ are reviewable together. Update the current release backlog, [TODO.md](TODO.md)
 navigation and affected contracts; retain historical acceptance IDs. Keep observed
 test counts in validation evidence rather than copying
 them into every document. Physical adapters need tests on the named hardware.
+
+
+## Candidate preflight
+
+Before the full suite or a release-run request, exercise the real provisioning
+helper on owned temporary directories and the evidence admission fixtures.
+On POSIX shells, from the repository root:
+
+```sh
+bash -n .github/scripts/configure-apt.sh
+python -m compileall -q source scripts tests .github/scripts archivist.py
+PYTHONPATH=tests python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check:syntax
+npm test
+```
+
+The fixtures do not run sudo or alter host package repositories; do not invoke
+the runner provisioning entry point on a workstation. The fast CI job must
+succeed before the expensive matrix. It is not a replacement for the complete
+native/runtime/browser/filesystem/distribution and independent-recovery gates.

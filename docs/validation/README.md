@@ -38,6 +38,17 @@ repository documentation does not requalify or replace published assets.
 
 ## Required exact-source gates
 
+The [2.5 RC1 completion ledger](2.5.0-rc.1-completion.md) records the resumed engineering campaign and exact development observations.
+
+The inexpensive preflight job must pass before any expensive matrix job
+starts. It exercises actual provisioning fixture behavior, release admission,
+syntax and JS state tests; the full suite and all existing release gates remain
+mandatory. The 2.5 handoff gate requires all three original native control
+streams and all nine ordered producer/receiver reports, including refusal
+evidence. Operator workflow gates include retained task/split inspector,
+contextual outcomes and real GUI export/reconciliation/CLI execution with
+independent recovery. Local checks are not release admission.
+
 | Gate | Required evidence |
 |---|---|
 | Native application suite | Python 3.8 on Ubuntu 22.04; 3.9–3.14 on Ubuntu 24.04; 3.8–3.14 on Windows Server 2022; 3.8/3.12/3.14 on macOS 15 Intel; 3.12/3.14 on macOS 15 Apple silicon. Each report retains every case, failure and explicit skip. |
@@ -50,7 +61,7 @@ repository documentation does not requalify or replace published assets.
 | Native extensions | Live Everything, kernel Btrfs snapshots and LTFS FUSE file backend with index/remount/readback lifecycle. Physical cartridges and native raw-device hardware are separate. |
 | Scaling | Exact million-record EFU import/planning and repeated real wide/deep/hashed scans. Bounded frontier, hashes, resource envelopes, source identity and cleanup are checked independently. |
 | Adversarial campaign | 128 seeded typed-input outcomes, thirteen passing unchanged baseline oracles and all seven named critical mutations detected with identified assertion outcomes (report schema /2 from 2.4.3); unchanged exact source, resource limits, protected originals and owned cleanup. |
-| Portable planning handoff | Actual Windows producer and Linux receiving-host ordinary-file fixture, original complete stream retained, fresh plan/build and copy files, independent restored bytes and explicit protection/client/physical limits. |
+| Portable planning handoff | All nine ordered native Windows/Linux/macOS producer/receiver ordinary-file cells, three original complete streams, precise changed-content/membership/offline refusals, fresh plan/build and copy files, independent restored bytes, phase measurements and explicit protection/client/physical limits. |
 | Cross-host recovery | Three native producer corpora and all nine source/target pairs; thirty policy/scenario cells, twenty-six verified restores and four precise native-host refusals, retained original ZIP bytes/hashes and independent metadata/loss observations. |
 | Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
 | Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |

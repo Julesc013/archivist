@@ -1,7 +1,8 @@
 # Export, transfer, review and run an archival plan
 
 Use this workflow when preparing an archive on one host and executing it on
-another. Do not run foreign host-bound command text or edit the platform field
+another. Consult the exact release receipt for native Windows/Linux/macOS handoff
+coverage; the candidate gate now requires every ordered pair for ordinary files. Do not run foreign host-bound command text or edit the platform field
 of a frozen intent. All paths below are examples; select actual existing
 directories and distinct new outputs. Review every requested permission.
 

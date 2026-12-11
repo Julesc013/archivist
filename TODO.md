@@ -3,8 +3,8 @@
 This page is the active-work entry point and historical acceptance ledger.
 The [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) is the canonical
 list of current work packages; [delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
-defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.3**
-[tag and release](https://github.com/Julesc013/archivist/releases/tag/v2.4.3) are published; all required
+defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.4**
+[tag and release](https://github.com/Julesc013/archivist/releases/tag/v2.4.4) are published; all required
 software release gates passed for that exact source. The
 [2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
 interrupted candidates and repairs. The [2.4 acceptance map](docs/validation/2.4-acceptance.md)
@@ -27,7 +27,7 @@ The canonical [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv),
 [portable control spec](docs/specs/24-portable-handoff.md) and
 [candidate evidence ledger](docs/validation/2.5.0-rc.1-development.md) distinguish
 implemented, locally exercised, awaiting native CI and physically unperformed
-work. Do not close 2X-17 before the actual exact-source required workflow.
+work. The completion campaign preserves 2.4.4 and targets the unpublished first candidate; all previous software gates and the expanded nine-cell handoff gate are required. Do not close 2X-17 before the actual exact-source required workflow. Physical and subjective operator review remain separate from publication.
 
 ## Active work after v2.4.3
 

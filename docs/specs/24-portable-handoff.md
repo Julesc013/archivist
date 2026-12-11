@@ -94,3 +94,16 @@ registration/readback are required. Historical sealed helpers remain unchanged.
 See the [operator procedure](../guides/portable-handoff.md) and exact-source
 [qualification](../validation/README.md). Model tests of source-volume separation
 do not certify independent physical media.
+
+## Native software qualification
+
+The candidate release workflow produces one exact-source control stream on
+each Linux, Windows and macOS runner and reconciles each one on every receiver
+host. All nine ordered cells require the original stream bytes, clean same-run
+provenance, complete package membership, explicit changed-content and
+changed-membership refusals, unavailable-root refusal before bootstrap, fresh
+local build/copy intent files and independent comparison with original
+source/control/staging paths absent. A successful local rehearsal or sealed
+archive cross-host restore alone does not establish portable-plan qualification.
+The fixture is ordinary-file scoped; whole-media backing independence, the
+owner's actual client and physical tape remain distinct evidence.

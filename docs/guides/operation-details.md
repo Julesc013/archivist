@@ -53,11 +53,7 @@ defaults and version defaults. Paths or labels containing invisible directional
 or control characters appear as visible escapes. Unsafe shell representations
 cannot be copied as executable commands.
 
-The window uses the existing modal rather than nesting another dialog. **Back
-to form** restores the same inputs and handler without running it. **Escape** or
-the close button closes the dialog and returns focus to its opening control.
-Tab focus stays within the open dialog. Longer procedures scroll within the
-available screen, including on narrow displays.
+In a persistent task, the explanation is a non-modal inspector alongside the actual draft (stacked below it on compact screens). **Back to form**, Escape or the close control dismiss the inspector and return focus to the opening control. The original controls remain present; submission stays disabled during inspection. Editing the inputs permanently marks that particular explanation stale until freshly described, even if the edit is undone. A standalone explanation and short final decisions retain a bounded modal with keyboard focus containment. Longer evidence scrolls within its available space; dense tables scroll locally.
 
 ## Copy for review or later invocation
 

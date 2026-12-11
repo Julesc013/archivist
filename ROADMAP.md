@@ -39,7 +39,7 @@ below remain tied to their original source and scope.
 
 ## 2.5.0 RC1 — candidate
 
-See [spec 24](docs/specs/24-portable-handoff.md), the [operator runbook](docs/guides/portable-handoff.md) and [exact candidate ledger](docs/validation/2.5.0-rc.1-development.md). No automatic stable promotion. Portable changed/offline membership and extended-profile cross-driver reconciliation remain open.
+See [spec 24](docs/specs/24-portable-handoff.md), the [operator runbook](docs/guides/portable-handoff.md) and [exact candidate ledger](docs/validation/2.5.0-rc.1-development.md). No automatic stable promotion. The completion campaign closes the documented contextual UI placements, exercises the GUI/CLI handoff and requires all nine native host pairs. Portable changed/offline membership and extended-profile cross-driver reconciliation remain separate future contracts; the candidate refuses rather than silently revising scope. The actual client and named physical-media pilot are still unperformed.
 
 ## 2.4.2 — published operation transparency and hardening
 

@@ -6,7 +6,7 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-Further corrections after the numbered release candidate will be recorded here.
+Changes after the numbered candidate is published will be recorded here.
 
 ## [2.5.0-rc.1] — 2026-12-11
 
@@ -18,7 +18,7 @@ Compatible candidate for portable planning and a less interruptive archival work
 - Complete portable plan handoff with streamed member/metadata closure, recorded exclusions, protected-source designations and explicit receiving-host reconciliation; new local plan and optional ready build file.
 - Persistent long-running task pages, in-tab suspended drafts, Back to edit with fresh review, an archive-revision coverage overview and Media view.
 - Sealed object checksum export and independent ordinary-disk copy runbook.
-- A native Windows-producing/Linux-receiving workflow gate and a numbered release-candidate channel that retains all previous release gates.
+- Nine ordered native Windows/Linux/macOS portable-plan qualification cells, retaining Windows-to-Linux and all previous gates; exact changed-content, changed-membership and offline-source refusals, plus a numbered release-candidate channel.
 
 ### Fixed
 
@@ -27,6 +27,9 @@ Compatible candidate for portable planning and a less interruptive archival work
 - Newly generated script-free catalogue/review layouts wrap long paths, checksums and commands.
 - Narrow task reviews retain reachable confirmation; failed preflight and stale approval keep the current choices visible, state the actual refusal and require fresh review.
 - Tutorial captures show the live scrolled application viewport rather than obscured nested panels.
+- Keep operation details beside retained task inputs; invalidate stale commands immediately on edit. Keep package encoding/sampling, snapshot/build evidence, calibration, transport and device observations, replica history, diagnostic and import outcomes with their owners. Activity opens durable Jobs without dropping a draft.
+- Compact narrow task navigation while keeping confirmation reachable; qualify ten rendered viewports and the actual GUI-to-CLI handoff and independent recovery path.
+- Correct brittle provisioning tests to exercise the production helper; require fast preflight before the expensive native matrix.
 
 ### Qualification boundaries
 

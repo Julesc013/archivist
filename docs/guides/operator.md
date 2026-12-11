@@ -87,6 +87,27 @@ remain OS-visible storage evidence rather than proof about hidden RAID members,
 independent power or hardware write locks. Btrfs snapshot creation/removal changes
 filesystem metadata and refuses when it would mutate designated source media.
 
+## Workbench navigation and drafts
+
+Use Sources, Plan, Archive and Recover for the main lifecycle. Media provides
+registered destinations and contextual read-only observations, including image
+inspection and explicit device health; Jobs holds the durable attempts and
+Activity opens that view. The Archive revision overview shows recorded group
+coverage, not current attachment or availability.
+
+Long forms and current reviews are persistent tasks. Navigating to another
+view or File command retains an unsubmitted draft in this tab (up to eight);
+Resume restores it, Discard removes it. Back to edit from a write review
+requires a new review. No draft, explanation, export or receipt grants write
+authority; tab reload does not preserve drafts. Jobs and receipts are the
+durable evidence for already accepted operations.
+
+Encoding and sample controls stay with the selected package; snapshot and
+build evidence stay by their records; transport inspections, calibration,
+device observations and replica history retain their context and actual
+results. Diagnostic and workspace-import receipts remain beside their
+original requests. Imported workspaces never activate automatically.
+
 ## Inspect the operation before confirmation
 
 Use **Operation details** to inspect full effective values, chosen paths, effects
