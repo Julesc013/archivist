@@ -51,10 +51,13 @@ def rewrite_source(original, name):
     )
 
 
-def main():
-    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Linux":
-        raise SystemExit("This helper requires a disposable Linux GitHub Actions runner.")
-    apt = Path("/etc/apt")
+def normalize_sources(apt):
+    """Apply the production rewrite to one explicit apt directory.
+
+    Tests use their own temporary directory. Only the guarded entry point
+    below selects the runner's actual configuration.
+    """
+    apt = Path(apt)
     paths = [apt / "sources.list", apt / "apt-mirrors.txt"]
     paths.extend(sorted((apt / "sources.list.d").glob("*.list")))
     paths.extend(sorted((apt / "sources.list.d").glob("*.sources")))
@@ -66,6 +69,12 @@ def main():
         if updated != original:
             path.write_text(updated, encoding="utf-8")
             print("Normalized qualification apt sources:", path)
+
+
+def main():
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Linux":
+        raise SystemExit("This helper requires a disposable Linux GitHub Actions runner.")
+    normalize_sources(Path("/etc/apt"))
 
 
 if __name__ == "__main__":

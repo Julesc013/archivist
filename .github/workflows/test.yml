@@ -10,7 +10,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  preflight:
+    # Stop inexpensive deterministic regressions before starting the native
+    # matrix or touching disposable runner provisioning.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check provisioning, control file identity and release admission fixtures
+        env:
+          PYTHONPATH: tests
+        run: |
+          bash -n .github/scripts/configure-apt.sh
+          python -m compileall -q source scripts tests .github/scripts archivist.py
+          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check:syntax
+      - run: npm test
+
   core:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -91,6 +117,7 @@ jobs:
           if-no-files-found: error
 
   quality-and-build:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -125,6 +152,7 @@ jobs:
           if-no-files-found: error
 
   python-floor-build:
+    needs: [preflight]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -142,6 +170,7 @@ jobs:
           if-no-files-found: error
 
   browser:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -174,6 +203,7 @@ jobs:
           if-no-files-found: error
 
   browser-first-use:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -196,6 +226,7 @@ jobs:
           if-no-files-found: error
 
   everything:
+    needs: [preflight]
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -216,6 +247,7 @@ jobs:
           if-no-files-found: error
 
   btrfs:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -254,6 +286,7 @@ jobs:
           if-no-files-found: error
 
   ltfs:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -287,6 +320,7 @@ jobs:
           if-no-files-found: error
 
   filesystems:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -311,6 +345,7 @@ jobs:
           if-no-files-found: error
 
   native-filesystems:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -332,6 +367,7 @@ jobs:
           if-no-files-found: error
 
   scaling:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -349,6 +385,7 @@ jobs:
           if-no-files-found: error
 
   adversarial:
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -366,6 +403,7 @@ jobs:
           if-no-files-found: error
 
   cross-host-corpus:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -439,7 +477,7 @@ jobs:
           if-no-files-found: error
 
   release-evidence-rehearsal:
-    needs: [core, quality-and-build, python-floor-build, browser, browser-first-use, everything, btrfs, ltfs, filesystems, native-filesystems, scaling, adversarial, cross-host-restore]
+    needs: [preflight, core, quality-and-build, python-floor-build, browser, browser-first-use, everything, btrfs, ltfs, filesystems, native-filesystems, scaling, adversarial, cross-host-restore]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

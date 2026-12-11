@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 
 script = Path(__file__).resolve().parents[1] / ".github/scripts/configure_apt_sources.py"
@@ -12,6 +13,13 @@ spec.loader.exec_module(helper)
 
 
 class AptSourceTests(unittest.TestCase):
+    def test_runner_entry_point_refuses_non_actions_environment(self):
+        with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_OS": "Linux"}):
+            with mock.patch.object(helper, "normalize_sources") as normalize:
+                with self.assertRaises(SystemExit):
+                    helper.main()
+                normalize.assert_not_called()
+
     def test_one_line_signed_ubuntu_kept_vendor_feed_excluded(self):
         source = (
             "deb [signed-by=/usr/share/keyrings/ubuntu.gpg] https://azure.archive.ubuntu.com/ubuntu noble main\n"

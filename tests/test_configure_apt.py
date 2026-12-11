@@ -1,28 +1,22 @@
 """Exercise the Actions APT rewrite on owned files, never the host's APT setup."""
 
-from pathlib import Path, PurePosixPath
+import importlib.util
+from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/configure-apt.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/configure_apt_sources.py"
+SPEC = importlib.util.spec_from_file_location("configure_apt_owned", SCRIPT)
+HELPER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(HELPER)
 
 
 class ConfigureAptTests(unittest.TestCase):
     def configure_owned(self, root):
-        # Execute the actual embedded rewrite, with every absolute Path mapped
-        # beneath this test's owned root. No shell, sudo or apt command runs.
-        source = SCRIPT.read_text(encoding="utf-8").split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
-
-        def owned_path(name):
-            logical = PurePosixPath(name)
-            self.assertTrue(logical.is_absolute())
-            self.assertNotIn("..", logical.parts)
-            return root.joinpath(*logical.parts[1:])
-
-        with mock.patch("pathlib.Path", owned_path):
-            exec(compile(source, str(SCRIPT), "exec"), {})
+        # Exercise the same production function as the guarded runner entry
+        # point, against owned fixtures only; no shell, sudo or apt invocation.
+        HELPER.normalize_sources(root / "etc/apt")
 
     def test_observed_mirror_file_indirection_is_rewritten_without_changing_signed_sources(self):
         with tempfile.TemporaryDirectory(prefix="archivist-apt-mirrors-") as temporary:
@@ -84,7 +78,12 @@ class ConfigureAptTests(unittest.TestCase):
             self.configure_owned(root)
             for path, content in originals.items():
                 expected = content
-                if path.name != "unrelated.list":
+                if path.name == "unrelated.list":
+                    expected = content.replace(
+                        "deb https://packages.microsoft.com",
+                        "# Archivist qualification: unused vendor feed disabled: deb https://packages.microsoft.com",
+                    )
+                else:
                     expected = content.replace(
                         "https://azure.archive.ubuntu.com/ubuntu",
                         "https://archive.ubuntu.com/ubuntu",
@@ -94,6 +93,9 @@ class ConfigureAptTests(unittest.TestCase):
                     )
                 self.assertEqual(path.read_text(encoding="utf-8"), expected)
             self.assertFalse((root / "etc/apt/apt-mirrors.txt").exists())
+            once = {path: path.read_bytes() for path in originals}
+            self.configure_owned(root)
+            self.assertEqual({path: path.read_bytes() for path in originals}, once)
 
 
 if __name__ == "__main__":
