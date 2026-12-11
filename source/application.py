@@ -29,6 +29,7 @@ from . import (
     health,
     history_maintenance,
     inventory,
+    intent_files,
     ltfs_lifecycle,
     ltfs_publication,
     media_profiles,
@@ -139,6 +140,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_export",
         "preflight_export_inventory",
         "preflight_export_review",
+        "preflight_export_intent",
         "preflight_export_diagnostics",
         "preflight_import",
         "preflight_restore",
@@ -194,6 +196,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "replica_finalize",
         "replica_detached",
         "export_review",
+        "export_intent",
         "export_diagnostics",
         "history_compact",
         "freeze_allocation",
@@ -1260,6 +1263,8 @@ class Application:
             return ltfs_lifecycle.finalize(s, progress=p, **a)
         if action == "replica_detached":
             return ltfs_lifecycle.detached(s, progress=p, **a)
+        if action == "export_intent":
+            return intent_files.publish(s, a["output"], a["intent"], p)
         if action == "export_review":
             return reviews.export_review(s, progress=p, **a)
         if action == "export_diagnostics":

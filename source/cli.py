@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import argparse
+import contextlib
 import json
 import os
 import shlex
@@ -12,6 +13,7 @@ from . import __version__
 from .application import Application, diagnose_runtime
 from . import (
     media_profiles,
+    intent_files,
     operations,
     operation_explanation,
     preservation,
@@ -85,9 +87,14 @@ def parser():
     )
     intent = s.add_mutually_exclusive_group(required=True)
     intent.add_argument("--intent-json", help="Versioned complete frozen intent JSON")
+    intent.add_argument("--intent-file", help="Read a bounded UTF-8 frozen intent file")
     intent.add_argument(
         "--intent-base64", help="Base64 transport of the same JSON for legacy PowerShell"
     )
+    s = sub.add_parser("export-intent", help="Save a fully resolved local operation to a new file")
+    s.add_argument("action")
+    s.add_argument("--arguments-json", default="{}")
+    s.add_argument("--output", required=True)
     source_policy = sub.add_parser(
         "source-media", help="Review explicit whole-source-media protection assignments"
     )
@@ -894,6 +901,20 @@ def _workspace_review_summary(review):
     print("  Operating-system and hardware write protection are unchanged.", file=sys.stderr)
 
 
+def _prompt(message):
+    """Keep machine-result stdout clean even with a terminal on stdin."""
+    print(message, end="", file=sys.stderr, flush=True)
+    return input().strip()
+
+
+def _print_review(review, machine=False):
+    if machine:
+        print(json.dumps(review, ensure_ascii=True, indent=2, allow_nan=False), file=sys.stderr)
+    else:
+        with contextlib.redirect_stdout(sys.stderr):
+            print_result(review)
+
+
 def approve_workspace(workspace, yes=False, protected_sources=None, *, machine=False):
     """Review without creating files; the constructor validates the accepted identity."""
     review = Application.review_workspace(
@@ -915,10 +936,10 @@ def approve_workspace(workspace, yes=False, protected_sources=None, *, machine=F
         prompt = "Approve writes to this control workspace for this session? Type YES"
         if not machine:
             prompt += ", DETAILS for the exact record, or anything else to cancel"
-        answer = input(prompt + ": ").strip()
+        answer = _prompt(prompt + ": ")
         while not machine and answer == "DETAILS":
             print(json.dumps(review, ensure_ascii=True, indent=2), file=sys.stderr)
-            answer = input(prompt + ": ").strip()
+            answer = _prompt(prompt + ": ")
         require(
             answer == "YES",
             "NOT_APPROVED",
@@ -981,9 +1002,12 @@ def execute(argv, *, session_app=None):
         return result
     frozen_intent = None
     if command == "invoke":
-        frozen_intent = operation_explanation.parse_intent(
-            args["intent_base64"] if args["intent_base64"] is not None else args["intent_json"],
-            encoded=args["intent_base64"] is not None,
+        frozen_intent = (
+            intent_files.read(args["intent_file"]) if args["intent_file"] is not None else
+            operation_explanation.parse_intent(
+                args["intent_base64"] if args["intent_base64"] is not None else args["intent_json"],
+                encoded=args["intent_base64"] is not None,
+            )
         )
         require(
             global_args.workspace is None
@@ -1086,14 +1110,14 @@ def execute(argv, *, session_app=None):
             if preparation:
                 review = app.call(preparation, arguments, progress)
                 if not explicit_yes:
-                    print_result(review)
+                    _print_review(review, global_args.json)
                     require(
                         sys.stdin.isatty(),
                         "CONFIRMATION",
                         "Review the copied operation and approve its current write targets",
                     )
                     require(
-                        input("Type YES to execute this exact operation: ").strip() == "YES",
+                        _prompt("Type YES to execute this exact operation: ") == "YES",
                         "NOT_APPROVED",
                         "No write performed",
                     )
@@ -1103,6 +1127,11 @@ def execute(argv, *, session_app=None):
         if command == "batch_copy" and result.get("execution_state") == "WAITING":
             raise BatchOutcome(result)
         return result
+    if command == "export-intent":
+        report = app.describe_operation(args["action"], operation_explanation.parse_arguments(args["arguments_json"]))
+        require(report["command"]["file_exportable"], "INTENT_INCOMPLETE",
+                "Resolve all inputs before saving the operation", blockers=report["blockers"])
+        command, args = "export_intent", {"output": args["output"], "intent": report["command"]["decoded_intent"]}
     if command == "source-media":
         if args.pop("source_media_command") == "show":
             command, args = "source_media", {}
@@ -1313,14 +1342,14 @@ def execute(argv, *, session_app=None):
         if preparation:
             review = app.call(preparation, args, progress)
             if not yes:
-                print_result(review)
+                _print_review(review, global_args.json)
                 require(
                     sys.stdin.isatty(),
                     "CONFIRMATION",
                     "Noninteractive writes require --yes after reviewing the requested paths",
                 )
                 require(
-                    input("Type YES to execute this exact operation: ").strip() == "YES",
+                    _prompt("Type YES to execute this exact operation: ") == "YES",
                     "NOT_APPROVED",
                     "No write performed",
                 )
@@ -1358,7 +1387,7 @@ def execute_jobs(app, args, options):
                     "Noninteractive job writes require --yes after reviewing the paths",
                 )
                 require(
-                    input("Type YES to queue this exact operation: ").strip() == "YES",
+                    _prompt("Type YES to queue this exact operation: ") == "YES",
                     "NOT_APPROVED",
                     "No job queued",
                 )

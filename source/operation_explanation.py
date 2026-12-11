@@ -40,7 +40,7 @@ GROUPS = {
     "copy": ["copy", "batch_copy"],
     "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
     "restore": ["restore", "collection_restore"],
-    "export": "export export_inventory export_review export_diagnostics".split(),
+    "export": "export export_inventory export_review export_diagnostics export_intent".split(),
     "import": ["import", "migrate"],
     "rebind": ["build_resume", "rebind_build", "rebase_rebind"],
     "destination": ["destination", "destination_repair"],
@@ -207,6 +207,7 @@ _arguments(
     "bundles",
 )
 _arguments("export", "output", "output")
+_arguments("export_intent", "output intent", "output intent")
 _arguments("export_inventory", "snapshot_id output", "snapshot_id output")
 _arguments(
     "export_review",
@@ -816,7 +817,7 @@ LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
-    "policy criteria selection manifest changes codec_changes arguments draft".split()
+    "policy criteria selection manifest changes codec_changes arguments draft intent".split()
 )
 SECRET_FIELDS = frozenset(
     "approval workspace_approval write_approval token session_token session_id idempotency_key password credential credentials authorization api_key".split()
@@ -1802,7 +1803,7 @@ def parse_intent(text, *, encoded=False):
     require(
         isinstance(action, str)
         and action in registry_actions()
-        and action not in ("job_submit", "job_lookup", "operation_explain"),
+        and action not in ("job_submit", "job_lookup", "operation_explain", "export_intent"),
         "INTENT_ACTION",
         "This action cannot be invoked from copied intent",
     )
@@ -1944,6 +1945,7 @@ def _command(intent, blockers):
         "contains_local_paths": True,
         "alternatives": alternatives,
         "decoded_intent": intent,
+        "file_exportable": not blockers,
         "explanation": "This supported Archivist invoke command carries the complete version-bound effective inputs. It requests fresh workspace and operation approval when run; the encoded Windows form prevents native shell argument corruption.",
     }
 
@@ -2114,7 +2116,7 @@ def describe(
                 "message": "Only built-in defaults are available; workspace settings have not been observed in this session.",
             }
         )
-    if withheld or base in ("job_submit", "operation_explain"):
+    if withheld or base in ("job_submit", "operation_explain", "export_intent"):
         blockers.append(
             {
                 "code": "NO_COPY_AUTHORITY",

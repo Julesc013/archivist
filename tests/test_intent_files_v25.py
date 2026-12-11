@@ -1,0 +1,75 @@
+"""File/inline equivalence, fresh review, bounded reads and clean CLI streams."""
+import contextlib
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+from archivist import cli, intent_files
+from archivist.util import canonical, Problem
+from approval_helpers import approved_call
+from test_core import Fixture, ROOT
+
+
+class IntentFilesTests(Fixture):
+    def make_intent(self, action, args):
+        return self.app.describe_operation(action, args)["command"]["decoded_intent"]
+
+    def test_file_invokes_same_typed_operation_and_needs_fresh_current_review(self):
+        self.file("manual.txt", b"preserved")
+        scan = self.scan()
+        plan = self.app.call("plan", {"snapshots": [scan["snapshot_id"]]})
+        bundle = self.base / "staged"
+        value = self.make_intent("build", {"plan_id": plan["id"], "output": str(bundle)})
+        target = self.base / "build.intent.json"
+        result = approved_call(self.app, "export_intent", {"intent": value, "output": str(target)})
+        self.assertFalse(result["execution_approved"])
+        self.assertEqual(intent_files.read(target), value)
+        self.assertEqual(target.read_bytes(), canonical(value) + b"\n")
+        self.assertFalse(bundle.exists())
+        # Actual subprocess invocation, with an explicit new CLI review.
+        proc = subprocess.run([sys.executable, str(ROOT / "archivist.py"), "--json", "--yes",
+                               "--quiet", "invoke", "--intent-file", str(target)],
+                              capture_output=True, text=True, timeout=90)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((bundle / "ARCHIVE.json").is_file(), proc.stdout)
+        self.assertIsInstance(json.loads(proc.stdout), dict)
+        original = target.read_bytes()
+        with self.assertRaises(Problem):
+            approved_call(self.app, "export_intent", {"intent": value, "output": str(target)})
+        self.assertEqual(original, target.read_bytes())
+
+    def test_rejects_invalid_file_before_opening_workspace(self):
+        path = self.base / "invalid.json"
+        destination = self.base / "absent"
+        for data in (b'{"format":"bad","format":"other"}', b"\xff", b"x" * (intent_files.MAX_BYTES + 1)):
+            path.write_bytes(data)
+            result = subprocess.run([sys.executable, str(ROOT / "archivist.py"), "--workspace",
+                                    str(destination), "--yes", "invoke", "--intent-file", str(path)],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(destination.exists())
+        path.write_bytes(canonical(self.make_intent("status", {})))
+        self.assertEqual(intent_files.read(path)["action"], "status")
+
+    def test_unregistered_scan_input_is_protected_from_intent_export(self):
+        other = self.base / "new-source"
+        other.mkdir()
+        intent = self.make_intent("scan", {"root": str(other)})
+        with self.assertRaises(Problem):
+            approved_call(self.app, "export_intent", {"intent": intent, "output": str(other / "intent.json")})
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_interactive_json_reviews_and_prompts_do_not_pollute_stdout(self):
+        target = self.base / "approved-output"
+        out, err = io.StringIO(), io.StringIO()
+        # Simulate an interactive operator on stdin with redirected stdout.
+        with mock.patch("archivist.cli.sys.stdin.isatty", return_value=True), mock.patch(
+            "builtins.input", side_effect=["YES", "YES"]
+        ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            cli.execute(["--workspace", str(self.app.workspace), "--json", "--quiet",
+                         "dest", str(target), "--label", "Reviewed"])
+        self.assertIsInstance(json.loads(out.getvalue()), dict)
+        self.assertIn("Type YES", err.getvalue())

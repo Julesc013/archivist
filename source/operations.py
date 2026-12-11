@@ -16,6 +16,7 @@ APPROVALS = {
         "export",
         "export_inventory",
         "export_review",
+        "export_intent",
         "export_diagnostics",
         "import",
         "build",

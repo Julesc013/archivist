@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import source_media, write_access
+from . import intent_files, source_media, write_access
 from .recovery import path_is_within
 from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
-    ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "import")
+    ("destination", "export", "export_inventory", "export_review", "export_diagnostics", "export_intent", "import")
 )
 
 
@@ -27,6 +27,10 @@ def protected_paths(store, action, arguments, raw=None):
         # protected. No other operation can obtain this cleanup exception.
         owned = Path(raw["path"])
         roots = {root for root in roots if not path_is_within(Path(root), owned)}
+    if action == "export_intent":
+        intent = intent_files.validate(store, arguments.get("intent"))
+        roots.update(protected_paths(store, intent["action"], intent["arguments"]))
+        roots.update(intent["protected_sources"])
     # These inputs must stay readable without acquiring destination authority.
     for key in ("bundle", "image", "source"):
         value = arguments.get(key)
@@ -82,6 +86,8 @@ def output_review(store, action, arguments, progress):
             "Output must be separate from recorded source and archive locations, including offline media",
             protected=value,
         )
+    if action == "export_intent":
+        require(target.parent.is_dir(), "INTENT_TARGET", "Choose an existing output parent")
     value = {
         "operation": action,
         "output": str(target),
@@ -185,6 +191,7 @@ def access_review(store, action, arguments, raw):
         "export_inventory",
         "export_review",
         "export_diagnostics",
+        "export_intent",
         "history_compact",
     ):
         file(arguments["output"], create=action in ("export", "export_inventory"))
