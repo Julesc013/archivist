@@ -420,14 +420,12 @@ jobs:
           python-version: '3.12'
       - name: Seal a tiny native corpus in owned temporary storage
         run: python scripts/qualify_cross_host.py create --output cross-host-corpus/cross-host-${{ matrix.host }}.zip
-      - name: Produce a complete portable plan on native Windows
-        if: matrix.host == 'win32'
-        run: python scripts/qualify_handoff.py produce --output handoff-windows
+      - name: Produce a complete portable plan on this native host
+        run: python scripts/qualify_handoff.py produce --output handoff-native
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.host == 'win32'
         with:
-          name: extension-handoff-windows
-          path: handoff-windows/
+          name: extension-handoff-${{ matrix.host == 'win32' && 'windows' || matrix.host }}
+          path: handoff-native/
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
@@ -446,7 +444,7 @@ jobs:
           - {os: windows-2022, host: win32}
           - {os: macos-15, host: darwin}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 50
     permissions:
       contents: read
       actions: read
@@ -461,14 +459,21 @@ jobs:
         run: gh run download "${{ github.run_id }}" --dir cross-host-inputs --pattern 'extension-cross-host-corpus-*'
       - name: Restore every source host with the trusted standalone reader
         run: python scripts/qualify_cross_host.py verify --inputs cross-host-inputs --output extension-validation/cross-host.json
-      - name: Fetch the exact same-run native Windows portable plan
-        if: matrix.host == 'linux'
+      - name: Fetch all native portable control files from this run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "${{ github.run_id }}" --name extension-handoff-windows --dir handoff-inputs
-      - name: Reconcile, invoke, copy and independently restore on Linux
-        if: matrix.host == 'linux'
-        run: python scripts/qualify_handoff.py receive --inputs handoff-inputs --output extension-validation/handoff-linux.json
+        run: gh run download "${{ github.run_id }}" --dir handoff-inputs --pattern 'extension-handoff-*'
+      - name: Reconcile, refuse changed inputs, invoke, copy and independently restore every producer
+        shell: bash
+        run: |
+          set -euo pipefail
+          for producer in win32 linux darwin; do
+            artifact="$producer"
+            if [[ "$producer" == win32 ]]; then artifact=windows; fi
+            python scripts/qualify_handoff.py receive --producer-host "$producer" \
+              --inputs "handoff-inputs/extension-handoff-$artifact" \
+              --output "extension-validation/handoff-from-$producer.json"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

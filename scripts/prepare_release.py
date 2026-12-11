@@ -1373,73 +1373,113 @@ def extension_evidence(inputs, commit):
 
 
 def handoff_evidence(inputs, commit):
-    """Admit actual same-run native Windows/Linux reports and original control bytes."""
+    """Admit all ordered native producer/receiver pairs and original control bytes."""
     from archivist import handoff
+    from scripts.qualify_handoff import ARTIFACTS
 
-    producer_path = inputs / "extension-handoff-windows" / "producer.json"
-    stream = producer_path.with_name("plan.handoff.jsonl")
-    receiver_path = inputs / "extension-cross-host-linux" / "handoff-linux.json"
-    producer, receiver = read(producer_path), read(receiver_path)
-    for label, row in (("Handoff producer", producer), ("Handoff receiver", receiver)):
+    def native(row, label, host, classification):
         provenance(row, commit, label)
         require(
             row.get("source_head_sha") == commit
             and re.fullmatch(r"[0-9a-f]{40}", row.get("source_tree_sha", ""))
             and row.get("source_dirty") is False
+            and row.get("source_unchanged_during_run") is True
             and row.get("state") == "PASS"
-            and row.get("cleanup") == "PASS",
-            label + " lacks clean successful native evidence",
+            and row.get("cleanup") == "PASS"
+            and row.get("host") == host
+            and row.get("qualification") == classification
+            and row.get("physical_media") == "NOT_PERFORMED",
+            label + " lacks clean successful native evidence (not a local rehearsal)",
         )
-    require(
-        producer.get("host") == "win32"
-        and producer.get("qualification") == "native-windows-producer"
-        and receiver.get("host") == "linux"
-        and receiver.get("producer_host") == "win32"
-        and receiver.get("qualification") == "native-windows-to-linux"
-        and producer["source_tree_sha"] == receiver["source_tree_sha"],
-        "Handoff requires native Windows production and Linux consumption, not a local rehearsal",
-    )
-    require(
-        stream.is_file()
-        and not stream.is_symlink()
-        and sha256(stream) == producer.get("file_sha256") == receiver.get("producer_file_sha256"),
-        "Handoff original control bytes are absent or changed",
-    )
-    observed = handoff.inspect(stream)
-    counts = observed["counts"]
-    require(
-        observed["header"]["producer_host"] == "win32"
-        and observed["header"]["producer_version"] == __version__
-        and observed["sha256"] == producer.get("handoff_sha256") == receiver.get("handoff_sha256")
-        and counts == producer.get("counts") == receiver.get("counts")
-        and counts["packages"] > 100
-        and counts["files"] == 120
-        and counts["selected_packages"] == counts["packages"]
-        and receiver.get("local_selection_packages") == counts["selected_packages"],
-        "Handoff selection or original producing identity differs",
-    )
-    require(
-        receiver.get("files_compared") == 120
-        and receiver.get("empty_directories") == 2
-        and re.fullmatch(r"[0-9a-f]{64}", receiver.get("expected_content_digest", ""))
-        and receiver.get("expected_content_digest") == receiver.get("actual_content_digest")
-        and receiver.get("independent_restore") == "PASS"
-        and receiver.get("source_workspace_staging_absent") is True
-        and receiver.get("overlap_refusal_before_bootstrap") is True
-        and receiver.get("build_and_copy_intent_files") == "PASS"
-        and receiver.get("protected_volume_independence") == "NOT_PERFORMED"
-        and producer.get("physical_media") == receiver.get("physical_media") == "NOT_PERFORMED"
-        and receiver.get("actual_client") == "NOT_PERFORMED",
-        "Handoff independent recovery, scope, refusal or qualification boundary is incomplete",
-    )
+
+    cells, producers, tree = [], {}, None
+    for source, artifact in ARTIFACTS.items():
+        producer_path = inputs / artifact / "producer.json"
+        stream = producer_path.with_name("plan.handoff.jsonl")
+        producer = read(producer_path)
+        native(producer, "Handoff producer", source, "native-" + source + "-producer")
+        if tree is None:
+            tree = producer["source_tree_sha"]
+        require(producer["source_tree_sha"] == tree, "Handoff producer trees differ")
+        require(
+            stream.is_file()
+            and not stream.is_symlink()
+            and sha256(stream) == producer.get("file_sha256"),
+            "Handoff original control bytes are absent or changed",
+        )
+        observed = handoff.inspect(stream)
+        counts = observed["counts"]
+        require(
+            observed["header"]["producer_host"] == source
+            and observed["header"]["producer_version"] == __version__
+            and observed["sha256"] == producer.get("handoff_sha256")
+            and counts == producer.get("counts")
+            and counts["packages"] > 100
+            and counts["files"] == 120
+            and counts["selected_packages"] == counts["packages"],
+            "Handoff selection or original producing identity differs",
+        )
+        producers[source] = {
+            "producer": producer_path.relative_to(inputs).as_posix(),
+            "control_stream": stream.relative_to(inputs).as_posix(),
+            "control_sha256": sha256(stream),
+            "counts": counts,
+        }
+        for target in ARTIFACTS:
+            receiver_path = (
+                inputs / ("extension-cross-host-" + target) / ("handoff-from-" + source + ".json")
+            )
+            receiver = read(receiver_path)
+            native(receiver, "Handoff receiver", target, "native-" + source + "-to-" + target)
+            require(
+                receiver.get("producer_host") == source
+                and receiver["source_tree_sha"] == tree
+                and receiver.get("producer_file_sha256") == producer["file_sha256"]
+                and receiver.get("handoff_sha256") == observed["sha256"]
+                and receiver.get("counts") == counts
+                and receiver.get("local_selection_packages") == counts["selected_packages"],
+                "Handoff receiving identity, original control bytes or selection differs",
+            )
+            require(
+                receiver.get("files_compared") == 120
+                and receiver.get("empty_directories") == 2
+                and re.fullmatch(r"[0-9a-f]{64}", receiver.get("expected_content_digest", ""))
+                and receiver.get("expected_content_digest") == receiver.get("actual_content_digest")
+                and receiver.get("independent_restore") == "PASS"
+                and receiver.get("source_workspace_staging_absent") is True
+                and receiver.get("overlap_refusal_before_bootstrap") is True
+                and receiver.get("build_and_copy_intent_files") == "PASS"
+                and receiver.get("protected_volume_independence") == "NOT_PERFORMED"
+                and receiver.get("actual_client") == "NOT_PERFORMED",
+                "Handoff independent recovery, scope, refusal or qualification boundary is incomplete",
+            )
+            require(
+                receiver.get("refusals")
+                == {
+                    "changed_content": "HANDOFF_CONTENT_CHANGED",
+                    "changed_membership": "HANDOFF_CHANGED",
+                    "offline_source": "MISSING_PATH",
+                    "no_plan_or_output_published": True,
+                    "offline_before_bootstrap": True,
+                },
+                "Handoff changed or unavailable source refusal evidence is incomplete",
+            )
+            cells.append(
+                {
+                    "producer_host": source,
+                    "receiver_host": target,
+                    "state": "PASS",
+                    "receiver": receiver_path.relative_to(inputs).as_posix(),
+                    "receiver_sha256": sha256(receiver_path),
+                    **producers[source],
+                }
+            )
+    require(len(cells) == 9, "Native handoff matrix is incomplete")
     return {
         "state": "PASS",
         "classification": "native software handoff",
-        "producer": producer_path.relative_to(inputs).as_posix(),
-        "receiver": receiver_path.relative_to(inputs).as_posix(),
-        "control_stream": stream.relative_to(inputs).as_posix(),
-        "control_sha256": sha256(stream),
-        "counts": counts,
+        "matrix": cells,
+        "producers": producers,
         "physical_media": "NOT_PERFORMED",
         "actual_client": "NOT_PERFORMED",
         "protected_volume_independence": "NOT_PERFORMED",
@@ -1672,8 +1712,10 @@ def prepare(inputs, output, commit, run_url):
             if path.is_file() and (
                 path.suffix in (".json", ".log", ".png")
                 or corpus_input
-                or path.relative_to(inputs).as_posix()
-                == "extension-handoff-windows/plan.handoff.jsonl"
+                or (
+                    path.name == "plan.handoff.jsonl"
+                    and path.relative_to(inputs).parts[0].startswith("extension-handoff-")
+                )
             ):
                 require(not path.is_symlink(), "Linked qualification input")
                 archive.write(path, path.relative_to(inputs).as_posix())

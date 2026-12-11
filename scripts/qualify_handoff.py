@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact-source Windows-to-Linux portable control-file qualification.
+"""Exact-source native portable control-file qualification.
 
 Fixtures are deterministic ordinary files in owned temporary directories.
 No existing device or operator data is accepted. This tests real host software,
@@ -22,7 +22,15 @@ sys.path.insert(0, str(ROOT))
 from archivist import handoff, storage_capabilities
 from archivist.application import Application
 from archivist.util import canonical, hash_file, json_read, require
-from scripts.qualify_cross_host import source_record, _source_unchanged
+from scripts.qualify_cross_host import HOSTS, host, source_record, _source_unchanged
+
+# Keep the original Windows artifact name as well as explicitly named other
+# producer artifacts. The release preparer requires every ordered host pair.
+ARTIFACTS = {
+    "win32": "extension-handoff-windows",
+    "linux": "extension-handoff-linux",
+    "darwin": "extension-handoff-darwin",
+}
 
 
 def fixture(root, label):
@@ -54,7 +62,7 @@ def produce(output, local=False, dirty=False):
         "QUALIFICATION_SOURCE",
         "Use a clean exact checkout",
     )
-    require(local or sys.platform == "win32", "QUALIFICATION_HOST", "Producer must run on Windows")
+    require(host() in HOSTS, "QUALIFICATION_HOST", "Unsupported native producer host")
     output = Path(output).absolute()
     output.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="archivist-handoff-producer-") as temp:
@@ -88,7 +96,7 @@ def produce(output, local=False, dirty=False):
         report = {
             **provenance,
             "state": "PASS",
-            "qualification": "local-rehearsal" if local else "native-windows-producer",
+            "qualification": "local-rehearsal" if local else "native-" + host() + "-producer",
             "handoff_sha256": exported["sha256"],
             "file_sha256": hash_file(path),
             "counts": exported["counts"],
@@ -104,17 +112,22 @@ def produce(output, local=False, dirty=False):
     require(not base.exists(), "QUALIFICATION_CLEANUP", "Owned producer fixture remained")
     _source_unchanged(provenance)
     report["cleanup"] = "PASS"
+    report["source_unchanged_during_run"] = True
     write_report(output / "producer.json", report)
     return report
 
 
-def cli(*args):
-    proc = subprocess.run(
+def cli_process(*args, timeout=240):
+    return subprocess.run(
         [sys.executable, str(ROOT / "archivist.py"), "--json", "--quiet", "--yes", *map(str, args)],
         capture_output=True,
         text=True,
-        timeout=240,
+        timeout=timeout,
     )
+
+
+def cli(*args):
+    proc = cli_process(*args)
     require(
         proc.returncode == 0,
         "QUALIFICATION_CLI",
@@ -124,14 +137,18 @@ def cli(*args):
     return json.loads(proc.stdout)
 
 
-def receive(inputs, output, local=False, dirty=False):
+def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
     provenance = source_record()
     require(
         dirty or not provenance["source_dirty"],
         "QUALIFICATION_SOURCE",
         "Use a clean exact checkout",
     )
-    require(local or sys.platform == "linux", "QUALIFICATION_HOST", "Receiver must run on Linux")
+    require(
+        host() in HOSTS and producer_host in HOSTS,
+        "QUALIFICATION_HOST",
+        "Unsupported native host pair",
+    )
     inputs = Path(inputs).absolute()
     producer = json_read(inputs / "producer.json")
     path = inputs / "plan.handoff.jsonl"
@@ -140,7 +157,12 @@ def receive(inputs, output, local=False, dirty=False):
         and producer["source_commit"] == provenance["source_commit"]
         and producer["product_version"] == provenance["product_version"]
         and producer["source_tree_sha"] == provenance["source_tree_sha"]
-        and (local or producer["host"] == "win32" and not producer["source_dirty"])
+        and (
+            local
+            or producer["host"] == producer_host
+            and producer["qualification"] == "native-" + producer_host + "-producer"
+            and not producer["source_dirty"]
+        )
         and hash_file(path) == producer["file_sha256"],
         "QUALIFICATION_INPUT",
         "Producer evidence differs",
@@ -148,7 +170,8 @@ def receive(inputs, output, local=False, dirty=False):
     inspected = handoff.inspect(path)
     require(
         inspected["sha256"] == producer["handoff_sha256"]
-        and inspected["counts"] == producer["counts"],
+        and inspected["counts"] == producer["counts"]
+        and inspected["header"]["producer_host"] == producer["host"],
         "QUALIFICATION_INPUT",
         "Complete portable membership differs from producer",
     )
@@ -203,6 +226,66 @@ def receive(inputs, output, local=False, dirty=False):
             "QUALIFICATION_PROTECTION",
             "Source-overlap prebootstrap refusal was not observed",
         )
+        # Use independently owned fixtures and record exact failure classes.
+        # Incomplete inputs must not publish a plan or create the requested
+        # stage or execution file. These negative cases never run a build.
+        original_path = first_source / "Folder 000" / "資料.bin"
+        original_bytes = original_path.read_bytes()
+
+        def refused_binding(label, code, *, before_bootstrap=False):
+            control = base / ("refusal-" + label)
+            stage = base / ("stage-" + label)
+            intent = base / ("intent-" + label + ".json")
+            proc = cli_process(
+                "--workspace",
+                control,
+                "handoff",
+                "bind",
+                path,
+                "--bindings",
+                binding_file,
+                "--expected-digest",
+                inspected["sha256"],
+                "--staging",
+                stage,
+                "--output",
+                intent,
+                "--accept-metadata-differences",
+            )
+            require(
+                proc.returncode != 0
+                and code in proc.stderr
+                and not stage.exists()
+                and not intent.exists(),
+                "QUALIFICATION_REFUSAL",
+                "Expected deliberate reconciliation refusal before output: " + label,
+                stderr=proc.stderr[-2000:],
+            )
+            if before_bootstrap:
+                require(
+                    not control.exists(),
+                    "QUALIFICATION_REFUSAL",
+                    "Unavailable root must refuse before control bootstrap",
+                )
+            else:
+                require(
+                    cli("--workspace", control, "list", "plans") == [],
+                    "QUALIFICATION_REFUSAL",
+                    "Failed reconciliation published a plan",
+                )
+            return code
+
+        original_path.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
+        changed = refused_binding("content", "HANDOFF_CONTENT_CHANGED")
+        original_path.write_bytes(original_bytes)
+        moved = original_path.with_name("Moved.bin")
+        original_path.rename(moved)
+        membership = refused_binding("membership", "HANDOFF_CHANGED")
+        moved.rename(original_path)
+        offline = first_source.with_name("Offline fixture")
+        first_source.rename(offline)
+        unavailable = refused_binding("offline", "MISSING_PATH", before_bootstrap=True)
+        offline.rename(first_source)
         result = cli(
             "--workspace",
             workspace,
@@ -304,7 +387,9 @@ def receive(inputs, output, local=False, dirty=False):
         report = {
             **provenance,
             "state": "PASS",
-            "qualification": "local-rehearsal" if local else "native-windows-to-linux",
+            "qualification": "local-rehearsal"
+            if local
+            else "native-" + producer_host + "-to-" + host(),
             "producer_host": producer["host"],
             "handoff_sha256": inspected["sha256"],
             "producer_file_sha256": producer["file_sha256"],
@@ -317,6 +402,13 @@ def receive(inputs, output, local=False, dirty=False):
             "independent_restore": "PASS",
             "source_workspace_staging_absent": True,
             "overlap_refusal_before_bootstrap": True,
+            "refusals": {
+                "changed_content": changed,
+                "changed_membership": membership,
+                "offline_source": unavailable,
+                "no_plan_or_output_published": True,
+                "offline_before_bootstrap": True,
+            },
             "build_and_copy_intent_files": "PASS",
             "metadata_differences": result["differences"],
             "staging_filesystem": storage,
@@ -327,6 +419,7 @@ def receive(inputs, output, local=False, dirty=False):
     require(not base.exists(), "QUALIFICATION_CLEANUP", "Owned receiver fixture remained")
     _source_unchanged(provenance)
     report["cleanup"] = "PASS"
+    report["source_unchanged_during_run"] = True
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     write_report(output, report)
@@ -338,6 +431,7 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("produce", "receive"))
     parser.add_argument("--output", required=True)
     parser.add_argument("--inputs")
+    parser.add_argument("--producer-host", choices=HOSTS, default="win32")
     parser.add_argument(
         "--allow-local", action="store_true", help="Only a nonqualifying local rehearsal"
     )
@@ -346,6 +440,8 @@ if __name__ == "__main__":
     value = (
         produce(args.output, args.allow_local, args.allow_dirty)
         if args.mode == "produce"
-        else receive(args.inputs, args.output, args.allow_local, args.allow_dirty)
+        else receive(
+            args.inputs, args.output, args.allow_local, args.allow_dirty, args.producer_host
+        )
     )
     print(json.dumps(value, indent=2))
