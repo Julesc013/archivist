@@ -1,6 +1,6 @@
 # Archivist 2 contracts
 
-These contracts define the **2.4 series implementation**, retaining valid earlier
+These contracts define the **2.x implementation**, retaining valid earlier
 archive/recovery contracts. Spec 09 separates implemented complete-group transport
 from deferred spanning/robotics; spec 10 remains an unimplemented design. A requirement is not evidence of
 passing qualification: consult [validation](../validation/README.md) and the
@@ -8,8 +8,8 @@ passing qualification: consult [validation](../validation/README.md) and the
 
 These are the current V2 contracts. The [compatible 2.x delivery plan](../plans/2.4/compatible-2x-delivery-plan.md)
 preserves them through stabilization and additive feature releases. New contracts
-must be explicitly versioned and qualified; proposed handoff/file-input commands
-are not existing behavior. The [3.0 design](../plans/3.0/README.md) is deferred
+must be explicitly versioned and qualified; file input and portable handoff are separately versioned in spec 24;
+qualification remains source-specific. The [3.0 design](../plans/3.0/README.md) is deferred
 and does not authorize replacing V2 contracts during the current campaign.
 Preserve historical requirements, readers and release evidence.
 
@@ -38,6 +38,7 @@ Preserve historical requirements, readers and release evidence.
 | [20 LTFS lifecycle](20-ltfs-lifecycle.md) | Explicit index finalization, observed detachment/remount and current retention evidence |
 | [21 Progress-history maintenance](21-history-maintenance.md) | Bounded verified private export before transactional progress compaction |
 | [22 Explicit write authority](22-write-authority.md) | Read-only startup, scoped workspace/media consent, exact target identity, explicit scratch and independent-reader/platform limits |
+| [24 Portable handoff](24-portable-handoff.md) | Bounded local files, exact portable membership, fresh local bindings and independent copy inventory |
 | [23 Operation explanations](23-operation-explanations.md) | Passive shared descriptions, full frozen intent, guarded copy, redaction, current-review separation and observed outcome limits |
 
 MUST denotes an implementation requirement; SHOULD denotes a default with a

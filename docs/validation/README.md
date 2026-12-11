@@ -5,8 +5,13 @@ A configured gate, successful local test group or earlier candidate cannot
 qualify changed source. The release receipt binds source commit, workflow,
 observed runtime/host environments, skips, retained evidence and artifact hashes.
 
+## Current candidate
+
+- [2.5.0 RC1 development and qualification boundary](2.5.0-rc.1-development.md). Publication requires the actual exact-source workflow, including native Windows-produced portable handoff consumed on Linux. A local rehearsal does not qualify that gate.
+
 ## Published release records
 
+- [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4): prior stable release.
 - [v2.4.3](https://github.com/Julesc013/archivist/releases/tag/v2.4.3): the published stabilization release and its [exact release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.3/release-receipt.json), qualification ZIP and checksum list.
 
 - [v2.4.2 — published qualification](v2.4.2.md): completed exact-source matrix,
@@ -45,6 +50,7 @@ repository documentation does not requalify or replace published assets.
 | Native extensions | Live Everything, kernel Btrfs snapshots and LTFS FUSE file backend with index/remount/readback lifecycle. Physical cartridges and native raw-device hardware are separate. |
 | Scaling | Exact million-record EFU import/planning and repeated real wide/deep/hashed scans. Bounded frontier, hashes, resource envelopes, source identity and cleanup are checked independently. |
 | Adversarial campaign | 128 seeded typed-input outcomes, thirteen passing unchanged baseline oracles and all seven named critical mutations detected with identified assertion outcomes (report schema /2 from 2.4.3); unchanged exact source, resource limits, protected originals and owned cleanup. |
+| Portable planning handoff | Actual Windows producer and Linux receiving-host ordinary-file fixture, original complete stream retained, fresh plan/build and copy files, independent restored bytes and explicit protection/client/physical limits. |
 | Cross-host recovery | Three native producer corpora and all nine source/target pairs; thirty policy/scenario cells, twenty-six verified restores and four precise native-host refusals, retained original ZIP bytes/hashes and independent metadata/loss observations. |
 | Distribution/code | Repeated identical portable builds, isolated ZIP/TAR.GZ and wheel/sdist launch/recovery, Python 3.8 build floor, Ruff, ES5/ES2017 syntax and narrowly scoped strict typing. |
 | Evidence rehearsal | Complete release preparation against this workflow's actual named input artifacts before main publication; missing, changed, failed or stale required evidence refuses assembly. |

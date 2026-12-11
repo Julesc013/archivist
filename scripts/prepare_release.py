@@ -45,6 +45,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
         "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
         "Snapshot controls expose the native boundary and list actual workspace records",
+        "Task navigation retains unsubmitted draft without submission",
         "Retried filesystem scan via GUI calls the actual acquisition code",
         "Preference saves finish before task submission without retrying user work",
         "Workspace generation rejects stale-tab writes after another tab switches",
@@ -1371,10 +1372,86 @@ def extension_evidence(inputs, commit):
     return result
 
 
+def handoff_evidence(inputs, commit):
+    """Admit actual same-run native Windows/Linux reports and original control bytes."""
+    from archivist import handoff
+
+    producer_path = inputs / "extension-handoff-windows" / "producer.json"
+    stream = producer_path.with_name("plan.handoff.jsonl")
+    receiver_path = inputs / "extension-cross-host-linux" / "handoff-linux.json"
+    producer, receiver = read(producer_path), read(receiver_path)
+    for label, row in (("Handoff producer", producer), ("Handoff receiver", receiver)):
+        provenance(row, commit, label)
+        require(
+            row.get("source_head_sha") == commit
+            and re.fullmatch(r"[0-9a-f]{40}", row.get("source_tree_sha", ""))
+            and row.get("source_dirty") is False
+            and row.get("state") == "PASS"
+            and row.get("cleanup") == "PASS",
+            label + " lacks clean successful native evidence",
+        )
+    require(
+        producer.get("host") == "win32"
+        and producer.get("qualification") == "native-windows-producer"
+        and receiver.get("host") == "linux"
+        and receiver.get("producer_host") == "win32"
+        and receiver.get("qualification") == "native-windows-to-linux"
+        and producer["source_tree_sha"] == receiver["source_tree_sha"],
+        "Handoff requires native Windows production and Linux consumption, not a local rehearsal",
+    )
+    require(
+        stream.is_file()
+        and not stream.is_symlink()
+        and sha256(stream) == producer.get("file_sha256") == receiver.get("producer_file_sha256"),
+        "Handoff original control bytes are absent or changed",
+    )
+    observed = handoff.inspect(stream)
+    counts = observed["counts"]
+    require(
+        observed["header"]["producer_host"] == "win32"
+        and observed["header"]["producer_version"] == __version__
+        and observed["sha256"] == producer.get("handoff_sha256") == receiver.get("handoff_sha256")
+        and counts == producer.get("counts") == receiver.get("counts")
+        and counts["packages"] > 100
+        and counts["files"] == 120
+        and counts["selected_packages"] == counts["packages"]
+        and receiver.get("local_selection_packages") == counts["selected_packages"],
+        "Handoff selection or original producing identity differs",
+    )
+    require(
+        receiver.get("files_compared") == 120
+        and receiver.get("empty_directories") == 2
+        and re.fullmatch(r"[0-9a-f]{64}", receiver.get("expected_content_digest", ""))
+        and receiver.get("expected_content_digest") == receiver.get("actual_content_digest")
+        and receiver.get("independent_restore") == "PASS"
+        and receiver.get("source_workspace_staging_absent") is True
+        and receiver.get("overlap_refusal_before_bootstrap") is True
+        and receiver.get("build_and_copy_intent_files") == "PASS"
+        and receiver.get("protected_volume_independence") == "NOT_PERFORMED"
+        and producer.get("physical_media") == receiver.get("physical_media") == "NOT_PERFORMED"
+        and receiver.get("actual_client") == "NOT_PERFORMED",
+        "Handoff independent recovery, scope, refusal or qualification boundary is incomplete",
+    )
+    return {
+        "state": "PASS",
+        "classification": "native software handoff",
+        "producer": producer_path.relative_to(inputs).as_posix(),
+        "receiver": receiver_path.relative_to(inputs).as_posix(),
+        "control_stream": stream.relative_to(inputs).as_posix(),
+        "control_sha256": sha256(stream),
+        "counts": counts,
+        "physical_media": "NOT_PERFORMED",
+        "actual_client": "NOT_PERFORMED",
+        "protected_volume_independence": "NOT_PERFORMED",
+    }
+
+
 def prepare(inputs, output, commit, run_url):
     require(
-        re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", __version__),
-        "Only a stable SemVer may be published",
+        re.fullmatch(
+            r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?", __version__
+        ),
+        "Only a stable SemVer or explicit numbered release candidate may be assembled",
     )
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected an exact source commit")
     require(not output.exists(), "Release output must be new")
@@ -1509,6 +1586,7 @@ def prepare(inputs, output, commit, run_url):
     extensions = extension_evidence(inputs, commit)
     extensions["adversarial"] = adversarial_evidence(inputs, commit, __version__)
     extensions["cross-host"] = cross_host_evidence(inputs, commit, __version__)
+    extensions["handoff"] = handoff_evidence(inputs, commit)
     assets = []
     for row in portable["artifacts"]:
         path = qualified / "dist" / row["file"]
@@ -1552,6 +1630,7 @@ def prepare(inputs, output, commit, run_url):
     receipt = {
         "version": __version__,
         "product_version": __version__,
+        "release_channel": "prerelease" if "-rc." in __version__ else "stable",
         "source_commit": commit,
         "workflow_run": run_url,
         "native_jobs": len(native),
@@ -1590,7 +1669,12 @@ def prepare(inputs, output, commit, run_url):
             corpus_input = path.suffix == ".zip" and path.relative_to(inputs).parts[0].startswith(
                 "extension-cross-host-corpus-"
             )
-            if path.is_file() and (path.suffix in (".json", ".log", ".png") or corpus_input):
+            if path.is_file() and (
+                path.suffix in (".json", ".log", ".png")
+                or corpus_input
+                or path.relative_to(inputs).as_posix()
+                == "extension-handoff-windows/plan.handoff.jsonl"
+            ):
                 require(not path.is_symlink(), "Linked qualification input")
                 archive.write(path, path.relative_to(inputs).as_posix())
     seal = "".join(sha256(path) + "  " + path.name + "\n" for path in sorted(output.iterdir()))

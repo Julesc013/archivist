@@ -62,6 +62,9 @@ Record the exact environment, commit, failures and skips for claimed
 qualification. Historical evidence is never proof of a newer build. Real hardware
 claims require hardware evidence.
 
-The release workflow publishes only a stable version on a main-branch push whose
-commit message contains `[release]`, after every required job succeeds. Use that
-marker only for an intended release. Never overwrite a published tag or artifact.
+The release workflow publishes a stable version only on a main-branch push
+containing `[release]`, or an explicit numbered release candidate only with
+`[prerelease]`, after every required job succeeds. A candidate never becomes
+the latest stable release automatically. Use only the matching intentional
+marker; never overwrite a published tag or artifact. The exact Windows-to-Linux
+portable handoff gate and all earlier release gates remain required.

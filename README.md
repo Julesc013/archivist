@@ -86,7 +86,9 @@ python3 archivist.py --workspace ./demo/control verify ./demo/staging/archive-se
 
 See the [CLI walkthrough](docs/guides/quickstart.md#cli-walkthrough) for register,
 copy, search and restore, and [operation details](docs/guides/operation-details.md)
-for reviewing or copying supported commands without executing them.
+for reviewing or copying supported commands without executing them. For a portable
+plan, local operation files and receiving-host reconciliation, see the
+[portable handoff and runbook](docs/guides/portable-handoff.md).
 
 ## Storage safety
 

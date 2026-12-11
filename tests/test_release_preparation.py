@@ -139,6 +139,13 @@ def unavailable_additional_cells(report, names):
 
 class ReleasePreparationTests(unittest.TestCase):
     def fixture(self, root):
+        # Unit fixture only: actual native cross-host evidence is exercised by
+        # qualify_handoff.py and the real release workflow, not by fake receipts.
+        gate = mock.patch.object(
+            prepare_release, "handoff_evidence", return_value={"state": "SYNTHETIC_TEST_ONLY"}
+        )
+        gate.start()
+        self.addCleanup(gate.stop)
         inputs = root / "inputs"
         commit = "a" * 40
 
@@ -1774,6 +1781,7 @@ History.
                     "scan-topology",
                     "adversarial",
                     "cross-host",
+                    "handoff",
                 }
                 | {
                     "native-filesystems-" + host

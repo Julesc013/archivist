@@ -6,7 +6,31 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-2.5.0 export/file-execution/portable-handoff functionality remains planned.
+Further corrections after the numbered release candidate will be recorded here.
+
+## [2.5.0-rc.1] — 2026-12-11
+
+Compatible candidate for portable planning and a less interruptive archival workbench. Existing AP20 formats, workspace schemas and recovery readers are retained. This is a prerelease, not a replacement for the latest stable download.
+
+### Added
+
+- Reviewed local operation-file export and bounded `invoke --intent-file`; fresh authority is required on execution.
+- Complete portable plan handoff with streamed member/metadata closure, recorded exclusions, protected-source designations and explicit receiving-host reconciliation; new local plan and optional ready build file.
+- Persistent long-running task pages, in-tab suspended drafts, Back to edit with fresh review, an archive-revision coverage overview and Media view.
+- Sealed object checksum export and independent ordinary-disk copy runbook.
+- A native Windows-producing/Linux-receiving workflow gate and a numbered release-candidate channel that retains all previous release gates.
+
+### Fixed
+
+- Interactive CLI prompts and reviews no longer contaminate machine JSON stdout.
+- Initial source-media policy is persisted before database initialization; redacted build-approval component digests help diagnose identity drift without weakening refusal.
+- Newly generated script-free catalogue/review layouts wrap long paths, checksums and commands.
+
+### Qualification boundaries
+
+- Portable receiving reconciliation currently supports unchanged logical-files membership and explicit metadata/evidence differences; changed membership, unavailable sources and cross-driver extended profiles require separate supported work.
+- Whole-media protection, actual client hardware and physical tape qualification remain separate observations; no physical readiness claim is made.
+- This version remains a candidate until same-run required qualification succeeds. See the [candidate ledger](docs/validation/2.5.0-rc.1-development.md).
 
 ## [2.4.4] — 2026-12-10
 

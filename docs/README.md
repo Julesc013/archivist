@@ -71,3 +71,5 @@ Planning does not change the AP20 format or published artifacts.
 An implemented feature, a configured CI job, a passing release receipt and
 physical-hardware qualification are different assertions. Use the exact receipt
 for a released artifact, and do not infer coverage from a version number alone.
+
+- [Portable plan handoff, execution files and manual sealed copy](guides/portable-handoff.md) — compatible 2.5 operator guide.

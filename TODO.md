@@ -21,6 +21,14 @@ execution evidence before the associated support claim is published. **Open**
 is planned work with no completion claim. P0 concerns data correctness or release
 integrity; P1 concerns qualification and operator correctness; P2 is extension work.
 
+## 2.5 candidate acceptance
+
+The canonical [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv),
+[portable control spec](docs/specs/24-portable-handoff.md) and
+[candidate evidence ledger](docs/validation/2.5.0-rc.1-development.md) distinguish
+implemented, locally exercised, awaiting native CI and physically unperformed
+work. Do not close 2X-17 before the actual exact-source required workflow.
+
 ## Active work after v2.4.3
 
 The [current 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)

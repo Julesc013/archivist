@@ -149,7 +149,8 @@ separation/identity still refuses under live storage policy.
 Known stale policy is checked before workspace approval and again after
 Application bootstrap to refuse a change observed during that transition.
 
-Ordinary execution recomputes applicable preflight, obtains current operator
+The compatible operation file adapter and explicit file export are specified
+in [spec 24](24-portable-handoff.md). Ordinary execution recomputes applicable preflight, obtains current operator
 approval, and dispatches through Application. No approval is inherited from the
 explanation. Copied commands MUST omit `--yes`; the separately explicit CLI
 unattended option remains governed by the write-authority contract.

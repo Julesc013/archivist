@@ -9,7 +9,7 @@ the [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns current work;
 
 **Owner revision, 6 December 2026:** continue compatible Archivist 2 now and defer
 the breaking 3.0 implementation for later. The previous final-2.4.3 and default
-skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.3](https://github.com/Julesc013/archivist/releases/tag/v2.4.3). The 10 December workshop finding justifies a focused 2.4.4 correction; its exact release evidence is separately gated.
+skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). 2.5.0-rc.1 is the compatible numbered candidate; promote only after observed qualification and operator review.
 
 Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
 [24 implementation packages and current status](docs/plans/2.4/compatible-2x-backlog.csv) and
@@ -36,6 +36,10 @@ V3 parent task. Once real archives exist, reassess the old no-retained-data prem
 before removing a recovery path. Keep published artifacts, old helpers and a
 tested independent 2.x recovery route available. Historical acceptance/results
 below remain tied to their original source and scope.
+
+## 2.5.0 RC1 — candidate
+
+See [spec 24](docs/specs/24-portable-handoff.md), the [operator runbook](docs/guides/portable-handoff.md) and [exact candidate ledger](docs/validation/2.5.0-rc.1-development.md). No automatic stable promotion. Portable changed/offline membership and extended-profile cross-driver reconciliation remain open.
 
 ## 2.4.2 — published operation transparency and hardening
 
