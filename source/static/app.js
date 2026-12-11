@@ -100,6 +100,61 @@ function reportTable(headers, rows) {
     rows.forEach(values => { const row = el('tr'); values.forEach(value => { const cell = el('td'); if (value !== null && typeof value === 'object') cell.append(value); else cell.textContent = value === undefined || value === null ? '—' : String(value); row.append(cell); }); body.append(row); });
     table.append(head, body); scroll.append(table); return scroll;
 }
+function closeContextPanel(id) {
+    const panel = $(id); panel.hidden = true; clear(panel);
+    if (panel.parentElement) panel.parentElement.classList.remove('has-evidence');
+}
+function openContextPanel(id, title, nodes, trigger = document.activeElement, focus = true) {
+    const panel = $(id), workspace = workspaceVersion, heading = el('h3', title), content = el('div', undefined, 'context-content');
+    heading.id = id + '-title'; heading.tabIndex = -1;
+    const actions = el('div', undefined, 'toolbar');
+    const context = { panel, content, heading,
+        current: () => workspace === workspaceVersion && !panel.hidden && panel.contains(content),
+        close: () => {
+            if (!context.current()) return;
+            closeContextPanel(id);
+            if (trigger && document.documentElement.contains(trigger)) trigger.focus();
+            else if (panel.parentElement) { const fallback = panel.parentElement.querySelector('button'); if (fallback) fallback.focus(); }
+        } };
+    actions.append(heading, button('Close ' + title.toLowerCase(), context.close, 'end'));
+    content.append(...(Array.isArray(nodes) ? nodes : [nodes]));
+    clear(panel).append(actions, content); panel.hidden = false;
+    panel.setAttribute('aria-labelledby', heading.id);
+    if (panel.parentElement) panel.parentElement.classList.add('has-evidence');
+    if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(panel);
+    if (focus) heading.focus();
+    return context;
+}
+function contextTask(id, title, fields, submitText, action, argumentsNow, completed, trigger, scopeCurrent = () => true) {
+    const status = el('p', '', 'review-note'), result = el('div');
+    status.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
+    const panel = openContextPanel(id, title, [...fields, status, result], trigger);
+    const current = () => panel.current() && scopeCurrent();
+    const submit = button(submitText, async () => {
+        if (submit.disabled || !current()) return;
+        let args;
+        try { args = argumentsNow(); } catch (error) { status.textContent = error.message; return; }
+        submit.disabled = true; status.className = 'review-note'; status.textContent = 'Running the explicitly requested operation…';
+        const inputs = Array.from(panel.content.querySelectorAll('input,select,textarea')).map(node => [node, node.disabled]);
+        for (const [node] of inputs) node.disabled = true;
+        try {
+            await work(action, args, async value => {
+                if (!current()) return;
+                status.textContent = 'Recorded result for the submitted inputs. See Jobs for the durable attempt.';
+                await completed(value, result, args);
+            });
+        } catch (error) {
+            if (current()) { status.textContent = error.message; status.className = 'error'; }
+            notice(error.message, true);
+        } finally {
+            if (current()) { submit.disabled = false; for (const [node, disabled] of inputs) node.disabled = disabled; }
+        }
+    }, 'primary');
+    const toolbar = el('div', undefined, 'toolbar');
+    toolbar.append(submit, operationDetailsButton(action, argumentsNow, { current }));
+    panel.content.insertBefore(toolbar, status);
+    return panel;
+}
 function packageIds(value, limit = 1000) {
     const ids = value.trim().split(/[\s,]+/).filter(Boolean);
     if (ids.some(id => !/^P\d{6,}$/.test(id))) throw new Error('Package IDs must look like P000001, separated by commas or spaces.');
@@ -258,6 +313,7 @@ function clearPackage() {
     $('package-name').textContent = 'Select a package';
     $('package-reason').textContent = 'Inspect its original paths before changing encoding or membership.';
     for (const id of ['member-rows', 'member-pages', 'sample-results']) clear($(id));
+    for (const id of ['encoding-editor', 'sample-panel']) closeContextPanel(id);
     planActions();
 }
 function selectPlan(id) {
@@ -667,6 +723,10 @@ function renderPreferenceDiagnostic() {
     state.hidden = !preferenceFailure && !unconfirmedResumes.size;
     state.textContent = unconfirmedResumes.size ? 'Settings autosave paused · retry unconfirmed' : preferenceFailure ? 'Settings not saved · see Activity' : '';
     state.title = unconfirmedResumes.size ? 'A retry response was not confirmed. Check Jobs, then explicitly reconnect the workspace before settings autosave resumes. No retry was repeated.' : preferenceFailure ? preferenceFailure.message : '';
+    const evidence = clear($('activity-diagnostics'));
+    evidence.hidden = !preferenceFailure && !unconfirmedResumes.size;
+    if (preferenceFailure) evidence.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence'));
+    if (unconfirmedResumes.size) evidence.append(el('p', state.title, 'error'), el('p', 'Unconfirmed jobs: ' + Array.from(unconfirmedResumes).join(', '), 'path'));
 }
 function schedulePreferences() {
     clearTimeout(preferenceTimer);
@@ -707,10 +767,10 @@ function appearance(value, persist = true) {
     if (persist) { appearancePending = true; prefs(); }
 }
 $('startup-appearance').onchange = () => { startupAppearance = $('startup-appearance').value; appearance(startupAppearance, false); };
-function view(name) { if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return; const changed = S.view !== name; S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
+function view(name, persist = true) { if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return; const changed = S.view !== name; S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
     workflowGuidance();
     if (changed) { $('main').scrollTop = 0; if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
-    prefs();
+    if (persist) prefs();
 }
 const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'restore', 'media', 'jobs', 'settings'];
 function routeView() {
@@ -718,11 +778,11 @@ function routeView() {
     const match = /^#view=(sources|plan|archive|restore|media|jobs|settings)$/.exec(window.location.hash || '');
     return match && match[1];
 }
-async function navigateView(name, push = true) {
+async function navigateView(name, push = true, persist = true) {
     if (!ROUTE_VIEWS.includes(name)) return;
     if (dialogOpen() && surfaceKind === 'task') suspendTask();
     if (dialogOpen()) return;
-    view(name);
+    view(name, persist);
     if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
         window.history.pushState(null, '', '#view=' + name);
     if (S.view === 'archive') await archiveView();
@@ -862,7 +922,7 @@ function resetSettingsDialog() {
 $('settings-reset').onclick = safe(resetSettingsDialog);
 $('diagnostics-open').onclick = () => diagnosticsDialog();
 function diagnosticsDialog(jobIds = []) {
-    const workspace = workspaceVersion, output = field('New diagnostic JSON file'), selected = field('Diagnostic job IDs (optional)', jobIds.join(', ')), limit = select('Recent jobs to include', [['20', '20 recent jobs + active work'], ['50', '50 recent jobs + active work']], '20'), paths = checkbox('Include recorded filesystem paths and filenames in this report'), preview = el('div');
+    const workspace = workspaceVersion, receipt = el('section'), output = field('New diagnostic JSON file'), selected = field('Diagnostic job IDs (optional)', jobIds.join(', ')), limit = select('Recent jobs to include', [['20', '20 recent jobs + active work'], ['50', '50 recent jobs + active work']], '20'), paths = checkbox('Include recorded filesystem paths and filenames in this report'), preview = el('div');
     preview.setAttribute('aria-live', 'polite');
     const options = () => {
         const values = selected.input.value.trim().split(/[\s,]+/).filter(Boolean), args = { limit: Number(limit.input.value), include_paths: paths.input.checked };
@@ -881,12 +941,18 @@ function diagnosticsDialog(jobIds = []) {
         } finally { inspect.disabled = false; }
     });
     for (const control of [selected.input, limit.input, paths.input]) for (const event of ['input', 'change']) control.addEventListener(event, () => { beginRead('diagnostics'); clear(preview).append(el('p', 'Report choices changed. Preview again to inspect this scope.', 'muted')); });
-    taskPage('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, operationDetailsButton('diagnostics_report', options, { label: 'diagnostic preview', preserveForm: true }), preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted')], 'Export diagnostic report', async () => {
+    taskPage('Prepare support diagnostics', [el('p', 'The report contains bounded runtime facts, typed settings origins and durable job counters. It is not a workspace backup and does not read source contents or probe drives.', 'muted'), selected.label, limit.label, paths.label, el('p', 'Disclosing paths can reveal account names and filenames. Even with paths enabled, job arguments, approval and session tokens, free-text errors, events and setting strings remain excluded.', 'muted'), inspect, operationDetailsButton('diagnostics_report', options, { label: 'diagnostic preview', preserveForm: true }), preview, output.label, el('p', 'Export creates one new JSON file outside the workspace and recorded source, archive and destination roots. Existing files are never replaced. It regenerates current evidence using these choices.', 'muted'), receipt], 'Export diagnostic report', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen diagnostics.');
         if (!output.input.value.trim()) throw new Error('Choose a new diagnostic file under an existing directory.');
-        const args = Object.assign(options(), { output: output.input.value.trim() });
+        const args = Object.assign(options(), { output: output.input.value.trim() }), saved = captureForm();
         await reviewAndRun('export_diagnostics', args, result => {
-            taskPage('Diagnostic report exported', [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')], '', null);
+            const facts = () => [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')];
+            openContextPanel('diagnostics-receipt', 'Diagnostic report exported', facts(), null, false);
+            clear(receipt).append(el('h3', 'Diagnostic report exported'), ...facts());
+            if (!dialogOpen() && S.view === saved.view && workspace === workspaceVersion) {
+                restoreForm(saved);
+                if (typeof receipt.scrollIntoView === 'function') receipt.scrollIntoView({ block: 'nearest' });
+            }
         });
     });
     setDialogOperation('export_diagnostics', () => Object.assign(options(), { output: output.input.value.trim() }));
@@ -1133,6 +1199,7 @@ async function refresh() {
     if (S.scan) await tree();
     if (S.plan) await packages();
     if (S.view === 'archive') await archiveView();
+    if (S.view === 'media') renderMediaOverview();
     if (S.view === 'settings' && !settingsRecord) await openSettings();
     if (S.view === 'jobs') await openJobs(jobOffset);
     planActions();
@@ -1634,7 +1701,7 @@ async function snapshotList(offset = 0) {
         const actions = el('div', undefined, 'table-actions');
         const scan = button('Scan snapshot…', () => newScan(record)); scan.disabled = record.state !== 'READY';
         const remove = button('Remove snapshot…', () => reviewAndRun('snapshot_remove', { snapshot_id: record.id }, () => snapshotList(S.snapshotOffset))); remove.disabled = record.state === 'REMOVED';
-        actions.append(scan, remove, operationDetailsButton('snapshot_remove', { snapshot_id: record.id }, { label: 'snapshot removal' }), button('Details', () => dialog('Snapshot evidence', exactRecord(record), '', null)));
+        actions.append(scan, remove, operationDetailsButton('snapshot_remove', { snapshot_id: record.id }, { label: 'snapshot removal' }), button('Details', () => openContextPanel('snapshot-evidence', 'Snapshot evidence', [el('p', record.id + ' · ' + record.state, 'path'), el('p', 'Recorded snapshot evidence; current attachment is not established by this view.', 'muted'), exactRecord(record)])));
         return [record.id, record.state, record.path, record.created_at, actions];
     });
     if (rows.length) out.append(reportTable(['Snapshot', 'Recorded state', 'Frozen path', 'Created', 'Actions'], rows));
@@ -1730,7 +1797,7 @@ async function packages() { if (!S.plan)
     const status = el('td');
     status.append(badge(p.status));
     tr.append(status);
-    tr.onclick = safe(async () => { S.package = p.id; S.packageRecord = p; S.packagePlan = S.plan; S.memberOffset = 0; S.members.clear(); clear($('sample-results')); document.querySelectorAll('#package-rows tr').forEach(row => row.classList.toggle('selected', row.dataset.select === p.id)); await members(); });
+    tr.onclick = safe(async () => { S.package = p.id; S.packageRecord = p; S.packagePlan = S.plan; S.memberOffset = 0; S.members.clear(); clear($('sample-results')); closeContextPanel('encoding-editor'); closeContextPanel('sample-panel'); document.querySelectorAll('#package-rows tr').forEach(row => row.classList.toggle('selected', row.dataset.select === p.id)); await members(); });
     tr.tabIndex = 0;
     tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
@@ -1755,8 +1822,20 @@ async function members() { if (!S.package)
     rows.append(tr);
 } pager($('member-pages'), r.total, S.memberOffset, 100, async (n) => { S.memberOffset = n; await members(); }); planActions(); }
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
-$('edit-codec').onclick = safe(async () => { if (!S.package)
-    throw new Error('Select a package.'); const p = await packageDetail(), planId = S.plan, packageId = p.id; if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.'); const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip']], p.codec), level = field('Level', p.level, 'number'); dialog(`Encoding · ${packageId}`, [codec.label, level.label, el('p', 'This creates a new immutable plan revision. Directory metadata stays uncompressed.', 'muted')], 'Save revision', async () => { const args = { plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } }; closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', () => ({ plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } })); });
+$('edit-codec').onclick = safe(async () => {
+    if (!S.package) throw new Error('Select a package.');
+    const p = await packageDetail(), planId = S.plan, packageId = p.id, workspace = workspaceVersion;
+    if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
+    const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip']], p.codec), level = field('Level', p.level, 'number');
+    const args = () => {
+        if (workspace !== workspaceVersion || S.plan !== planId || S.package !== packageId) throw new Error('The selected package or workspace changed; reopen encoding.');
+        return { plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } };
+    };
+    contextTask('encoding-editor', 'Encoding · ' + packageId, [
+        el('p', 'Current conservative archive budget: ' + size(p.estimated_bytes) + '. This is not a predicted compressed size.', 'review-note'),
+        codec.label, level.label, el('p', 'Save creates a new immutable plan revision and recalculates its budget. Original membership and directory metadata remain unchanged.', 'muted')
+    ], 'Save revision', 'revise', args, edited, $('edit-codec'), () => workspace === workspaceVersion && S.plan === planId && S.package === packageId);
+});
 $('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
     throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', args); });
 $('move-members').onclick = safe(async () => {
@@ -1787,15 +1866,24 @@ $('move-members').onclick = safe(async () => {
     setDialogOperation('revise', () => ({ plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } }));
     await loadTargets();
 });
-$('sample-codec').onclick = safe(async () => { if (!S.package)
-    throw new Error('Select a payload package.'); const planId = S.plan, packageId = S.package; taskPage('Read compression samples', el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.'), 'Read and test', async () => { closeDialog(); await work('sample', { plan_id: planId, package_id: packageId }, r => { if (S.plan !== planId || S.package !== packageId) { notice('Sample complete for ' + packageId + '. Select that package to run a fresh sample.'); return; } const out = clear($('sample-results')); out.append(el('h2', 'Measured sample only')); for (const v of r.results)
-    out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`)); out.append(el('p', r.basis, 'muted'));
-    if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
-        out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
-        if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
-        out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
-    }
-    }); }); setDialogOperation('sample', { plan_id: planId, package_id: packageId }); });
+$('sample-codec').onclick = safe(() => {
+    if (!S.package) throw new Error('Select a payload package.');
+    const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
+    const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
+    contextTask('sample-panel', 'Read compression samples', [
+        el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.', 'review-note')
+    ], 'Read and test', 'sample', () => ({ plan_id: planId, package_id: packageId }), r => {
+        const out = clear($('sample-results'));
+        out.append(el('h3', 'Measured sample only'));
+        for (const v of r.results) out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`));
+        out.append(el('p', r.basis, 'muted'));
+        if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
+            out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
+            if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
+            out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
+        }
+    }, $('sample-codec'), current);
+});
 function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); }
 function addMixedMedium() {
     if (mixedMediaRows.length >= 50) throw new Error('Choose at most 50 media per allocation.');
@@ -2098,6 +2186,7 @@ function rebindBuildDialog(build, options = {}) {
     const recovery = options.recovery === true, workspace = workspaceVersion, buildId = build.id,
         path = field('Current staging archive-set directory', options.path || build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
     const body = [el('p', `Selected build: ${buildId}`, 'review-note'), el('p', `Recorded location: ${build.path}`, 'path'), path.label, inspectStorage(path.input, 'staging')];
+    const refusal = el('section'); refusal.setAttribute('aria-live', 'polite'); body.push(refusal);
     if (recovery) body.push(el('p', 'Recover an owned reconnect interrupted before completion and followed by another changed attachment. A fresh review must recognize the sealed archive and original journal. Confirmation reads every package, retains the previous journal and owned marker candidate in the workspace, and completes the new location transition. No additional archive packages are built.', 'review-note'));
     else {
         body.push(el('p', 'Use this when the staging disk has been remounted or its archive-set directory has moved. Review is read-only; confirmation verifies all committed contents before recording the new location. Source disks may remain disconnected. Additional packages require a separate Continue build review.', 'muted'));
@@ -2107,6 +2196,7 @@ function rebindBuildDialog(build, options = {}) {
     taskPage(recovery ? 'Recover interrupted staging reconnection' : 'Reconnect staging', body, recovery ? 'Review reconnect recovery' : 'Review reconnection', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this reconnection.');
         if (!path.input.value.trim()) throw new Error('Enter the current staging archive-set directory.');
+        clear(refusal); const saved = captureForm();
         try {
             return await reviewAndRun(recovery ? 'rebase_rebind' : 'rebind_build', { build_id: buildId, path: path.input.value }, async result => {
                 view('archive'); await archiveView();
@@ -2114,7 +2204,9 @@ function rebindBuildDialog(build, options = {}) {
             });
         } catch (error) {
             if (!recovery && workspace === workspaceVersion && ['BUILD_REBIND_CHANGED', 'BUILD_REBIND_JOURNAL'].includes(error.code)) {
-                taskPage('Staging reconnection needs review', [el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure')], '', null);
+                clear(refusal).append(el('h3', 'Staging reconnection needs review'), el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure'));
+                if (!dialogOpen() && S.view === saved.view) restoreForm(saved);
+                if (dialogOpen() && activeFormContext === saved.context && typeof refusal.scrollIntoView === 'function') refusal.scrollIntoView({ block: 'nearest' });
                 return;
             }
             throw error;
@@ -2140,7 +2232,7 @@ function renderBuilds() {
             more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
         }
         if (b.state !== 'RECLAIMED') more.push({ label: 'Retention…', run: () => stagingRetentionDialog(b), danger: true });
-        more.push({ label: 'Evidence', run: () => dialog('Build evidence', exactRecord(b), '', null) });
+        more.push({ label: 'Evidence', run: () => openContextPanel('build-evidence', 'Build evidence', [el('p', b.id + ' · ' + b.state + ' · ' + b.path, 'path'), el('p', 'Recorded staging scope and committed attempt; verify current availability separately.', 'muted'), exactRecord(b)]) });
         if (more.length === 1) primary.append(button(more[0].label, more[0].run));
         else primary.append(rowActions('More actions', more));
         actions.append(primary); tr.append(state, el('td', b.plan_id), el('td', b.path, 'path'), actions); rows.append(tr);
@@ -2192,7 +2284,9 @@ function transportFormCurrent(workspace) {
     if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen this operation in the current workspace.');
 }
 function showTransportResult(result, title) {
-    const panel = clear($('transport-result'));
+    for (const id of ['transport-result', 'media-transport-result']) renderTransportResult(clear($(id)), result, title);
+}
+function renderTransportResult(panel, result, title) {
     panel.append(el('h3', title), el('p', result.state ? 'Recorded state: ' + result.state : 'Observation recorded.'));
     if (result.adapter) panel.append(el('p', 'Adapter: ' + result.adapter));
     if (result.image || result.output) panel.append(el('p', result.image || result.output, 'path'));
@@ -2276,16 +2370,18 @@ $('transport-write').onclick = safe(() => {
     });
     setDialogOperation('transport_write', () => ({ bundles: bundles.input.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean), media: rows.map(row => ({ id: row.label.input.value.trim(), path: row.path.input.value.trim(), capacity: row.capacity.input.value.trim() ? Number(row.capacity.input.value) : null, reserve: Number(row.reserve.input.value) })) }));
 });
-$('image-inspect').onclick = safe(() => {
-    const workspace = workspaceVersion, image = field('Transport image directory'), expected = field('Expected recorded volume ID (optional)');
-    taskPage('Inspect transport image', [el('p', 'Read the recorded volume, complete filemarks and group hashes. No destination is created. Incomplete tails remain explicit.'), image.label, expected.label], 'Inspect image', async () => {
-        transportFormCurrent(workspace);
-        const args = { image: transportRequired(image.input, 'Transport image directory') };
-        if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim();
-        closeDialog(); await work('transport_inspect', args, result => showTransportResult(result, 'Transport image inspection'));
-    });
-    setDialogOperation('transport_inspect', () => { const args = { image: image.input.value.trim() }; if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim(); return args; });
-});
+function inspectImageTask(trigger, target) {
+    const image = field('Transport image directory'), expected = field('Expected recorded volume ID (optional)');
+    const args = () => {
+        const value = { image: transportRequired(image.input, 'Transport image directory') };
+        if (expected.input.value.trim()) value.expected_volume = expected.input.value.trim();
+        return value;
+    };
+    contextTask(target, 'Inspect transport image', [el('p', 'Read the recorded volume, complete filemarks and group hashes. No destination is created. Incomplete tails remain explicit.', 'review-note'), image.label, expected.label],
+        'Inspect image', 'transport_inspect', args, result => showTransportResult(result, 'Transport image inspection'), trigger);
+}
+$('image-inspect').onclick = safe(() => inspectImageTask($('image-inspect'), 'transport-inspector'));
+$('media-image-inspect').onclick = safe(() => inspectImageTask($('media-image-inspect'), 'media-transport-inspector'));
 $('image-read').onclick = safe(() => {
     const workspace = workspaceVersion, image = field('Transport image directory'), output = field('Recovered archive groups directory'), expected = field('Expected recorded volume ID (optional)');
     taskPage('Recover transport image', [el('p', 'Extract complete synchronized archive groups into a new directory under an existing parent. The recovered archive sets are then verified and can be used in Recover.'), image.label, output.label, expected.label], 'Review recovery', async () => {
@@ -2296,15 +2392,13 @@ $('image-read').onclick = safe(() => {
     });
     setDialogOperation('transport_read', () => { const args = { image: image.input.value.trim(), output: output.input.value.trim() }; if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim(); return args; });
 });
-$('tape-inspect').onclick = safe(() => {
-    const workspace = workspaceVersion, device = field('Tape device');
-    taskPage('Inspect native tape', [el('p', 'Query the explicit Linux non-rewinding /dev/nstN device. No rewind or payload write is requested. A status query can consume the recovered-error count reported by the driver. It requires access to the device and the kernel privileges needed for the status queries.'), device.label], 'Inspect device', async () => {
-        transportFormCurrent(workspace);
-        const args = { device: transportRequired(device.input, 'Tape device') };
-        closeDialog(); await work('tape_inspect', args, result => showTransportResult(result, 'Native tape observation'));
-    });
-    setDialogOperation('tape_inspect', () => ({ device: device.input.value.trim() }));
-});
+function inspectTapeTask(trigger, target) {
+    const device = field('Tape device');
+    contextTask(target, 'Inspect native tape', [el('p', 'Query the explicit Linux non-rewinding /dev/nstN device. No rewind or payload write is requested. A status query can consume the recovered-error count reported by the driver. Access to the device and required kernel privileges are needed.', 'review-note'), device.label],
+        'Inspect device', 'tape_inspect', () => ({ device: transportRequired(device.input, 'Tape device') }), result => showTransportResult(result, 'Native tape observation'), trigger);
+}
+$('tape-inspect').onclick = safe(() => inspectTapeTask($('tape-inspect'), 'transport-inspector'));
+$('media-tape-inspect').onclick = safe(() => inspectTapeTask($('media-tape-inspect'), 'media-transport-inspector'));
 function nativeTapeForm(capture) {
     const workspace = workspaceVersion, device = field('Tape device'), drive = field('Drive serial'), medium = field('Cartridge serial'), experimental = checkbox('Enable this experimental native operation'), image = field('Transport image directory'), blank = checkbox('Designate a new empty cartridge'), output = field('Capture image directory'), maximum = field('Maximum tape bytes', '', 'number'), rewind = checkbox('Rewind before capture'), expected = field('Expected recorded volume ID (optional)');
     const body = [el('p', capture ? 'Read a bounded sequential image from one explicitly identified Linux tape device. Reading changes tape position. Choose a new image directory and an explicit maximum payload size.' : 'Write a complete verified transport image to one explicitly identified new empty cartridge. The source image must have a matching successful creation or content-verification event in this workspace.'), device.label, drive.label, medium.label];
@@ -2786,14 +2880,15 @@ function destDialog(completed = null) {
 $('new-destination').onclick = destDialog;
 function calibrateDialog(bundle = '') {
     const source = field('Archive-set directory to calibrate', bundle);
-    taskPage('Measure a verified archive set', [source.label, el('p', 'Reads and decodes the archive set before recording compression measurements. The saved plan must exist in this workspace. Repeated measurements of the same artifact are counted once; plans and capacity limits are unchanged.', 'muted')], 'Verify and calibrate', async () => {
-        if (!source.input.value.trim()) throw new Error('Enter an archive-set directory.');
-        closeDialog(); await work('calibrate', { bundle: source.input.value }, result => {
+    contextTask('calibration-panel', 'Measure a verified archive set', [source.label,
+        el('p', 'Reads and decodes the archive set before recording compression measurements. The saved plan must exist in this workspace. Repeated measurements of the same artifact are counted once; plans and capacity limits are unchanged.', 'review-note')],
+        'Verify and calibrate', 'calibrate', () => {
+            if (!source.input.value.trim()) throw new Error('Enter an archive-set directory.');
+            return { bundle: source.input.value };
+        }, result => {
             const out = clear($('calibration-result')); out.append(el('h3', 'Compression evidence recorded'), el('p', `${result.recorded} new samples · ${result.already_recorded} already recorded · ${result.ignored_metadata_or_empty} directory or empty packages omitted.`), el('p', result.basis, 'muted'), exactRecord(result));
             notice('Calibration complete. Matching plan estimates can use these measured samples.');
         });
-    });
-    setDialogOperation('calibrate', () => ({ bundle: source.input.value }));
 }
 $('calibrate-set').onclick = () => calibrateDialog();
 function replicaLifecycleDialog(replica, result = null) {
@@ -2825,11 +2920,23 @@ function replicaVerifyDialog(replica, initialKind = 'readback') {
     }));
     setDialogOperation('replica_verify', () => ({ replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }));
 }
-async function replicaHistory(replicaId, offset = 0) {
-    const ticket = beginRead('replica-history');
-    taskPage('Replica verification history', el('p', 'Reading recorded verification events…'), '', null);
-    const version = dialogVersion, result = await read('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
-    if (!currentRead('replica-history', ticket) || version !== dialogVersion || !dialogOpen()) return;
+async function replicaHistory(replicaId, offset = 0, existing = null) {
+    if (!existing && dialogOpen() && surfaceKind === 'task') {
+        suspendTask(); view('archive');
+    }
+    const context = existing || openContextPanel('replica-history-panel', 'Replica verification history', []);
+    if (!context.current()) return;
+    const ticket = beginRead('replica-history'), status = el('p', 'Reading recorded verification events…', 'muted');
+    status.setAttribute('role', 'status');
+    const origin = document.activeElement;
+    context.content.append(status);
+    let result;
+    try { result = await read('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset }); }
+    catch (error) {
+        if (context.current() && currentRead('replica-history', ticket)) { status.textContent = error.message; status.className = 'error'; }
+        throw error;
+    }
+    if (!currentRead('replica-history', ticket) || !context.current()) return;
     const body = el('div'), pages = el('div', undefined, 'pager');
     body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. Native LTFS finalization, observed detachment and corroborated post-remount readback remain separate steps. An operator context alone does not establish physical tape qualification.', 'muted'));
     if (result.rows.some(row => row.result && row.result.verification && row.result.verification.parity_state === 'DEGRADED')) body.append(el('p', 'A listed readback found degraded PAR2 protection. Its payload contents passed, but missing or corrupt repair sidecars still need attention.', 'error'));
@@ -2843,30 +2950,38 @@ async function replicaHistory(replicaId, offset = 0) {
         return [row.created, row.state, context, evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
-    pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n)); body.append(pages, exactRecord(result));
-    taskPage('Replica verification history', body, '', null); setDialogOperation('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset });
+    pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n, context)); body.append(pages, exactRecord(result), operationDetailsButton('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset }, { current: context.current }));
+    clear(context.content).append(body);
+    if (S.view === 'archive' && (!origin || !document.documentElement.contains(origin))) context.heading.focus();
 }
-$('drive-health').onclick = () => {
+function healthTask(trigger, target) {
     const device = field('Device path'), tool = select('Health query tool', [['smartctl', 'smartctl · SMART or tape statistics'], ['sg_logs', 'sg_logs · read-only SCSI logs']], 'smartctl'), tape = checkbox('This is a tape drive'), deviceType = field('smartctl device type (optional)'), timeout = field('Query timeout · seconds', '15', 'number');
     timeout.input.min = '1'; timeout.input.max = '120';
     tool.input.addEventListener('change', () => { deviceType.input.disabled = tool.input.value !== 'smartctl'; });
-    taskPage('Observe one explicit device', [device.label, tool.label, tape.label, deviceType.label, timeout.label, el('p', 'Choose the exact operating-system device path. No device discovery or automatic tape query is performed. Read-only queries can wake a device. TapeAlert is not fetched because reading it can clear pending alerts; raw observations do not imply an overall health pass.', 'muted')], 'Read device health', async () => {
+    const args = () => {
         if (!device.input.value.trim()) throw new Error('Enter one explicit device path.');
         const seconds = Number(timeout.input.value);
         if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 120) throw new Error('Choose a timeout above 0 and at most 120 seconds.');
-        const args = { device: device.input.value, tool: tool.input.value, tape: tape.input.checked, timeout: seconds };
-        if (tool.input.value === 'smartctl' && deviceType.input.value.trim()) args.device_type = deviceType.input.value.trim();
-        closeDialog(); await work('drive_health', args, result => {
-            const out = clear($('health-result'));
-            out.append(el('h3', 'Device observation · ' + String(result.status || 'unknown').replace(/_/g, ' ')), el('p', result.device + ' · ' + result.tool), el('p', result.health_passed === true ? 'The tool reported a passing health field for this observation.' : result.health_passed === false ? 'The device reported a failing health field. Review the evidence below.' : 'No overall device health verdict was established.', result.health_passed === false ? 'error' : 'muted'));
-            for (const warning of result.warnings || []) out.append(el('p', warning, 'review-note'));
-            if (result.capability && result.capability.status !== 'AVAILABLE') out.append(el('p', 'Tool capability: ' + result.capability.status + '. Check tools and install or configure the selected executable.', 'error'));
-            if (result.error) out.append(el('p', typeof result.error === 'string' ? result.error : result.error.message || JSON.stringify(result.error), 'error'));
-            out.append(exactRecord(result)); notice('Device observation: ' + result.status, ['ERROR', 'WARNING', 'MISSING', 'UNSUPPORTED'].includes(result.status));
-        });
-    });
-    setDialogOperation('drive_health', () => { const args = { device: device.input.value, tool: tool.input.value, tape: tape.input.checked, timeout: Number(timeout.input.value) }; if (tool.input.value === 'smartctl' && deviceType.input.value.trim()) args.device_type = deviceType.input.value.trim(); return args; });
-};
+        const value = { device: device.input.value, tool: tool.input.value, tape: tape.input.checked, timeout: seconds };
+        if (tool.input.value === 'smartctl' && deviceType.input.value.trim()) value.device_type = deviceType.input.value.trim();
+        return value;
+    };
+    contextTask(target, 'Observe one explicit device', [device.label, tool.label, tape.label, deviceType.label, timeout.label, el('p', 'Choose the exact operating-system device path. No device discovery or automatic tape query is performed. Read-only queries can wake a device. TapeAlert is not fetched because reading it can clear pending alerts; raw observations do not imply an overall health pass.', 'review-note')],
+        'Read device health', 'drive_health', args, result => {
+            for (const id of ['health-result', 'media-health-result']) {
+                const out = clear($(id));
+                out.append(el('h3', 'Device observation · ' + String(result.status || 'unknown').replace(/_/g, ' ')), el('p', result.device + ' · ' + result.tool), el('p', result.health_passed === true ? 'The tool reported a passing health field for this observation.' : result.health_passed === false ? 'The device reported a failing health field. Review the evidence below.' : 'No overall device health verdict was established.', result.health_passed === false ? 'error' : 'muted'));
+                if (result.observed_at) out.append(el('p', 'Observed: ' + result.observed_at, 'muted'));
+                for (const warning of result.warnings || []) out.append(el('p', warning, 'review-note'));
+                if (result.capability && result.capability.status !== 'AVAILABLE') out.append(el('p', 'Tool capability: ' + result.capability.status + '. Check tools and install or configure the selected executable.', 'error'));
+                if (result.error) out.append(el('p', typeof result.error === 'string' ? result.error : result.error.message || JSON.stringify(result.error), 'error'));
+                out.append(exactRecord(result));
+            }
+            notice('Device observation: ' + result.status, ['ERROR', 'WARNING', 'MISSING', 'UNSUPPORTED'].includes(result.status));
+        }, trigger);
+}
+$('drive-health').onclick = () => healthTask($('drive-health'), 'health-panel');
+$('media-health').onclick = () => healthTask($('media-health'), 'media-health-panel');
 function copyDialog(bundle, selection = null) {
     const receipt = selection && selection.selection, binding = selection && selection.allocation_binding;
     if (selection && (receipt ? !validSelection(receipt, selection.plan_id) || !binding || binding.format !== 'ArchivistAllocatedGroup/1' || binding.source_bundle !== bundle
@@ -3102,8 +3217,8 @@ function handoffTask() {
     path.input.addEventListener('input', () => clear(panel));
     taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
 }
-async function fileAction(action) { $('file-menu').open = false; const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
-    taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set\npython RESTORE.py /path/to/archive-set --to /path/to/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
+async function fileAction(action) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+    taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {
     const r = await read('doctor'); S.doctor = r; renderEnvironment();
@@ -3137,8 +3252,19 @@ async function fileAction(action) { $('file-menu').open = false; const base = (S
     setDialogOperation('migrate', () => ({ input: input.input.value }));
     return;
 } if (action === 'import') {
-    const input = field('Input .ap20 evidence file'), output = field('New workspace directory');
-    taskPage('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted')], 'Import', async () => { const args = { input: input.input.value, output: output.input.value }; await reviewAndRun('import', args, r => { taskPage('Workspace imported', el('p', r.workspace), 'Review imported workspace', async () => { await reviewWorkspace(r.workspace); }); }); });
+    const workspace = workspaceVersion, input = field('Input .ap20 evidence file'), output = field('New workspace directory'), receipt = el('section');
+    taskPage('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted'), receipt], 'Import', async () => {
+        const args = { input: input.input.value, output: output.input.value }, saved = captureForm();
+        await reviewAndRun('import', args, r => {
+            const evidence = () => [el('p', r.workspace, 'path'), el('p', 'Imported evidence is not open for work and does not confer write authority.', 'review-note'), button('Review imported workspace', () => reviewWorkspace(r.workspace)), exactRecord(r, 'Import receipt')];
+            openContextPanel('workspace-import-receipt', 'Workspace imported', evidence(), null, false);
+            clear(receipt).append(el('h3', 'Workspace imported'), ...evidence());
+            if (!dialogOpen() && S.view === saved.view && workspace === workspaceVersion) {
+                restoreForm(saved);
+                if (typeof receipt.scrollIntoView === 'function') receipt.scrollIntoView({ block: 'nearest' });
+            }
+        });
+    });
     setDialogOperation('import', () => ({ input: input.input.value, output: output.input.value }));
     return;
 } if (action === 'export' || action === 'scan-export') {
@@ -3188,6 +3314,8 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         }
         switched = true;
         workspaceVersion++; suspendedDrafts.clear(); renderSuspendedDrafts();
+        for (const id of ['snapshot-evidence', 'build-evidence', 'encoding-editor', 'sample-panel', 'calibration-panel', 'replica-history-panel', 'health-panel', 'media-health-panel', 'transport-inspector', 'media-transport-inspector', 'diagnostics-receipt', 'workspace-import-receipt']) closeContextPanel(id);
+        for (const id of ['health-result', 'media-health-result', 'calibration-result', 'media-transport-result']) clear($(id));
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; S.destinations = [];
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
@@ -3284,14 +3412,12 @@ $('cancel-task').onclick = safe(async () => {
         schedulePolling(0);
     } catch (error) { $('cancel-task').disabled = false; throw error; }
 });
-$('show-activity').onclick = safe(async () => { const tasks = await request('/api/tasks'), body = el('div'); for (const t of tasks) {
-    body.append(el('h2', `${t.action} · ${t.state}`));
-    if (t.progress) body.append(el('p', t.progress.phase + ' · ' + progressText(t), 'muted'));
-    body.append(button('Open recorded events', () => { closeDialog(); view('jobs'); return showJob(t.id); }));
-    if (t.error)
-        body.append(el('p', t.error.message, 'error'), exactRecord(t.error, 'Exact failure evidence'));
-} if (preferenceFailure) body.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence')); if (!tasks.length)
-    body.append(el('p', 'No recorded jobs. Jobs and Archive → Operation history retain earlier operation evidence.')); dialog('Activity', body, '', null); });
+$('show-activity').onclick = safe(async () => {
+    const workspace = workspaceVersion, active = S.active;
+    await navigateView('jobs', true, !preferenceFailure);
+    if (workspace === workspaceVersion && S.view === 'jobs' && active) await showJob(active);
+    if (preferenceFailure) notice('Interface settings were not saved: ' + preferenceFailure.message, true);
+});
 function schedulePolling(delay) {
     clearTimeout(pollingTimer);
     if (!serviceStopped && !workspaceSwitching) pollingTimer = setTimeout(polling, delay);
@@ -3462,15 +3588,21 @@ function attachOperationDetails(id, action, args, options = {}) {
     actionButton.parentElement.insertBefore(detailsButton, actionButton.nextSibling || null); return detailsButton;
 }
 function operationChoicesButton(label, choices) {
+    const container = el('div', undefined, 'operation-chooser');
+    const panel = el('div', undefined, 'context-panel'), choice = select('Operation to describe', choices.map((item, index) => [String(index), item.label || item.action.replace(/_/g, ' ')]), '0');
+    panel.hidden = true;
     const control = button('Operation details', () => {
-        const choice = select('Operation to describe', choices.map((item, index) => [String(index), item.label || item.action.replace(/_/g, ' ')]), '0');
-        const inspect = button('Show operation details', () => {
-            const selected = choices[Number(choice.input.value)];
-            return showOperationDetails(selected.action, selected.args, { draft: selected.draft, preserveForm: true, trigger: inspect });
-        });
-        dialog('Operation details · ' + label, [choice.label, el('p', 'Choose an operation to see its current inputs, procedure and effects. This view does not run it.', 'muted'), inspect], '', null);
+        panel.hidden = !panel.hidden; control.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) choice.input.focus();
     });
-    control.setAttribute('aria-label', 'Operation details · ' + label); return control;
+    control.setAttribute('aria-label', 'Operation details · ' + label); control.setAttribute('aria-expanded', 'false');
+    const inspect = button('Show operation details', () => {
+        const selected = choices[Number(choice.input.value)];
+        if (!selected) throw new Error('Choose a recorded operation.');
+        return showOperationDetails(selected.action, selected.args, { draft: selected.draft, preserveForm: dialogOpen(), trigger: inspect });
+    });
+    panel.append(choice.label, el('p', 'Choose an operation to see its current inputs, procedure and effects. This view does not run it.', 'muted'), inspect);
+    container.append(control, panel); return container;
 }
 function settingsDraftArguments() {
     if (!settingsRecord) throw new Error('Load workspace settings before describing this draft.');

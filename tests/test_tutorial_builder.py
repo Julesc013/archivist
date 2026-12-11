@@ -44,6 +44,7 @@ def synthetic_operation_details():
                 "body_client_width": width - 4,
                 "draft_scroll_width": width - 4,
                 "draft_client_width": width - 4,
+                "task_content_height": 220,
                 "layout": "split" if width >= 1050 else "stacked",
                 "back_reachable": True,
                 "page_scroll_width": width,

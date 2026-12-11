@@ -228,6 +228,7 @@ def operation_details_evidence(report):
             "body_client_width",
             "draft_scroll_width",
             "draft_client_width",
+            "task_content_height",
             "page_scroll_width",
             "device_pixel_ratio",
         )
@@ -246,6 +247,8 @@ def operation_details_evidence(report):
             or not 0 < item["draft_scroll_width"] <= item["draft_client_width"] + 1
             or item.get("layout") != ("split" if item["width"] >= 1050 else "stacked")
             or item.get("back_reachable") is not True
+            or item["task_content_height"] <= 0
+            or (item["height"] >= 640 and item["task_content_height"] < 160)
             or item["device_pixel_ratio"] <= 0
         ):
             raise ValueError("Operation details reflow overflows or omits a required viewport")

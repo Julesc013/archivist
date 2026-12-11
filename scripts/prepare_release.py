@@ -101,6 +101,10 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
         "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
         "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
+        "GUI workspace import retains the outcome and never implicitly activates the new workspace",
+        "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval",
+        "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent",
+        "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft",
     )
 )
 

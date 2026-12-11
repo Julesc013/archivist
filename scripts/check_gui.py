@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
-from archivist import __version__
+from archivist import __version__, handoff, intent_files
 from archivist.compat import platform_description
 from archivist.store import Store
 from archivist.util import canonical
@@ -295,6 +295,7 @@ def main():
                             "tutorial-05-archive.png": "#view-archive",
                             "tutorial-06-recover.png": "#recovery-result",
                             "tutorial-07-mixed-media.png": "#allocation",
+                            "tutorial-10-copy-readback.png": "#replica-history-panel",
                             "tutorial-14-register-existing.png": "#artifact-registration-result",
                             "tutorial-17-collection-waiting.png": "#collection-recovery",
                             "tutorial-18-collection-complete.png": "#collection-recovery",
@@ -311,8 +312,12 @@ def main():
                         hidden_chrome = []
                         treatment = "Unmodified live viewport."
                         if target == "#dialog":
-                            page.locator(target).screenshot(path=str(path))
-                            treatment = "Unmodified live task or dialog; the visible scroll area is captured."
+                            if page.locator("#dialog").get_attribute("aria-modal") == "false":
+                                page.screenshot(path=str(path), full_page=False)
+                                treatment = "Unmodified live task viewport with navigation and activity chrome."
+                            else:
+                                page.locator(target).screenshot(path=str(path))
+                                treatment = "Unmodified live modal dialog; the visible scroll area is captured."
                         elif target:
                             # The modern frame scrolls long panels within main.
                             # An element screenshot larger than its scrollport may
@@ -706,6 +711,7 @@ def main():
                                 body_client_width:body.clientWidth, draft_scroll_width:draft.scrollWidth,
                                 draft_client_width:draft.clientWidth, page_scroll_width:document.documentElement.scrollWidth,
                                 layout:i.left >= d.right-1 ? 'split' : i.top >= d.bottom-1 ? 'stacked' : 'overlap',
+                                task_content_height:document.querySelector('#dialog-content').clientHeight,
                                 device_pixel_ratio:devicePixelRatio };
                         }""")
                         assert geometry["left"] >= -1 and geometry["right"] <= width + 1, geometry
@@ -720,6 +726,8 @@ def main():
                         assert geometry["layout"] == ("split" if width >= 1050 else "stacked"), (
                             geometry
                         )
+                        if height >= 640:
+                            assert geometry["task_content_height"] >= 160, geometry
                         back = page.get_by_role("button", name="Back to form", exact=True)
                         back.scroll_into_view_if_needed()
                         expect(back).to_be_in_viewport()
@@ -1056,8 +1064,14 @@ def main():
                     )
                     page.get_by_role("button", name="Export diagnostic report", exact=True).click()
                     page.get_by_role("button", name="Confirm diagnostic export", exact=True).click()
-                    expect(page.locator("#dialog-title")).to_have_text(
+                    expect(page.locator("#dialog-body")).to_contain_text(
                         "Diagnostic report exported", timeout=15000
+                    )
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Prepare support diagnostics"
+                    )
+                    expect(page.get_by_label("New diagnostic JSON file", exact=True)).to_have_value(
+                        str(diagnostic_file)
                     )
                     diagnostic_bytes = diagnostic_file.read_bytes()
                     diagnostic_record = json.loads(diagnostic_bytes)
@@ -1260,8 +1274,10 @@ def main():
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
                     passed("One dark/light appearance setting; no theme framework")
                     page.get_by_role("button", name="Encoding…", exact=True).click()
-                    # Inspector has a single codec select in this dialog.
-                    page.locator("#dialog-body select").select_option("gzip")
+                    expect(page.locator("#encoding-editor")).to_be_visible()
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    expect(page.locator("#member-rows")).to_be_visible()
+                    page.locator("#encoding-editor select").select_option("gzip")
                     page.get_by_role("button", name="Save revision", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "Saved a new plan revision", timeout=15000
@@ -1752,18 +1768,22 @@ def main():
                     page.get_by_role(
                         "button", name="Confirm replica verification", exact=True
                     ).click()
-                    expect(page.locator("#dialog-title")).to_have_text(
+                    expect(page.locator("#replica-history-panel")).to_contain_text(
                         "Replica verification history", timeout=30000
                     )
-                    expect(page.locator("#dialog-body")).to_contain_text(
+                    expect(page.locator("#replica-history-panel")).to_contain_text(
                         "Synthetic GUI context declaration", timeout=15000
                     )
+                    expect(page.locator("#dialog")).not_to_be_visible()
                     screenshot(
                         "tutorial-10-copy-readback.png",
                         "Inspect a separate readback event",
                         "Verification history records the original copy and a separate decoded readback. Remount notes remain operator declarations in this software fixture.",
                     )
-                    page.keyboard.press("Escape")
+                    page.get_by_role(
+                        "button", name="Close replica verification history", exact=True
+                    ).click()
+                    expect(page.locator("#replica-history-panel")).to_be_hidden()
                     passed(
                         "Reviewed replica readback records declared context and a separate paginated history event"
                     )
@@ -2263,9 +2283,10 @@ def main():
                     )
                     assert image_directory.is_dir()
                     page.locator("#image-inspect").click()
-                    page.get_by_label("Transport image directory", exact=True).fill(
-                        str(image_directory)
-                    )
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    page.locator("#transport-inspector").get_by_label(
+                        "Transport image directory", exact=True
+                    ).fill(str(image_directory))
                     page.get_by_role("button", name="Inspect image", exact=True).click()
                     expect(page.locator("#transport-result")).to_contain_text(
                         "Transport image inspection", timeout=30000
@@ -2277,9 +2298,9 @@ def main():
                         "Inspect volume identity, complete synchronized groups and recorded verification. Image results do not qualify a physical drive or cartridge.",
                     )
                     page.locator("#image-read").click()
-                    page.get_by_label("Transport image directory", exact=True).fill(
-                        str(image_directory)
-                    )
+                    page.locator("#dialog-body").get_by_label(
+                        "Transport image directory", exact=True
+                    ).fill(str(image_directory))
                     recovered_groups = base / "transport-groups"
                     page.get_by_label("Recovered archive groups directory", exact=True).fill(
                         str(recovered_groups)
@@ -2340,9 +2361,9 @@ def main():
                     )
                     page.get_by_label("Drive serial", exact=True).fill("SYNTHETIC-NO-DEVICE")
                     page.get_by_label("Cartridge serial", exact=True).fill("SYNTHETIC-NO-CARTRIDGE")
-                    page.get_by_label("Transport image directory", exact=True).fill(
-                        str(image_directory)
-                    )
+                    page.locator("#dialog-body").get_by_label(
+                        "Transport image directory", exact=True
+                    ).fill(str(image_directory))
                     page.get_by_label(
                         "Enable this experimental native operation", exact=True
                     ).check()
@@ -2773,6 +2794,289 @@ def main():
                     expect(page.locator("#notice")).to_contain_text("Exported:", timeout=15000)
                     assert (base / "portable.ap20").exists()
                     passed("Unified File export produces a real portable workspace bundle")
+
+                    # Import retains the original form and a non-authorizing
+                    # receipt. The current workspace is never silently changed.
+                    before_import = page.locator("#workspace-name").inner_text()
+                    imported = base / "imported-control"
+                    page.get_by_text("File", exact=True).first.click()
+                    page.get_by_role("button", name="Import workspace…", exact=True).click()
+                    page.get_by_label("Input .ap20 evidence file", exact=True).fill(
+                        str(base / "portable.ap20")
+                    )
+                    page.get_by_label("New workspace directory", exact=True).fill(str(imported))
+                    page.get_by_role("button", name="Import", exact=True).click()
+                    page.get_by_role("button", name="Confirm workspace import", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Workspace imported", timeout=30000
+                    )
+                    expect(page.locator("#dialog-title")).to_have_text("Import portable evidence")
+                    expect(page.get_by_label("New workspace directory", exact=True)).to_have_value(
+                        str(imported)
+                    )
+                    expect(page.locator("#workspace-name")).to_have_text(before_import)
+                    assert imported.is_dir()
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#workspace-import-receipt")).to_be_visible()
+                    page.get_by_role("button", name="Close workspace imported", exact=True).click()
+                    passed(
+                        "GUI workspace import retains the outcome and never implicitly activates the new workspace"
+                    )
+
+                    # A complete portable plan uses the actual shared export; it
+                    # is not the earlier bounded review. Reconcile against the
+                    # two currently attached fixture trees, then save a local
+                    # execution file and run it using the ordinary CLI.
+                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    page.locator("#plan-select").select_option(complete_index["plan_id"])
+                    expect(page.locator("#plan-summary")).to_contain_text("packages")
+                    if not page.locator("#plan-analysis").evaluate("node => node.open"):
+                        page.locator("#plan-analysis summary").click()
+                    portable_plan = base / "gui-portable-plan.jsonl"
+                    page.locator("#export-handoff").click()
+                    page.get_by_label("New portable plan file", exact=True).fill(str(portable_plan))
+                    page.get_by_label("Preservation profile", exact=True).select_option(
+                        "logical-files-v1"
+                    )
+                    page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True).fill("0")
+                    page.get_by_role("button", name="Review export", exact=True).click()
+                    page.get_by_role(
+                        "button", name="Confirm portable plan export", exact=True
+                    ).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Portable plan exported:", timeout=30000
+                    )
+                    portable = handoff.inspect(portable_plan)
+                    assert portable["header"]["plan"]["id"] == complete_index["plan_id"]
+                    assert (
+                        portable["counts"]["packages"]
+                        == app.call("packages", {"plan_id": complete_index["plan_id"]})["total"]
+                    )
+                    assert len(portable["header"]["sources"]) == 2
+                    page.get_by_text("File", exact=True).first.click()
+                    page.get_by_role(
+                        "button", name="Inspect / reconcile portable plan…", exact=True
+                    ).first.click()
+                    page.get_by_label("Portable handoff file", exact=True).fill(str(portable_plan))
+                    page.get_by_role("button", name="Inspect portable file", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        portable["sha256"], timeout=30000
+                    )
+                    for observation in portable["header"]["sources"]:
+                        page.get_by_label(
+                            "Current mounted directory for " + observation["snapshot_id"],
+                            exact=True,
+                        ).fill(observation["root"])
+                    page.get_by_label(
+                        "Explicitly accept receiving-host ordinary timestamp/mode differences when recorded bytes match",
+                        exact=True,
+                    ).check()
+                    before_plans = {row["id"] for row in app.call("plans")}
+                    page.get_by_role(
+                        "button", name="Review local reconciliation", exact=True
+                    ).click()
+                    expect(page.locator("#dialog-title")).to_have_text(
+                        "Review receiving source reconciliation"
+                    )
+                    page.get_by_role(
+                        "button", name="Confirm receiving source reconciliation", exact=True
+                    ).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Local plan reconciled:", timeout=30000
+                    )
+                    local_plan = page.locator("#plan-select").input_value()
+                    assert local_plan and local_plan not in before_plans
+                    assert (
+                        app.call("packages", {"plan_id": local_plan})["total"]
+                        == portable["counts"]["packages"]
+                    )
+
+                    stage_from_file = base / "gui-handoff-stage"
+                    local_intent = base / "gui-local-build.json"
+                    page.locator("#open-build").click()
+                    page.get_by_label("Staging output directory", exact=True).fill(
+                        str(stage_from_file)
+                    )
+                    page.get_by_label("Preservation profile", exact=True).select_option(
+                        "logical-files-v1"
+                    )
+                    page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True).fill("0")
+                    page.locator("#dialog-operation-details").click()
+                    page.get_by_text("Save execution file…", exact=True).click()
+                    page.get_by_label("New execution file path", exact=True).fill(str(local_intent))
+                    before_builds = submitted_actions.count("build")
+                    page.get_by_role("button", name="Review file export", exact=True).click()
+                    page.get_by_role("button", name="Save execution file", exact=True).click()
+                    expect(page.locator("#task-inspector")).to_contain_text(
+                        "No operation executed.", timeout=30000
+                    )
+                    assert local_intent.is_file() and not stage_from_file.exists()
+                    assert submitted_actions.count("build") == before_builds
+                    frozen = intent_files.read(local_intent)
+                    assert (
+                        frozen["action"] == "build" and frozen["arguments"]["plan_id"] == local_plan
+                    )
+                    assert "approval" not in frozen["arguments"]
+                    page.get_by_role("button", name="Back to form", exact=True).click()
+                    page.keyboard.press("Escape")
+                    run = subprocess.run(
+                        [
+                            sys.executable,
+                            str(ROOT / "archivist.py"),
+                            "--yes",
+                            "--quiet",
+                            "--json",
+                            "invoke",
+                            "--intent-file",
+                            str(local_intent),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                    )
+                    assert run.returncode == 0, run.stderr
+                    assert (stage_from_file / "ARCHIVE.json").is_file()
+                    passed(
+                        "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval"
+                    )
+
+                    # Independent object inventory and recovery of the just-built
+                    # set (the source trees are absent during the actual reader).
+                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.locator("#refresh").click()
+                    build_row = page.locator("#build-rows tr").filter(has_text=str(stage_from_file))
+                    expect(build_row).to_be_visible(timeout=30000)
+                    build_row.locator("summary").click()
+                    build_row.get_by_role("button", name="Evidence", exact=True).click()
+                    expect(page.locator("#build-evidence")).to_contain_text(str(stage_from_file))
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    page.get_by_role("button", name="Close build evidence", exact=True).click()
+                    build_row.locator("summary").click()
+                    build_row.get_by_role(
+                        "button", name="Export complete sealed checksums…", exact=True
+                    ).click()
+                    checksum_file = base / "gui-complete.sha256"
+                    page.get_by_label("New complete checksum file", exact=True).fill(
+                        str(checksum_file)
+                    )
+                    page.get_by_role("button", name="Review checksum export", exact=True).click()
+                    page.get_by_role(
+                        "button", name="Confirm sealed copy checksum export", exact=True
+                    ).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Checksums saved:", timeout=30000
+                    )
+                    manifest_entries = {}
+                    for line in checksum_file.read_text(encoding="ascii").splitlines():
+                        sha, relative = line.split("  ", 1)
+                        assert (
+                            hashlib.sha256((stage_from_file / relative).read_bytes()).hexdigest()
+                            == sha
+                        )
+                        assert relative not in manifest_entries
+                        manifest_entries[relative] = sha
+                    assert {"ARCHIVE.json", "RESTORE.py", "SHA256SUMS"} <= manifest_entries.keys()
+                    source_oracle = {}
+                    for observation in portable["header"]["sources"]:
+                        root = Path(observation["root"])
+                        for file in root.rglob("*"):
+                            if file.is_file():
+                                relative = (
+                                    observation["namespace"]
+                                    + "/"
+                                    + file.relative_to(root).as_posix()
+                                )
+                                source_oracle[relative] = hashlib.sha256(
+                                    file.read_bytes()
+                                ).hexdigest()
+                    scratch = base / "gui-handoff-scratch"
+                    scratch.mkdir()
+                    restored = base / "gui-handoff-restored"
+                    source.rename(first_offline)
+                    second_source.rename(second_offline)
+                    try:
+                        run = subprocess.run(
+                            [
+                                sys.executable,
+                                "-I",
+                                str(stage_from_file / "RESTORE.py"),
+                                str(stage_from_file),
+                                "--scratch",
+                                str(scratch),
+                                "--to",
+                                str(restored),
+                                "--yes",
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=180,
+                        )
+                        assert run.returncode == 0, run.stderr
+                        actual = {
+                            f.relative_to(restored).as_posix(): hashlib.sha256(
+                                f.read_bytes()
+                            ).hexdigest()
+                            for f in restored.rglob("*")
+                            if f.is_file()
+                        }
+                        assert actual == source_oracle
+                        first_namespace = next(
+                            item["namespace"]
+                            for item in portable["header"]["sources"]
+                            if item["root"] == str(source)
+                        )
+                        assert (restored / first_namespace / "Empty").is_dir()
+                    finally:
+                        first_offline.rename(source)
+                        second_offline.rename(second_source)
+                    passed(
+                        "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent"
+                    )
+
+                    # The Media page owns its actual observation and result;
+                    # opening a form or navigating to Activity cannot submit it.
+                    page.get_by_role("button", name="Media", exact=True).click()
+                    page.locator("#media-image-inspect").click()
+                    page.locator("#media-transport-inspector").get_by_label(
+                        "Transport image directory", exact=True
+                    ).fill(str(image_directory))
+                    page.locator("#media-transport-inspector").get_by_role(
+                        "button", name="Inspect image", exact=True
+                    ).click()
+                    expect(page.locator("#media-transport-result")).to_contain_text(
+                        "READBACK_VERIFIED", timeout=30000
+                    )
+                    expect(
+                        page.locator("#media-transport-inspector").get_by_label(
+                            "Transport image directory", exact=True
+                        )
+                    ).to_have_value(str(image_directory))
+                    expect(page.locator("#dialog")).not_to_be_visible()
+                    page.locator("#media-health").click()
+                    page.locator("#media-health-panel").get_by_label(
+                        "Device path", exact=True
+                    ).fill(str(base / "another-nonexistent-device"))
+                    page.locator("#media-health-panel").get_by_role(
+                        "button", name="Read device health", exact=True
+                    ).click()
+                    expect(page.locator("#media-health-result")).to_contain_text(
+                        "No overall device health verdict", timeout=30000
+                    )
+                    page.get_by_role("button", name="1 Sources", exact=True).click()
+                    page.locator("#new-scan").click()
+                    page.get_by_label("Source directory", exact=True).fill(str(source))
+                    scans_prior = submitted_actions.count("scan")
+                    page.locator("#show-activity").click()
+                    expect(page.locator("#view-jobs")).to_be_visible()
+                    page.get_by_role("button", name="Resume Scan source", exact=True).click()
+                    expect(page.get_by_label("Source directory", exact=True)).to_have_value(
+                        str(source)
+                    )
+                    page.keyboard.press("Escape")
+                    assert submitted_actions.count("scan") == scans_prior
+                    passed(
+                        "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft"
+                    )
                     assert not errors, errors
                     passed("No JavaScript runtime errors observed in tested workflow")
                     assert page.evaluate("window.__cspViolations.length") == 0

@@ -122,7 +122,8 @@ function baseRead(url) {
     if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
     return [];
 }
-function input(h, title) { const found = [...descendants(h.node('dialog-body'), 'INPUT'), ...descendants(h.node('dialog-body'), 'SELECT'), ...descendants(h.node('dialog-body'), 'TEXTAREA')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
+function input(h, title, scope = 'dialog-body') { const found = [...descendants(h.node(scope), 'INPUT'), ...descendants(h.node(scope), 'SELECT'), ...descendants(h.node(scope), 'TEXTAREA')].find(node => node.getAttribute('aria-label') === title); assert(found, 'Missing field: ' + title); return found; }
+function clickIn(h, scope, text) { const control = descendants(h.node(scope), 'BUTTON').find(node => node.textContent === text); assert(control, 'Missing button: ' + text); return control.listeners.click[0](); }
 function submit(h) { return h.node('dialog-form').listeners.submit[0]({ preventDefault() {} }); }
 function flushPreferences(h) { for (const [id, timer] of h.timers) if (timer.ms === 350) { h.timers.delete(id); return timer.fn(); } }
 function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
@@ -186,7 +187,7 @@ async function check(name, fn) {
     await check('Sampling and batch abandonment can be described without running either operation', async () => {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
         h.respond((url, options) => explanation(JSON.parse(options.body).action));
-        await h.node('sample-codec').onclick(); await h.node('dialog-operation-details').onclick();
+        await h.node('sample-codec').onclick(); await clickIn(h, 'sample-panel', 'Operation details');
         assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001' });
         assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
         h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
@@ -331,8 +332,9 @@ async function check(name, fn) {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packages: [{ ...fullPackage, id: 'P000101', codec: 'none', level: 3 }] });
         h.respond(url => { assert.equal(readAction(url), 'package'); return fullPackage; });
         await h.node('edit-codec').onclick();
-        assert.equal(descendants(h.node('dialog-body'), 'SELECT')[0].value, 'gzip');
-        assert.equal(Number(descendants(h.node('dialog-body'), 'INPUT')[0].value), 5);
+        assert.equal(descendants(h.node('encoding-editor'), 'SELECT')[0].value, 'gzip');
+        assert.equal(Number(descendants(h.node('encoding-editor'), 'INPUT')[0].value), 5);
+        assert.equal(h.node('dialog').open, false);
         assert.equal(h.requests.length, 1);
     });
     await check('Clearing plan removes stale rows, inspector and enabled actions', async () => {
@@ -651,8 +653,9 @@ async function check(name, fn) {
         assert.equal(h.node('preference-state').hidden, false);
         assert(h.node('preference-state').title.includes('Another client holds'));
         await h.node('show-activity').onclick();
-        assert(h.node('dialog-body').textContent.includes('Settings failure evidence'));
-        assert(h.node('dialog-body').textContent.includes('Another client holds'));
+        assert.equal(h.api.S.view, 'jobs'); assert.equal(h.node('dialog').open, false);
+        assert(h.node('activity-diagnostics').textContent.includes('Settings failure evidence'));
+        assert(h.node('activity-diagnostics').textContent.includes('Another client holds'));
         flushPreferences(h);
         assert.equal(preferenceCalls, 1);
         assert.equal(posted(h, 'plan').length, 1);
@@ -915,13 +918,13 @@ async function check(name, fn) {
         h.respondWork(action => action === 'preflight_destination' ? { approval: 'register-approved', path: '/disk', write_targets: [{ path: '/disk', role: 'destination', scope: 'subtree', read_only: false }] } : action === 'destination' ? { id: 'dest-one' } : { device: '/dev/sg4', tool: 'sg_logs', status: 'OBSERVED', health_passed: null, capability: { status: 'AVAILABLE' }, warnings: ['TapeAlert was not read'] });
         h.api.destDialog(); input(h, 'Destination directory').value = '/disk'; input(h, 'Cartridge barcode or disk ID (optional)').value = 'TAPE001'; await submit(h); assert.equal(posted(h, 'destination').length, 0); await submit(h);
         assert.equal(posted(h, 'destination')[0].args.media_id, 'TAPE001');
-        h.node('drive-health').onclick(); input(h, 'Device path').value = '/dev/sg4'; input(h, 'Health query tool').value = 'sg_logs'; await submit(h);
+        h.node('drive-health').onclick(); input(h, 'Device path', 'health-panel').value = '/dev/sg4'; input(h, 'Health query tool', 'health-panel').value = 'sg_logs'; await clickIn(h, 'health-panel', 'Read device health');
         const args = posted(h, 'drive_health')[0].args; assert.equal(args.device, '/dev/sg4'); assert.equal(args.tool, 'sg_logs'); assert.equal(args.device_type, undefined);
         assert(h.node('health-result').textContent.includes('No overall device health verdict')); assert(h.node('health-result').textContent.includes('TapeAlert was not read'));
     });
     await check('Calibration of an existing set is explicit and reports reused evidence', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ recorded: 1, already_recorded: 2, ignored_metadata_or_empty: 1, basis: 'Measured artifact lengths' }));
-        h.api.calibrateDialog('/existing'); assert.equal(posted(h, 'calibrate').length, 0); await submit(h);
+        h.api.calibrateDialog('/existing'); assert.equal(posted(h, 'calibrate').length, 0); await clickIn(h, 'calibration-panel', 'Verify and calibrate');
         assert.equal(posted(h, 'calibrate')[0].args.bundle, '/existing'); assert(h.node('calibration-result').textContent.includes('2 already recorded'));
     });
     await check('Replica after-remount verification records operator context separately from the copy', async () => {
@@ -931,7 +934,7 @@ async function check(name, fn) {
         await submit(h); assert.equal(posted(h, 'replica_verify').length, 0); assert(h.node('dialog-body').textContent.includes('operator declarations'));
         await submit(h); const args = posted(h, 'replica_verify')[0].args;
         assert.equal(args.approval, 'replica-review'); assert.equal(args.kind, 'after_remount'); assert.equal(args.note, 'Reloaded by operator');
-        assert(h.node('dialog-body').textContent.includes('Reloaded by operator')); assert(h.node('dialog-body').textContent.includes('does not establish physical tape qualification'));
+        assert(h.node('replica-history-panel').textContent.includes('Reloaded by operator')); assert(h.node('replica-history-panel').textContent.includes('does not establish physical tape qualification'));
     });
     await check('LTFS lifecycle actions remain separate reviewed operations and never automatically advance', async () => {
         const h = harness(), replica = { id: 'replica-ltfs', destination_id: 'dest-ltfs', path: '/ltfs/AP20-archives/replica-ltfs' };
@@ -952,7 +955,7 @@ async function check(name, fn) {
         const pending = h.api.durabilityEvidence({ durability: { post_remount_candidate: true } }, true); assert(pending.textContent.includes('must still read back every selected package'));
         const completed = h.api.durabilityEvidence({ durability: { level: 'POST_REMOUNT_READBACK' } }); assert(completed.textContent.includes('Post-remount readback recorded'));
         h.respond(() => ({ total: 2, rows: [{ kind: 'replica_finalize', state: 'FAILED', error: { message: 'Read-only LTFS mount' }, arguments: {} }, { kind: 'replica_detached', state: 'COMPLETE', result: { state: 'REPLICA_DETACHED_OBSERVED' }, arguments: {} }] }));
-        await h.api.replicaHistory('replica-ltfs'); assert(h.node('dialog-body').textContent.includes('Index finalization')); assert(h.node('dialog-body').textContent.includes('Read-only LTFS mount')); assert(h.node('dialog-body').textContent.includes('Previous mount absence observed'));
+        await h.api.replicaHistory('replica-ltfs'); assert(h.node('replica-history-panel').textContent.includes('Index finalization')); assert(h.node('replica-history-panel').textContent.includes('Read-only LTFS mount')); assert(h.node('replica-history-panel').textContent.includes('Previous mount absence observed'));
     });
     await check('Archive refresh preserves an unchanged replica control through a pending click', async () => {
         const h = harness(), replica = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
@@ -1036,7 +1039,7 @@ async function check(name, fn) {
         h.respondWork((action, args) => action === 'preflight_replica_verify' ? { ...args, approval: 'replica-review', packages: ['P000001'] } : { kind: args.kind, verification });
         h.api.replicaVerifyDialog({ id: 'replica-one', path: '/replica' }); await submit(h); await submit(h);
         assert(h.node('notice').textContent.includes('PAR2 protection is degraded')); assert.equal(h.node('notice').className, 'error');
-        assert(h.node('dialog-body').textContent.includes('Degraded PAR2 protection')); assert(h.node('dialog-body').textContent.includes('repair sidecars still need attention'));
+        assert(h.node('replica-history-panel').textContent.includes('Degraded PAR2 protection')); assert(h.node('replica-history-panel').textContent.includes('repair sidecars still need attention'));
     });
     await check('Storage inspection describes unknown capability without granting write permission', async () => {
         const h = harness(); h.api.destDialog(); input(h, 'Destination directory').value = '/new/output';
@@ -1154,7 +1157,7 @@ async function check(name, fn) {
             return { state: 'STAGING_REBOUND', packages_verified: 2, superseded_transaction: { path: '/workspace/evidence' } };
         });
         h.api.rebindBuildDialog(build); input(h, 'Current staging archive-set directory').value = '/new/set'; await submit(h);
-        assert.equal(h.node('dialog-title').textContent, 'Staging reconnection needs review'); assert.equal(posted(h, 'preflight_rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0);
+        assert.equal(h.node('dialog-title').textContent, 'Reconnect staging'); assert.equal(input(h, 'Current staging archive-set directory').value, '/new/set'); assert(h.node('dialog-body').textContent.includes('Staging reconnection needs review')); assert.equal(posted(h, 'preflight_rebase_rebind').length, 0); assert.equal(posted(h, 'rebind_build').length, 0);
         await descendants(h.node('dialog-body'), 'BUTTON').find(item => item.textContent === 'Review pending reconnection recovery…').listeners.click[0]();
         assert.equal(input(h, 'Current staging archive-set directory').value, '/new/set'); await submit(h);
         assert.equal(h.node('dialog-title').textContent, 'Review interrupted staging reconnect recovery'); assert(h.node('dialog-body').textContent.includes('previous journal')); assert(h.node('dialog-body').textContent.includes('/earlier/set')); assert.equal(posted(h, 'rebase_rebind').length, 0);
@@ -1651,7 +1654,7 @@ async function check(name, fn) {
         paths.checked = true; paths.listeners.change[0](); assert(h.node('dialog-body').textContent.includes('Report choices changed'));
         input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h); assert.equal(posted(h, 'export_diagnostics').length, 0); await submit(h);
         assert.deepEqual(posted(h, 'export_diagnostics')[0].args, { limit: 20, include_paths: true, job_ids: [id], output: '/support/new-report.json', approval: 'diagnostic-export' });
-        assert.equal(h.node('dialog-title').textContent, 'Diagnostic report exported'); assert(h.node('dialog-body').textContent.includes('Review the file before sharing'));
+        assert.equal(h.node('dialog-title').textContent, 'Prepare support diagnostics'); assert(h.node('dialog-body').textContent.includes('Diagnostic report exported')); assert(h.node('dialog-body').textContent.includes('Review the file before sharing')); assert(h.node('diagnostics-receipt').textContent.includes('/support/new-report.json')); assert.equal(input(h, 'New diagnostic JSON file').value, '/support/new-report.json');
     });
     await check('Diagnostics rejects unbounded or non-durable selection before submission', async () => {
         const h = harness(); h.api.diagnosticsDialog(); input(h, 'New diagnostic JSON file').value = '/report.json'; input(h, 'Diagnostic job IDs (optional)').value = 'operator free text';
