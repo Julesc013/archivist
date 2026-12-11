@@ -92,7 +92,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
         "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
         "Retention review refuses same-filesystem replica independence without moving or deleting staging",
-        "Narrow pool and collection controls preserve page width and modal focus return",
+        "Narrow archive and collection controls preserve page width, readable tables and task focus return",
         "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
         "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
         "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",

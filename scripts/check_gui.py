@@ -2635,21 +2635,37 @@ def main():
                     passed(
                         "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence"
                     )
+
+                    def assert_narrow_page_width():
+                        geometry = page.evaluate(
+                            """() => ({width:innerWidth, scroll:document.documentElement.scrollWidth,
+                            overflowing:Array.from(document.querySelectorAll('main h1,main h2,main h3,main .table-scroll'))
+                            .filter(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1)
+                            .slice(0,12).map(el=>({tag:el.tagName,id:el.id,right:el.getBoundingClientRect().right}))})"""
+                        )
+                        assert geometry["scroll"] <= geometry["width"] + 1, geometry
+
                     page.set_viewport_size({"width": 390, "height": 844})
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     page.wait_for_timeout(300)
                     page.screenshot(path=str(out / "plan-mobile.png"), full_page=True)
-                    assert page.evaluate(
-                        "document.documentElement.scrollWidth <= window.innerWidth+1"
-                    )
+                    assert_narrow_page_width()
                     passed("Narrow screen stacks panels without page-level horizontal overflow")
                     page.get_by_role("button", name="3 Archive", exact=True).click()
                     expect(page.locator("#staging-pool-list")).to_contain_text(
                         "Workshop retained staging", timeout=15000
                     )
-                    assert page.evaluate(
-                        "document.documentElement.scrollWidth <= window.innerWidth+1"
-                    )
+                    assert_narrow_page_width()
+                    # The previously opened real catalogue remains displayed.
+                    # Its long ID must wrap within the toolbar, not overflow.
+                    catalogue_title = page.locator("#catalogue-title")
+                    expect(catalogue_title).to_be_visible()
+                    assert catalogue_title.evaluate(
+                        "el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1"
+                    ), "Long catalogue title must fit its narrow page"
+                    assert page.locator("#stored-copies .table-scroll").evaluate(
+                        "el => el.scrollWidth > el.clientWidth && el.getBoundingClientRect().right <= innerWidth + 1 && el.tabIndex === 0"
+                    ), "Dense copy columns must scroll in a focusable local region"
                     open_disclosure("#staging-pools")
                     page.locator("#new-staging-pool").click()
                     expect(page.locator("#dialog-title")).to_have_text(
@@ -2659,11 +2675,9 @@ def main():
                     expect(page.locator("#new-staging-pool")).to_be_focused()
                     page.get_by_role("button", name="4 Recover", exact=True).click()
                     page.locator("#collection-session").scroll_into_view_if_needed()
-                    assert page.evaluate(
-                        "document.documentElement.scrollWidth <= window.innerWidth+1"
-                    )
+                    assert_narrow_page_width()
                     passed(
-                        "Narrow pool and collection controls preserve page width and modal focus return"
+                        "Narrow archive and collection controls preserve page width, readable tables and task focus return"
                     )
                     page.emulate_media(reduced_motion="reduce")
                     page.get_by_role("button", name="Jobs", exact=True).click()
