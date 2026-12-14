@@ -2759,15 +2759,33 @@ def main():
                     def assert_narrow_page_width():
                         geometry = page.evaluate(
                             """() => ({width:innerWidth, scroll:document.documentElement.scrollWidth,
-                            overflowing:Array.from(document.querySelectorAll('main h1,main h2,main h3,main .table-scroll'))
+                            bodyWidth:document.body.scrollWidth, mainWidth:document.querySelector('main').scrollWidth,
+                            overflowing:Array.from(document.querySelectorAll('main *'))
                             .filter(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1)
-                            .slice(0,12).map(el=>({tag:el.tagName,id:el.id,right:el.getBoundingClientRect().right}))})"""
+                            .slice(0,20).map(el=>({tag:el.tagName,id:el.id,
+                                right:Math.round(el.getBoundingClientRect().right),
+                                region:el.closest('.table-scroll')?.getAttribute('aria-label'),
+                                overflow:getComputedStyle(el).overflowX}))})"""
                         )
                         assert geometry["scroll"] <= geometry["width"] + 1, geometry
 
                     page.set_viewport_size({"width": 390, "height": 844})
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     page.wait_for_timeout(300)
+                    assert_narrow_page_width()
+                    plan_table = page.locator("#view-plan .table-scroll").first
+                    expect(plan_table).to_be_visible()
+                    assert plan_table.evaluate(
+                        "el => el.scrollWidth > el.clientWidth && el.tabIndex === 0"
+                    ), "Narrow package table must retain keyboard-accessible horizontal scrolling"
+                    plan_table.focus()
+                    plan_table.evaluate("el => { el.scrollLeft = el.scrollWidth; }")
+                    assert plan_table.evaluate("el => el.scrollLeft > 0")
+                    assert_narrow_page_width()
+                    plan_table.evaluate("el => { el.scrollLeft = 0; }")
+                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    assert_narrow_page_width()
                     page.screenshot(path=str(out / "plan-mobile.png"), full_page=True)
                     assert_narrow_page_width()
                     passed("Narrow screen stacks panels without page-level horizontal overflow")
