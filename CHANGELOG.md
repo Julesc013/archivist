@@ -8,7 +8,7 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 Changes after the numbered candidate is published will be recorded here.
 
-## [2.5.0-rc.1] — 2026-12-11
+## [2.5.0-rc.1] — 2026-12-14
 
 Compatible candidate for portable planning and a less interruptive archival workbench. Existing AP20 formats, workspace schemas and recovery readers are retained. This is a prerelease, not a replacement for the latest stable download.
 
@@ -30,6 +30,9 @@ Compatible candidate for portable planning and a less interruptive archival work
 - Keep operation details beside retained task inputs; invalidate stale commands immediately on edit. Keep package encoding/sampling, snapshot/build evidence, calibration, transport and device observations, replica history, diagnostic and import outcomes with their owners. Activity opens durable Jobs without dropping a draft.
 - Compact narrow task navigation while keeping confirmation reachable; qualify ten rendered viewports and the actual GUI-to-CLI handoff and independent recovery path.
 - Correct brittle provisioning tests to exercise the production helper; require fast preflight before the expensive native matrix.
+- Keep long selected plan identifiers inside narrow Plan and Archive controls on WebKit. Preserve keyboard access and local scrolling of dense evidence tables.
+- Record bounded retries for a transient macOS fixture creation error only when the owned image is absent and unattached.
+- Read back the published tag, channel and eight downloads in a separate job, verify the original manifest hash and repeat isolated installation and recovery.
 
 ### Qualification boundaries
 

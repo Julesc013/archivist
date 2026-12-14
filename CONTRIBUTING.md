@@ -112,13 +112,23 @@ actual same-run artifacts and executes the complete preparer. It uploads only
 receipt/checksums and publishes nothing. Explicit input patterns exclude rehearsal
 outputs and generated evidence archives from later collection.
 
-The release job requires that rehearsal to succeed and an explicitly
-marked `[release]` push to `main`. It publishes qualified GitHub release assets
-and evidence; it does not publish to PyPI. `scripts/prepare_release.py` assembles
+The release job requires a successful rehearsal and an explicit marker on
+the head commit pushed to `main`. Use `[prerelease]` for a numbered candidate
+and `[release]` only for an approved stable version. The workflow rejects a
+mismatched version or both markers. Candidates leave the latest stable
+download unchanged. Publication is to GitHub Releases only. `scripts/prepare_release.py` assembles
 release material and does not itself publish. It requires all 19 native report
 identities, complete named browser flows, same-commit/version provenance and
 passing extension reports before assembling assets. Do not bypass a failing gate or
 remove an honest skip solely to obtain a green badge.
+
+The separate read-only download job checks the tag, release channel and eight
+downloaded assets. It compares the downloaded manifest with the hash captured
+before upload and verifies every asset before running either package probe.
+It checks both portable launchers, installs the wheel, rebuilds from the sdist
+and tests the standalone recovery helper. A failed readback can occur after
+publication. Inspect the tag, release and job logs before any follow-up.
+Never retry publication to repair a post-publication failure.
 
 A released tag and its assets are immutable. Post-release documentation and
 maintenance commits do not authorize publication of the same version; record
@@ -147,7 +157,7 @@ On POSIX shells, from the repository root:
 ```sh
 bash -n .github/scripts/configure-apt.sh
 python -m compileall -q source scripts tests .github/scripts archivist.py
-PYTHONPATH=tests python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation
+PYTHONPATH=tests python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check:syntax
 npm test

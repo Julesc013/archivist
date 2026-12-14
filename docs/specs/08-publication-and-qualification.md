@@ -152,7 +152,12 @@ branches. It uploads only its receipt/checksums and cannot publish a release.
 Both rehearsal and publication collect explicitly named input artifact families;
 neither consumes rehearsal outputs or a copied/generated evidence archive as
 input. Publication depends on rehearsal success, repeats preparation, and still
-requires an intentional `main` push containing `[release]`.
+requires an intentional `main` push. Use the `[prerelease]` marker for a numbered
+RC and `[release]` for stable. The matching version and a single channel are
+mandatory. The read-only post-publication job must compare the actual tag and
+release channel, verify the eight downloads against the manifest sealed before
+upload, and repeat the isolated distribution probes. Its failure is distinct
+from a pre-publication refusal and never authorizes an overwrite.
 
 **REL-06.** The 2.4.2 browser gate additionally requires passive operation details,
 complete copying/redaction, stale-context handling, responsive dialogs and the
