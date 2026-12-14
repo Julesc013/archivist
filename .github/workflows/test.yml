@@ -30,7 +30,7 @@ jobs:
         run: |
           bash -n .github/scripts/configure-apt.sh
           python -m compileall -q source scripts tests .github/scripts archivist.py
-          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation
+          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:syntax
       - run: npm test
@@ -512,6 +512,8 @@ jobs:
 
   release:
     needs: [release-evidence-rehearsal]
+    outputs:
+      manifest: ${{ steps.seal.outputs.digest }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[prerelease]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -534,6 +536,9 @@ jobs:
           --pattern 'qualified-distributions' --pattern 'python38-distribution-proof'
       - name: Prepare sealed release assets
         run: python scripts/prepare_release.py --inputs release-inputs --output release-assets --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Retain the pre-upload manifest hash for independent readback
+        id: seal
+        run: echo "digest=$(sha256sum release-assets/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Publish the explicitly selected release channel without replacement
         env:
           GH_TOKEN: ${{ github.token }}
@@ -566,3 +571,59 @@ jobs:
             "release-assets/release-receipt.json#Archivist $version (release receipt)" \
             "release-assets/SHA256SUMS#Archivist $version (SHA-256 checksums)" \
             --verify-tag --target "$GITHUB_SHA" --title "Archivist $version" --notes-file release-notes.md "${channel[@]}"
+
+  verify-published-downloads:
+    needs: [release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Read back the immutable tag, publication channel and all uploaded bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(python archivist.py --version)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > published.json
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and (.assets | length) == 8 and all(.assets[]; .state == "uploaded" and .size > 0)' published.json
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$tag" == *-rc.* ]]; then
+            jq -e '.prerelease == true' published.json
+            test "$latest" != "$tag"
+          else
+            jq -e '.prerelease == false' published.json
+            test "$latest" = "$tag"
+          fi
+          echo "Latest stable tag after publication: $latest"
+          gh release download "$tag" --dir downloads
+      - name: Validate the publishing job's manifest before executing any downloaded code
+        env:
+          MANIFEST_DIGEST: ${{ needs.release.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          python scripts/check_downloads.py downloads --manifest-digest "$MANIFEST_DIGEST" \
+            --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | tee verified-downloads.json
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Exercise both portable launchers, isolated wheel, sdist rebuild and standalone recovery
+        run: |
+          set -euo pipefail
+          version="$(python archivist.py --version)"
+          python scripts/check_release.py "downloads/archivist-$version.zip" "downloads/archivist-$version.tar.gz" --json-out published-portable.json
+          python scripts/check_python_distribution.py --wheel downloads/*.whl --sdist downloads/archivist_archive-*.tar.gz --output published-python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: published-download-readback
+          path: |
+            verified-downloads.json
+            published-portable.json
+            published-python/qualification.json
+          if-no-files-found: error
