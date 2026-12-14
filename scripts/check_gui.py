@@ -2761,10 +2761,11 @@ def main():
                             """() => ({width:innerWidth, scroll:document.documentElement.scrollWidth,
                             bodyWidth:document.body.scrollWidth, mainWidth:document.querySelector('main').scrollWidth,
                             overflowing:Array.from(document.querySelectorAll('main *'))
-                            .filter(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1)
+                            .filter(el=>el.getClientRects().length && !el.closest('.table-scroll') &&
+                                (el.getBoundingClientRect().right>innerWidth+1 || el.scrollWidth>el.clientWidth+1))
                             .slice(0,20).map(el=>({tag:el.tagName,id:el.id,
                                 right:Math.round(el.getBoundingClientRect().right),
-                                region:el.closest('.table-scroll')?.getAttribute('aria-label'),
+                                client:el.clientWidth, scroll:el.scrollWidth,
                                 overflow:getComputedStyle(el).overflowX}))})"""
                         )
                         assert geometry["scroll"] <= geometry["width"] + 1, geometry
@@ -2773,6 +2774,15 @@ def main():
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     page.wait_for_timeout(300)
                     assert_narrow_page_width()
+                    selector = page.locator("#plan-select")
+                    selector.focus()
+                    expect(selector).to_be_focused()
+                    selected_plan = selector.input_value()
+                    assert selected_plan and selector.evaluate(
+                        """el => el.selectedOptions[0].text.includes(el.value) &&
+                            el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1 &&
+                            el.getBoundingClientRect().right <= innerWidth + 1"""
+                    ), "A full selected plan identifier must fit the closed control's container"
                     plan_table = page.locator("#view-plan .table-scroll").first
                     expect(plan_table).to_be_visible()
                     assert plan_table.evaluate(
@@ -2786,6 +2796,7 @@ def main():
                     page.get_by_role("button", name="Jobs", exact=True).click()
                     page.get_by_role("button", name="2 Plan", exact=True).click()
                     assert_narrow_page_width()
+                    expect(selector).to_have_value(selected_plan)
                     page.screenshot(path=str(out / "plan-mobile.png"), full_page=True)
                     assert_narrow_page_width()
                     passed("Narrow screen stacks panels without page-level horizontal overflow")

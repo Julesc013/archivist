@@ -1231,11 +1231,11 @@ details.row-actions-menu[open] > summary { margin-bottom:8px; }
   .review-facts { gap:4px; }
 }
 a:focus { outline:2px solid var(--accent); outline-offset:2px; }
-/* Keep the table and its sticky headers in the local scroll/paint region.
-   In particular, WebKit may otherwise propagate a previously wide sticky
-   header's paint overflow to the page after changing views at a narrow size.
-   The region stays keyboard-focusable and horizontally scrollable. */
-.table-scroll { min-width:0; max-width:100%; position:relative; contain:paint; }
+.table-scroll { min-width:0; max-width:100%; }
+/* WebKit can count the full selected option's text in document overflow
+   even when the native control itself fits. Keep the native picker, focus
+   outline and full option text, and constrain only its closed presentation. */
+#plan-select, #archive-plan-select { contain:paint; text-overflow:ellipsis; }
 .table-scroll:focus { outline:2px solid var(--accent); outline-offset:2px; }
 #dialog-body > *, #dialog-body label > *, .space-review, fieldset { min-width:0; max-width:100%; }
 #dialog-body > label { display:grid; }
