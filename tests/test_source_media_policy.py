@@ -191,6 +191,47 @@ class SourceMediaPolicyTests(unittest.TestCase):
         finally:
             moved.rename(self.source)
 
+    def test_disconnected_protected_source_blocks_sealed_stage_copy(self):
+        from approval_helpers import approved_call
+        from archivist.application import Application
+
+        roots = [str(self.source)]
+        review = Application.review_workspace(self.control, protected_sources=roots)
+        app = Application(
+            self.control, workspace_approval=review["approval"], protected_sources=roots
+        )
+        scan = app.call("scan", {"root": str(self.source), "backend": "filesystem"})
+        plan = app.call("plan", {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}})
+        stage = approved_call(
+            app, "build", {"plan_id": plan["id"], "output": str(self.output / "stage")}
+        )
+        self.assertEqual(stage["state"], "COMPLETE")
+        target = self.output / "replica"
+        target.mkdir()
+        dest = approved_call(
+            app, "destination", {"path": str(target), "kind": "disk", "label": "Replica"}
+        )
+        args = {"bundle": stage["path"], "destination": dest["id"]}
+        before = app.call("preflight_copy", args)
+        saved = {p.name: p.read_bytes() for p in target.iterdir() if p.is_file()}
+        offline = self.source_disk / "offline"
+        self.source.rename(offline)
+        try:
+            with self.assertRaises(Problem) as refused:
+                app.call("preflight_copy", args)
+            self.assertEqual(refused.exception.code, "SOURCE_MEDIA_UNKNOWN")
+            with self.assertRaises(Problem) as stale:
+                app.call("copy", {**args, "approval": before["approval"]})
+            self.assertEqual(stale.exception.code, "SOURCE_MEDIA_UNKNOWN")
+            self.assertFalse(self.source.exists())
+            self.assertFalse(Path(before["target"]).exists())
+            self.assertEqual({p.name: p.read_bytes() for p in target.iterdir()}, saved)
+            self.assertEqual(source_media.read(self.control)["assignments"][0]["root"], roots[0])
+        finally:
+            offline.rename(self.source)
+        self.assertEqual(approved_call(app, "copy", args)["state"], "COPY_READBACK")
+        self.assertEqual(self.original.read_bytes(), b"archive original must remain unchanged")
+
     def test_deleting_policy_after_designation_refuses_next_startup(self):
         self.approve_control([str(self.source)])
         (self.control / source_media.FILENAME).unlink()
@@ -536,6 +577,29 @@ class SourceMediaNativeModels(unittest.TestCase):
 
 
 class NativeSourceMediaObservation(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux sysfs topology")
+    def test_virtual_ltfs_mount_without_block_backing_cannot_prove_separation(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-ltfs-model-") as temporary:
+            root = Path(temporary).resolve()
+            facts = {"driver": "fuse.ltfs", "network": False, "volume_id": "0:912"}
+            backing = source_media_native._linux_backing
+
+            def empty_sysfs(number):
+                return backing(number, sys_root=root / "empty-sys")
+
+            with mock.patch.object(
+                source_media_native.recovery, "filesystem_facts", return_value=facts
+            ), mock.patch.object(
+                source_media_native.native_storage, "allocation_pool", return_value={}
+            ), mock.patch.object(
+                source_media_native, "_linux_backing", side_effect=empty_sysfs
+            ) as probe:
+                with self.assertRaises(Problem) as caught:
+                    source_media_native.observe(root)
+            probe.assert_called_once_with("0:912")
+            self.assertEqual(caught.exception.code, "SOURCE_MEDIA_UNKNOWN")
+            self.assertEqual(list(root.iterdir()), [])
+
     def test_native_observer_tool_failure_is_explicit_unknown_separation(self):
         with tempfile.TemporaryDirectory(prefix="archivist-native-media-") as temporary:
             root = Path(temporary).resolve()
