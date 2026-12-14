@@ -36,6 +36,74 @@ class NativeFixtureSafetyTests(Fixture):
                 self.assertEqual(arguments[-1], str(image.image))
                 self.assertFalse(image.image.exists())
 
+    @staticmethod
+    def busy_create_error(**overrides):
+        evidence = {
+            "returncode": 1,
+            "stderr": "hdiutil: create failed - Resource busy\n",
+            "truncated": False,
+            **overrides,
+        }
+        return Problem("FILESYSTEM_FIXTURE_COMMAND", "create failed", evidence=evidence)
+
+    def test_apple_busy_create_recovers_only_on_absent_image_and_records_attempts(self):
+        image = native.AppleImage(self.base, "hfsx-journaled", {})
+        success = SimpleNamespace(record=lambda: {"returncode": 0})
+        with mock.patch.object(image, "_matching_images", return_value=[]), mock.patch.object(
+            native, "command", side_effect=[self.busy_create_error(), success]
+        ) as cmd, mock.patch.object(native.time, "sleep") as delay:
+            result = image._create_unattached(["hdiutil", "create", str(image.image)])
+        self.assertIs(result, success)
+        self.assertEqual(cmd.call_count, 2)
+        self.assertEqual(cmd.call_args_list[0], cmd.call_args_list[1])
+        delay.assert_called_once_with(1)
+        self.assertEqual(image.row["create_attempts"][0]["detail"]["evidence"]["returncode"], 1)
+        self.assertEqual(image.row["create_attempts"][1]["returncode"], 0)
+
+    def test_apple_create_retry_is_bounded_and_specific(self):
+        image = native.AppleImage(self.base, "apfs", {})
+        for fields, attempts in [
+            ({}, 4),
+            ({"returncode": 2}, 1),
+            ({"stderr": "permission denied"}, 1),
+            ({"truncated": True}, 1),
+        ]:
+            error = self.busy_create_error(**fields)
+            with self.subTest(fields=fields), mock.patch.object(
+                image, "_matching_images", return_value=[]
+            ), mock.patch.object(native, "command", side_effect=error) as cmd, mock.patch.object(
+                native.time, "sleep"
+            ) as delay, self.assertRaises(Problem) as caught:
+                image.create()
+            self.assertIs(caught.exception, error)
+            self.assertEqual(cmd.call_count, attempts)
+            self.assertEqual(delay.call_count, attempts - 1)
+
+    def test_apple_create_retry_refuses_pending_association_or_path(self):
+        image = native.AppleImage(self.base, "apfs", {})
+        for condition in ("attached", "late-attachment", "late-path", "partial"):
+
+            def fail(*args, **kwargs):
+                if condition == "partial":
+                    image.image.write_bytes(b"partial")
+                raise self.busy_create_error()
+
+            def pause(seconds):
+                if condition == "late-path":
+                    image.image.write_bytes(b"appeared")
+
+            replies = {"attached": [[{}]], "late-attachment": [[], [{}]]}.get(condition, [[], []])
+            with self.subTest(condition=condition), mock.patch.object(
+                image, "_matching_images", side_effect=replies
+            ), mock.patch.object(native, "command", side_effect=fail) as cmd, mock.patch.object(
+                native.time, "sleep", side_effect=pause
+            ), self.assertRaises(Problem):
+                image.create()
+            self.assertEqual(cmd.call_count, 1)
+            if condition in ("late-path", "partial"):
+                self.assertIn(image.image.read_bytes(), (b"appeared", b"partial"))
+                image.image.unlink()
+
     def test_apple_foreign_device_is_not_detached(self):
         image = native.AppleImage(self.base, "apfs", {})
         with mock.patch.object(image, "associated", return_value=[{"dev-entry": "/dev/disk9"}]):

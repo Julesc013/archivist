@@ -59,6 +59,7 @@ FIXTURE_PASSPHRASE = "Archivist-owned-native-fixture-24"
 # all application handles close. Retry only ordinary eject, for a bounded 30 s
 # total backoff; never force an unmount or terminate another process.
 DETACH_ATTEMPTS = 9
+CREATE_BUSY_DELAYS = (1, 2, 4)
 
 
 def error_record(exc):
@@ -82,7 +83,7 @@ class AppleImage:
     def plist(self, arguments):
         return plistlib.loads(command(arguments, timeout=120).stdout.encode("utf-8"))
 
-    def associated(self):
+    def _matching_images(self):
         if self.image_identity is not None:
             observed = self.image.lstat()
             require(
@@ -105,7 +106,48 @@ class AppleImage:
             and Path(row["image-path"]).resolve() == self.image
         ]
         require(len(matches) <= 1, "FIXTURE_IMAGE", "Ambiguous owned image association")
+        return matches
+
+    def associated(self):
+        matches = self._matching_images()
         return matches[0].get("system-entities", []) if matches else []
+
+    def _create_unattached(self, arguments):
+        """Retry only a busy hdiutil create that left no image or association."""
+        for attempt in range(len(CREATE_BUSY_DELAYS) + 1):
+            if attempt:
+                require(
+                    not self._matching_images(),
+                    "FIXTURE_IMAGE",
+                    "Refusing to retry creation while the image is associated",
+                )
+            try:
+                self.image.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise Problem("FIXTURE_IMAGE", "Refusing an existing image")
+            try:
+                result = command(arguments, timeout=120)
+            except Problem as exc:
+                evidence = exc.detail.get("evidence", {})
+                self.row.setdefault("create_attempts", []).append(exc.record())
+                if (
+                    exc.code != "FILESYSTEM_FIXTURE_COMMAND"
+                    or evidence.get("returncode") != 1
+                    or evidence.get("truncated") is not False
+                    or evidence.get("stderr", "").strip()
+                    != "hdiutil: create failed - Resource busy"
+                    or attempt == len(CREATE_BUSY_DELAYS)
+                    or os.path.lexists(self.image)
+                    or self._matching_images()
+                ):
+                    raise
+                time.sleep(CREATE_BUSY_DELAYS[attempt])
+            else:
+                self.row.setdefault("create_attempts", []).append(result.record())
+                return result
+        raise AssertionError("Unreachable image creation state")
 
     def guard(self, device):
         require(
@@ -132,7 +174,7 @@ class AppleImage:
         # https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf
         image_mib = 1024 if self.name == "apfs" else 512
         self.row["image_bytes"] = image_mib * 1024 * 1024
-        created = command(
+        created = self._create_unattached(
             [
                 "hdiutil",
                 "create",
@@ -143,8 +185,7 @@ class AppleImage:
                 "-volname",
                 "Archivist24",
                 str(self.image),
-            ],
-            timeout=120,
+            ]
         )
         stat = self.image.lstat()
         require(
