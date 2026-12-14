@@ -27,7 +27,7 @@ The canonical [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv),
 [portable control spec](docs/specs/24-portable-handoff.md) and
 [candidate evidence ledger](docs/validation/2.5.0-rc.1-development.md) distinguish
 implemented, locally exercised, awaiting native CI and physically unperformed
-work. The completion campaign preserves 2.4.4 and targets the first 2.5.0 candidate. All previous software gates and the expanded nine-cell handoff gate are required. Verify the numbered GitHub release and independent download results before reporting distribution success. Do not close 2X-17 before the actual exact-source required workflow. Physical and subjective operator review remain separate from publication.
+work. [RC1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) was published from `7a26163d` after [run 144](https://github.com/Julesc013/archivist/actions/runs/49184278983). Keep 2.4.4 stable. Follow the [RC2 workshop plan](docs/plans/2.5/rc2-workshop.md) for screen review, fault rehearsals and the physical pilot. Operator acceptance and any further candidate qualification remain separate.
 
 ## Active work after v2.4.3
 

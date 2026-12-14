@@ -5,6 +5,8 @@ Use disposable originals and a designated expendable cartridge for the first
 rehearsal. Never use the only existing copy for a first experiment. The software
 release and the physical media pilot have separate acceptance decisions.
 
+**Suspect originals and offline transfers** · Read the [USB, SAS and LTFS workshop plan](../plans/2.5/rc2-workshop.md) before connecting a deteriorating disk. A designated protected source may need to remain online for later write approvals. Rehearse that boundary with disposable data first.
+
 ## Minimal release-candidate workshop acceptance
 
 Do this **once on the actual intended host**, after the candidate's exact-source

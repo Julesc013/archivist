@@ -7,7 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current candidate
 
-- [2.5.0 RC1 development and qualification boundary](2.5.0-rc.1-development.md). Publication requires the actual exact-source workflow, including native Windows-produced portable handoff consumed on Linux. A local rehearsal does not qualify that gate.
+- [RC1 development history](2.5.0-rc.1-development.md) precedes the successful [exact-source workflow 144](https://github.com/Julesc013/archivist/actions/runs/49184278983) on `7a26163d50967ac00067fdb54a3f9df130be522d`. The [published prerelease](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) includes the [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.5.0-rc.1/release-receipt.json).
+- The [workshop plan and blank evidence sheet](../plans/2.5/rc2-workshop.md) cover operator review and physical tests still to be performed. Never carry RC1 results forward to changed source.
 
 ## Published release records
 

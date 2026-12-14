@@ -10,6 +10,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Task | Guide |
 |---|---|
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
+| Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](plans/2.5/rc2-workshop.md) |
 | Prepare storage, approve writes and work through the four stages | [Operator workflow](guides/operator.md) |
 | Inspect effective arguments, effects, commands and job evidence | [Operation details](guides/operation-details.md) |
 | Choose Python, SQLite, browser, OS and media | [Compatibility](guides/compatibility.md), [filesystem support](guides/filesystem-support.md) |
