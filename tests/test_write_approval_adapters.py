@@ -193,6 +193,25 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
         self.thread.join(timeout=10)
         self.temporary.cleanup()
 
+    def test_tab_disconnect_only_ends_response_delivery(self):
+        handler = self.server.RequestHandlerClass
+        for when in ("headers", "body"):
+            with self.subTest(when=when):
+                client = mock.Mock(close_connection=False)
+                client.finish_reply.side_effect = lambda raw: handler.finish_reply(client, raw)
+                if when == "headers":
+                    client.end_headers.side_effect = ConnectionResetError()
+                else:
+                    client.wfile.write.side_effect = BrokenPipeError()
+                handler.reply(client, {"ok": True})
+                self.assertIs(client.close_connection, True)
+                client.send_response.assert_called_once_with(200)
+                self.assertEqual(client.wfile.write.call_count, int(when == "body"))
+        client = mock.Mock()
+        client.wfile.write.side_effect = OSError("different failure")
+        with self.assertRaisesRegex(OSError, "different failure"):
+            handler.finish_reply(client, b"data")
+
     def request(self, path, body=None, generation=None):
         headers = {
             "X-AP20-Token": self.server.session_token,

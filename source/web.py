@@ -101,9 +101,17 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
             raw = canonical(value)
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.finish_reply(raw)
+
+        def finish_reply(self, raw):
             self.headers_common(len(raw))
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.end_headers()
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError):
+                # The tab closed during delivery. Never send a second response
+                # or change the outcome of an operation that already ran.
+                self.close_connection = True
 
         def headers_common(self, length):
             self.send_header("Content-Length", str(length))
@@ -160,9 +168,7 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
                             "/app.css": "text/css; charset=utf-8",
                         }[path],
                     )
-                    self.headers_common(len(raw))
-                    self.end_headers()
-                    self.wfile.write(raw)
+                    self.finish_reply(raw)
                     return
                 self.auth()
                 generation = self.headers.get("X-AP20-Workspace", "")
