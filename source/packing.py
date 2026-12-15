@@ -112,7 +112,10 @@ def _group(db, threshold, target, limit, progress):
             "SELECT u.* FROM parts p JOIN units u ON u.id=p.id ORDER BY u.cost DESC,u.anchor,u.id"
         ):
             progress.check()
-            host = _candidate(db, unit, "host", target, limit)
+            # Only after the entire remainder has failed to fit, place the
+            # largest constituent in the tightest available space. Keep
+            # larger gaps open for combinations of the smaller constituents.
+            host = _candidate(db, unit, "host", limit, limit)
             if host:
                 _absorb(db, host, unit, threshold)
                 owner = host["id"]

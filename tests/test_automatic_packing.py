@@ -89,6 +89,12 @@ class AutomaticPacking(Fixture):
         groups = self.layout({"a/x": 40000000, "b/y": 30000000, "c/z": 354000000, "d/k": 364000000})
         self.assertEqual(set(groups), {frozenset(["a/x", "c/z"]), frozenset(["b/y", "d/k"])})
 
+    def test_split_pool_preserves_room_for_its_remaining_units(self):
+        groups = self.layout(
+            {"a/x": 20000000, "b/x": 30000000, "c/x": 40000000, "d/x": 345000000, "e/x": 350000000}
+        )
+        self.assertEqual(set(groups), {frozenset(["a/x", "b/x", "d/x"]), frozenset(["c/x", "e/x"])})
+
     def test_explicit_threshold_and_zero_minimum(self):
         sizes = {"root": 10000000, "b/y": 45000000}
         self.assertEqual(len(self.layout(sizes, minimum=0)), 2)
