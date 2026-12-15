@@ -1,5 +1,7 @@
 # Archivist release roadmap
 
+[3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
+
 ## Current direction
 
 **15 December 2026 · Target the redesigned product at 3.0.**

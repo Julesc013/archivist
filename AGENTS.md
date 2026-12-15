@@ -7,25 +7,12 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
-The [current 2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md) supersedes
-the earlier final-2.4.3 decision. Continue compatible Archivist 2 now: finite
-2.4.3 stabilization, further maintenance patches when justified, and a focused
-compatible 2.5.0 for new public file-execution and portable-handoff features.
-Do not create a mandatory patch train or hide breaking changes in 2.x.
-
-The [3.0 design](docs/plans/3.0/README.md) is retained for later, not cancelled.
-No broad rewrite, AP20 retirement, fresh incompatible schema, command removal or
-runtime-floor increase belongs in the current 2.x campaign. Real use may produce
-retained archives, so reassess the earlier no-data premise before any future
-retirement/migration decision. Keep a tested independent recovery route and all
-published tags, artifacts, frozen fixtures and historical evidence.
-
-The [active 24-package backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns
-current 2.x work. The [disposition map](docs/plans/2.4/compatible-2x-trace.csv)
-maps every parent in the retained 69-package future dossier. A narrow 2.x
-adaptation does not close an entire V3 design task. Update acceptance status only
-from actual evidence; a plan or mockup is not implementation. `TODO.md` remains
-the active-work entry point and historical acceptance ledger.
+The [3.0 workshop decision](docs/plans/3.0/Workshop-Decision.md) and
+[implementation agreement](docs/plans/3.0/Workshop-Implementation.md) govern dev.
+Use one implementation and compare each replacement with the existing reader
+and release fixtures. Keep the [2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
+for compatible maintenance. Preserve published tags, artifacts and evidence.
+Use TODO for active work. Never infer a passed gate from an earlier version.
 
 ## Compatibility and safety
 

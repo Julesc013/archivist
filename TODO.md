@@ -1,5 +1,7 @@
 # Archivist TODO and acceptance backlog
 
+[3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
+
 ## Work next
 
 **15 December 2026 · 3.0 planning target.** Start with the [workshop decision](docs/plans/3.0/Workshop-Decision.md)

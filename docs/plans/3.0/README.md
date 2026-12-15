@@ -1,5 +1,7 @@
 # Archivist 3.0 design and delivery
 
+[3.0 implementation agreement · 16 December 2026](Workshop-Implementation.md)
+
 **15 December 2026 · [Start here](Workshop-Decision.md).** Target a new application
 contract and the full replacement UI. Prove the ordinary scan-to-recovery path
 with current working components before changing a format. Preserve 2.4.4 and RC1.

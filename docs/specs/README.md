@@ -9,8 +9,8 @@ passing qualification: consult [validation](../validation/README.md) and the
 These are the current V2 contracts. The [compatible 2.x delivery plan](../plans/2.4/compatible-2x-delivery-plan.md)
 preserves them through stabilization and additive feature releases. New contracts
 must be explicitly versioned and qualified; file input and portable handoff are separately versioned in spec 24;
-qualification remains source-specific. The [3.0 design](../plans/3.0/README.md) is deferred
-and does not authorize replacing V2 contracts during the current campaign.
+qualification remains source-specific. The [3.0 design](../plans/3.0/README.md) is active on dev. The [implementation agreement](../plans/3.0/Workshop-Implementation.md)
+keeps the V2 reader and safety contracts as controls.
 Preserve historical requirements, readers and release evidence.
 
 | Contract | Contents |
