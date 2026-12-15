@@ -61,19 +61,24 @@
 <main id="main" tabindex="-1"><section id="workspace-import-receipt" class="context-panel" hidden></section>
   <section id="view-sources" class="view">
     <div class="view-head"><div><h1>Sources</h1><p id="sources-next">Connect a source disk and scan its mounted directory. Add each disk separately, then create a shared plan.</p></div><div class="view-actions"><button id="new-scan" class="primary">Scan a source…</button><button id="use-plan" disabled>Create plan…</button></div></div>
+    <section id="source-empty" class="panel source-intro">
+      <h2>Start with a fast scan</h2>
+      <p>Record names, sizes and metadata. The files stay on the source until you build an archive on separate storage.</p>
+      <p class="muted">If the drive is failing, pause here. Scanning still causes disk reads.</p>
+    </section>
+    <div id="source-inspection" class="workpair source-pair" hidden><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
+      <section class="panel"><div class="toolbar"><button id="tree-up" title="Parent directory" disabled>↑ Up</button><span id="tree-path" class="path"></span><button id="compare-source" class="end" disabled>Compare observations…</button><button id="rescan-source" disabled>Rescan source…</button></div><div id="scan-summary" class="summary"><p class="empty">Scan a source to inspect its contents and exclusions.</p></div>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Source directory contents"><table><thead><tr><th>Name</th><th>Kind</th><th>Logical size</th><th>Included</th></tr></thead><tbody id="tree-rows"></tbody></table></div><div id="tree-pages" class="pager"></div>
+      <details id="source-issues"><summary>File-type totals and scan issues</summary><div class="workpair"><div id="type-list"></div><div id="issue-list"></div></div></details>
+      <details id="observation-comparison"><summary>Recorded observation comparison</summary><div id="scan-comparison"></div><div id="scan-comparison-pages" class="pager"></div></details>
+      </section>
+    </div>
     <div class="toolbar environment"><span id="environment-summary" class="grow"></span><button id="check-tools">Check tools…</button></div>
     <details id="filesystem-snapshots"><summary>Managed filesystem snapshots</summary>
       <p class="muted">Optional Linux Btrfs snapshots freeze one subvolume. They do not establish application consistency. Recorded availability is checked again before scanning or building; removing a snapshot prevents future builds from that snapshot.</p>
       <div class="toolbar"><button id="snapshot-create">Create Btrfs snapshot…</button><button id="snapshot-refresh">List recorded snapshots</button></div>
       <div class="evidence-pair"><div><div id="snapshot-list"></div><div id="snapshot-pages" class="pager"></div></div><section id="snapshot-evidence" class="context-panel" hidden></section></div>
     </details>
-    <div class="workpair source-pair"><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
-      <section class="panel"><div class="toolbar"><button id="tree-up" title="Parent directory" disabled>↑ Up</button><span id="tree-path" class="path"></span><button id="compare-source" class="end" disabled>Compare observations…</button><button id="rescan-source" disabled>Rescan source…</button></div><div id="scan-summary" class="summary"><p class="empty">Scan a source to inspect its contents and exclusions.</p></div>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Source directory contents"><table><thead><tr><th>Name</th><th>Kind</th><th>Logical size</th><th>Included</th></tr></thead><tbody id="tree-rows"></tbody></table></div><div id="tree-pages" class="pager"></div>
-      <details><summary>File-type totals and scan issues</summary><div class="workpair"><div id="type-list"></div><div id="issue-list"></div></div></details>
-      <details id="observation-comparison"><summary>Recorded observation comparison</summary><div id="scan-comparison"></div><div id="scan-comparison-pages" class="pager"></div></details>
-      </section>
-    </div>
   </section>
   <section id="view-plan" class="view" hidden>
     <div class="view-head"><div><h1>Plan</h1><p id="plan-next">Choose recorded source observations to create a plan. Every edit saves a separate revision.</p></div><div class="view-actions"><button id="new-plan" class="primary">New plan…</button><button id="plan-go-sources" type="button" hidden>Go to Sources</button></div></div>
@@ -174,7 +179,7 @@
     <section class="panel"><h2>Support diagnostics</h2><p>Preview or export a bounded report of runtime capabilities, typed settings and recorded job status. Paths are omitted by default. Arguments, tokens and free-text errors are always excluded.</p><button id="diagnostics-open">Prepare support report…</button><section id="diagnostics-receipt" class="context-panel" hidden></section></section>
   </section>
 </main>
-<footer class="activity activity-idle" id="activity-bar"><div class="toolbar"><strong id="task-phase">Ready</strong><span id="task-metrics" class="muted"></span><button id="pause-task" class="end" disabled>Pause</button><button id="cancel-task" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-batch" hidden></span><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>
+<footer class="activity activity-idle" id="activity-bar"><div class="toolbar"><strong id="task-phase">Ready</strong><span id="task-metrics" class="muted"></span><button id="pause-task" class="end" disabled>Pause</button><button id="cancel-task" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-batch" hidden></span><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" hidden value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>
 </div>
 <div id="dialog-backdrop" hidden></div>
 <dialog id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><form id="dialog-form"><header class="toolbar"><h2 id="dialog-title"></h2><span class="task-context-label">Draft in this tab only · navigation keeps choices; Cancel discards</span><button id="dialog-close" type="button" class="end" aria-label="Close dialog">×</button></header><div id="dialog-content" class="dialog-content"><div id="dialog-body"></div><aside id="task-inspector" class="task-inspector" aria-labelledby="task-inspector-title" hidden></aside><p id="dialog-status" role="status" aria-live="polite" class="muted"></p><p id="dialog-error" class="error" role="alert"></p></div><footer class="toolbar"><button id="dialog-cancel" type="button">Cancel</button><button id="dialog-edit" type="button" hidden>Back to edit</button><button id="dialog-operation-details" type="button" hidden>Operation details</button><button id="dialog-submit" type="submit" class="end primary">Continue</button></footer></form></dialog>

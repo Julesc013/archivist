@@ -611,6 +611,7 @@ def main():
                     page.get_by_label("Label (optional)", exact=True).fill(
                         "Workshop sample · synthetic"
                     )
+                    page.get_by_text("Advanced source and acquisition options", exact=True).click()
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
                     # Operation details are a passive projection of the exact form,
@@ -950,6 +951,7 @@ def main():
                     delivery_faults.arm("lost_ack")
                     scans_before = submitted_actions.count("scan")
                     page.get_by_role("button", name="Scan", exact=True).click()
+                    page.get_by_role("button", name="Confirm scan", exact=True).click()
                     assert app.scan_waiting.wait(10), (
                         "Actual scan worker did not reach fixture checkpoint"
                     )
@@ -1165,6 +1167,7 @@ def main():
                     expect(page.get_by_label("Source directory", exact=True)).to_be_disabled()
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
                     page.get_by_role("button", name="Scan", exact=True).click()
+                    page.get_by_role("button", name="Confirm scan", exact=True).click()
                     expect(page.locator("#scan-list > button")).to_have_count(2, timeout=15000)
                     expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                     rescanned = next(
@@ -1204,9 +1207,11 @@ def main():
                     page.get_by_role("button", name="Scan a source…", exact=True).click()
                     page.get_by_label("Source directory", exact=True).fill(str(second_source))
                     page.get_by_label("Label (optional)", exact=True).fill("Second source disk")
+                    page.get_by_text("Advanced source and acquisition options", exact=True).click()
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
                     page.get_by_role("button", name="Scan", exact=True).click()
+                    page.get_by_role("button", name="Confirm scan", exact=True).click()
                     expect(page.locator("#scan-list > button")).to_have_count(3, timeout=15000)
                     expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
                     expect(page.locator("#scan-list")).to_contain_text(str(second_source))
@@ -1240,6 +1245,7 @@ def main():
                     page.get_by_label("Automatic text share · %", exact=True).fill("0")
                     page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
                     page.get_by_role("button", name="Create plan", exact=True).click()
+                    page.get_by_role("button", name="Confirm plan", exact=True).click()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     # Give the browser/server request observers time to receive
                     # an incorrect eager submission while the lock stays held.
@@ -2536,7 +2542,15 @@ def main():
                     offline_staging = base / "fleet-offline-source"
                     staging.rename(offline_staging)
                     try:
+                        # Give the operator a real panel to close even if the prior
+                        # catalogue operation returned to the list in this engine.
+                        if not page.locator("#catalogue-details").is_visible():
+                            page.locator("#catalogue-list").get_by_role(
+                                "button", name="Inspect recorded packages", exact=True
+                            ).first.click()
+                        expect(page.locator("#catalogue-details")).to_be_visible()
                         page.locator("#catalogue-close").click()
+                        expect(page.locator("#catalogue-details")).to_be_hidden()
                         page.locator("#catalogue-list").get_by_role(
                             "button", name="Inspect recorded packages", exact=True
                         ).first.click()

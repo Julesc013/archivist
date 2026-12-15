@@ -288,13 +288,17 @@ function eligibleScans() {
 }
 function workflowGuidance() {
     const eligible = eligibleScans().length > 0, scans = S.scans.length > 0;
-    $('new-plan').disabled = $('use-plan').disabled = !eligible;
-    $('use-plan').classList.toggle('primary', eligible);
-    $('new-scan').classList.toggle('primary', !eligible);
+    const ready = eligible && (!S.scanRecord || S.scanRecord.state !== 'FAILED');
+    $('source-inspection').hidden = !S.scan && !scans;
+    $('source-bind').hidden = !scans;
+    $('source-empty').hidden = scans || !!S.scan;
+    $('new-plan').disabled = !eligible; $('use-plan').disabled = !ready;
+    $('use-plan').classList.toggle('primary', ready);
+    $('new-scan').classList.toggle('primary', !ready);
     $('tree-up').disabled = !S.scan || S.parent === null;
     $('sources-next').textContent = eligible
         ? 'Review included files, exclusions and errors below. Scan another disk or create a plan from the recorded observations.'
-        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Connect a source disk and scan its mounted directory. Add each disk separately, then create a shared plan.';
+        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose a mounted drive or folder. Add more sources after each scan.';
     $('plan-go-sources').hidden = eligible;
     $('plan-next').textContent = S.plan ? 'Review package membership and encoding. Check fit on media if needed, then build to separate staging storage.'
         : eligible ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
@@ -1542,6 +1546,58 @@ async function reviewWorkspace(path, protectedSources = []) {
     });
     if (saved) { reviewDraft = saved; $('dialog-edit').hidden = false; $('dialog-edit').onclick = () => { beginRead('workspace-review'); restoreForm(saved); }; }
 }
+// A saved scan or plan changes only the approved workspace. Media operations
+// still require their own live preflight, identity checks and approval.
+function commandDisclosure(panel) {
+    const box = el('details', undefined, 'review-command');
+    box.append(el('summary', 'Show command and operation details'), panel);
+    return box;
+}
+function clearObservation() {
+    beginRead('tree'); beginRead('types'); beginRead('scan-diff');
+    S.scan = S.scanRecord = S.node = S.parent = scanComparison = null; S.treeOffset = 0;
+    for (const id of ['tree-path', 'tree-rows', 'tree-pages', 'source-space', 'scan-summary', 'type-list', 'issue-list', 'scan-comparison', 'scan-comparison-pages']) clear($(id));
+    $('tree-up').disabled = $('compare-source').disabled = $('rescan-source').disabled = true;
+    renderScans();
+}
+async function reviewRecord(action, args, description, completed) {
+    const workspace = workspaceVersion, opened = dialogVersion, revision = explanationSettingsRevision();
+    const saved = captureForm(), input = explanationInput(action, args), report = await describeOperation(input);
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
+    function unchanged() {
+        return workspace === workspaceVersion && revision === explanationSettingsRevision() &&
+            formKey(saved.nodes) === saved.key && (!saved.context || saved.context.revision === saved.revision);
+    }
+    if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
+    const panel = operationExplanation(report, { current: true });
+    const target = el('section', undefined, 'record-review');
+    target.append(el('h3', 'Save to the control workspace'), el('p', submissionWorkspace(), 'path'), el('p', description));
+    if (args.root) target.append(el('p', 'Read from ' + args.root, 'path'));
+    if (report.blockers && report.blockers.length) {
+        for (const blocker of report.blockers) target.append(el('p', explanationMessage(blocker), 'error'));
+    }
+    taskPage('Review ' + action, [target, commandDisclosure(panel)], 'Confirm ' + action, async () => {
+        if (!unchanged() || !operationDetailsCurrent()) throw new Error('This review expired. Return to edit and review again.');
+        closeDialog();
+        if (action === 'scan') {
+            clearObservation();
+            $('scan-summary').textContent = 'Waiting for this scan to finish…';
+        }
+        try { await work(action, input.arguments, completed); }
+        catch (error) {
+            if (action === 'scan' && workspace === workspaceVersion) {
+                if (!S.scan) $('scan-summary').textContent = 'Scan did not complete. Inspect Jobs and recorded scans before retrying.';
+                try { await loadList('scans'); if (workspace === workspaceVersion) renderScans(); }
+                catch (refreshError) { /* Keep the original operation error. */ }
+            }
+            throw error;
+        }
+    });
+    reviewDraft = saved; $('dialog-edit').hidden = false;
+    $('dialog-edit').onclick = () => restoreForm(saved);
+    operationDetailsState = { panel, workspace, generation: workspaceGeneration, settings: revision, key: explanationKey(input), input: () => input };
+    $('dialog-close').focus();
+}
 async function reviewAndRun(action, args, completed) {
     const workspace = workspaceVersion, saved = dialogOpen() ? captureForm() : null;
     const opened = dialogVersion, ticket = beginRead('operation-review');
@@ -1572,7 +1628,7 @@ async function reviewAndRun(action, args, completed) {
     }
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
-    taskPage(`Review ${label}`, [writeTargetsReview(r), explanationPanel, currentEvidence], `Confirm ${label}`, async () => {
+    taskPage(`Review ${label}`, [writeTargetsReview(r), commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         const closedVersion = dialogVersion;
@@ -1608,15 +1664,19 @@ function renderScans() { workflowGuidance(); const box = clear($('scan-list')); 
     $('compare-source').disabled = true;
     return;
 } const visible = S.scanRecord && S.scan === S.scanRecord.id && !S.scans.some(x => x.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans; for (const scan of visible) {
-    const b = button('', async () => { S.scan = scan.id; S.node = null; S.treeOffset = 0; await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
+    const b = button('', async () => { clearObservation(); S.scan = scan.id; S.scanRecord = scan;
+        if (scan.state === 'FAILED') {
+            $('scan-summary').textContent = 'Failed scan. No complete observation was saved. Inspect Jobs before retrying.';
+            $('rescan-source').disabled = !scan.source_id || !scan.root;
+        } else await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
     b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', size(scan.counts.eligible_bytes || 0)));
     if (scan.started) b.append(el('small', 'Observed ' + scan.started));
-    if (scan.source_id) b.append(el('small', 'Source ' + scan.source_id, 'path'));
+    b.setAttribute('aria-pressed', String(scan.id === S.scan));
     if (scan.provenance && scan.provenance.coverage) b.append(el('small', scan.provenance.coverage, 'review-note'));
     b.title = scan.root;
     box.append(b);
 } }
-async function tree() { if (!S.scan)
+async function tree() { if (!S.scan || S.scanRecord && S.scanRecord.id === S.scan && S.scanRecord.state === 'FAILED')
     return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord && S.scanRecord.id === scanId && S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; $('rescan-source').disabled = !S.scanRecord.source_id || !S.scanRecord.root; $('compare-source').disabled = !S.scanRecord.source_id; if (scanComparison && scanComparison.args.snapshot_id !== scanId) { scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages')); } const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
     summary.append(el('span', text)); const rows = clear($('tree-rows')); for (const n of r.rows) {
     const tr = el('tr'), name = el('td');
@@ -1683,10 +1743,21 @@ function newScan(snapshot = null, source = null) {
     indexedOptions.append(policy.label, es.label, instance.label, timeout.label);
     const updateIndexedOptions = () => { indexedOptions.hidden = backend.input.value === 'filesystem'; };
     backend.input.addEventListener('change', updateIndexedOptions); frozen.input.addEventListener('input', updateIndexedOptions); updateIndexedOptions();
-    const advancedScan = el('details'); advancedScan.append(el('summary', 'Advanced source and acquisition options'), frozen.label, mounts.label);
-    advancedScan.open = !!snapshot || mounts.input.checked;
+    const mode = el('p', '', 'scan-mode');
+    mode.setAttribute('role','status');
+    function explainMode() {
+        mode.textContent = hash.input.checked ? 'SHA-256 will read every included file now. Building the archives reads those files again.'
+            : backend.input.value === 'filesystem' ? 'Fast scan reads names, sizes and metadata. It skips file contents. All accessible subfolders are included.'
+            : 'An index can be stale. Review its coverage before relying on it.';
+    }
+    hash.input.addEventListener('change', explainMode);
+    backend.input.addEventListener('change', explainMode); policy.input.addEventListener('change', explainMode); frozen.input.addEventListener('input', explainMode); explainMode();
+    const advancedScan = el('details'); advancedScan.append(el('summary', 'Advanced source and acquisition options'), backend.label, indexedOptions, frozen.label, mounts.label, inspectStorage(root.input, 'source'));
+    advancedScan.open = !!snapshot || mounts.input.checked || backend.input.value !== 'filesystem';
     const context = source ? el('p', 'Source ' + source.source_id + '. This creates another observation; the selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note') : el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live scan is an observation. Everything requires explicit opt-in and cannot prove complete current index coverage.', 'muted');
-    taskPage(source ? 'Rescan source' : 'Scan source', [context, root.label, inspectStorage(root.input, 'source'), label.label, backend.label, hash.label, indexedOptions, advancedScan], 'Scan', async () => {
+    const fields = [root.label, label.label, mode, hash.label, advancedScan];
+    if (source) fields.unshift(context);
+    taskPage(source ? 'Rescan source' : 'Scan source', fields, 'Scan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this scan in the current workspace.');
         const snapshotId = frozen.input.value.trim(), seconds = Number(timeout.input.value);
         if (!snapshotId && !root.input.value.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
@@ -1694,7 +1765,12 @@ function newScan(snapshot = null, source = null) {
         const args = { label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value, index_policy: policy.input.value, es: es.input.value, instance: instance.input.value, timeout: seconds, hash_files: hash.input.checked, cross_mounts: mounts.input.checked };
         if (source) args.source_id = source.source_id;
         if (snapshotId) args.filesystem_snapshot_id = snapshotId; else args.root = source ? source.root : root.input.value;
-        closeDialog(); await work('scan', args, async result => { S.scan = result.snapshot_id; S.node = null; view('sources'); renderScans(); await tree(); notice(`Scan complete · actual backend: ${result.backend} · ${result.counts.errors} errors · ${result.counts.excluded} excluded`); });
+        await reviewRecord('scan', args, mode.textContent + ' This saves an inventory and job history. No source files will be written.', async result => {
+            S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
+            if (result.counts.errors) $('source-issues').open = true;
+            notice(result.counts.errors ? 'Scan recorded with ' + result.counts.errors + ' errors. Review the issues below before building.' :
+                'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
+        });
     });
     setDialogOperation('scan', () => {
         const snapshotId = frozen.input.value.trim(), args = { label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value, index_policy: policy.input.value, es: es.input.value, instance: instance.input.value, timeout: Number(timeout.input.value), hash_files: hash.input.checked, cross_mounts: mounts.input.checked };
@@ -1765,7 +1841,7 @@ function newPlan() {
     if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
     for (const scan of eligible) {
-        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan);
+        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || eligible.length === 1);
         checks.push([scan, control]); chosen.append(control.label);
     }
     const policyDefaults = {};
@@ -1777,7 +1853,7 @@ function newPlan() {
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
     const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label);
-    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Zero uses ordinary whole-subtree grouping or disables the optional merge threshold. These choices apply only to this plan; saved defaults remain unchanged.', 'muted'));
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Outer depth only controls folders outside each archive. Zero for merge threshold uses the minimum. These choices apply only to this plan.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
     function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
     fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
@@ -1787,7 +1863,10 @@ function newPlan() {
         if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
         return value;
     }
-    taskPage('Create directory-first plan', [chosen, label.label, row, codec.label, level.label, advanced, heuristic, el('p', 'Fitting subtrees stay intact. Larger directories are examined deeper; loose files split only inside their parent. Small remainders are allowed. No assumed compression savings are used to force a package to fit.', 'muted')], 'Create plan', async () => {
+    const selection = el('details'); selection.open = eligible.length > 1;
+    selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    advanced.append(level.label, heuristic);
+    taskPage('Create directory-first plan', [selection, label.label, row, codec.label, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
@@ -1796,8 +1875,8 @@ function newPlan() {
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
         if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (policy.codec === 'gzip' ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or 1–19 for Zstandard.');
         if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
-        const args = { snapshots, label: label.input.value, policy }; closeDialog();
-        await work('plan', args, async result => { S.plan = result.id; S.package = null; S.packageOffset = 0; S.selected.clear(); view('plan'); renderPlanSelector(); await packages(); });
+        const args = { snapshots, label: label.input.value, policy };
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '.', async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
     });
     setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') }) }));
 }
@@ -3454,7 +3533,8 @@ function progressText(t) {
     return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running && Number.isFinite(p.eta_seconds) ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
 }
 function renderProgress(t) {
-    const compact = !t || ['COMPLETE', 'CANCELLED'].includes(t.state); document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
+    const compact = !t || !['RUNNING','QUEUED'].includes(t.state);
+    $('task-progress').hidden = compact; document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
     if (!t) {
         S.active = null; $('task-phase').textContent = 'Ready'; $('task-metrics').textContent = '';
         $('task-metrics').title = ''; $('task-path').textContent = '';
@@ -3474,7 +3554,7 @@ else {
 } const overall = p.overall, totalBar = $('task-overall-progress');
     if (overall) {
         $('task-overall').textContent = `Overall: ${overall.done.toLocaleString()}${overall.total !== null ? ' of ' + overall.total.toLocaleString() : ''} ${overall.unit}${overall.total === null ? ' · total not yet measured' : ''}. Active step shown below.`;
-        totalBar.hidden = overall.total === null || overall.total <= 0;
+        totalBar.hidden = compact || overall.total === null || overall.total <= 0;
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
     } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
     $('task-batch').hidden = !p.batch;

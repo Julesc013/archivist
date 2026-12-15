@@ -422,7 +422,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
         const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
         input(h,'Outer directory depth').value='0'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
-        await submit(h); const policy = posted(h,'plan')[0].args.policy;
+        await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); const policy = posted(h,'plan')[0].args.policy;
         assert.equal(policy.outer_depth,0); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
@@ -881,7 +881,7 @@ async function check(name, fn) {
         h.respondWork(() => ({ snapshot_id: 'scan-frozen', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
         h.api.newScan({ id: 'fsnap-one', path: '/frozen/root' });
         assert(input(h, 'Acquisition').disabled); assert(input(h, 'Source directory').disabled);
-        await submit(h); const args = posted(h, 'scan')[0].args;
+        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args;
         assert.equal(args.filesystem_snapshot_id, 'fsnap-one'); assert.equal(args.backend, 'filesystem'); assert.equal(args.root, undefined);
         assert(h.node('notice').textContent.includes('Scan complete'));
     });
@@ -1322,7 +1322,7 @@ async function check(name, fn) {
         h.respond(url => readAction(url) === 'browse' ? { scan: { ...source, id: 'scan-new', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : baseRead(url));
         h.respondWork(() => ({ snapshot_id: 'scan-new', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
         await h.node('rescan-source').onclick(); assert(input(h, 'Source directory').disabled); input(h, 'Source directory').value = '/unrelated';
-        await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.source_id, 'source-stable'); assert.equal(args.root, '/disk'); assert.equal(h.api.S.scan, 'scan-new');
+        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.source_id, 'source-stable'); assert.equal(args.root, '/disk'); assert.equal(h.api.S.scan, 'scan-new');
     });
     await check('Directory navigation reuses immutable type and issue summaries without losing stale-read guards', async () => {
         const h = harness(), scan = { id: 'scan-one', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0, issues: 0 } }; h.api.S.scan = scan.id;
