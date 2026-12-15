@@ -486,14 +486,25 @@ def scan_filesystem(
             device=rootstat.st_dev,
             inode=rootstat.st_ino,
         )
-        with DirectoryFrontier(store.root) as queue, DirectoryCursor(not hash_files and not cross_mounts) as cursor:
+        # Only paths constructed from the verified root and a DirEntry name
+        # reach the frontier. Avoid iterating over every ancestor for every
+        # relative path on deep POSIX trees. Preserve Windows case handling.
+        root_parts = root.parts
+        workspace_parts = store.root.parts
+        with DirectoryFrontier(store.root) as queue, DirectoryCursor(
+            not hash_files and not cross_mounts
+        ) as cursor:
             queue.append(root)
             while queue:
                 directory = queue.pop()
                 progress.check()
                 expected = None
+                require(
+                    directory.parts[:len(root_parts)] == root_parts,
+                    "SCAN_FRONTIER", "Queued directory is outside the source",
+                )
+                key = "/".join(directory.parts[len(root_parts):])
                 if cursor.anchored:
-                    key = directory.relative_to(root).as_posix() if directory != root else ""
                     identity = store.one("SELECT device,inode FROM nodes WHERE id=?", (b.ensure_dir(key),))
                     expected = (identity["device"], identity["inode"])
                 try:
@@ -501,11 +512,14 @@ def scan_filesystem(
                         for e in entries:
                             progress.check()
                             path = directory / e.name
-                            rel = path.relative_to(root).as_posix()
+                            rel = key + "/" + e.name if key else e.name
                             seen += 1
                             b.counts["input_rows"] += 1
                             hashing = False
-                            if within(path, store.root):
+                            if (
+                                path.parts[:len(workspace_parts)] == workspace_parts
+                                if os.name == "posix" else within(path, store.root)
+                            ):
                                 b.issue(
                                     rel,
                                     "WORKSPACE_EXCLUDED",
@@ -683,7 +697,7 @@ def scan_filesystem(
                     if isinstance(exc, Problem) and exc.code not in ("LINK_PATH", "MISSING_PATH"):
                         raise
                     b.issue(
-                        directory.relative_to(root).as_posix(),
+                        key or ".",
                         "ENUMERATION_ERROR",
                         str(exc),
                         "error",
