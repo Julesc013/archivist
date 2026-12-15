@@ -94,7 +94,7 @@ function storageMap(id, basis, items, scope, activate) {
 function highlightStorageRow(rows, row) {
     for (const other of Array.from(rows.children)) other.classList.toggle('storage-focus', other === row);
     row.tabIndex = 0; row.focus();
-    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function pageScope(offset, count, total) {
     return 'Entries ' + (offset + 1) + '–' + (offset + count) + ' of ' + total + ' · This page only';
@@ -334,8 +334,12 @@ function badge(value) {
         : ['COMPLETE', 'VERIFIED', 'READY', 'VALID', 'COMMITTED'].includes(state) ? 'ready' : 'neutral';
     return el('span', state, 'badge ' + tone);
 }
+function localDate(iso) {
+    const date = new Date(iso);
+    return Number.isFinite(date.getTime()) ? date.toLocaleString() : iso;
+}
 function planLabel(p) {
-    const created = (p.created || '').replace('T', ' ').replace('Z', ' UTC');
+    const created = localDate(p.created || '');
     return `${p.label} · ${p.counts.packages} packages · ${p.state} · ${created} · ${p.id}`;
 }
 function reasonText(reason) {
@@ -361,15 +365,20 @@ function workflowGuidance() {
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready);
     $('tree-up').disabled = !S.scan || S.parent === null;
+    $('source-title').textContent = scans ? 'Inspect your source' : 'Choose your source';
+    $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
+    $('new-plan').classList.toggle('primary', !S.plan);
+    $('open-build').hidden = !S.plan;
+    $('stage-title').textContent = copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = eligible
-        ? 'Review included files, exclusions and errors below. Scan another disk or create a plan from the recorded observations.'
+        ? 'Review files and exclusions, add another source or create a plan.'
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose a mounted drive or folder. Add more sources after each scan.';
     $('plan-go-sources').hidden = eligible;
-    $('plan-next').textContent = S.plan ? 'Review package membership and encoding. Check fit on media if needed, then build to separate staging storage.'
+    $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
         : eligible ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
     $('archive-go-plan').hidden = !!S.plan;
     $('archive-go-plan').textContent = S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
-    $('archive-next').textContent = S.plan ? 'Build the selected plan to staging, then verify, copy and recover. Recorded completion is not a current media availability test.'
+    $('archive-next').textContent = copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
         : 'Choose a saved plan to build, or work with the recorded archive sets and copies below.';
 }
 $('plan-go-sources').onclick = () => view('sources');
@@ -879,15 +888,25 @@ function appearance(value, persist = true) {
     if (persist) { appearancePending = true; prefs(); }
 }
 $('startup-appearance').onchange = () => { startupAppearance = $('startup-appearance').value; appearance(startupAppearance, false); };
-function view(name, persist = true) { if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return; const changed = S.view !== name; S.view = name; document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== `view-${name}`); document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
+// Stage and Copy share the same records and review services. Keep their
+// presentation separate without inventing a second persisted workspace mode.
+let copyView = false;
+function view(name, persist = true) {
+    if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return;
+    const copy = name === 'copy', screen = copy ? 'archive' : name;
+    const changed = S.view !== screen || copy !== copyView;
+    copyView = copy; S.view = screen;
+    $('view-archive').classList.toggle('copy-view', copy);
+    document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'view-' + screen);
+    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
     workflowGuidance();
     if (changed) { $('main').scrollTop = 0; if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
     if (persist) prefs();
 }
-const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'restore', 'media', 'jobs', 'settings'];
+const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'copy', 'restore', 'media', 'jobs', 'settings'];
 function routeView() {
     if (typeof window === 'undefined' || !window.location) return null;
-    const match = /^#view=(sources|plan|archive|restore|media|jobs|settings)$/.exec(window.location.hash || '');
+    const match = /^#view=(sources|plan|archive|copy|restore|media|jobs|settings)$/.exec(window.location.hash || '');
     return match && match[1];
 }
 async function navigateView(name, push = true, persist = true) {
@@ -1734,8 +1753,8 @@ function renderScans() { workflowGuidance(); const box = clear($('scan-list')); 
             $('scan-summary').textContent = 'Failed scan. No complete observation was saved. Inspect Jobs before retrying.';
             $('rescan-source').disabled = !scan.source_id || !scan.root;
         } else await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
-    b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', size(scan.counts.eligible_bytes || 0)));
-    if (scan.started) b.append(el('small', 'Observed ' + scan.started));
+    b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', byteLabel(scan.counts.eligible_bytes || 0)));
+    if (scan.started) b.append(el('small', 'Observed ' + localDate(scan.started)));
     b.setAttribute('aria-pressed', String(scan.id === S.scan));
     if (scan.provenance && scan.provenance.coverage) b.append(el('small', scan.provenance.coverage, 'review-note'));
     b.title = scan.root;
@@ -1969,7 +1988,7 @@ $('plan-select').onchange = safe(async () => { selectPlan($('plan-select').value
 $('scan-load-more').onclick = safe(async () => { await loadList('scans', true); renderScans(); });
 $('plan-load-more').onclick = safe(async () => { await loadList('plans', true); renderPlanSelector(); });
 async function packages() { if (!S.plan)
-    return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${r.plan.created}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, size(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
+    return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${localDate(r.plan.created)}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, byteLabel(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
     summary.append(el('span', text)); const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
@@ -2459,6 +2478,7 @@ function renderBuilds() {
     storageMap('stage-space', 'Recorded archive bytes', S.builds.map((b, i) => ({
         key: b.id, label: b.path, bytes: b.detail && b.detail.archive_bytes, row: desired[i]
     })), 'Loaded builds · Encoded archives only, excluding receipts and recovery files', item => highlightStorageRow(rows, item.row));
+    $('stage-space').hidden = !S.builds.length;
     if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose Build saved plan to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
 }
@@ -2488,6 +2508,7 @@ function renderReplicas() {
     storageMap('copy-space', 'Readback logical bytes', S.replicas.map((r, i) => ({
         key: r.id, label: r.path, bytes: r.detail && r.detail.verification && r.detail.verification.logical_bytes, row: desired[i]
     })), 'Loaded copies · Repeated copies count separately', item => highlightStorageRow(rows, item.row));
+    $('stored-copies').hidden = !S.replicas.length;
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
@@ -3626,7 +3647,8 @@ function progressText(t) {
 }
 function renderProgress(t) {
     const compact = !t || !['RUNNING','QUEUED'].includes(t.state);
-    $('task-progress').hidden = compact; document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
+    $('task-progress').hidden = compact;
+    $('pause-task').hidden = $('cancel-task').hidden = compact; document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
     if (!t) {
         S.active = null; $('task-phase').textContent = 'Ready'; $('task-metrics').textContent = '';
         $('task-metrics').title = ''; $('task-path').textContent = '';

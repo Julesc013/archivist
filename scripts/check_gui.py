@@ -557,7 +557,7 @@ def main():
                     passed(
                         "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection"
                     )
-                    page.get_by_role("button", name="1 Sources", exact=True).click()
+                    page.get_by_role("button", name="1 Source", exact=True).click()
                     page.locator("#filesystem-snapshots summary").click()
                     page.locator("#snapshot-refresh").click()
                     expect(page.locator("#snapshot-list")).to_contain_text("0 recorded snapshots")
@@ -1152,7 +1152,7 @@ def main():
                     passed(
                         "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest"
                     )
-                    page.get_by_role("button", name="1 Sources", exact=True).click()
+                    page.get_by_role("button", name="1 Source", exact=True).click()
                     page.locator("#refresh").click()
                     page.locator("#scan-list > button").filter(has_text=str(source)).click()
                     expect(page.locator("#scan-summary")).to_contain_text("included files")
@@ -1613,7 +1613,7 @@ def main():
                         passed(
                             "GUI selected PAR2 creation and sealed the actual generated sidecars"
                         )
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     page.wait_for_selector("#build-rows button")
                     click_build_action("Calibrate…")
                     page.get_by_role("button", name="Verify and calibrate", exact=True).click()
@@ -1856,7 +1856,7 @@ def main():
                     passed(
                         "Explicit nonexistent-device health query reports absence/error without inventing a health pass"
                     )
-                    page.get_by_role("button", name="4 Recover", exact=True).click()
+                    page.get_by_role("button", name="Recover", exact=True).click()
                     page.get_by_label("Archive-set directory", exact=True).fill(str(replicas[0]))
                     page.get_by_text("Find paths and choose packages", exact=True).click()
                     page.get_by_label("Path or filename", exact=True).fill("loose.txt")
@@ -1972,7 +1972,7 @@ def main():
                     # Exercise the full pool workflow through actual rendered controls.
                     # Two temporary directories share this host filesystem: this is
                     # software workflow evidence, not two physical disk qualification.
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     for number in (1, 2):
                         page.locator("#new-destination").click()
                         page.get_by_label("Destination directory", exact=True).fill(
@@ -2163,7 +2163,7 @@ def main():
                     # Both source roots are now absent while collection recovery runs.
                     source.rename(first_offline)
                     second_source.rename(second_offline)
-                    page.get_by_role("button", name="4 Recover", exact=True).click()
+                    page.get_by_role("button", name="Recover", exact=True).click()
                     page.locator("#collection-mode").select_option("new")
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
@@ -2271,7 +2271,7 @@ def main():
                     detached_set.rename(pool_roots[0])
                     first_offline.rename(source)
                     second_offline.rename(second_source)
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     page.locator("#transport-write").click()
                     page.get_by_label("Staged archive sets (one path per line)", exact=True).fill(
                         str(staging)
@@ -2494,7 +2494,7 @@ def main():
                             for item in receipt.get("sidecars", [])
                         )
                         (replicas[0] / sidecar).unlink()
-                        page.get_by_role("button", name="3 Archive", exact=True).click()
+                        page.get_by_role("button", name="3 Stage", exact=True).click()
                         page.get_by_role("button", name="Verify copy…", exact=True).first.click()
                         page.get_by_role("button", name="Review verification", exact=True).click()
                         open_review_evidence()
@@ -2516,7 +2516,7 @@ def main():
                     # Native browser/API fleet workflow with real archive copies.
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     open_disclosure("#archive-catalogues")
                     page.locator("#adopt-catalogue").click()
                     page.get_by_label("Archive directory to catalogue", exact=True).fill(
@@ -2814,7 +2814,7 @@ def main():
                     page.screenshot(path=str(out / "plan-mobile.png"), full_page=True)
                     assert_narrow_page_width()
                     passed("Narrow screen stacks panels without page-level horizontal overflow")
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     expect(page.locator("#staging-pool-list")).to_contain_text(
                         "Workshop retained staging", timeout=15000
                     )
@@ -2836,7 +2836,7 @@ def main():
                     )
                     page.keyboard.press("Escape")
                     expect(page.locator("#new-staging-pool")).to_be_focused()
-                    page.get_by_role("button", name="4 Recover", exact=True).click()
+                    page.get_by_role("button", name="Recover", exact=True).click()
                     page.locator("#collection-session").scroll_into_view_if_needed()
                     assert_narrow_page_width()
                     passed(
@@ -3036,7 +3036,7 @@ def main():
 
                     # Independent object inventory and recovery of the just-built
                     # set (the source trees are absent during the actual reader).
-                    page.get_by_role("button", name="3 Archive", exact=True).click()
+                    page.get_by_role("button", name="3 Stage", exact=True).click()
                     page.locator("#refresh").click()
                     build_row = page.locator("#build-rows tr").filter(has_text=str(stage_from_file))
                     expect(build_row).to_be_visible(timeout=30000)
@@ -3156,7 +3156,7 @@ def main():
                     expect(page.locator("#media-health-result")).to_contain_text(
                         "No overall device health verdict", timeout=30000
                     )
-                    page.get_by_role("button", name="1 Sources", exact=True).click()
+                    page.get_by_role("button", name="1 Source", exact=True).click()
                     page.locator("#new-scan").click()
                     page.get_by_label("Source directory", exact=True).fill(str(source))
                     scans_prior = submitted_actions.count("scan")
