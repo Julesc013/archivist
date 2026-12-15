@@ -1470,3 +1470,12 @@ button.primary { font-weight:650; }
   .directory-field label { flex:1 1 100%; }
   #dialog.task-page .task-context-label { display:none; }
 }
+#view-plan.no-plan > :not(.view-head):not(.toolbar),
+#view-plan.no-plan #edit-groups, #view-plan.no-plan #merge-packages,
+#view-plan:not(.editing-groups) #merge-packages, #view-plan:not(.editing-groups) #move-members,
+#view-plan:not(.editing-groups) .package-pair tr > :first-child { display:none; }
+#edit-groups[aria-pressed=true] { background:var(--selection); color:var(--accent); }
+#package-rows .budget-meter { display:block; height:5px; width:100%; margin-top:6px; accent-color:var(--accent); }
+#package-rows td { vertical-align:middle; }
+#source-table[hidden] { display:none; }
+#retry-scan:not([hidden]) ~ #use-plan { display:none; }

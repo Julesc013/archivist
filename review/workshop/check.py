@@ -59,6 +59,11 @@ def check(page, base, app, out):
 
     page.locator("#new-scan").wait_for()
     shot("start")
+    first = page.locator(".workflow button").first
+    height = first.bounding_box()["height"]
+    page.locator(".workflow .operation-chooser > button").click()
+    assert first.bounding_box()["height"] == height
+    page.locator(".workflow .operation-chooser > button").click()
     page.locator("#new-scan").click()
     fill("Source directory", source)
     fill("Label (optional)", "Workshop disk")
@@ -86,6 +91,11 @@ def check(page, base, app, out):
     expect(page.locator("#package-rows tr")).to_have_count(3, timeout=30000)
     page.locator("#plan-space .storage-segment").first.click()
     expect(page.locator("#member-rows tr").first).to_be_visible()
+    expect(page.locator("#package-rows input").first).to_be_hidden()
+    page.locator("#edit-groups").click()
+    page.locator("#package-rows input").first.check()
+    page.locator("#edit-groups").click()
+    expect(page.locator("#package-rows input").first).not_to_be_checked()
     for w, h in ((1366, 768), (830, 860), (390, 780), (320, 640)):
         page.set_viewport_size({"width": w, "height": h})
         shot("plan-" + str(w))
@@ -107,7 +117,15 @@ def check(page, base, app, out):
     click("Confirm scan")
     expect(page.locator("#scan-summary")).to_contain_text("did not complete", timeout=30000)
     expect(page.locator("#tree-rows tr")).to_have_count(0)
+    expect(page.locator("#use-plan")).to_be_disabled()
     shot("failed")
+    page.locator("#retry-scan").click()
+    expect(page.get_by_label("Source directory", exact=True)).to_have_value(str(base / "disconnected"))
+    fill("Source directory", source)
+    click("Scan")
+    click("Confirm scan")
+    expect(page.locator("#tree-rows tr")).to_have_count(4, timeout=30000)
+    expect(page.locator("#use-plan")).to_be_enabled()
     return command
 
 

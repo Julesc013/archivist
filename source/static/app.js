@@ -351,26 +351,32 @@ function reasonText(reason) {
         SMALL_NO_CAPACITY: 'No compatible group has enough space for this whole group. Review the maximum or split it manually.',
         DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
 }
+let scanAttempt = null;
 function eligibleScans() {
     const selected = S.scanRecord && S.scanRecord.id === S.scan && !S.scans.some(scan => scan.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans;
     return selected.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
 }
 function workflowGuidance() {
     const eligible = eligibleScans().length > 0, scans = S.scans.length > 0;
-    const ready = eligible && (!S.scanRecord || S.scanRecord.state !== 'FAILED');
-    $('source-inspection').hidden = !S.scan && !scans;
+    const ready = eligible && !scanAttempt && (!S.scanRecord || S.scanRecord.state !== 'FAILED');
+    const failed = !!(scanAttempt && scanAttempt.failed);
+    $('retry-scan').hidden = !failed;
+    for (const id of ['source-browse', 'source-table', 'source-issues', 'observation-comparison']) $(id).hidden = !!scanAttempt;
+    $('view-plan').classList.toggle('no-plan', !S.plan);
+    $('source-inspection').hidden = !S.scan && !scans && !scanAttempt;
     $('source-bind').hidden = !scans;
-    $('source-empty').hidden = scans || !!S.scan;
+    $('source-empty').hidden = scans || !!S.scan || !!scanAttempt;
     $('new-plan').disabled = !eligible; $('use-plan').disabled = !ready;
     $('use-plan').classList.toggle('primary', ready);
-    $('new-scan').classList.toggle('primary', !ready);
+    $('new-scan').classList.toggle('primary', !ready && !failed);
     $('tree-up').disabled = !S.scan || S.parent === null;
     $('source-title').textContent = scans ? 'Inspect your source' : 'Choose your source';
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
     $('open-build').hidden = !S.plan;
     $('stage-title').textContent = copyView ? 'Copy from staging' : 'Stage your archives';
-    $('sources-next').textContent = eligible
+    $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
+        : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
         ? 'Review files and exclusions, add another source or create a plan.'
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose a mounted drive or folder. Add more sources after each scan.';
     $('plan-go-sources').hidden = eligible;
@@ -402,7 +408,19 @@ function clearPackage() {
     for (const id of ['encoding-editor', 'sample-panel']) closeContextPanel(id);
     planActions();
 }
+function groupEditing(editing) {
+    $('view-plan').classList.toggle('editing-groups', editing);
+    $('edit-groups').setAttribute('aria-pressed', String(editing));
+    $('edit-groups').textContent = editing ? 'Done selecting' : 'Edit groups';
+    if (!editing) {
+        S.selected.clear(); S.members.clear();
+        for (const box of document.querySelectorAll('#member-rows input, #package-rows input')) box.checked = false;
+        planActions();
+    }
+}
+$('edit-groups').onclick = () => groupEditing($('edit-groups').getAttribute('aria-pressed') !== 'true');
 function selectPlan(id) {
+    groupEditing(false);
     beginRead('packages'); beginRead('members'); beginRead('plan-report'); beginRead('allocation');
     S.report = null;
     S.plan = id || null; S.planRecord = null; S.packages = [];
@@ -1637,7 +1655,14 @@ function commandDisclosure(panel) {
     box.append(el('summary', 'Show command and operation details'), panel);
     return box;
 }
-function clearObservation() {
+$('retry-scan').onclick = safe(() => {
+    if (!scanAttempt || !scanAttempt.failed || scanAttempt.saved.workspace !== workspaceVersion) return;
+    if (dialogOpen()) return;
+    restoreForm(scanAttempt.saved);
+});
+function clearObservation(attempt = null) {
+    scanAttempt = attempt;
+    $('source-issues').open = false;
     beginRead('tree'); beginRead('types'); beginRead('scan-diff');
     S.scan = S.scanRecord = S.node = S.parent = scanComparison = null; S.treeOffset = 0;
     for (const id of ['tree-path', 'tree-rows', 'tree-pages', 'source-space', 'scan-summary', 'type-list', 'issue-list', 'scan-comparison', 'scan-comparison-pages']) clear($(id));
@@ -1664,13 +1689,17 @@ async function reviewRecord(action, args, description, completed) {
         if (!unchanged() || !operationDetailsCurrent()) throw new Error('This review expired. Return to edit and review again.');
         closeDialog();
         if (action === 'scan') {
-            clearObservation();
+            clearObservation({ saved, failed: false });
             $('scan-summary').textContent = 'Waiting for this scan to finish…';
         }
         try { await work(action, input.arguments, completed); }
         catch (error) {
             if (action === 'scan' && workspace === workspaceVersion) {
-                if (!S.scan) $('scan-summary').textContent = 'Scan did not complete. Inspect Jobs and recorded scans before retrying.';
+                if (scanAttempt && scanAttempt.saved === saved) {
+                    scanAttempt.failed = true;
+                    $('scan-summary').textContent = 'Scan did not complete. ' + error.message;
+                    workflowGuidance();
+                }
                 try { await loadList('scans'); if (workspace === workspaceVersion) renderScans(); }
                 catch (refreshError) { /* Keep the original operation error. */ }
             }
@@ -1839,7 +1868,7 @@ function newScan(snapshot = null, source = null) {
     mode.setAttribute('role','status');
     function explainMode() {
         mode.textContent = hash.input.checked ? 'SHA-256 will read every included file now. Building the archives reads those files again.'
-            : backend.input.value === 'filesystem' ? 'Fast scan reads names, sizes and metadata. It skips file contents. All accessible subfolders are included.'
+            : backend.input.value === 'filesystem' ? 'Fast scan records names, sizes and metadata without reading file contents. Links and unavailable folders are reported.'
             : 'An index can be stale. Review its coverage before relying on it.';
     }
     hash.input.addEventListener('change', explainMode);
@@ -1858,7 +1887,7 @@ function newScan(snapshot = null, source = null) {
         if (source) args.source_id = source.source_id;
         if (snapshotId) args.filesystem_snapshot_id = snapshotId; else args.root = source ? source.root : root.input.value;
         await reviewRecord('scan', args, mode.textContent + ' This saves an inventory and job history. No source files will be written.', async result => {
-            S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
+            scanAttempt = null; S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
             if (result.counts.errors) $('source-issues').open = true;
             notice(result.counts.errors ? 'Scan recorded with ' + result.counts.errors + ' errors. Review the issues below before building.' :
                 'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
@@ -1933,7 +1962,7 @@ function newPlan() {
     if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
     for (const scan of eligible) {
-        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || eligible.length === 1);
+        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
         checks.push([scan, control]); chosen.append(control.label);
     }
     const policyDefaults = {};
@@ -1955,7 +1984,7 @@ function newPlan() {
         if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
         return value;
     }
-    const selection = el('details'); selection.open = eligible.length > 1;
+    const selection = el('details'); selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
     advanced.append(level.label, heuristic);
     taskPage('Create directory-first plan', [selection, label.label, row, codec.label, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
@@ -1997,7 +2026,7 @@ async function packages() { if (!S.plan)
     const box = el('input');
     box.type = 'checkbox';
     box.setAttribute('aria-label', `Select ${p.id}`);
-    box.checked = S.selected.has(p.id);
+    box.checked = S.selected.has(p.id); box.disabled = p.kind !== 'data';
     box.onclick = e => e.stopPropagation();
     box.onchange = () => { if (box.checked)
         S.selected.add(p.id);
@@ -2005,8 +2034,18 @@ async function packages() { if (!S.plan)
         S.selected.delete(p.id); planActions(); };
     const selectCell = el('td');
     selectCell.append(box);
-    const name = el('td', p.id);
-    name.append(el('small', p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files')));
+    const name = el('td');
+    const title = p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files');
+    name.append(el('strong', title), el('small', p.id));
+    name.title = reasonText(p.reason);
+    if (p.kind === 'data' && r.plan.policy && r.plan.policy.maximum > 0 && Number.isFinite(p.estimated_bytes)) {
+        const gauge = el('progress');
+        gauge.className = 'budget-meter'; gauge.max = r.plan.policy.maximum;
+        gauge.value = Math.min(gauge.max, p.estimated_bytes);
+        gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(gauge.max) + ' estimated archive budget';
+        gauge.setAttribute('aria-label', title + ' · ' + gauge.title);
+        name.append(gauge);
+    }
     tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', byteLabel(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR (uncompressed)' : `TAR + ${p.codec}`));
     const status = el('td');
     status.append(badge(p.status));
@@ -3605,7 +3644,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result', 'source-media-state']) clear($(id));
-        S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
+        scanAttempt = null; S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
         for (const id of ['source-space','plan-space','stage-space','copy-space','recovery-space']) {
             clear($(id)); $(id).hidden = true; delete $(id).dataset.selectedKey;
         }
@@ -3656,7 +3695,7 @@ function renderProgress(t) {
         $('task-batch').hidden = $('task-overall-progress').hidden = true;
         $('task-package').textContent = ''; return;
     }
-    S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = `${t.state} · ${p.phase}`; $('task-metrics').textContent = progressText(t); $('task-metrics').title = progressByteDetail(p); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
+    S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = compact ? (t.action || 'Operation').replace(/_/g,' ') + ' · ' + t.state : t.state + ' · ' + p.phase; $('task-metrics').textContent = progressText(t); $('task-metrics').title = progressByteDetail(p); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
     bar.max = p.total;
     bar.value = p.done;
 }
