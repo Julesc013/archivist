@@ -216,7 +216,7 @@ def first_use(page, base, app):
     fill("Minimum goal · GB", "0")
     fill("Target · GB", "0.001")
     fill("Maximum · GB", "0.005")
-    page.get_by_label("Encoding", exact=True).select_option("none")
+    expect(page.get_by_label("Encoding", exact=True)).to_have_value("none")
     control("Create plan").click()
     expect(page.locator("#dialog-title")).to_have_text("Review plan")
     assert not app.call("plans")

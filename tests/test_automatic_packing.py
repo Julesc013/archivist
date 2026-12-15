@@ -35,6 +35,25 @@ class AutomaticPacking(Fixture):
         self.assertCountEqual((x for group in groups for x in group), sizes.keys())
         return groups
 
+    def test_new_plan_uses_plain_tar_unless_operator_chooses_compression(self):
+        self.file("notes.txt", b"text")
+        sid = self.scan()["snapshot_id"]
+
+        def encodings(plan):
+            rows = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            return [row["codec"] for row in rows if row["kind"] == "data"]
+
+        def make(**options):
+            return self.app.call(
+                "plan", {"snapshots": [sid], "policy": {"text_minimum": 1, **options}}
+            )
+
+        previous = make(codec="auto")
+        self.assertEqual(encodings(previous), ["zstd"])
+        self.assertEqual(encodings(make()), ["none"])
+        self.assertEqual(encodings(make(codec="gzip")), ["gzip"])
+        self.assertEqual(encodings(previous), ["zstd"])
+
     def test_root_and_88_bytes_join_nearest_under_target(self):
         groups = self.layout(
             {"root": 1420000, "misc/a": 342700000, "system/b": 88, "test/c": 135200000}

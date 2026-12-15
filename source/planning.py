@@ -20,7 +20,7 @@ class Policy:
     maximum: int = 200_000_000_000
     keep_whole: int = 0
     merge_below: int = 0
-    codec: str = "auto"
+    codec: str = "none"
     level: int = 3
     text_fraction: float = 0.60
     text_minimum: int = 1_000_000_000

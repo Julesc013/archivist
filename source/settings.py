@@ -165,7 +165,7 @@ FIELDS = (
         "choice",
         Policy.codec,
         "Planning",
-        "Auto uses the recorded type heuristic. Encoder availability is checked before building.",
+        "Plain PAX TAR needs no compressor. Auto uses recorded file types. Check encoders before building.",
         ("auto", "none", "gzip", "zstd"),
     ),
     Field(
@@ -205,7 +205,7 @@ FIELDS = (
         "integer",
         Policy.merge_below,
         "Planning",
-        "Zero disables this optional merge threshold.",
+        "Zero uses the minimum package size. Set both to zero to disable consolidation.",
         minimum=0,
         maximum=2**53 - 1,
         unit="bytes",

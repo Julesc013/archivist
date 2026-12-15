@@ -111,7 +111,7 @@ def check(page, base, app, out):
         ("Maximum · GB", "0.0025"),
     ]:
         fill(name, value)
-    page.get_by_label("Encoding", exact=True).select_option("none")
+    expect(page.get_by_label("Encoding", exact=True)).to_have_value("none")
     click("Create plan")
     click("Confirm plan")
     expect(page.locator("#package-rows tr")).to_have_count(3, timeout=30000)
