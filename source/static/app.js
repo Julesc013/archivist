@@ -85,7 +85,7 @@ async function request(url, body, policy = {}) {
             error.uncertain = !readOnly;
             reject(error);
             if (controller) { try { controller.abort(); } catch (ignored) { /* The original request stays counted until settled. */ } }
-        }, readOnly ? READ_TIMEOUT_MS : WRITE_RESPONSE_TIMEOUT_MS);
+        }, policy.timeout || (readOnly ? READ_TIMEOUT_MS : WRITE_RESPONSE_TIMEOUT_MS));
     });
     try { return await Promise.race([exchange, deadline]); }
     finally { clearTimeout(timer); }
@@ -356,6 +356,41 @@ async function loadList(kind, append = false) {
 }
 function field(title, value = '', type = 'text', hint = '') { const label = el('label', title); const input = el('input'); input.type = type; input.setAttribute('aria-label', title); if (type === 'number') input.step = 'any'; input.value = value; if (hint)
     input.title = hint; label.append(input); if (hint) label.append(el('span', hint, 'field-help')); return { label, input }; }
+function folderButton(input, child = '') {
+    const label = child ? 'Choose parent…' : 'Choose folder…';
+    const choose = button(label, async () => {
+        if (input.disabled || choose.disabled) return;
+        const workspace = workspaceVersion, opened = dialogVersion, original = input.value;
+        choose.disabled = true; choose.textContent = 'Choosing…';
+        try {
+            const result = await request('/api/choose-folder', {}, { passive: true, timeout: 125000 });
+            if (!result.path || workspace !== workspaceVersion || opened !== dialogVersion ||
+                input.disabled || input.value !== original || !document.documentElement.contains(input)) return;
+            const path = result.path;
+            input.value = child ? path + (/[\\/]$/.test(path) ? '' : path.includes('\\') ? '\\' : '/') + child : path;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            input.focus();
+        } catch (error) {
+            if (workspace === workspaceVersion && opened === dialogVersion) {
+                const message = error.message + ' You can enter the path directly.';
+                if (dialogOpen()) $('dialog-error').textContent = message;
+                else if ($('app-shell').hidden) $('workspace-approval-state').textContent = message;
+                else notice(message, true);
+            }
+        } finally { choose.disabled = false; choose.textContent = label; }
+    }, 'choose-folder');
+    choose.title = child ? 'Choose the parent folder. Edit the proposed new folder name before reviewing.' : 'Open the folder chooser on the computer running Archivist.';
+    choose.setAttribute('aria-label', label + ' ' + input.getAttribute('aria-label'));
+    return choose;
+}
+function directoryField(title, value = '', type = 'text', hint = '', child = '') {
+    const control = field(title, value, type, hint);
+    const group = el('div', undefined, 'directory-field');
+    const choose = folderButton(control.input, child);
+    group.append(control.label, choose);
+    return { label: group, input: control.input, choose };
+}
 function select(title, options, value) { const label = el('label', title), input = el('select'); input.setAttribute('aria-label', title); for (const [key, name] of options) {
     const o = el('option', name);
     o.value = key;
@@ -1622,7 +1657,7 @@ async function typesAndIssues() {
 function newScan(snapshot = null, source = null) {
     if (!snapshot || typeof snapshot.id !== 'string') snapshot = null;
     const workspace = workspaceVersion;
-    const root = field('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)', source ? source.label || '' : ''),
+    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)', source ? source.label || '' : ''),
         backend = select('Acquisition', [['filesystem', 'Filesystem · enumerate directly'], ['everything', 'Everything · required, no fallback'], ['auto', 'Auto · explicitly permit fallback']], snapshot ? 'filesystem' : defaultOption('defaults.scan.backend')),
         frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''),
         es = field('es.exe path (Windows Everything only)', defaultOption('tools.everything.executable')),
@@ -1635,7 +1670,7 @@ function newScan(snapshot = null, source = null) {
     function capabilities() {
         const owned = !!frozen.input.value.trim();
         if (owned) backend.input.value = 'filesystem';
-        backend.input.disabled = owned; root.input.disabled = owned || !!source;
+        backend.input.disabled = owned; root.choose.hidden = root.input.disabled = owned || !!source;
         const indexed = backend.input.value !== 'filesystem';
         const traversing = !indexed || policy.input.value === 'reconcile';
         hash.input.disabled = mounts.input.disabled = !traversing;
@@ -2118,7 +2153,7 @@ function buildDialog(options = {}) {
     if (!options || typeof options !== 'object' || options.type) options = {};
     const planId = options.plan_id || S.plan;
     if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
-    const workspace = workspaceVersion, output = field('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
+    const workspace = workspaceVersion, output = directoryField('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.', 'Archivist-Stage'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
@@ -2192,7 +2227,7 @@ async function resumeBuild(build) {
 }
 function rebindBuildDialog(build, options = {}) {
     const recovery = options.recovery === true, workspace = workspaceVersion, buildId = build.id,
-        path = field('Current staging archive-set directory', options.path || build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
+        path = directoryField('Current staging archive-set directory', options.path || build.path, 'text', 'Enter the directory containing this existing archive set after a move or reconnection. A matching name alone does not establish ownership.');
     const body = [el('p', `Selected build: ${buildId}`, 'review-note'), el('p', `Recorded location: ${build.path}`, 'path'), path.label, inspectStorage(path.input, 'staging')];
     const refusal = el('section'); refusal.setAttribute('aria-live', 'polite'); body.push(refusal);
     if (recovery) body.push(el('p', 'Recover an owned reconnect interrupted before completion and followed by another changed attachment. A fresh review must recognize the sealed archive and original journal. Confirmation reads every package, retains the previous journal and owned marker candidate in the workspace, and completes the new location transition. No additional archive packages are built.', 'review-note'));
@@ -2626,7 +2661,7 @@ async function volumeHistory(destination, offset = 0) {
     boundedPage(pages, offset, rows.length, next => volumeHistory(destination, next)); body.append(pages); taskPage('Medium attachment history', body, '', null); setDialogOperation('volume_history', { volume_id: destination.id, limit: PAGE_SIZE, offset });
 }
 function registerArtifactsDialog(bundle = '') {
-    const workspace = workspaceVersion, root = field('Existing archive-set directory', bundle), selected = field('Existing set package IDs (optional)');
+    const workspace = workspaceVersion, root = directoryField('Existing archive-set directory', bundle), selected = field('Existing set package IDs (optional)');
     taskPage('Register existing archive set', [root.label, selected.label, el('p', 'Fully reads and decodes the selected contents before recording their staging locations. The matching immutable plan must already exist in this workspace. Registration does not copy, modify, or adopt payloads by filename alone.', 'muted')], 'Verify and register', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive registration.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
@@ -2815,7 +2850,7 @@ async function catalogueAdoptDialog(record = {}) {
         if (!current || current.id !== record.id || !current.detail || typeof current.detail.label !== 'string') throw new Error('The current catalogue label could not be checked. Refresh the catalogue before verifying it again.');
         record = Object.assign({}, current, { label: current.detail.label });
     }
-    const root = field('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
+    const root = directoryField('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
     taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
@@ -2905,7 +2940,7 @@ function destinationRepairDialog(destination) {
     setDialogOperation('destination_repair', () => ({ destination: destination.id, kind: 'ltfs', experimental: ack.input.checked }));
 }
 function destDialog(completed = null) {
-    const path = field('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+    const path = directoryField('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
     taskPage('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         const args = { path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked };
@@ -2916,7 +2951,7 @@ function destDialog(completed = null) {
 }
 $('new-destination').onclick = destDialog;
 function calibrateDialog(bundle = '') {
-    const source = field('Archive-set directory to calibrate', bundle);
+    const source = directoryField('Archive-set directory to calibrate', bundle);
     contextTask('calibration-panel', 'Measure a verified archive set', [source.label,
         el('p', 'Reads and decodes the archive set before recording compression measurements. The saved plan must exist in this workspace. Repeated measurements of the same artifact are counted once; plans and capacity limits are unchanged.', 'review-note')],
         'Verify and calibrate', 'calibrate', () => {
@@ -3035,7 +3070,7 @@ function copyDialog(bundle, selection = null) {
     if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
     const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
     const workspace = workspaceVersion, dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.kind} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id),
-        source = field('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
+        source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (selection) source.input.disabled = packages.input.disabled = true;
     const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
     const body = [context, source.label, dest.label, packages.label];
@@ -3684,6 +3719,9 @@ $('refresh').parentElement.append(operationChoicesButton('Recorded views and bac
     { action: 'settings', args: {} }, { action: 'history', args: { limit: 20 } }
 ]));
 
+for (const [id, pathId, child] of [['workspace-picker', 'workspace-approval-path', ''], ['recover-picker', 'recover-source', ''], ['restore-picker', 'recover-output', 'Restored']]) {
+    $(id).append(folderButton($(pathId), child));
+}
 async function start() {
     const session = await request('/api/session');
     if (!session.workspace_approved) { showWorkspaceApproval(session); return; }

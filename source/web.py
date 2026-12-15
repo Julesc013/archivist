@@ -9,6 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
+from .folder_picker import choose_folder
 from .jobs import Coordinator
 from .store import default_workspace
 from .util import Problem, canonical, require
@@ -82,6 +83,7 @@ class PendingWorkspace:
 def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
     token = secrets.token_urlsafe(32)
     lifecycle_lock = threading.RLock()
+    picker = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Archivist"
@@ -247,6 +249,19 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
                 body = json.loads(self.rfile.read(n))
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
+                if self.path == "/api/choose-folder":
+                    require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                    require(picker.acquire(False), "BUSY", "A folder chooser is already open")
+                    try:
+                        path = choose_folder()
+                    finally:
+                        picker.release()
+                    # Never hold the workspace lock while waiting for a person.
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                        return self.reply({"path": path})
                 if self.path == "/api/describe":
                     # The pure path is available before workspace approval. It
                     # must never call Application.call, preflight or Tasks.submit.

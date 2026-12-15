@@ -1337,3 +1337,13 @@ body.task-open #workspace-import-receipt { display:none; }
   #dialog.task-page header #dialog-close { grid-column:2; grid-row:1; margin:0; }
   #dialog.task-page header .task-context-label { grid-column:1/-1; grid-row:2; margin:0; max-width:none; }
 }
+
+.path-picker,.directory-field { display:flex; align-items:flex-start; gap:8px; margin:8px 0 12px; }
+.path-picker input,.directory-field label { min-width:0; flex:1 1 auto; }
+.directory-field label input { display:block; width:100%; margin-top:5px; }
+.directory-field .choose-folder { margin-top:1.7rem; }
+.choose-folder { white-space:nowrap; }
+@media(max-width:540px) {
+  .directory-field,.path-picker { display:block; }
+  .directory-field .choose-folder,.path-picker .choose-folder { margin-top:6px; }
+}
