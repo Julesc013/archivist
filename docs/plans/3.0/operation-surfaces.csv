@@ -1,0 +1,157 @@
+operation,current_registry,current_group,current_review_action,proposed_home,proposed_interaction
+allocate,read,plan,,Plan / Capacity,Contextual inspection
+archive_overview,read,catalogue,,Recover / Catalogue,Contextual inspection
+artifact_locations,read,catalogue,,Stage / Storage,Contextual inspection
+batch,read,catalogue,,Copy / Transfer,Contextual inspection
+batch_cancel,write,control,,Copy / Transfer,Explicit contextual action
+batch_copy,write,copy,preflight_batch_copy,Copy / Transfer,Explicit contextual action
+batch_history,read,catalogue,,Copy / Transfer,Contextual inspection
+batch_plan,read,plan,,Plan / Capacity,Contextual inspection
+batches,read,catalogue,,Copy / Transfer,Contextual inspection
+bind,write,control,,Source / Inventory,Explicit contextual action
+browse,read,catalogue,,Source / Inventory,Contextual inspection
+build,write,build,preflight_build,Stage / Build,Primary when eligible
+build_resume,read,rebind,,Stage / Build,Contextual inspection
+builds,read,catalogue,,Stage / Build,Contextual inspection
+calibrate,write,readback,,Tools / Devices,Explicit contextual action
+catalogue,read,catalogue,,Recover / Catalogue,Contextual inspection
+catalogue_adopt,write,readback,,Recover / Catalogue,Explicit contextual action
+catalogue_packages,read,catalogue,,Recover / Catalogue,Contextual inspection
+catalogues,read,catalogue,,Recover / Catalogue,Contextual inspection
+collection_allocate,read,plan,,Plan / Capacity,Contextual inspection
+collection_restore,write,restore,preflight_collection_restore,Recover / Restore,Explicit contextual action
+copy,write,copy,preflight_copy,Copy / Transfer,Primary when eligible
+destination,write,destination,preflight_destination,Copy / Destination,Explicit contextual action
+destination_repair,write,destination,preflight_destination_repair,Copy / Destination,Explicit contextual action
+destinations,read,catalogue,,Copy / Destination,Contextual inspection
+diagnostics_report,read,lookup,,Jobs / Diagnostics,Contextual inspection
+doctor,read,tools,,Workspace / Setup,Contextual inspection
+drive_health,write,device,,Tools / Devices,Explicit contextual action
+duplicates,read,plan,,Plan / Layout,Contextual inspection
+estimates,read,plan,,Plan / Layout,Contextual inspection
+export,write,export,preflight_export,Workspace / File,Explicit contextual action
+export_diagnostics,write,export,preflight_export_diagnostics,Jobs / Diagnostics,Explicit contextual action
+export_intent,write,export,preflight_export_intent,Context / Show commands,Explicit contextual action
+export_inventory,write,export,preflight_export_inventory,Source / Inventory,Explicit contextual action
+export_review,write,export,preflight_export_review,Plan / Layout,Explicit contextual action
+filesystem_snapshots,read,catalogue,,Source / Snapshots,Contextual inspection
+freeze_allocation,write,plan,,Plan / Capacity,Explicit contextual action
+handoff_bind,write,acquire,preflight_handoff_bind,Workspace / File,Explicit contextual action
+handoff_export,write,export,preflight_handoff_export,Workspace / File,Explicit contextual action
+handoff_inspect,read,lookup,,Workspace / File,Contextual inspection
+history,read,catalogue,,Jobs / Diagnostics,Contextual inspection
+history_compact,write,history,preflight_history_compact,Jobs / Diagnostics,Explicit contextual action
+history_inspect,read,history,,Jobs / Diagnostics,Contextual inspection
+history_review,read,history,,Jobs / Diagnostics,Contextual inspection
+import,write,import,preflight_import,Workspace / Setup,Explicit contextual action
+import_efu,write,acquire,,Source / Inventory,Explicit contextual action
+issues,read,catalogue,,Source / Inventory,Contextual inspection
+job,read,jobs,,Jobs / Activity,Contextual inspection
+job_cancel,write,jobs,,Jobs / Activity,Explicit contextual action
+job_events,read,jobs,,Jobs / Activity,Contextual inspection
+job_lookup,read,jobs,,Jobs / Activity,Context or supporting service
+job_pause,write,jobs,,Jobs / Activity,Explicit contextual action
+job_reconcile,read,jobs,,Jobs / Activity,Contextual inspection
+job_resume,write,jobs,,Jobs / Activity,Explicit contextual action
+job_submit,write,jobs,,Jobs / Activity,Context or supporting service
+jobs,read,jobs,,Jobs / Activity,Contextual inspection
+media_compatibility,read,pure,,Tools / Devices,Contextual inspection
+media_profiles,read,pure,,Tools / Devices,Contextual inspection
+members,read,catalogue,,Plan / Layout,Contextual inspection
+migrate,write,import,,Workspace / Setup,Explicit contextual action
+operation_explain,read,pure,,Context / Show commands,Context or supporting service
+operations,read,catalogue,,Context / Show commands,Context or supporting service
+package,read,catalogue,,Plan / Layout,Contextual inspection
+package_selection,read,plan,,Plan / Capacity,Contextual inspection
+packages,read,catalogue,,Plan / Layout,Contextual inspection
+plan,write,plan,,Plan / Layout,Primary when eligible
+plan_diff,read,catalogue,,Plan / Layout,Contextual inspection
+plan_review,read,plan,,Plan / Layout,Contextual inspection
+plans,read,catalogue,,Plan / Layout,Contextual inspection
+preferences,read,catalogue,,Workspace / Settings,Context or supporting service
+preflight_batch_copy,read,copy,,Copy / Transfer,Current review for batch_copy
+preflight_build,read,build,,Stage / Build,Current review for build
+preflight_collection_restore,read,restore,,Recover / Restore,Current review for collection_restore
+preflight_copy,read,copy,,Copy / Transfer,Current review for copy
+preflight_destination,read,destination,,Copy / Destination,Current review for destination
+preflight_destination_repair,read,destination,,Copy / Destination,Current review for destination_repair
+preflight_export,read,export,,Workspace / File,Current review for export
+preflight_export_diagnostics,read,export,,Jobs / Diagnostics,Current review for export_diagnostics
+preflight_export_intent,read,export,,Context / Show commands,Current review for export_intent
+preflight_export_inventory,read,export,,Source / Inventory,Current review for export_inventory
+preflight_export_review,read,export,,Plan / Layout,Current review for export_review
+preflight_handoff_bind,read,acquire,,Workspace / File,Current review for handoff_bind
+preflight_handoff_export,read,export,,Workspace / File,Current review for handoff_export
+preflight_history_compact,read,history,,Jobs / Diagnostics,Current review for history_compact
+preflight_import,read,import,,Workspace / Setup,Current review for import
+preflight_rebase_rebind,read,rebind,,Stage / Build,Current review for rebase_rebind
+preflight_rebind_build,read,rebind,,Stage / Build,Current review for rebind_build
+preflight_replica_finalize,read,tools,,Copy / Finalize,Current review for replica_finalize
+preflight_replica_verify,read,readback,,Recover / Verify,Current review for replica_verify
+preflight_restore,read,restore,,Recover / Restore,Current review for restore
+preflight_sealed_copy_manifest,read,export,,Copy / Destination,Current review for sealed_copy_manifest
+preflight_snapshot_create,read,snapshot,,Source / Snapshots,Current review for snapshot_create
+preflight_snapshot_remove,read,snapshot,,Source / Snapshots,Current review for snapshot_remove
+preflight_source_media_update,read,protection,,Workspace / Setup,Current review for source_media_update
+preflight_staging_build,read,build,,Stage / Build,Current review for staging_build
+preflight_staging_retire,read,retention,,Stage / Retention,Current review for staging_retire
+preflight_tape_capture,read,tape,,Recover / Restore,Current review for tape_capture
+preflight_tape_write,read,tape,,Copy / Sequential transport,Current review for tape_write
+preflight_transport_read,read,transport,,Recover / Restore,Current review for transport_read
+preflight_transport_write,read,transport,,Copy / Sequential transport,Current review for transport_write
+rebase_rebind,write,rebind,preflight_rebase_rebind,Stage / Build,Explicit contextual action
+rebind_build,write,rebind,preflight_rebind_build,Stage / Build,Explicit contextual action
+recovery_find,read,lookup,,Recover / Restore,Contextual inspection
+register_artifacts,write,readback,,Stage / Storage,Explicit contextual action
+replica_detached,write,control,,Copy / Finalize,Explicit contextual action
+replica_finalize,write,tools,preflight_replica_finalize,Copy / Finalize,Explicit contextual action
+replica_history,read,catalogue,,Recover / Verify,Contextual inspection
+replica_verify,write,readback,preflight_replica_verify,Recover / Verify,Primary when eligible
+replicas,read,catalogue,,Recover / Verify,Contextual inspection
+restore,write,restore,preflight_restore,Recover / Restore,Primary when eligible
+revert,write,plan,,Plan / Layout,Explicit contextual action
+revise,write,plan,,Plan / Layout,Explicit contextual action
+sample,write,tools,,Plan / Layout,Explicit contextual action
+scan,write,acquire,,Source / Inventory,Primary when eligible
+scan_diff,read,catalogue,,Source / Inventory,Contextual inspection
+scans,read,catalogue,,Source / Inventory,Contextual inspection
+sealed_copy_manifest,write,export,preflight_sealed_copy_manifest,Copy / Destination,Explicit contextual action
+set_preferences,write,control,,Workspace / Settings,Context or supporting service
+settings,read,catalogue,,Workspace / Settings,Contextual inspection
+settings_check,read,tools,,Workspace / Setup,Contextual inspection
+settings_reset,write,control,,Workspace / Settings,Explicit contextual action
+settings_resolve,read,pure,,Workspace / Settings,Context or supporting service
+settings_schema,read,catalogue,,Workspace / Settings,Context or supporting service
+settings_update,write,control,,Workspace / Settings,Explicit contextual action
+snapshot_create,write,snapshot,preflight_snapshot_create,Source / Snapshots,Explicit contextual action
+snapshot_remove,write,snapshot,preflight_snapshot_remove,Source / Snapshots,Explicit contextual action
+source_media,read,catalogue,,Workspace / Setup,Contextual inspection
+source_media_update,write,protection,preflight_source_media_update,Workspace / Setup,Explicit contextual action
+sources,read,catalogue,,Source / Inventory,Contextual inspection
+staging_allocate,read,plan,,Plan / Capacity,Contextual inspection
+staging_build,write,build,preflight_staging_build,Stage / Build,Explicit contextual action
+staging_pool_save,write,control,,Stage / Storage,Explicit contextual action
+staging_pools,read,catalogue,,Stage / Storage,Contextual inspection
+staging_release,write,control,,Stage / Storage,Explicit contextual action
+staging_reservations,read,catalogue,,Stage / Storage,Contextual inspection
+staging_retire,write,retention,preflight_staging_retire,Stage / Retention,Explicit contextual action
+status,read,catalogue,,Workspace / Setup,Context or supporting service
+storage_inspect,read,lookup,,Tools / Devices,Contextual inspection
+tape_capture,write,tape,preflight_tape_capture,Recover / Restore,Explicit contextual action
+tape_inspect,read,tape,,Copy / Sequential transport,Contextual inspection
+tape_write,write,tape,preflight_tape_write,Copy / Sequential transport,Explicit contextual action
+transport_inspect,read,transport,,Copy / Sequential transport,Contextual inspection
+transport_read,write,transport,preflight_transport_read,Recover / Restore,Explicit contextual action
+transport_write,write,transport,preflight_transport_write,Copy / Sequential transport,Explicit contextual action
+types,read,catalogue,,Source / Inventory,Contextual inspection
+verify,write,readback,,Recover / Verify,Primary when eligible
+volume_history,read,catalogue,,Tools / Devices,Contextual inspection
+volumes,read,catalogue,,Tools / Devices,Contextual inspection
+service_activity,lifecycle,,,Jobs / Activity,Lifecycle description and independent instructions
+service_start,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions
+service_stop,lifecycle,,,Workspace / File,Lifecycle description and independent instructions
+standalone_native_capture,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
+standalone_restore,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
+standalone_transport,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
+workspace,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions
+workspace_open,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions

@@ -10,7 +10,8 @@ in the [validation index](validation/README.md), not in a feature description.
 | Task | Guide |
 |---|---|
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
-| Review the RC1 field failures and plan RC2 | [Field replay](validation/rc1-field-replay.md) · [RC2 decision](plans/2.5/rc2-reset.md) · [Interaction design](plans/2.5/rc2-workflow.md) |
+| Start the redesigned application | [3.0 decision](plans/3.0/Workshop-Decision.md) · [Measurements](validation/acquisition-study.md) · [Commands and checks](plans/3.0/Commands-and-Evidence.md) · [First tasks](plans/3.0/Qualification-Programme.md) |
+| Review the RC1 field failures and compatible remedies | [Field replay](validation/rc1-field-replay.md) · [RC2 decision](plans/2.5/rc2-reset.md) · [Interaction design](plans/2.5/rc2-workflow.md) |
 | Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](plans/2.5/rc2-workshop.md) |
 | Prepare storage, approve writes and work through the four stages | [Operator workflow](guides/operator.md) |
 | Inspect effective arguments, effects, commands and job evidence | [Operation details](guides/operation-details.md) |
@@ -47,7 +48,7 @@ in the [validation index](validation/README.md), not in a feature description.
 - [Accepted development plans](plans/) — versioned design and review material;
   [project history](history/) and [naming](NAMING.md) are historical context.
 - [Current 2.x delivery plan](plans/2.4/compatible-2x-delivery-plan.md) — [active work](plans/2.4/compatible-2x-backlog.csv) and [parent-task disposition](plans/2.4/compatible-2x-trace.csv).
-- [Deferred 3.0 design](plans/3.0/README.md) — the
+- [3.0 design and history](plans/3.0/README.md) — the
   [master report](plans/3.0/Archivist-3.0-Master-Report.md),
   [release plans](plans/3.0/Release-Plans.md),
   [decisions](plans/3.0/Decisions.md) and
@@ -62,13 +63,11 @@ in the [validation index](validation/README.md), not in a feature description.
 - [TODO](../TODO.md): active-work navigation, historical acceptance IDs and qualification limits.
 - [Roadmap](../ROADMAP.md): scope and sequencing of future work.
 
-The current direction is compatible **2.4.3** stabilization and focused **2.5.0**
-export/file-execution/handoff additions, with further maintenance driven by use.
-Breaking **3.0** implementation is deferred; its design remains available. The
-[24-package ledger](plans/2.4/compatible-2x-backlog.csv) records current implementation and qualification states.
-The [2.5.0 implementation handoff](plans/2.4/2.5.0-execution-handoff.md) remains proposed. Maintained guides/specifications describe the
-current application, while proposed new commands remain explicitly labelled.
-Planning does not change the AP20 format or published artifacts.
+Keep 2.4.4 stable. The published 2.5 RC1 is on hold for promotion.
+[3.0 is the new planning target](plans/3.0/Workshop-Decision.md).
+The [2.x ledger](plans/2.4/compatible-2x-backlog.csv) records compatible work.
+Maintained guides and specifications describe current behaviour.
+Planning changes no format, version or published artifact.
 
 An implemented feature, a configured CI job, a passing release receipt and
 physical-hardware qualification are different assertions. Use the exact receipt

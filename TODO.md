@@ -1,25 +1,22 @@
 # Archivist TODO and acceptance backlog
 
-This page is the active-work entry point and historical acceptance ledger.
-The [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) is the canonical
-list of current work packages; [delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
-defines their placement and gates. The older [3.0 dossier](docs/plans/3.0/README.md) remains deferred. The stable **v2.4.4**
-[tag and release](https://github.com/Julesc013/archivist/releases/tag/v2.4.4) are published; all required
-software release gates passed for that exact source. The
-[2.4.2 development ledger](docs/validation/2.4.2-development.md) preserves the
-interrupted candidates and repairs. The [2.4 acceptance map](docs/validation/2.4-acceptance.md)
-retains earlier N24 requirements. [ROADMAP.md](ROADMAP.md) sequences the work;
-[validation](docs/validation/README.md) owns executed evidence and test counts.
-The historical acceptance rows below retain stable IDs and V2 requirements;
-qualification must be repeated for each release source. V3 carries forward
-required safety and recovery outcomes while explicitly replacing obsolete
-interface and compatibility obligations through its recorded decisions.
+## Work next
 
-**Implemented** means the code and a relevant regression are present. It does
-not imply every native or hardware combination passed. **Gate** requires retained
-execution evidence before the associated support claim is published. **Open**
-is planned work with no completion claim. P0 concerns data correctness or release
-integrity; P1 concerns qualification and operator correctness; P2 is extension work.
+**15 December 2026 · 3.0 planning target.** Start with the [workshop decision](docs/plans/3.0/Workshop-Decision.md)
+and [next implementation session](docs/plans/3.0/Qualification-Programme.md).
+Use the [scan, space and transfer measurements](docs/validation/acquisition-study.md)
+as a control. The [roadmap](ROADMAP.md) owns sequencing.
+
+1. Reproduce the failed timestamp insertion and stale scan state. Fix ingestion and build the real Source screen with a copyable command.
+2. Bound deep traversal with no loss of protection. Group compatible undersized siblings and absorb a fitting remainder.
+3. Prove a complete real flow to standalone recovery before replacing the remaining screens. Diagnose the macOS restart failure.
+4. Separate checked and unchecked copies, run native comparisons and physical pilots, then decide on a prerelease. No release is authorized by this plan.
+
+Keep [validation](docs/validation/README.md), [2.4.2 history](docs/validation/2.4.2-development.md)
+and the [2.4 acceptance map](docs/validation/2.4-acceptance.md). Historical IDs keep their scope.
+Implemented means code and a regression are present. Gates require exact-source evidence.
+Open work carries no completion claim. P0 concerns correctness or release integrity,
+P1 qualification and operator correctness, and P2 extensions.
 
 ## 2.5 candidate acceptance
 
@@ -29,26 +26,18 @@ The canonical [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv),
 implemented, locally exercised, awaiting native CI and physically unperformed
 work. [RC1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) was published from `7a26163d` after [run 144](https://github.com/Julesc013/archivist/actions/runs/49184278983). Keep 2.4.4 stable.
 
-**15 December field decision · hold RC1 promotion.** Follow the [RC2 reset](docs/plans/2.5/rc2-reset.md)
-and [open acceptance matrix](docs/plans/2.5/rc2-acceptance.csv). Begin with the
-[reproduced overflow and stale failed-scan view](docs/validation/rc1-field-replay.md), then
-[automatic grouping](docs/plans/2.5/rc2-packing.md) and the [replacement workflow](docs/plans/2.5/rc2-workflow.md).
-Retain the [hardware and fault rehearsal](docs/plans/2.5/rc2-workshop.md).
-Implementation, qualification and operator acceptance remain open.
+**Hold promotion.** Carry the [RC2 reset](docs/plans/2.5/rc2-reset.md)
+and [35 open checks](docs/plans/2.5/rc2-acceptance.csv) into the new sequence.
+Keep the [field replay](docs/validation/rc1-field-replay.md), [grouping cases](docs/plans/2.5/rc2-packing.md),
+[workflow](docs/plans/2.5/rc2-workflow.md) and [physical rehearsal](docs/plans/2.5/rc2-workshop.md).
+A compatible RC2 remains a contingency.
 
-## Active work after v2.4.3
+## Compatible 2.x scope and history
 
-The [current 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
-supersedes the earlier final-2.4.3 decision. Continue compatible 2.x now:
-2.4.3 maintenance, the current 2.4.4 first-use correction, further patches only when justified, and focused
-2.5.0 new public export/file-execution/handoff capabilities. Breaking 3.0 work
-is deferred; its design remains available for learning and later implementation.
-
-The [active 24-package backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns
-current work and status. Only evidence closes implementation and qualification gates. The
-[69-parent disposition map](docs/plans/2.4/compatible-2x-trace.csv) preserves
-traceability to the future dossier without copying its structural work into a patch.
-A report or documentation correction does not establish software completion.
+The [2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
+[24-package status ledger](docs/plans/2.4/compatible-2x-backlog.csv) and
+[69-parent disposition](docs/plans/2.4/compatible-2x-trace.csv) keep separate
+the compatible outcomes and the full redesign. No implementation status changes here.
 
 | Packages | Delivery | Required outcome |
 |---|---|---|

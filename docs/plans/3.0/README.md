@@ -1,15 +1,21 @@
-# Archivist 3.0 future design — implementation deferred
+# Archivist 3.0 design and delivery
 
-**Owner revision, 6 December 2026:** continue compatible Archivist 2 now and use
-actual workshop experience to improve this future design. The earlier final-2.4.3
-and default-skip-2.5 sequence is superseded. Read the [current 2.x plan](../2.4/compatible-2x-delivery-plan.md),
-[active 24-package backlog](../2.4/compatible-2x-backlog.csv) and
-[complete 69-parent disposition map](../2.4/compatible-2x-trace.csv).
+**15 December 2026 · [Start here](Workshop-Decision.md).** Target a new application
+contract and the full replacement UI. Prove the ordinary scan-to-recovery path
+with current working components before changing a format. Preserve 2.4.4 and RC1.
 
-The recommendation is finite 2.4.3 maintenance followed by a focused compatible
-2.5.0 for new exported-operation and portable-handoff features. Additional patches
-follow actual findings; no mandatory patch train. AP20, current readers/workspaces,
-commands and runtime contracts remain supported throughout 2.x.
+- [Scan, workspace and transfer measurements](../../validation/acquisition-study.md)
+- [Source exposure, deep trees and native provider comparisons](Source-Exposure.md)
+- [Screens, exact commands, optional checks and media](Commands-and-Evidence.md)
+- [Current operations mapped to the new screens](operation-surfaces.csv)
+- [Next tasks, physical evidence and release criteria](Qualification-Programme.md)
+- [Preferred interface starting point](https://github.com/Julesc013/archivist/tree/dev/review/rc2-reset) and [35 retained checks](../2.5/rc2-acceptance.csv)
+
+## 6 December reference dossier
+
+The [2.x plan](../2.4/compatible-2x-delivery-plan.md), [compatible backlog](../2.4/compatible-2x-backlog.csv)
+and [69-parent map](../2.4/compatible-2x-trace.csv) preserve earlier scope.
+Where the earlier release order or interaction design differs, use the 15 December decision.
 
 This dossier remains the substantial future architecture, format and interface
 proposal. Its audit baseline is `ca57919a299b042419be5eff05f89d0bdeffba37`, whose

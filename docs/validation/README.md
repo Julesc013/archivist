@@ -5,15 +5,19 @@ A configured gate, successful local test group or earlier candidate cannot
 qualify changed source. The release receipt binds source commit, workflow,
 observed runtime/host environments, skips, retained evidence and artifact hashes.
 
-## Current candidate
+## Current development
+
+- [Scan, space and recovery baseline](acquisition-study.md) records Linux inventory, workspace growth, deep paths, transfer and independent restoration. The [3.0 plan](../plans/3.0/Workshop-Decision.md) is prospective.
+
+## Published candidate
 
 - [RC1 development history](2.5.0-rc.1-development.md) precedes the successful [exact-source workflow 144](https://github.com/Julesc013/archivist/actions/runs/49184278983) on `7a26163d50967ac00067fdb54a3f9df130be522d`. The [published prerelease](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) includes the [release receipt](https://github.com/Julesc013/archivist/releases/download/v2.5.0-rc.1/release-receipt.json).
-- [15 December RC1 field replay](rc1-field-replay.md) records a reproduced scan overflow, grouping, layout and manual transfer. Hold stable promotion pending [RC2](../plans/2.5/rc2-reset.md).
+- [15 December RC1 field replay](rc1-field-replay.md) records a reproduced scan overflow, grouping, layout and manual transfer. Hold promotion and retain the [RC2 checks](../plans/2.5/rc2-reset.md).
 - The [workshop plan and blank evidence sheet](../plans/2.5/rc2-workshop.md) cover operator review and physical tests still to be performed. Never carry RC1 results forward to changed source.
 
 ## Published release records
 
-- [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4): prior stable release.
+- [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4): current stable release.
 - [v2.4.3](https://github.com/Julesc013/archivist/releases/tag/v2.4.3): the published stabilization release and its [exact release receipt](https://github.com/Julesc013/archivist/releases/download/v2.4.3/release-receipt.json), qualification ZIP and checksum list.
 
 - [v2.4.2 — published qualification](v2.4.2.md): completed exact-source matrix,

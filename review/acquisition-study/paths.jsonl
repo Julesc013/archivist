@@ -1,0 +1,7 @@
+{"depth": 22, "elapsed_seconds": 0.070253, "eligible": 1, "errors": 2, "issues": {"ENTRY_ERROR": 1, "ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 0, "lstat_calls": 745, "path_bytes": 4475, "plan": "BLOCKED", "width": 200}
+{"depth": 32, "elapsed_seconds": 0.047071, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 1135, "path_bytes": 117, "plan": "BLOCKED", "width": 1}
+{"depth": 64, "elapsed_seconds": 0.069817, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 2879, "path_bytes": 181, "plan": "BLOCKED", "width": 1}
+{"depth": 128, "elapsed_seconds": 0.17581, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 9439, "path_bytes": 309, "plan": "BLOCKED", "width": 1}
+{"depth": 256, "elapsed_seconds": 0.829668, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 34847, "path_bytes": 565, "plan": "BLOCKED", "width": 1}
+{"depth": 512, "elapsed_seconds": 4.222318, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 134815, "path_bytes": 1077, "plan": "BLOCKED", "width": 1}
+{"depth": 1050, "elapsed_seconds": 29.391023, "eligible": 2, "errors": 1, "issues": {"ENUMERATION_ERROR": 1, "LINK_EXCLUDED": 1}, "leaf": 1, "lstat_calls": 558490, "path_bytes": 2153, "plan": "BLOCKED", "width": 1}

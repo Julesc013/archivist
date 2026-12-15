@@ -9,13 +9,11 @@ Local development needs no repository service or account.
 
 ## Current release direction
 
-The [current 2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md) prioritizes
-usable compatible software: 2.4.3 maintenance, additional corrective patches as
-needed, and focused 2.5.0 file-execution/portable-handoff features. The breaking
-[3.0 design](docs/plans/3.0/README.md) is deferred. Preserve current AP20, reader,
-workspace, command and runtime contracts throughout 2.x; new functionality uses
-an appropriate minor release. Actual new archives require reassessing the old
-no-retained-data premise before future retirement decisions.
+See the [3.0 direction](docs/plans/3.0/Workshop-Decision.md) for the next product
+and the [2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md) for compatible
+work. The first implementation keeps a working AP20 recovery path. Preserve the
+published reader, workspace, command, runtime and approval contracts throughout 2.x.
+A new product contract needs explicit decisions and independent recovery evidence.
 
 The [active backlog](docs/plans/2.4/compatible-2x-backlog.csv) and
 [complete parent-task map](docs/plans/2.4/compatible-2x-trace.csv) distinguish

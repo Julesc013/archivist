@@ -1,5 +1,7 @@
 # Archivist 2.x: stabilization and practical archival delivery
 
+> **15 December update.** The [3.0 decision](../3.0/Workshop-Decision.md) now governs sequencing. This document records the compatible 2.x work and its original dates.
+
 **Decision date:** 6 December 2026, Australia/Melbourne (AEDT).
 **Status:** implementation plan only. No application behavior, archive format, runtime floor, software version or release is changed by this document.
 **Current baseline:** published `v2.4.2` at `051f6ec3b4cf738ec5fd7f995eed36ae108b5663`; inspected `main` at `ca57919a299b042419be5eff05f89d0bdeffba37` and planning `dev` at `5bea27fab0be2c6ce05c5fc1369410ff84ecffac`. The inspected development `source/` tree equals the published release's runtime tree.

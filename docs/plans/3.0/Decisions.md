@@ -29,14 +29,17 @@
 | D23 | Qualification must prove the intended behavior, not count any failing test as success | Confirmed evidence-quality improvement | Valid positive control, semantic oracle and inconclusive-error classification |
 | D24 | Plan completion, implementation and release qualification remain separate states | Evidence requirement | Backlog and final report state exactly what ran and what was only designed |
 
-## Current 2.x precedence
+## 15 December 2026 · workshop revision
 
-The latest owner revision continues compatible 2.x now. The
-[current plan](../2.4/compatible-2x-delivery-plan.md),
-[active backlog](../2.4/compatible-2x-backlog.csv) and
-[parent disposition](../2.4/compatible-2x-trace.csv) govern implementation.
-The following revised decisions supersede the earlier release sequence; technical
-3.0 proposals remain proposals and no runtime change is established here.
+[Decision and basis](Workshop-Decision.md). Supersedes the earlier sequencing in D01–D03 and the default choice of interface. Keep all 2.x commitments on the 2.x path.
+
+| ID | Decision | Evidence still required |
+| --- | --- | --- |
+| D25 | Target 3.0 for the new workflow and copy-evidence semantics. RC2 is conditional on a compatible need. | A complete functioning vertical slice, recorded alternatives and operator acceptance. |
+| D26 | Replace the shell using the selected RC2 concept. Preserve the single application boundary and command disclosure. | All operation owners mapped, exact terminal round trips, usable real screens and recovery without the UI. |
+| D27 | Minimise original-drive exposure before CPU throughput. | Matched native source, time, space, safety and coverage measurements. |
+| D28 | Separate transport, optional checks and recovery proof. No retirement based on an unchecked write. | Restart, media swap, reload, absent reference and independent recovery tests. |
+| D29 | Keep AP20 as the initial control. Reconsider the envelope independently from application version. | A counterexample and working comparative reader before any replacement. |
 
 ## Decisions that require actual results before being frozen
 

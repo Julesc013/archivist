@@ -1,47 +1,30 @@
 # Archivist release roadmap
 
-Canonical scope for [Julesc013/archivist](https://github.com/Julesc013/archivist).
-[TODO.md](TODO.md) is the active-work entry point and historical acceptance ledger;
-the [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns current work;
-[validation](docs/validation/README.md) owns observed results.
-
 ## Current direction
 
-**Owner revision, 6 December 2026:** continue compatible Archivist 2 now and defer
-the breaking 3.0 implementation for later. The previous final-2.4.3 and default
-skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). 2.5.0-rc.1 remains a published prerelease.
+**15 December 2026 · Target the redesigned product at 3.0.**
+Keep [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4) stable and
+[v2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1)
+published as a prerelease. Hold promotion. Reserve compatible maintenance or
+RC2 for a specific need under the existing 2.x contracts.
 
-**15 December 2026 · do not promote RC1.** The [field replay](docs/validation/rc1-field-replay.md)
-requires [a compatible RC2](docs/plans/2.5/rc2-reset.md). Fix ingestion first, then
-automatic small-package grouping, task navigation and the path through verified recovery.
-Retain current archive and workspace contracts. Reconsider a breaking redesign only against
-a demonstrated limitation. Run every mandatory gate afresh before a new release.
+The [workshop decision](docs/plans/3.0/Workshop-Decision.md) supersedes the
+6 December deferral and the initial RC2 release sequence. Keep the
+[RC1 field cases](docs/plans/2.5/rc2-reset.md), existing [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv)
+and [69-parent trace](docs/plans/2.4/compatible-2x-trace.csv). The
+[2.5 handoff](docs/plans/2.4/2.5.0-execution-handoff.md) remains a reference for the implemented portable path.
 
-Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
-[24 implementation packages and current status](docs/plans/2.4/compatible-2x-backlog.csv) and
-[disposition of all 69 earlier parent tasks](docs/plans/2.4/compatible-2x-trace.csv).
+| Order | Delivery | Decision before continuing |
+| --- | --- | --- |
+| 1 | [Bounded inventory](docs/plans/3.0/Source-Exposure.md) and real Source screen | Can we preserve the reachable input and explain gaps without another full source read? |
+| 2 | Ordinary scan, automatic grouping, staged build, readback copy and restore | Can the operator do the whole job using the [new workflow and copied commands](docs/plans/3.0/Commands-and-Evidence.md)? Can the standalone kit recover it? |
+| 3 | Replace the remaining screens and separate written from verified | Are current settings, evidence, failures and obligations still correct after restart, removal and handoff? |
+| 4 | [Native qualification, physical pilots and release review](docs/plans/3.0/Qualification-Programme.md) | Are the exact artifacts, documented claims and operator acceptance supported by evidence? |
 
-| Release | Current recommendation | Completion boundary |
-|---|---|---|
-| **2.4.3** | Finite stabilization of current workflows, qualification, UI/CLI, recovery and distribution | Existing AP20/workspace/command/runtime contracts; exact-source required software gates; truthful conditional claims |
-| **2.4.4** | [First-use usability correction](docs/plans/2.4/usability-2.4.4.md): coherent themes, responsive approvals, guided archival/recovery workflow and logging | Actual rendered controls and first-use data comparisons; retained software gates; no physical-media claim |
-| **Further 2.4 patches** | Only as actual maintenance findings justify | No mandatory patch train or promise of defect-free perfection |
-| **2.5.0** | Focused compatible public additions: operation files, complete export, protection-aware Windows-to-Linux binding and runbook | Complete requested handoff to verified staging/copy/independent recovery; hardware pilot separately evidenced |
-| **Later 2.x** | Useful compatible recovery/export/acquisition/media features, scoped after first use | New functionality in an appropriate minor; maintenance corrections in patches; no temporary archive replacement |
-| **3.0** | Retain future design; implement after practical 2.x learning | Structural/format/runtime retirement only through its explicit future contract and independent recovery gates |
-
-The [2.5.0 implementation handoff](docs/plans/2.4/2.5.0-execution-handoff.md)
-provides the next minor release slices. Target a controlled first-use exercise in the coming week (7–13 December 2026),
-not an unverified completion promise. A Linux-first rehearsal is useful but does
-not close the pre-build Windows-to-Linux handoff gate. Actual tape readiness
-requires the named HBA/driver/drive/cartridge pilot, not only software fixtures.
-
-Retain [the 3.0 dossier](docs/plans/3.0/README.md), its inventories, original UI
-concept and format experiments. A narrow 2.x adaptation does not complete a whole
-V3 parent task. Once real archives exist, reassess the old no-retained-data premise
-before removing a recovery path. Keep published artifacts, old helpers and a
-tested independent 2.x recovery route available. Historical acceptance/results
-below remain tied to their original source and scope.
+[TODO](TODO.md) is the active entry point. [Validation](docs/validation/README.md)
+records actual results. Retain AP20 as the initial control, all published artifacts,
+readers and an independent recovery path. No format retirement or runtime change
+follows from this planning decision. The records below keep their original scope.
 
 ## 2.5.0 RC1 — candidate
 
