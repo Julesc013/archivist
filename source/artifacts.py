@@ -1107,7 +1107,13 @@ def build(
                 state["state"],
                 now(),
                 canonical(
-                    {"packages": len(refs), "catalogue_sha256": hash_file(output / "ARCHIVE.json")}
+                    {
+                        "packages": len(refs),
+                        "catalogue_sha256": hash_file(output / "ARCHIVE.json"),
+                        "archive_bytes": sum(ref["actual_bytes"] for ref in refs.values())
+                        if all(type(ref.get("actual_bytes")) is int for ref in refs.values())
+                        else None,
+                    }
                 ).decode(),
                 build_id,
             ),

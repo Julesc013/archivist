@@ -203,6 +203,15 @@ def first_use(page, base, app):
     confirm("Confirm scan")
     expect(page.locator("#scan-list")).to_contain_text("First use", timeout=30000)
     expect(control("Create plan…")).to_be_enabled()
+    expect(page.locator("#task-progress")).to_be_hidden()
+    page.locator("#source-space .storage-segment").first.click()
+    expect(page.locator("#tree-rows .storage-focus")).to_have_count(1)
+    page.locator("#source-space select").select_option(
+        value=page.locator("#source-space option").filter(has_text="empty").get_attribute("value")
+    )
+    expect(page.locator("#tree-path")).to_contain_text("empty")
+    page.locator("#tree-up").click()
+    expect(page.locator("#tree-rows tr")).to_have_count(3)
     control("Create plan…").click()
     fill("Minimum goal · GB", "0")
     fill("Target · GB", "0.001")
@@ -213,6 +222,8 @@ def first_use(page, base, app):
     assert not app.call("plans")
     confirm("Confirm plan")
     expect(page.locator("#package-rows tr[data-select]").first).to_be_visible(timeout=30000)
+    page.locator("#plan-space .storage-segment").first.click()
+    expect(page.locator("#member-rows tr").first).to_be_visible()
     control("Build this plan…").click()
     fill("Staging output directory", staging)
     control("Review build").click()
@@ -232,6 +243,13 @@ def first_use(page, base, app):
     expect(page.locator("#notice")).to_contain_text("build: COMPLETE", timeout=30000)
     page.set_viewport_size({"width": 830, "height": 860})
     row = page.locator("#build-rows tr").filter(has_text=str(staging))
+    page.locator("#stage-space .storage-segment").first.click()
+    expect(page.locator("#build-rows .storage-focus")).to_have_count(1)
+    measured = sum(
+        item["actual_bytes"]
+        for item in json.loads((staging / "ARCHIVE.json").read_text(encoding="utf-8"))["packages"]
+    )
+    assert app.call("builds")[0]["detail"]["archive_bytes"] == measured
     control("Verify", row).click()
     expect(page.locator("#archive-verification-result")).to_contain_text(
         "CONTENTS_VERIFIED", timeout=30000
@@ -258,8 +276,18 @@ def first_use(page, base, app):
     assert len(replicas) == 1, replicas
     replica = Path(replicas[0]["path"])
     expect(page.locator("#replica-rows")).to_contain_text(str(replica), timeout=30000)
+    page.locator("#copy-space .storage-segment").first.click()
+    expect(page.locator("#replica-rows .storage-focus")).to_have_count(1)
     control("Recover", page.locator("#replica-rows")).click()
     expect(page.locator("#recover-source")).to_have_value(str(replica))
+    page.get_by_text("Find paths and choose packages", exact=True).click()
+    page.locator("#recover-query").fill("sample.txt")
+    page.locator("#find-recovery").click()
+    page.locator("#recovery-space .storage-segment").first.click()
+    expect(page.locator("#recovery-matches .storage-focus")).to_contain_text("sample.txt")
+    page.locator("#recover-query").fill("different")
+    expect(page.locator("#recovery-space")).to_be_hidden()
+    page.get_by_text("Find paths and choose packages", exact=True).click()
     fill("Restore into a new directory", restored)
     control("Review restoration…").click()
     expect(page.locator("#dialog-title")).to_have_text("Review restore", timeout=30000)

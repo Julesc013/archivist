@@ -34,6 +34,71 @@ function size(n) { if (n === null || n === undefined || n === '' || !Number.isFi
     x /= b;
     i++;
 } return `${x.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${u[i]}`; } return `${fmt(1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])} / ${fmt(1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'])}`; }
+// Use only this page of recorded rows. The picker also reaches zero-length,
+// unknown and sub-pixel entries. Nothing here probes the attached storage.
+function byteLabel(value) {
+    return size(value).split(' / ')[0];
+}
+function storageMap(id, basis, items, scope, activate) {
+    const box = $(id), active = document.activeElement;
+    const focus = active && box.contains(active) ? active.dataset.storageKey : null;
+    const previous = box.dataset.selectedKey;
+    clear(box); box.hidden = !items.length;
+    if (!items.length) { delete box.dataset.selectedKey; return; }
+    const measured = items.filter(item => Number.isSafeInteger(item.bytes) && item.bytes >= 0);
+    const total = measured.reduce((value, item) => value + item.bytes, 0);
+    const summary = el('div', undefined, 'storage-summary'), track = el('div', undefined, 'storage-track');
+    const picker = el('select'), detail = el('div', undefined, 'storage-detail');
+    const buttons = new Map();
+    picker.setAttribute('aria-label', 'Locate an entry · ' + basis);
+    picker.dataset.storageKey = 'picker';
+    track.setAttribute('role', 'group'); track.setAttribute('aria-label', basis);
+    const label = item => item.label + ' · ' + (Number.isSafeInteger(item.bytes) && item.bytes >= 0 ? byteLabel(item.bytes) : 'Size unknown');
+    const entry = key => items.find(item => String(item.key) === key);
+    const selected = () => entry(box.dataset.selectedKey);
+    const caption = () => selected() ? label(selected()) : scope + (items.length > measured.length ? ' · ' + (items.length - measured.length) + ' unknown sizes omitted' : '');
+    const choose = item => {
+        const key = String(item.key);
+        box.dataset.selectedKey = key; picker.value = key; detail.textContent = label(item);
+        buttons.forEach((node, name) => node.setAttribute('aria-pressed', String(name === key)));
+        return activate(item);
+    };
+    const start = el('option', 'Locate an entry…'); start.value = ''; start.disabled = true; picker.append(start);
+    for (const item of items) {
+        const option = el('option', label(item)); option.value = String(item.key); picker.append(option);
+    }
+    for (const item of measured) {
+        if (!item.bytes || !total) continue;
+        const key = String(item.key), segment = button('', () => choose(item), 'storage-segment');
+        segment.dataset.storageKey = key;
+        segment.style.flexGrow = String(item.bytes / total * 10000);
+        segment.title = label(item) + ' (' + item.bytes.toLocaleString() + ' bytes)';
+        segment.setAttribute('aria-label', segment.title);
+        segment.setAttribute('aria-pressed', String(key === previous));
+        segment.tabIndex = -1; // The adjacent native picker is the single keyboard stop.
+        segment.addEventListener('mouseenter', () => { detail.textContent = label(item); });
+        segment.addEventListener('mouseleave', () => { detail.textContent = caption(); });
+        buttons.set(key, segment); track.append(segment);
+    }
+    picker.value = selected() ? previous : '';
+    if (!selected()) delete box.dataset.selectedKey;
+    picker.onchange = safe(() => { const item = entry(picker.value); if (item) return choose(item); });
+    detail.textContent = caption();
+    const title = basis + ' · ' + (measured.length ? byteLabel(total) : 'Size unknown');
+    summary.append(el('strong', title), picker); box.append(summary);
+    if (total) box.append(track);
+    box.append(detail);
+    if (focus === 'picker') picker.focus();
+    else if (buttons.has(focus)) buttons.get(focus).focus();
+}
+function highlightStorageRow(rows, row) {
+    for (const other of Array.from(rows.children)) other.classList.toggle('storage-focus', other === row);
+    row.tabIndex = 0; row.focus();
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+}
+function pageScope(offset, count, total) {
+    return 'Entries ' + (offset + 1) + '–' + (offset + count) + ' of ' + total + ' · This page only';
+}
 function progressByteDetail(p) {
     if (p.unit !== 'bytes' || !Number.isFinite(p.done)) return '';
     return p.done.toLocaleString() + ' bytes processed' + (Number.isFinite(p.total) ? ' of ' + p.total.toLocaleString() + ' bytes' : ' · total not yet measured');
@@ -333,7 +398,7 @@ function selectPlan(id) {
     S.report = null;
     S.plan = id || null; S.planRecord = null; S.packages = [];
     S.selected.clear(); S.packageOffset = 0; clearPackage();
-    for (const target of ['package-rows', 'package-pages', 'plan-summary', 'plan-revision-note', 'allocation-results', 'plan-report', 'plan-report-pages']) clear($(target));
+    for (const target of ['plan-space', 'package-rows', 'package-pages', 'plan-summary', 'plan-revision-note', 'allocation-results', 'plan-report', 'plan-report-pages']) clear($(target));
     planActions();
 }
 async function packageDetail() {
@@ -1684,9 +1749,17 @@ async function tree() { if (!S.scan || S.scanRecord && S.scanRecord.id === S.sca
         name.append(button(n.name || '/', async () => { S.node = n.id; S.treeOffset = 0; await tree(); }, 'link'));
     else
         name.textContent = n.name;
-    tr.append(name, el('td', n.kind), el('td', size(n.kind === 'directory' ? n.total_bytes : n.size)), el('td', n.eligible ? 'Yes' : 'Excluded'));
+    tr.append(name, el('td', n.kind), el('td', byteLabel(n.kind === 'directory' ? n.total_bytes : n.size)), el('td', n.eligible ? 'Yes' : 'Excluded'));
     rows.append(tr);
-} pager($('tree-pages'), r.total, S.treeOffset, 100, async (n) => { S.treeOffset = n; await tree(); }); await typesAndIssues(); }
+}
+    storageMap('source-space', 'Included bytes on this page', r.rows.map((n, i) => ({
+        key: n.id, row: rows.children[i], label: n.name + (n.eligible ? '' : ' (excluded)'),
+        bytes: n.eligible ? n.kind === 'directory' ? n.total_bytes : n.size : 0
+    })), pageScope(S.treeOffset, r.rows.length, r.total), item => {
+        const open = item.row.querySelector('button');
+        if (open) open.click(); else highlightStorageRow(rows, item.row);
+    });
+    pager($('tree-pages'), r.total, S.treeOffset, 100, async (n) => { S.treeOffset = n; await tree(); }); await typesAndIssues(); }
 $('tree-up').onclick = safe(async () => { S.node = S.parent; S.treeOffset = 0; await tree(); });
 async function typesAndIssues() {
     if (!S.scan) return;
@@ -1914,8 +1987,8 @@ async function packages() { if (!S.plan)
     const selectCell = el('td');
     selectCell.append(box);
     const name = el('td', p.id);
-    name.append(el('small', p.anchor || (p.kind === 'directories' ? 'Directory metadata' : 'Root files')));
-    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', size(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR (uncompressed)' : `TAR + ${p.codec}`));
+    name.append(el('small', p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files')));
+    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', byteLabel(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR (uncompressed)' : `TAR + ${p.codec}`));
     const status = el('td');
     status.append(badge(p.status));
     tr.append(status);
@@ -1926,7 +1999,14 @@ async function packages() { if (!S.plan)
         tr.click();
     } };
     rows.append(tr);
-} pager($('package-pages'), r.total, S.packageOffset, 100, async (n) => { S.packageOffset = n; await packages(); }); if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
+}
+    storageMap('plan-space', 'Estimated TAR bytes on this page', r.packages.map((p, i) => ({
+        key: p.id, row: rows.children[i], bytes: p.estimated_bytes,
+        label: p.id + ' · ' + (p.anchor || (p.kind === 'directories' ? 'Directory records' : 'Root and grouped files'))
+    })), pageScope(offset, r.packages.length, r.total), item => {
+        item.row.click(); highlightStorageRow(rows, item.row);
+    });
+    pager($('package-pages'), r.total, S.packageOffset, 100, async (n) => { S.packageOffset = n; await packages(); }); if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
 else if (!S.package) clearPackage(); planActions(); prefs(); }
 async function members() { if (!S.package)
     return; const ticket = beginRead('members'), planId = S.plan, packageId = S.package, offset = S.memberOffset; const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]); if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return; $('package-name').textContent = packageId; $('package-reason').textContent = `${reasonText(p.reason)} Estimated archive budget: ${size(p.estimated_bytes)}. Not a compression forecast.`; const rows = clear($('member-rows')); for (const m of r.rows) {
@@ -1940,7 +2020,7 @@ async function members() { if (!S.package)
     else
         S.members.delete(m.id); planActions(); };
     c.append(box);
-    tr.append(c, el('td', m.path || '/', 'path'), el('td', size(m.size)));
+    tr.append(c, el('td', m.path || '/', 'path'), el('td', byteLabel(m.size)));
     rows.append(tr);
 } pager($('member-pages'), r.total, S.memberOffset, 100, async (n) => { S.memberOffset = n; await members(); }); planActions(); }
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
@@ -2376,6 +2456,9 @@ function renderBuilds() {
     const retained = new Set(desired);
     for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
     desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
+    storageMap('stage-space', 'Recorded archive bytes', S.builds.map((b, i) => ({
+        key: b.id, label: b.path, bytes: b.detail && b.detail.archive_bytes, row: desired[i]
+    })), 'Loaded builds · Encoded archives only, excluding receipts and recovery files', item => highlightStorageRow(rows, item.row));
     if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose Build saved plan to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
 }
@@ -2402,6 +2485,9 @@ function renderReplicas() {
     const retained = new Set(desired);
     for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
     desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
+    storageMap('copy-space', 'Readback logical bytes', S.replicas.map((r, i) => ({
+        key: r.id, label: r.path, bytes: r.detail && r.detail.verification && r.detail.verification.logical_bytes, row: desired[i]
+    })), 'Loaded copies · Repeated copies count separately', item => highlightStorageRow(rows, item.row));
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
@@ -3210,14 +3296,14 @@ function resetRecoverySearch() {
     beginRead('recovery');
     clearRecoverySelection(); S.recoverySearch = null; S.recoveryOffset = 0;
     $('use-recovery-matches').disabled = true;
-    for (const id of ['recovery-search-summary', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
+    for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
 }
 $('restore-storage-inspector').append(inspectStorage($('recover-output'), 'restore'));
 function setRecoverySource(path) { $('recover-source').value = path; $('recovery-result').hidden = true; resetRecoverySearch(); }
 $('recover-source').addEventListener('input', () => { $('recovery-result').hidden = true; resetRecoverySearch(); });
 function invalidateRecoverySearch() {
     beginRead('recovery'); S.recoverySearch = null; $('use-recovery-matches').disabled = true;
-    for (const id of ['recovery-search-summary', 'recovery-matches', 'recovery-pages']) clear($(id));
+    for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages']) clear($(id));
 }
 for (const id of ['recover-query', 'recover-match', 'recover-kind', 'recover-min', 'recover-max', 'recover-packages']) {
     $(id).addEventListener('input', invalidateRecoverySearch); $(id).addEventListener('change', invalidateRecoverySearch);
@@ -3259,7 +3345,10 @@ async function findRecovery(offset = 0) {
     if (current !== identity) return;
     S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity }); S.recoveryOffset = offset;
     const rows = clear($('recovery-matches'));
-    for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.kind || 'file'), el('td', m.package_id), el('td', size(m.size))); rows.append(row); }
+    for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.kind || 'file'), el('td', m.package_id), el('td', byteLabel(m.size))); rows.append(row); }
+    storageMap('recovery-space', 'Matching logical bytes on this page', r.rows.map((m,i) => ({
+        key: m.package_id + '/' + m.path, label: m.path, bytes: m.size, row: rows.children[i]
+    })), pageScope(offset, r.rows.length, r.total), item => highlightStorageRow(rows, item.row));
     $('recovery-search-summary').textContent = `${r.total.toLocaleString()} matching entries. ${r.package_ids.length} available packages in this lookup. ${recoveryMetadataText(r)} ${recoverySelectionText(r)} Payload contents have not been verified by this search.`;
     $('use-recovery-matches').disabled = !r.package_ids.length;
     pager($('recovery-pages'), r.total, offset, PAGE_SIZE, findRecovery);
@@ -3496,6 +3585,9 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result', 'source-media-state']) clear($(id));
         S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
+        for (const id of ['source-space','plan-space','stage-space','copy-space','recovery-space']) {
+            clear($(id)); $(id).hidden = true; delete $(id).dataset.selectedKey;
+        }
         selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
         for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
         await refresh();
