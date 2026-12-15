@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import capacity
+from . import capacity, packing
 from .progress import Progress
 from .util import canonical, now, require, uid
 
@@ -243,7 +243,6 @@ class Planner:
             visited += 1
             self.p.check()
             self.direct(node)
-            small = {}
             for child in s.db.execute(
                 "SELECT * FROM nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name",
                 (node["id"],),
@@ -255,23 +254,10 @@ class Planner:
                     todo.append(child)
                     continue
                 codec = codec_for(policy, child["total_bytes"], child["text_bytes"])
-                tiny = child["total_bytes"] < (policy.merge_below or policy.minimum)
-                group = small.get(codec) if tiny else None
-                if group and group["cost"] + child["total_cost"] <= policy.target:
-                    self.add_subtree(group["id"], child["id"])
-                    group["cost"] += child["total_cost"]
-                    s.db.execute(
-                        "UPDATE packages SET anchor=?,reason='WHOLE_SIBLINGS_COMBINED' WHERE plan_id=? AND id=?",
-                        (s.path(node["id"]), self.id, group["id"]),
-                    )
-                else:
-                    pid = self.new_package(
-                        snapshot, "data", s.path(child["id"]), "WHOLE_DIRECTORY", codec
-                    )
-                    self.add_subtree(pid, child["id"])
-                    if tiny:
-                        small[codec] = {"id": pid, "cost": child["total_cost"] + PACKAGE_OVERHEAD}
+                pid = self.new_package(snapshot, "data", s.path(child["id"]), "WHOLE_DIRECTORY", codec)
+                self.add_subtree(pid, child["id"])
             self.p.update(visited, s.path(node["id"]))
+        packing.consolidate(s, self.id, snapshot, policy, self.p, PACKAGE_OVERHEAD)
         # Store directory objects once, independent of payload groups. Large directory
         # catalogues also respect the package limit; no recursive payload inclusion.
         pid = None

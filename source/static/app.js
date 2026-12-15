@@ -274,7 +274,13 @@ function planLabel(p) {
     return `${p.label} · ${p.counts.packages} packages · ${p.state} · ${created} · ${p.id}`;
 }
 function reasonText(reason) {
-    return ({ DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
+    return ({
+        SMALL_GROUPS_COMBINED: 'Compatible small groups were combined within the maximum. Original paths are preserved.',
+        SMALL_SOURCE: 'All compatible files fit together. The source is smaller than the minimum.',
+        SMALL_POLICY: 'The custom grouping threshold keeps this small archive separate.',
+        SMALL_ENCODING: 'No other group uses this encoding. Review compression if you want to combine them.',
+        SMALL_NO_CAPACITY: 'No compatible group has enough space for this whole group. Review the maximum or split it manually.',
+        DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
 }
 function eligibleScans() {
     const selected = S.scanRecord && S.scanRecord.id === S.scan && !S.scans.some(scan => scan.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans;

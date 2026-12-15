@@ -1,0 +1,209 @@
+"""Consolidate provisional data groups before the first plan is frozen.
+
+Keep the original cohesive units until a residual pool has found a home.
+Only the final assignment rewrites membership. Work in one source at a time.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from . import recovery
+
+
+def _common(a, b):
+    parts = []
+    for left, right in zip(a.split("/"), b.split("/")):
+        if left != right:
+            break
+        parts.append(left)
+    return "/".join(parts)
+
+
+def _candidate(db, item, kind, target, limit, *, siblings=False):
+    """Prefer a local fit, then a fit anywhere with the same encoding."""
+    room = limit - item["cost"]
+    preferred = target - item["cost"]
+    if room < 0:
+        return None
+    for local in ((True,) if siblings else (True, False)):
+        where = "kind=? AND codec=? AND level=?"
+        args = (kind, item["codec"], item["level"])
+        if local:
+            where += " AND parent=?"
+            args += (item["parent"],)
+        for clause, bounds, order in (
+            ("cost<=?", (preferred,), "DESC"),
+            ("cost>? AND cost<=?", (preferred, room), "ASC"),
+        ):
+            result = db.execute(
+                f"SELECT * FROM bins WHERE {where} AND {clause} ORDER BY cost {order},anchor,id LIMIT 1",
+                args + bounds,
+            ).fetchone()
+            if result:
+                return result
+    return None
+
+
+def _absorb(db, host, item, threshold):
+    size = host["size"] + item["size"]
+    anchor = _common(host["anchor"], item["anchor"])
+    db.execute(
+        "UPDATE bins SET size=?,cost=cost+?,kind=?,anchor=?,parent=?,merged=1 WHERE id=?",
+        (
+            size,
+            item["cost"],
+            "host" if size >= threshold else "pool",
+            anchor,
+            anchor.rpartition("/")[0],
+            host["id"],
+        ),
+    )
+
+
+def _group(db, threshold, target, limit, progress):
+    # A stable input order independent of filesystem enumeration. Pool whole
+    # siblings and root files before considering established projects.
+    for unit in db.execute("SELECT * FROM units ORDER BY parent,cost DESC,anchor,id"):
+        progress.check()
+        kind = "host" if unit["size"] >= threshold else "pool"
+        partner = (
+            _candidate(db, unit, "pool", target, limit, siblings=True) if kind == "pool" else None
+        )
+        if partner:
+            _absorb(db, partner, unit, threshold)
+            owner = partner["id"]
+        else:
+            owner = unit["id"]
+            db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,?,0)", (*unit, kind))
+        db.execute("INSERT INTO assignments VALUES (?,?)", (unit["id"], owner))
+
+    _combine_pools(db, threshold, target, limit, progress)
+    # Freeze the list before changing bins. A combined pool may fit nowhere
+    # even though its original components can each fit a different host.
+    db.execute(
+        "CREATE TABLE residuals AS SELECT * FROM bins WHERE kind='pool' ORDER BY cost DESC,anchor,id"
+    )
+    for pool in db.execute("SELECT * FROM residuals ORDER BY rowid"):
+        progress.check()
+        host = _candidate(db, pool, "host", target, limit)
+        if host:
+            _absorb(db, host, pool, threshold)
+            db.execute("UPDATE assignments SET owner=? WHERE owner=?", (host["id"], pool["id"]))
+            db.execute("DELETE FROM bins WHERE id=?", (pool["id"],))
+            continue
+        # Keep one original id for whatever is left. Read from a separate
+        # immutable list so updates cannot skip a row under SQLite.
+        db.execute("DELETE FROM parts")
+        db.execute("INSERT INTO parts SELECT id FROM assignments WHERE owner=?", (pool["id"],))
+        if db.execute("SELECT count(*) FROM parts").fetchone()[0] < 2:
+            continue
+        db.execute("DELETE FROM bins WHERE id=?", (pool["id"],))
+        remainder = None
+        for unit in db.execute(
+            "SELECT u.* FROM parts p JOIN units u ON u.id=p.id ORDER BY u.cost DESC,u.anchor,u.id"
+        ):
+            progress.check()
+            host = _candidate(db, unit, "host", target, limit)
+            if host:
+                _absorb(db, host, unit, threshold)
+                owner = host["id"]
+            elif remainder is None:
+                owner = remainder = unit["id"]
+                db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,'pool',0)", tuple(unit))
+            else:
+                owner = remainder
+                _absorb(
+                    db,
+                    db.execute("SELECT * FROM bins WHERE id=?", (owner,)).fetchone(),
+                    unit,
+                    threshold,
+                )
+            db.execute("UPDATE assignments SET owner=? WHERE id=?", (owner, unit["id"]))
+
+    # A partial absorption can open space for another small group.
+    _combine_pools(db, threshold, target, limit, progress)
+
+
+def _combine_pools(db, threshold, target, limit, progress):
+    db.execute("UPDATE bins SET kind='pending' WHERE kind='pool'")
+    while True:
+        progress.check()
+        item = db.execute(
+            "SELECT * FROM bins WHERE kind='pending' ORDER BY cost DESC,anchor,id LIMIT 1"
+        ).fetchone()
+        if not item:
+            return
+        partner = _candidate(db, item, "pool", target, limit)
+        if partner:
+            _absorb(db, partner, item, threshold)
+            db.execute("UPDATE assignments SET owner=? WHERE owner=?", (partner["id"], item["id"]))
+            db.execute("DELETE FROM bins WHERE id=?", (item["id"],))
+        else:
+            db.execute("UPDATE bins SET kind='pool' WHERE id=?", (item["id"],))
+
+
+def consolidate(store, plan, snapshot, policy, progress, overhead):
+    threshold = policy.merge_below or policy.minimum
+    if not threshold:
+        return
+    with recovery.temporary_database("archivist-groups-") as db:
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE units(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER);
+            CREATE INDEX siblings ON units(parent,cost DESC,anchor,id);
+            CREATE TABLE bins(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER,kind TEXT,merged INTEGER);
+            CREATE INDEX local_fit ON bins(kind,codec,level,parent,cost,anchor,id);
+            CREATE INDEX source_fit ON bins(kind,codec,level,cost,anchor,id);
+            CREATE INDEX pending_order ON bins(kind,cost DESC,anchor,id);
+            CREATE INDEX matching ON bins(codec,level,id);
+            CREATE TABLE assignments(id TEXT PRIMARY KEY,owner TEXT);
+            CREATE INDEX constituents ON assignments(owner,id);
+            CREATE TABLE parts(id TEXT PRIMARY KEY);
+        """)
+        for row in store.db.execute(
+            """SELECT p.id,p.anchor,p.reason,p.codec,p.level,SUM(n.size) size,SUM(n.total_cost) cost
+               FROM packages p JOIN members m ON m.plan_id=p.plan_id AND m.package_id=p.id
+               JOIN nodes n ON n.id=m.node_id
+               WHERE p.plan_id=? AND p.snapshot_id=? AND p.kind='data' GROUP BY p.id""",
+            (plan, snapshot),
+        ):
+            progress.check()
+            anchor = row["anchor"]
+            parent = anchor.rpartition("/")[0] if row["reason"] == "WHOLE_DIRECTORY" else anchor
+            db.execute(
+                "INSERT INTO units VALUES (?,?,?,?,?,?,?)",
+                (row["id"], anchor, parent, row["codec"], row["level"], row["size"], row["cost"]),
+            )
+        _group(db, threshold, policy.target - overhead, policy.maximum - overhead, progress)
+        # Each owner keeps its own id, so moving a unit never moves an earlier
+        # assignment a second time. Metadata and saved revisions never participate.
+        for unit, owner in db.execute("SELECT id,owner FROM assignments WHERE id<>owner"):
+            progress.check()
+            store.db.execute(
+                "UPDATE members SET package_id=? WHERE plan_id=? AND package_id=?",
+                (owner, plan, unit),
+            )
+            store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (plan, unit))
+        counts = db.execute("SELECT count(*) FROM bins").fetchone()[0]
+        for row in db.execute("SELECT * FROM bins"):
+            progress.check()
+            if row["size"] < policy.minimum:
+                if row["size"] >= threshold:
+                    reason = "SMALL_POLICY"
+                elif counts == 1:
+                    reason = "SMALL_SOURCE"
+                elif not db.execute(
+                    "SELECT 1 FROM bins WHERE codec=? AND level=? AND id<>? LIMIT 1",
+                    (row["codec"], row["level"], row["id"]),
+                ).fetchone():
+                    reason = "SMALL_ENCODING"
+                else:
+                    reason = "SMALL_NO_CAPACITY"
+            elif row["merged"]:
+                reason = "SMALL_GROUPS_COMBINED"
+            else:
+                continue
+            store.db.execute(
+                "UPDATE packages SET anchor=?,reason=? WHERE plan_id=? AND id=?",
+                (row["anchor"], reason, plan, row["id"]),
+            )

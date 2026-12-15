@@ -44,12 +44,12 @@ class InventoryLimits(Fixture):
 
     def test_signed_boundaries_and_wide_file_identity_are_lossless(self):
         self.file("data")
-        result = self.with_stat(st_mtime_ns=-(2**63), st_ctime_ns=2**63-1, st_ino=2**127)
+        result = self.with_stat(st_mtime_ns=-(2**63), st_ctime_ns=2**63 - 1, st_ino=2**127)
         self.assertEqual(result["counts"]["errors"], 0)
         with Store(self.workspace) as store:
             row = store.one("SELECT * FROM nodes WHERE name='data'")
             self.assertEqual(row["inode"], str(2**127))
-            self.assertEqual((row["mtime_ns"], row["ctime_ns"]), (-(2**63), 2**63-1))
+            self.assertEqual((row["mtime_ns"], row["ctime_ns"]), (-(2**63), 2**63 - 1))
 
     def test_wide_root_is_a_visible_gap(self):
         self.file("ordinary")
@@ -62,7 +62,7 @@ class InventoryLimits(Fixture):
                 return current
 
             class WideRoot:
-                st_mtime_ns = -(2**63)-1
+                st_mtime_ns = -(2**63) - 1
 
                 def __getattr__(self, key):
                     return getattr(current, key)
@@ -76,10 +76,12 @@ class InventoryLimits(Fixture):
         self.assertEqual(self.plan(result["snapshot_id"])["state"], "BLOCKED")
 
     def test_cost_padding_and_aggregate_overflow_are_accounted_before_sql(self):
-        for sizes in ((2**63-1,), (2**62, 2**62), (2**62, 2**62-4096)):
+        for sizes in ((2**63 - 1,), (2**62, 2**62), (2**62, 2**62 - 4096)):
             with self.subTest(sizes=sizes):
-                rows = [("D:\\file%d" % i, size, 132537600000000000, 32)
-                        for i, size in enumerate((*sizes, 1))]
+                rows = [
+                    ("D:\\file%d" % i, size, 132537600000000000, 32)
+                    for i, size in enumerate((*sizes, 1))
+                ]
                 result = self.import_rows(rows)
                 self.assertEqual(result["state"], "REVIEW")
                 self.assertEqual(result["counts"]["errors"], 1)
