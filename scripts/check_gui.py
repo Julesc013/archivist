@@ -1856,7 +1856,9 @@ def main():
                     passed(
                         "Explicit nonexistent-device health query reports absence/error without inventing a health pass"
                     )
-                    page.get_by_role("button", name="Recover", exact=True).click()
+                    page.get_by_label("Workflow", exact=True).get_by_role(
+                        "button", name="Recover", exact=True
+                    ).click()
                     page.get_by_label("Archive-set directory", exact=True).fill(str(replicas[0]))
                     page.get_by_text("Find paths and choose packages", exact=True).click()
                     page.get_by_label("Path or filename", exact=True).fill("loose.txt")
@@ -2163,7 +2165,9 @@ def main():
                     # Both source roots are now absent while collection recovery runs.
                     source.rename(first_offline)
                     second_source.rename(second_offline)
-                    page.get_by_role("button", name="Recover", exact=True).click()
+                    page.get_by_label("Workflow", exact=True).get_by_role(
+                        "button", name="Recover", exact=True
+                    ).click()
                     page.locator("#collection-mode").select_option("new")
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
@@ -2836,7 +2840,9 @@ def main():
                     )
                     page.keyboard.press("Escape")
                     expect(page.locator("#new-staging-pool")).to_be_focused()
-                    page.get_by_role("button", name="Recover", exact=True).click()
+                    page.get_by_label("Workflow", exact=True).get_by_role(
+                        "button", name="Recover", exact=True
+                    ).click()
                     page.locator("#collection-session").scroll_into_view_if_needed()
                     assert_narrow_page_width()
                     passed(
