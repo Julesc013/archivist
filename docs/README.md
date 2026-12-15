@@ -10,6 +10,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Task | Guide |
 |---|---|
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
+| Review the RC1 field failures and plan RC2 | [Field replay](validation/rc1-field-replay.md) · [RC2 decision](plans/2.5/rc2-reset.md) · [Interaction design](plans/2.5/rc2-workflow.md) |
 | Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](plans/2.5/rc2-workshop.md) |
 | Prepare storage, approve writes and work through the four stages | [Operator workflow](guides/operator.md) |
 | Inspect effective arguments, effects, commands and job evidence | [Operation details](guides/operation-details.md) |

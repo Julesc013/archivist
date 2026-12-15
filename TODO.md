@@ -27,7 +27,14 @@ The canonical [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv),
 [portable control spec](docs/specs/24-portable-handoff.md) and
 [candidate evidence ledger](docs/validation/2.5.0-rc.1-development.md) distinguish
 implemented, locally exercised, awaiting native CI and physically unperformed
-work. [RC1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) was published from `7a26163d` after [run 144](https://github.com/Julesc013/archivist/actions/runs/49184278983). Keep 2.4.4 stable. Follow the [RC2 workshop plan](docs/plans/2.5/rc2-workshop.md) for screen review, fault rehearsals and the physical pilot. Operator acceptance and any further candidate qualification remain separate.
+work. [RC1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) was published from `7a26163d` after [run 144](https://github.com/Julesc013/archivist/actions/runs/49184278983). Keep 2.4.4 stable.
+
+**15 December field decision · hold RC1 promotion.** Follow the [RC2 reset](docs/plans/2.5/rc2-reset.md)
+and [open acceptance matrix](docs/plans/2.5/rc2-acceptance.csv). Begin with the
+[reproduced overflow and stale failed-scan view](docs/validation/rc1-field-replay.md), then
+[automatic grouping](docs/plans/2.5/rc2-packing.md) and the [replacement workflow](docs/plans/2.5/rc2-workflow.md).
+Retain the [hardware and fault rehearsal](docs/plans/2.5/rc2-workshop.md).
+Implementation, qualification and operator acceptance remain open.
 
 ## Active work after v2.4.3
 

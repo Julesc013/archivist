@@ -1,0 +1,1310 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Archivist · RC2 workflow study</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #10151b;
+        --panel: #171f27;
+        --paper: #1d2730;
+        --ink: #edf1f5;
+        --muted: #a8b6c3;
+        --line: #32404e;
+        --accent: #7fe1c0;
+        --deep: #0c2821;
+        --soft: #183730;
+        --warn: #ffcd83;
+        --bad: #ffb8ac;
+        --blue: #99c9ff;
+        --tint: #1a2e41;
+      }
+      :root.light {
+        color-scheme: light;
+        --bg: #f2f5f6;
+        --panel: #fff;
+        --paper: #f1f5f7;
+        --ink: #142631;
+        --muted: #475e6c;
+        --line: #cbd5dc;
+        --accent: #086951;
+        --deep: #fff;
+        --soft: #e5f6ef;
+        --warn: #8f5200;
+        --bad: #a52b25;
+        --blue: #175989;
+        --tint: #e6f1fc;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.5 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        max-width: 100%;
+        min-width: 0;
+      }
+      button,
+      summary,
+      select {
+        cursor: pointer;
+      }
+      button,
+      select,
+      input {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--paper);
+        min-height: 38px;
+        padding: 7px 13px;
+      }
+      button {
+        font-weight: 570;
+        line-height: 1.35;
+      }
+      button:hover:not(:disabled),
+      summary:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      button:disabled {
+        cursor: default;
+        color: var(--muted);
+      }
+      :focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 3px;
+      }
+      .primary,
+      .primary:hover:not(:disabled) {
+        background: var(--accent);
+        color: var(--deep);
+        border-color: var(--accent);
+        padding: 10px 18px;
+        font-weight: 720;
+      }
+      .primary:hover:not(:disabled) {
+        filter: brightness(1.1);
+      }
+      .plain {
+        background: transparent;
+        border-color: transparent;
+        color: var(--muted);
+        padding: 6px 9px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-weight: 660;
+        font-size: clamp(1.6rem, 3vw, 2rem);
+        letter-spacing: -0.035em;
+        line-height: 1.18;
+      }
+      h2 {
+        font-size: 1.12rem;
+        font-weight: 650;
+        letter-spacing: -0.012em;
+      }
+      h3 {
+        font-size: 1rem;
+      }
+      small,
+      .small {
+        font-size: 0.84rem;
+      }
+      .muted,
+      p,
+      small {
+        color: var(--muted);
+      }
+      strong,
+      b {
+        font-weight: 650;
+      }
+      svg {
+        flex: none;
+        vertical-align: middle;
+      }
+      .shell {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding-inline: clamp(16px, 4vw, 48px);
+      }
+      .row,
+      .spread,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      .controls {
+        gap: 8px;
+      }
+      .row > *,
+      .spread > *,
+      .controls > * {
+        min-width: 0;
+      }
+      header {
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      header .shell {
+        min-height: 66px;
+        gap: 24px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 740;
+        font-size: 1.18rem;
+        letter-spacing: -0.035em;
+      }
+      .mark,
+      .good {
+        color: var(--accent);
+      }
+      nav {
+        flex: 1;
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      nav button {
+        background: transparent;
+        border: 1px solid transparent;
+        color: var(--muted);
+        min-height: 36px;
+        padding: 6px 11px;
+        font-size: 0.92rem;
+      }
+      nav [aria-current='step'],
+      nav [aria-current='page'] {
+        background: var(--soft);
+        color: var(--accent);
+      }
+      nav .separate {
+        margin-left: auto;
+      }
+      .eyebrow {
+        text-transform: uppercase;
+        letter-spacing: 0.105em;
+        font-size: 0.7rem;
+        font-weight: 720;
+        color: var(--muted);
+      }
+      .study {
+        padding: 12px 0;
+        font-size: 0.83rem;
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+      }
+      .study select {
+        padding: 4px 8px;
+        min-height: 32px;
+        font-size: 0.84rem;
+      }
+      .study strong {
+        color: var(--ink);
+      }
+      .title {
+        padding: 22px 0 20px;
+        gap: 16px;
+      }
+      .title p {
+        margin-top: 6px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.6fr) minmax(310px, 1fr);
+        gap: 18px;
+        align-items: start;
+      }
+      .stack {
+        display: grid;
+        gap: 16px;
+        min-width: 0;
+      }
+      .box {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        min-width: 0;
+      }
+      .pad {
+        padding: 20px;
+      }
+      .section {
+        padding: 15px 19px;
+      }
+      .rule {
+        border-top: 1px solid var(--line);
+      }
+      .summary {
+        font-size: 0.94rem;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      details > summary {
+        padding: 13px 18px;
+        font-weight: 580;
+      }
+      details > summary span {
+        font-weight: 400;
+        margin-left: 8px;
+        color: var(--muted);
+        font-size: 0.89rem;
+      }
+      details[open] > summary {
+        border-bottom: 1px solid var(--line);
+      }
+      details .pad {
+        padding-top: 16px;
+      }
+      .files {
+        width: 100%;
+        display: block;
+        text-align: left;
+        border: 0;
+        border-radius: 0;
+        border-left: 3px solid transparent;
+        background: none;
+        padding: 17px 18px 16px 16px;
+        font-weight: 400;
+      }
+      .files + .files {
+        border-top: 1px solid var(--line);
+      }
+      .files[aria-pressed='true'] {
+        border-left-color: var(--accent);
+        background: var(--soft);
+      }
+      .files[aria-pressed='true'] .marker {
+        color: var(--accent);
+      }
+      .files:focus-visible {
+        outline-offset: -4px;
+      }
+      .marker {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 29px;
+        color: var(--muted);
+      }
+      .files strong {
+        font-size: 1rem;
+      }
+      .figures {
+        font-variant-numeric: tabular-nums;
+        font-weight: 620;
+      }
+      .indent {
+        margin-left: 41px;
+      }
+      .track {
+        height: 7px;
+        background: var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        margin: 11px 0 8px;
+      }
+      .fill {
+        height: 100%;
+        background: var(--blue);
+        border-radius: 8px;
+      }
+      [aria-pressed='true'] .fill {
+        background: var(--accent);
+      }
+      .hint {
+        background: var(--paper);
+        padding: 12px 14px;
+        margin-top: 14px;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .error {
+        color: var(--bad);
+      }
+      .note {
+        border-left: 3px solid var(--accent);
+        padding: 5px 0 5px 14px;
+        margin: 16px 0;
+      }
+      .fields {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin: 0 0 12px;
+      }
+      label {
+        font-size: 0.9rem;
+        font-weight: 530;
+      }
+      label input,
+      label select {
+        display: block;
+        width: 100%;
+        margin-top: 5px;
+      }
+      .actions {
+        margin-top: 16px;
+      }
+      .breakdown {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: center;
+        padding: 12px 0;
+      }
+      .breakdown + .breakdown {
+        border-top: 1px solid var(--line);
+      }
+      .breakdown small {
+        display: block;
+      }
+      .breakdown .figures {
+        text-align: right;
+        font-size: 0.92rem;
+      }
+      .mini {
+        font-size: 0.82rem;
+        min-height: 32px;
+        padding: 5px 9px;
+      }
+      .tight {
+        gap: 6px;
+      }
+      .code {
+        font:
+          0.86rem/1.5 ui-monospace,
+          monospace;
+      }
+      .proof {
+        background: var(--soft);
+        padding: 13px 16px;
+        border-radius: 8px;
+      }
+      .task {
+        max-width: 780px;
+      }
+      .task .pad {
+        padding: 22px;
+      }
+      .task p {
+        margin: 5px 0 12px;
+      }
+      .task h2 {
+        margin-bottom: 5px;
+      }
+      footer {
+        margin: 24px 0;
+        border-top: 1px solid var(--line);
+        padding: 14px 0;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      footer button {
+        font-size: 0.82rem;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+      }
+      .studyimg {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        margin: 14px 0;
+      }
+      @media (max-width: 910px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        header .shell {
+          gap: 6px 15px;
+          padding-block: 10px;
+        }
+        nav {
+          order: 3;
+          flex-basis: 100%;
+        }
+        .brand {
+          flex: 1;
+        }
+        .title {
+          padding-block: 18px;
+        }
+      }
+      @media (max-width: 560px) {
+        body {
+          font-size: 14px;
+        }
+        .shell {
+          padding-inline: 13px;
+        }
+        .section,
+        .pad,
+        .task .pad {
+          padding: 14px;
+        }
+        nav {
+          justify-content: space-between;
+          gap: 1px;
+        }
+        nav .separate {
+          margin: 0;
+        }
+        nav button {
+          font-size: 0.82rem;
+          padding: 5px 6px;
+        }
+        .files {
+          padding: 12px 12px 12px 10px;
+        }
+        .files .row {
+          gap: 5px;
+        }
+        .files .spread {
+          gap: 5px;
+        }
+        .files .marker {
+          min-width: 20px;
+        }
+        .files strong {
+          font-size: 0.94rem;
+        }
+        .indent {
+          margin-left: 0;
+        }
+        .fields {
+          gap: 7px;
+        }
+        .fields label {
+          font-size: 0.8rem;
+        }
+        .fields input {
+          padding: 6px;
+        }
+        .study {
+          gap: 8px;
+        }
+        .title .primary {
+          width: 100%;
+        }
+        details > summary {
+          padding: 12px;
+        }
+        details > summary span {
+          display: block;
+          margin: 4px 0 0;
+        }
+      }
+      @media (max-width: 390px) {
+        .fields {
+          grid-template-columns: 1fr;
+        }
+        nav button {
+          padding-inline: 3px;
+          font-size: 0.8rem;
+        }
+        .breakdown {
+          grid-template-columns: 1fr;
+          gap: 3px;
+        }
+        .breakdown .figures {
+          text-align: left;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="shell row">
+        <div class="brand">
+          <svg
+            width="27"
+            height="27"
+            viewBox="0 0 28 28"
+            fill="none"
+            stroke="currentColor"
+            class="mark"
+            stroke-width="2.2"
+            stroke-linejoin="round"
+          >
+            <path d="M2 9 14 3l12 6-12 6zM2 14l12 6 12-6M2 19l12 6 12-6" />
+          </svg>
+          Archivist
+        </div>
+        <nav id="nav" aria-label="Archive tasks"></nav>
+        <button id="theme" class="plain mini">Light theme</button>
+      </div>
+    </header>
+    <div class="shell">
+      <div class="study spread">
+        <span>
+          <strong>RC2 design study</strong>
+          &nbsp; Sample data only · No archive operations
+        </span>
+        <div class="controls">
+          <label for="scenario" class="sr">Load example</label>
+          <select id="scenario">
+            <option value="">Explore a scenario…</option>
+            <option value="first">First use</option>
+            <option value="error">Scan problem</option>
+            <option value="plan">Rearranged plan</option>
+            <option value="old">RC1 grouping</option>
+            <option value="tight">Pinned projects</option>
+            <option value="offline">Protected USB offline</option>
+            <option value="recover">Independent recovery</option>
+          </select>
+          <button class="plain mini" id="reset">Reset</button>
+        </div>
+      </div>
+      <main id="view"></main>
+      <div role="status" id="announce" class="sr"></div>
+      <footer class="spread">
+        <span>
+          15 Dec 2026 &nbsp;·&nbsp; Illustrative workflow &nbsp;·&nbsp; Edits last until reload
+        </span>
+        <button id="limits" class="plain">What’s simulated?</button>
+      </footer>
+    </div>
+    <script>
+      'use strict';
+      const byId = (id) => document.getElementById(id);
+      const ui = byId('view');
+      const icon =
+        '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M3 5h7l2 2h9v12H3zM3 11h18"/></svg>';
+      const rows = [
+        { name: 'Misc Archive', files: 73, n: 342700000, c: 342897664 },
+        { name: 'Test Archive', files: 285, n: 135200000, c: 136007680 },
+        { name: 'Root files', files: 12, n: 1420000, c: 1466368 },
+        { name: 'System Volume Information', files: 2, n: 88, c: 16384 },
+      ];
+      const fmt = (n) => n.toLocaleString('en-US');
+      const mb = (n) =>
+        n < 1000
+          ? n + ' B'
+          : n < 1000000
+            ? +(n / 1000).toFixed(2) + ' kB'
+            : +(n / 1000000).toFixed(3) + ' MB';
+      const button = (id, text, cls = '') =>
+        '<button data-act="' + id + '" class="' + cls + '">' + text + '</button>';
+      const title = (name, desc, action = '') =>
+        '<div class="title spread"><div><h1 id="page" tabindex="-1">' +
+        name +
+        '</h1><p>' +
+        desc +
+        '</p></div>' +
+        action +
+        '</div>';
+      const item = (name, desc, value) =>
+        '<div class="breakdown"><div><strong>' +
+        name +
+        '</strong><small>' +
+        desc +
+        '</small></div><div class="figures">' +
+        value +
+        '</div></div>';
+      const box = (name, body) => '<section class="box pad"><h2>' + name + '</h2>' + body + '</section>';
+      const info = (name, body) =>
+        '<details class="box"><summary>' +
+        name +
+        '</summary><div class="pad">' +
+        body +
+        '</div></details>';
+      const agg = (group, key) => group.reduce((n, i) => n + rows[i][key], 0);
+      const cost = (g) => agg(g, 'c') - (g.length - 1) * 10240;
+      const name = (g) =>
+        rows[g[0]].name +
+        (g.length > 1 ? ' + ' + (g.length - 1) + (g.length > 2 ? ' groups' : ' group') : '');
+      let state;
+      function reset(s) {
+        state = {
+          at: 'plan',
+          source: 'ok',
+          policy: [100, 200, 400],
+          sets: [[0], [1, 2, 3]],
+          sel: 1,
+          codec: 'none',
+          history: [],
+          revision: 1,
+          staged: false,
+          copied: false,
+          offline: false,
+          medium: 'disk',
+          manual: false,
+          old: false,
+        };
+        if (s === 'first' || s === 'error') {
+          state.source = s;
+          state.at = 'source';
+        }
+        if (s === 'old') {
+          state.sets = [[2], [0], [3], [1]];
+          state.old = true;
+          state.sel = 0;
+        }
+        if (s === 'tight') {
+          state.sets = [[0], [1], [2, 3]];
+          state.manual = true;
+          state.sel = 2;
+          state.tight = true;
+        }
+        if (s === 'offline') {
+          state.staged = true;
+          state.at = 'copy';
+          state.offline = true;
+        }
+        if (s === 'recover') {
+          state.at = 'recover';
+        }
+        render();
+      }
+      function allocate() {
+        const s = state,
+          [min, target, max] = s.policy.map((n) => n * 1000000);
+        // Four known groups only. No directory splitting, external storage or codec execution.
+        const fixed = [],
+          small = [];
+        rows.forEach((r, i) => (r.n < min ? small : fixed).push([i]));
+        const available = (g, h) => cost(g.concat(h)) <= max;
+        const rank = (a, b, g) =>
+          Math.abs(cost(a.concat(g)) - target) - Math.abs(cost(b.concat(g)) - target) || a[0] - b[0];
+        const pools = [];
+        small.forEach((g) => {
+          let h = pools.find((h) => available(g, h));
+          if (h) h.push(...g);
+          else {
+            h = g;
+            pools.push(g);
+          }
+          if (agg(h, 'n') >= min) {
+            pools.splice(pools.indexOf(h), 1);
+            fixed.push(h);
+          }
+        });
+        const left = [];
+        const place = (g) => {
+          const hosts = fixed
+            .filter((h) => available(g, h))
+            .sort(
+              (a, b) =>
+                Number(cost(a.concat(g)) > target) - Number(cost(b.concat(g)) > target) || rank(a, b, g)
+            );
+          if (hosts.length) {
+            hosts[0].push(...g);
+            return true;
+          }
+          return false;
+        };
+        pools.forEach((g) => {
+          if (!place(g)) {
+            const rest = g.filter((i) => !place([i]));
+            if (rest.length) left.push(rest);
+          }
+        });
+        s.sets = fixed.concat(left).sort((a, b) => a[0] - b[0]);
+        s.sel = Math.max(
+          0,
+          s.sets.findIndex((g) => g.length > 1)
+        );
+        s.manual = false;
+        s.tight = false;
+        s.old = false;
+      }
+      function save() {
+        const s = state;
+        s.history.push(
+          JSON.stringify({
+            policy: s.policy,
+            sets: s.sets,
+            codec: s.codec,
+            manual: s.manual,
+            tight: s.tight,
+            old: s.old,
+            sel: s.sel,
+          })
+        );
+        s.revision++;
+        s.staged = false;
+        s.copied = false;
+      }
+      function issues() {
+        return state.sets.some((g) => cost(g) > state.policy[2] * 1000000);
+      }
+      function sources() {
+        const s = state;
+        if (s.source === 'error')
+          return (
+            title(
+              'Scan needs review',
+              'USB source · Scan stopped before a complete inventory was saved'
+            ) +
+            '<div class="stack task">' +
+            box(
+              '<span class="error">One file has an unsupported date</span>',
+              '<p>In this example, Archivist could not record the modification time of <b>Records/one.bin</b>. The source is unchanged. Creating a complete archive is blocked.</p><div class="note">Use a verified copy if the drive is unstable. Keep this report before starting another scan.</div>' +
+                button('clone', 'Use a verified sample copy →', 'primary')
+            ) +
+            info(
+              'Technical details',
+              '<p>Example of a diagnosed failure, not a diagnosis of the photographed disk.</p><p class="code">Filesystem · mtime_ns · 10000000000000000000 · outside signed 64-bit range</p><p>Saved scans remain unchanged. No dates were substituted.</p>'
+            ) +
+            '</div>'
+          );
+        if (s.source === 'first')
+          return (
+            title('Choose a source', 'Scan the files you want to keep.') +
+            '<div class="stack task">' +
+            box(
+              'USB source',
+              '<p>Mounted folder · read-only sample</p><p>Scan names, dates and sizes. File contents will be checked when the archives are built. The source stays read-only.</p>' +
+                button('scan', 'Scan source →', 'primary')
+            ) +
+            info(
+              'Other ways to start',
+              '<p>In the proposed app, add another folder, import an inventory or open a saved workspace here. These actions are outside this sample.</p>' +
+                button('recover', 'Recover an existing archive')
+            ) +
+            '</div>'
+          );
+        return (
+          title(
+            'Source inventory',
+            'One recorded scan · No source changes requested',
+            button('plan', 'Review plan →', 'primary')
+          ) +
+          '<div class="stack task">' +
+          box(
+            s.clone ? 'Verified sample copy' : 'USB source',
+            '<p>372 files · 479.32 MB · 4 directories including root · 0 unresolved</p>' +
+              rows.map((r) => item(r.name, r.files + ' files', mb(r.n))).join('')
+          ) +
+          info(
+            'How this scan works',
+            'Metadata only. Samples and file hashes would require extra reads. The example has no exclusions. Additional physical disks would have separate identities and recovery namespaces.'
+          ) +
+          '</div>'
+        );
+      }
+      function plan() {
+        const s = state,
+          g = s.sets[s.sel],
+          min = s.policy[0] * 1e6,
+          max = s.policy[2] * 1e6;
+        const small = s.sets.filter((a) => agg(a, 'n') < min).length,
+          locked = issues();
+        const note = s.old
+          ? 'RC1 grouping · same sample files'
+          : s.manual
+            ? 'Manual layout · revision ' + s.revision
+            : 'Automatic layout · revision ' + s.revision;
+        const heading = title(
+          'Review your plan',
+          '372 files · 479.32 MB · ' +
+            s.sets.length +
+            ' data archives · ' +
+            (small ? small + ' below minimum' : 'Every file included once'),
+          s.old
+            ? button('auto', 'Combine small groups →', 'primary')
+            : locked
+              ? button('adjust', 'Review size limit', 'primary')
+              : button('stage', 'Review staging →', 'primary')
+        );
+        const rule =
+          '<details class="box" id="limits-box"><summary>Size &amp; compression <span>' +
+          s.policy.join(' / ') +
+          ' MB · ' +
+          (s.codec === 'none' ? 'Plain TAR' : s.codec === 'gzip' ? 'TAR + gzip' : 'TAR + Zstandard') +
+          '</span></summary><div class="pad"><div class="fields">' +
+          ['Minimum', 'Target', 'Maximum']
+            .map(
+              (v, i) =>
+                '<label>' +
+                v +
+                ' · MB<input type="number" min="' +
+                (i ? 1 : 0) +
+                '" step="1" id="n' +
+                i +
+                '" value="' +
+                s.policy[i] +
+                '"></label>'
+            )
+            .join('') +
+          '</div><label>Package format<select id="codec">' +
+          [
+            ['none', 'PAX TAR · uncompressed'],
+            ['gzip', 'PAX TAR + gzip'],
+            ['zstd', 'PAX TAR + Zstandard'],
+          ]
+            .map(
+              (x) =>
+                '<option value="' +
+                x[0] +
+                '" ' +
+                (s.codec === x[0] ? 'selected' : '') +
+                '>' +
+                x[1] +
+                '</option>'
+            )
+            .join('') +
+          '</select></label><p class="summary">Goal / preferred size / hard limit. This example keeps four original groups intact. Compression savings never count towards fit.</p><p class="error" role="alert" id="invalid"></p><div class="actions controls">' +
+          button('apply', 'Recalculate groups', 'primary') +
+          button('cancel-policy', 'Cancel') +
+          '</div>' +
+          (s.manual
+            ? '<p class="hint">Recalculation replaces manual grouping in a new revision. Undo remains available.</p>'
+            : '') +
+          '</div></details>';
+        const list = s.sets
+          .map((a, i) => {
+            const n = agg(a, 'n'),
+              c = cost(a),
+              p = Math.min(100, (100 * c) / max);
+            return (
+              '<button class="files" data-act="select-' +
+              i +
+              '" aria-pressed="' +
+              (i === s.sel) +
+              '"><span class="spread"><span class="row"><span class="marker">' +
+              icon +
+              '</span><strong>' +
+              name(a) +
+              '</strong></span><span class="figures">' +
+              mb(n) +
+              '</span></span><span style="display:block" class="indent"><span class="track" style="display:block"><span class="fill" style="display:block;width:' +
+              p +
+              '%"></span></span><span class="spread"><small>' +
+              agg(a, 'files') +
+              ' files</small><small class="' +
+              (c > max ? 'error' : n < min ? 'warn' : '') +
+              '">' +
+              (c > max
+                ? 'Over maximum'
+                : n < min
+                  ? 'Below minimum'
+                  : s.tight
+                    ? 'Kept separate'
+                    : mb(c) + ' of ' + s.policy[2] + ' MB budget') +
+              '</small></span></span></button>'
+            );
+          })
+          .join('');
+        const parts = g.map((i) => item(rows[i].name, rows[i].files + ' files', mb(rows[i].n))).join('');
+        let why =
+          'This folder fits intact. A large project can exceed the target if it fits within the hard limit.';
+        if (s.old)
+          why =
+            'RC1 planned root files separately and left small folders without a larger host. Combine small groups to see the proposed default.';
+        else if (cost(g) > max)
+          why =
+            'This group exceeds the maximum. Raise the limit or move a group. The example cannot split individual folders.';
+        else if (s.tight)
+          why =
+            'The two large projects were pinned separately. Undo the pins with automatic grouping to absorb the remaining files.';
+        else if (s.manual)
+          why =
+            'This revision keeps your chosen boundaries. Reset grouping to reapply automatic decisions.';
+        else if (agg(g, 'n') < min)
+          why =
+            'This group is below the minimum. No other fixed group in this sample has enough room. The small archive is still usable.';
+        else if (g.length > 1)
+          why =
+            g.join() === '1,2,3' && s.policy.join() === '100,200,400'
+              ? 'Root files and the 88-byte folder total 1.42 MB. Both fit with Test Archive below the 200 MB target. Their paths stay intact.'
+              : 'These groups fit together within the maximum. Each file keeps its original path.';
+        const moves = s.sets
+          .map((a, i) => (i === s.sel ? '' : '<option value="' + i + '">' + name(a) + '</option>'))
+          .join('');
+        const move =
+          '<details id="move" class="box"><summary>Move a group</summary><div class="pad stack"><label>Original group<select id="origin">' +
+          g.map((i) => '<option value="' + i + '">' + rows[i].name + '</option>').join('') +
+          '</select></label><label>Send to<select id="destination">' +
+          moves +
+          (g.length > 1 ? '<option value="new">New archive</option>' : '') +
+          '</select></label><p class="small" id="move-msg" role="alert">Creates a new plan revision. Source files stay where they are.</p>' +
+          button('move-now', 'Save move') +
+          '</div></details>';
+        return (
+          heading +
+          '<div class="layout"><div class="stack"><div class="box"><div class="spread section"><h2>Data archives</h2><small>' +
+          note +
+          '</small></div><div class="rule">' +
+          list +
+          '</div><div class="section rule"><strong class="small">Directory records included</strong><p class="small">4 directories · 20.48 kB estimated · required for recovery</p></div></div>' +
+          rule +
+          '<div class="spread controls"><span class="muted small">Sizes are logical. Bars show estimated budget used.</span><span class="controls">' +
+          (s.history.length ? button('undo', 'Undo', 'mini') : '') +
+          (s.manual || s.old ? button('auto', 'Reset grouping', 'mini') : '') +
+          '</span></div></div>' +
+          '<div class="stack" id="inspector"><div class="box pad"><div class="eyebrow">Inside this archive</div><h2 style="margin:5px 0 8px">' +
+          name(g) +
+          '</h2>' +
+          parts +
+          '<div class="hint"><strong>Why this grouping?</strong><br>' +
+          why +
+          '</div></div>' +
+          move +
+          info(
+            'Exact figures',
+            '<p>Selected payload · ' +
+              fmt(agg(g, 'n')) +
+              ' bytes</p><p>Archive budget · ' +
+              fmt(cost(g)) +
+              ' bytes</p><p>All source files · 479,320,088 bytes</p><p class="hint">The measured encoded size and complete destination footprint are checked separately in the proposed application.</p>'
+          ) +
+          '</div></div>'
+        );
+      }
+      function stage() {
+        const s = state;
+        const ready = s.staged;
+        return (
+          title(
+            ready ? 'Staging verified' : 'Review staging',
+            'Sample stage · revision ' + s.revision,
+            button(
+              ready ? 'copy' : 'build',
+              ready ? 'Review copy →' : 'Simulate build & verify →',
+              'primary'
+            )
+          ) +
+          '<div class="stack task">' +
+          box(
+            ready ? 'Stage readback complete' : 'Build a recoverable set',
+            item('Read', s.clone ? 'Verified sample copy' : 'USB source · read only', '372 files') +
+              item('Write', 'Separate SAS staging folder', s.sets.length + ' payloads + metadata') +
+              item('Check', 'Read back every archive and compare contents', 'Required') +
+              '<div class="hint">' +
+              (ready
+                ? 'Sample contents verified. Keep the stage until a second copy has been recovered. Check source protection before disconnecting anything.'
+                : 'One confirmation covers this exact stage and plan. No overwrites. An interrupted build remains incomplete until checked and retried.') +
+              '</div>'
+          ) +
+          info(
+            'Operation details',
+            '<p>Production must check source identity, workspace separation, free space, tools, membership and current approval. This simulation does none of those checks.</p><p>Requested encoding · ' +
+              s.codec +
+              '</p>'
+          ) +
+          '</div>'
+        );
+      }
+      function copy() {
+        const s = state;
+        if (s.copied)
+          return (
+            title(
+              'Copy verified',
+              'Disk replica · sample readback complete',
+              button('recover', 'Test recovery →', 'primary')
+            ) +
+            '<div class="task">' +
+            box(
+              'Keep both copies',
+              '<p>The next check is an independent restore to a fresh folder. Leave the retained stage intact.</p>'
+            ) +
+            '</div>'
+          );
+        const blocked = s.offline || s.medium !== 'disk';
+        const choices = [
+          ['disk', 'Independent disk'],
+          ['sas', 'LTFS on LTO-7 · SAS'],
+          ['fc', 'LTFS on LTO-7 · Fibre Channel'],
+        ];
+        return (
+          title(
+            'Review a second copy',
+            'Read from the verified stage. Preserve the original and staging set.',
+            blocked ? '' : button('replicate', 'Simulate copy & readback →', 'primary')
+          ) +
+          '<div class="stack task">' +
+          box(
+            'Copy destination',
+            '<label>Sample route<select id="medium">' +
+              choices
+                .map(
+                  (x) =>
+                    '<option value="' +
+                    x[0] +
+                    '" ' +
+                    (s.medium === x[0] ? 'selected' : '') +
+                    '>' +
+                    x[1] +
+                    '</option>'
+                )
+                .join('') +
+              '</select></label>' +
+              (s.offline
+                ? '<div class="note"><strong class="warn">Copy blocked · Protected USB source offline</strong><p>The stage is retained. Source separation cannot be proven. Reconnect the same source before reviewing this route again. Leave its protection enabled.</p>' +
+                  button('connect', 'Simulate reconnection') +
+                  '</div>'
+                : s.medium !== 'disk'
+                  ? '<div class="note"><strong class="warn">Copy blocked · LTFS backing unknown</strong><p>This example cannot prove separation for this mount. Keep the stage. Use a verified independent disk or qualify this tape route separately.</p></div>'
+                  : '<div class="hint">Example only · Separate disk, new folder, no replacement. Read back the destination before reporting success.</div>')
+          ) +
+          info(
+            'What if the disk disappears?',
+            'Keep the verified stage. Stop writes to the vanished path. Recheck identity, the last committed objects and available space. Require a fresh approval before resuming.'
+          ) +
+          '</div>'
+        );
+      }
+      function recover() {
+        const s = state;
+        return (
+          title(
+            s.restored ? 'Practice restore complete' : 'Recover an archive',
+            'Independent reader · No workspace or original needed',
+            s.restored
+              ? button('again', 'Try another example')
+              : button('restore', 'Simulate restore & check →', 'primary')
+          ) +
+          '<div class="stack task">' +
+          box(
+            s.restored ? 'Sample comparison' : 'Restore to a new folder',
+            item('Read from', s.copied ? 'Disk replica' : 'Existing example set', 'Sealed set') +
+              item('Restore into', 'New, separate destination', 'No replacement') +
+              item(
+                'Compare',
+                'Relative paths, sizes and byte hashes',
+                s.restored ? '372 files matched' : 'Required'
+              ) +
+              '<div class="hint">' +
+              (s.restored
+                ? 'This is a simulated result. No files were written. A real acceptance run must retain independent comparison evidence.'
+                : 'A real restore needs approved scratch space, an empty target and the tools required by the selected encoding.') +
+              '</div>'
+          ) +
+          '</div>'
+        );
+      }
+      function about() {
+        return (
+          title(
+            'About this study',
+            'Interactive proposal · 15 December 2026',
+            button('back', 'Back to example')
+          ) +
+          '<div class="stack task">' +
+          box(
+            'What you can try',
+            '<p>Explore the original grouping, change minimum, target or maximum in decimal MB, adjust individual groups and undo a revision. Follow the simulated stage, copy and restore. Try the blocked cases in the scenario menu.</p>'
+          ) +
+          box(
+            'Where the example ends',
+            '<p>Four synthetic groups approximate the photographed totals. Sizes for uncompressed TAR come from the fixture. Compression choices change intent only. No real storage, permissions, time estimates, hashing, splitting within folders or live approval is involved.</p><p>Reloading clears the session. The shipped RC1 has not changed.</p>'
+          ) +
+          '</div>'
+        );
+      }
+      function render(focus) {
+        const s = state;
+        byId('nav').innerHTML = [
+          ['source', 'Source'],
+          ['plan', 'Plan'],
+          ['stage', 'Stage'],
+          ['copy', 'Copy'],
+          ['recover', 'Recover'],
+        ]
+          .map(([k, label]) => {
+            const blocked =
+              (s.source !== 'ok' && ['plan', 'stage', 'copy'].includes(k)) ||
+              (k === 'copy' && !s.staged) ||
+              (k === 'stage' && (issues() || s.old));
+            return (
+              '<button ' +
+              (k === 'recover' ? 'class="separate" ' : '') +
+              'data-act="' +
+              k +
+              '" ' +
+              (s.at === k ? 'aria-current="page" ' : '') +
+              (blocked ? 'disabled ' : '') +
+              '>' +
+              label +
+              '</button>'
+            );
+          })
+          .join('');
+        const pages = { plan, source: sources, stage, copy, recover, about };
+
+        ui.innerHTML = pages[s.at]();
+        if (focus) {
+          const next = byId(focus) || byId('page');
+          next.focus();
+          if (next.id === 'page') window.scrollTo(0, 0);
+        }
+      }
+      function go(where) {
+        state.at = where;
+        render('page');
+      }
+      function run(a) {
+        const s = state;
+        if (['source', 'plan', 'stage', 'copy', 'recover'].includes(a)) {
+          go(a);
+          return;
+        }
+        if (a.startsWith('select-')) {
+          s.sel = +a.slice(7);
+          render();
+          const b = ui.querySelector('[aria-pressed=true]');
+          b.focus({ preventScroll: true });
+          if (window.innerWidth <= 910) byId('inspector').scrollIntoView({ block: 'nearest' });
+          byId('announce').textContent = name(s.sets[s.sel]) + ' selected';
+          return;
+        }
+        if (a === 'apply') {
+          const vals = [0, 1, 2].map((i) => byId('n' + i).valueAsNumber);
+          if (
+            !vals.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 10000) ||
+            vals[0] > vals[1] ||
+            vals[1] > vals[2] ||
+            vals[1] < 1
+          ) {
+            byId('invalid').textContent =
+              'Use whole MB from 0 to 10,000. Minimum ≤ target ≤ maximum. Target must be positive.';
+            return;
+          }
+          save();
+          s.policy = vals;
+          s.codec = byId('codec').value;
+          allocate();
+        }
+        if (a === 'adjust') {
+          byId('limits-box').open = true;
+          byId('n2').focus();
+          return;
+        }
+        if (a === 'move-now') {
+          const i = +byId('origin').value,
+            d = byId('destination').value;
+          const target = d === 'new' ? [] : s.sets[+d];
+          if (cost(target.concat(i)) > s.policy[2] * 1e6) {
+            byId('move-msg').textContent =
+              'This move would exceed the maximum. Choose another destination or revise the limit.';
+            return;
+          }
+          save();
+          s.sets[s.sel] = s.sets[s.sel].filter((x) => x !== i);
+          target.push(i);
+          if (d === 'new') s.sets.push(target);
+          s.sets = s.sets.filter((x) => x.length);
+          s.sel = s.sets.indexOf(target);
+          s.manual = true;
+          s.tight = false;
+          s.old = false;
+        }
+        if (a === 'auto') {
+          save();
+          allocate();
+        }
+        if (a === 'undo') {
+          Object.assign(s, JSON.parse(s.history.pop()));
+          s.revision++;
+          s.staged = false;
+          s.copied = false;
+        }
+        if (a === 'scan' || a === 'clone') {
+          s.source = 'ok';
+          s.clone = a === 'clone';
+          s.at = 'plan';
+        }
+        if (a === 'build') {
+          s.staged = true;
+          s.copied = false;
+          s.restored = false;
+        }
+        if (a === 'connect') {
+          s.offline = false;
+        }
+        if (a === 'replicate') {
+          s.copied = true;
+          s.restored = false;
+        }
+        if (a === 'restore') {
+          s.restored = true;
+        }
+        if (a === 'again') {
+          reset('first');
+          return;
+        }
+        if (a === 'back') {
+          s.at = s.prev || 'plan';
+        }
+        render('page');
+      }
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-act]');
+        if (b && !b.disabled) run(b.dataset.act);
+      });
+      ui.addEventListener('change', (e) => {
+        if (e.target.id === 'medium') {
+          state.medium = e.target.value;
+          render('medium');
+        }
+      });
+      byId('scenario').onchange = (e) => {
+        if (e.target.value) {
+          reset(e.target.value);
+          e.target.value = '';
+          byId('page').focus();
+        }
+      };
+      byId('reset').onclick = () => reset('plan');
+      byId('theme').onclick = (e) => {
+        e.target.textContent = document.documentElement.classList.toggle('light')
+          ? 'Dark theme'
+          : 'Light theme';
+      };
+      byId('limits').onclick = () => {
+        if (state.at !== 'about') {
+          state.prev = state.at;
+          go('about');
+        } else run('back');
+      };
+      reset('plan');
+    </script>
+  </body>
+</html>

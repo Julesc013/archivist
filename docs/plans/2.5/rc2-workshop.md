@@ -1,5 +1,7 @@
 # RC2 workshop plan for a USB original, SAS stage and LTO-7 replica
 
+**15 December update** · Follow the [RC2 reset](rc2-reset.md) before this hardware pilot. The [field replay](../../validation/rc1-field-replay.md) supersedes the earlier assumption that the first task is gallery review. This plan retains the route, fault and evidence requirements.
+
 **Baseline** · Published [2.5.0 RC1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) at `7a26163d50967ac00067fdb54a3f9df130be522d`. Prepared 14 December 2026 for the 15 December Linux rehearsal. This plan belongs to 2X-18. All physical routes start **NOT_PERFORMED**. RC2 is a decision after review. Retain 2.4.4 as stable.
 
 **Decision for the first session** · Use disposable files and an expendable, already prepared tape. Prove recovery on ordinary disk first. If the only original may be failing, prioritise a recoverable image or professional recovery. Do not use that drive to discover how retries, USB disconnects, controller resets or tape failures behave.

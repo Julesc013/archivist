@@ -9,7 +9,13 @@ the [2.x backlog](docs/plans/2.4/compatible-2x-backlog.csv) owns current work;
 
 **Owner revision, 6 December 2026:** continue compatible Archivist 2 now and defer
 the breaking 3.0 implementation for later. The previous final-2.4.3 and default
-skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). 2.5.0-rc.1 is the compatible numbered candidate; promote only after observed qualification and operator review.
+skip-2.5 sequence is superseded. The published stabilization baseline is [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). 2.5.0-rc.1 remains a published prerelease.
+
+**15 December 2026 · do not promote RC1.** The [field replay](docs/validation/rc1-field-replay.md)
+requires [a compatible RC2](docs/plans/2.5/rc2-reset.md). Fix ingestion first, then
+automatic small-package grouping, task navigation and the path through verified recovery.
+Retain current archive and workspace contracts. Reconsider a breaking redesign only against
+a demonstrated limitation. Run every mandatory gate afresh before a new release.
 
 Read the [complete 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
 [24 implementation packages and current status](docs/plans/2.4/compatible-2x-backlog.csv) and

@@ -1,0 +1,36 @@
+id,phase,priority,exercise,required_result,evidence
+A01,A,P0,Native out-of-range time on root directory nested folder file and hashed file,Actionable scoped issue or safe terminal cause with full accounting,Stat readback and persisted issue plus UI and CLI
+A02,A,P0,Signed endpoints and adjacent overflow for each binding including derived sums and costs,Exact valid values retained and invalid values never reach SQLite,Parameterized boundary results and row round trips
+A03,A,P0,Wide inode and device plus Windows birth time and EFU FILETIME edge cases,Opaque IDs preserved and unsupported dates distinguished from missing,Native Windows stat and import fixture reports
+A04,A,P0,Cold portable Windows scan with auto filesystem Everything unavailable stale index and explicit EFU,Actual backend and fallback reason visible with accurate coverage,Windows app and CLI receipts with runtime and FS
+A05,A,P0,Invalid entries around batch commits and cancellation plus workspace failure,Good evidence retained and original fault preserved without partial success,Journal counts and restart checks
+A06,A,P0,Initial scan fails while a previous good scan exists,Immediate failed row and retained usable history with no accidental stale plan,Rendered before and after refresh and restart
+A07,A,P1,One sparse TB vs many files and full allocated verified working copy,Separate entry count from logical size physical bytes and actual reads,Scale series by tree shape with timing memory and scratch
+B01,B,P0,372 files across four payload groups and four directory records,Two data packages of 299 and 73 files plus required metadata,Exact normalized path sets byte totals and costs before and after
+B02,B,P0,88 MB sibling with 2 MB remainder and 150 MB host,Absorb above target within maximum and preserve locality,Membership and reason assertions
+B03,B,P0,Reopen unplaceable pair for two compatible hosts with different headroom,Fit constituents separately where legal with no endless repair loop,Independent oracle and cases in packing contract
+B04,B,P0,Maximum equality and one byte over including headers and hard per-file limits,Allow equality and block oversize without hidden fragmentation,Conservative cost and actual output fit reports
+B05,B,P0,Incompatible source codec level scope pins zero files and directory-only sets,Correct boundaries and reason for every unavoidable small group,Exact coverage and decision record
+B06,B,P0,Permutation repeat and exhaustive small generated trees plus huge fanout,Stable semantic grouping with no missed legal direct absorption or unbounded rescan,Seed corpus independent oracle and query counts
+B07,B,P0,Move split merge encoding change undo reopen import and old revision replay,Immutable history and complete membership with stale approvals rejected,Revision fingerprints and AP20 compatibility report
+B08,B,P0,Capacity allocation across media including directory closure and reserves,Shared required metadata charged once per medium and complete coverage,Compare estimated staging and measured copy preflight
+C01,C,P1,Cold start through staging review with no policy edits,Zero mandatory option boxes and within action budget with approvals preserved,Keyboard and pointer traces plus rendered first view
+C02,C,P1,Retained destination draft report and open operation details,Desktop navigation stable and no displaced focus or overlapping alerts,Paired geometry and screenshots with actual controls
+C03,C,P1,Long paths deep lists and 320 through 2560 widths with zoom and text scaling,Visible actions and scoped scrolling with no page overflow,Chromium Firefox WebKit and forced fallback evidence
+C04,C,P1,Theme high contrast focus order announcement and reduced motion,Usable keyboard and assistive navigation with named states and visible errors,Automated accessibility checks and bounded human reading test
+C05,C,P0,Old async result after workspace switch draft edit or reconnect,No stale review authority or repeated submission,State transition and real HTTP job traces
+C06,C,P1,Global menu tools settings reports and historic task deep links,Every retained operation reachable without global permanent control clutter,Old to new inventory and CLI parity
+D01,D,P0,Automatic plan to build seal stage verify disk copy readback isolated restore,All expected paths counts sizes and hashes independently match,Standalone kit in clean environment with source stage and workspace unavailable
+D02,D,P0,Source read EIO short read changed member USB drop stage full and controller interruption,No false completeness or replace and only reviewed safe retry,Primary fault cleanup and partial ownership records
+D03,D,P0,Ordinary detached folder vs missing explicitly protected source,State accurately advertised and unknown separation refused,Paired negative and positive controls before and after seal
+D04,D,P0,Destination disappearance reused path changed medium stale approval and existing target,No writes into underlying directory or replacement of existing data,Mount identity and unchanged sentinel evidence
+D05,D,P0,Readback mismatch cancellation interrupted copy and repeated restart,No verified status for incomplete data and reviewed retry rechecks committed objects,Fault stage logs plus independent comparison
+D06,D,P0,Plain TAR gzip zstd optional parity streams and historical fixtures,Reader dependency gaps visible and independent recovery retained,Sealed reader and historical corpus reports
+D07,D,P0,Physical USB SATA to SAS staging with separate replica disk and restore storage,Positive role identification before writes and full independent recovery,Workshop sheet with physical observations
+D08,D,P0,Physical LTO-7 mounted LTFS via SAS with shared HBA contention and reload,Verified separation and readback after reload or explicit unqualified route,SAS model route identity and reload restore receipt
+D09,D,P0,Physical LTO-7 mounted LTFS via Fibre Channel and reload,Same independent checks recorded separately from SAS,FC model route identity and reload restore receipt
+E01,E,P1,Pre-change and changed performance runs with identical tools device tree and cache state,Investigate material repeatable regressions and keep raw distributions,Alternating baseline candidate pairs with phase and resource data
+E02,E,P0,Fresh and retained workspace portable and installed entry points and packages,Preserve runtime floors historical readers and no accidental study assets,Distribution manifests and clean startup evidence
+F01,F,P0,Full mandatory workflow including platform Python filesystem integration and all nine ordered handoffs,Every required exact-source report present and qualified on one commit,Workflow receipt and retained evidence
+F02,F,P0,Intentional prerelease and independent published downloads,Immutable historical tags and checksums with no stable change,Asset hashes version identities and independent first use
+F03,F,P0,Targeted operator decision after actual workshop findings,Promote only on explicit acceptance or cut another candidate,Observed decision with unresolved limits
