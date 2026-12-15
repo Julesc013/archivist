@@ -9,13 +9,20 @@ Keep archivist.py, source/ and launchers/ together. Python 3.8 or later and
 linked SQLite 3.31.0 or later are required; prefer a maintained interpreter.
 No third-party Python runtime package is required. Zstandard needs zstd.
 
+Open a GUI launcher directly. Keep the service window open during work.
 Windows: launchers\GUI.cmd or launchers\CLI.cmd (CLI: py -3 archivist.py)
-Linux:   launchers/GUI.sh or launchers/CLI.sh
+Linux:   launchers/GUI.desktop where supported, GUI.sh or CLI.sh
 macOS:   launchers/GUI.command or launchers/CLI.command
 Check:   python3 archivist.py doctor
 Help:    python3 archivist.py --help
 GUI:     python3 archivist.py --workspace PATH gui
 Version: python3 archivist.py --version
+
+The 3.0 dev workspace uses Source, Plan, Stage, Copy and Recover.
+Browse for existing local folders with Tk or enter the path by hand.
+For a new output directory select its parent and check the child name.
+The initial scan reads metadata. Optional file hashes add a content pass.
+Check the write review before you confirm. Keep staging through readback.
 
 Start with disposable files. Keep original sources, local control workspace,
 staging, replicas, recovery scratch and new restore output in separate roles.

@@ -40,11 +40,13 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
 - Use Python **3.8+** (prefer a maintained interpreter) with its linked SQLite
   **3.31.0+**. No third-party Python package is required at runtime.
   Zstandard needs the optional `zstd` executable.
-- Open a terminal in the extracted application directory. On Windows, use
-  `py -3` instead of `python3`, or run [GUI.cmd](launchers/GUI.cmd).
-  On Linux use [GUI.sh](launchers/GUI.sh); on macOS use
-  [GUI.command](launchers/GUI.command). The [quickstart](docs/guides/quickstart.md)
-  also covers the installed wheel and CLI launchers.
+- For the GUI, open [GUI.cmd](launchers/GUI.cmd) on Windows,
+  [GUI.command](launchers/GUI.command) on macOS, or
+  [GUI.desktop](launchers/GUI.desktop) on a Linux desktop that supports
+  it. [GUI.sh](launchers/GUI.sh) is the Linux fallback. No Python command
+  is needed to open the GUI. Keep the local service running while using it.
+- For an optional terminal check, open the application directory and run
+  the following commands. On Windows substitute `py -3` for `python3`.
 
 ```sh
 python3 archivist.py doctor
@@ -53,15 +55,25 @@ python3 archivist.py --help
 
 ### First archive in the GUI
 
-- **Prepare:** create `demo/source` with disposable files and `demo/staging`
-  outside it. Leave `demo/control` absent and launch
-  `python3 archivist.py --workspace ./demo/control gui`. For valuable media,
-  first read the [storage safety rules](#storage-safety).
-- **Sources:** choose appearance and the control workspace, review permission and approve it, scan the chosen source, then inspect included files, exclusions and errors.
-- **Plan:** choose an observation, create a plan and review its packages and
-  storage requirements.
-- **Archive:** choose staging, review and approve the exact build output, verify the completed archive, then register and copy to another medium with its own readback.
-- **Recover:** choose Recover from the stored copy and restore a test into a new directory; compare the restored files with the originals.
+The development interface is labelled **3.0 dev**. Published downloads have
+their own guides. The [development record](docs/validation/README.md)
+covers the changing interface, remaining gaps and test scope.
+
+1. **Prepare a disposable demo.** Create `demo/source`, add sample files, and
+   create separate `demo/staging` and `demo/replica` directories. Launch the
+   GUI, enter `demo/control` as an absolute path and review workspace permission.
+   For valuable media first read the [storage safety rules](#storage-safety).
+2. **Source.** Choose **Scan a source**, select the source folder and review the
+   saved scan. A fresh workspace reads metadata. Leave the extra hash pass
+   off for this demo. Inspect warnings and errors before planning.
+3. **Plan.** Choose **Create plan**, review size goals and confirm. Inspect the
+   storage bar or select a row. **Edit groups** is optional.
+4. **Stage.** Choose **Build this plan**, enter a new output folder inside
+   `demo/staging` and confirm after checking the exact paths.
+5. **Copy.** Select the staged set. Register `demo/replica` as a destination,
+   then review and confirm the copy. Keep the stage through readback.
+6. **Recover.** Restore from the stored copy into a new directory and
+   compare files and empty directories with your demo.
 
 Use [the complete quickstart](docs/guides/quickstart.md) or the screenshot tutorial
 included in each applicable [release](https://github.com/Julesc013/archivist/releases).
@@ -77,8 +89,8 @@ Use a different empty demo if you already ran the GUI walkthrough. Replace
 Review each requested approval; the commands do not automatically approve writes.
 
 ```sh
-python3 archivist.py --workspace ./demo/control scan ./demo/source --backend filesystem --hash-files
-python3 archivist.py --workspace ./demo/control plan SNAPSHOT_ID --codec gzip
+python3 archivist.py --workspace ./demo/control scan ./demo/source --backend filesystem
+python3 archivist.py --workspace ./demo/control plan SNAPSHOT_ID --codec none
 python3 archivist.py --workspace ./demo/control packages PLAN_ID
 python3 archivist.py --workspace ./demo/control build PLAN_ID --output ./demo/staging/archive-set
 python3 archivist.py --workspace ./demo/control verify ./demo/staging/archive-set

@@ -17,7 +17,7 @@ explains the complete safety and review model.
    application has no mandatory third-party Python packages. Plain TAR and gzip
    require only Python; Zstandard requires the `zstd` executable. Optional tools
    are described in [compatibility](compatibility.md) and [extensions](extensions.md).
-3. In the extracted directory run:
+3. To check the interpreter separately, run the following optional commands.
 
    ```sh
    python3 archivist.py doctor
@@ -27,12 +27,12 @@ explains the complete safety and review model.
    Windows users can substitute `py -3` (or their chosen Python executable).
    `doctor` reports capability without opening a writable workspace. Read the
    details rather than assuming a Python version proves SQLite capability.
-4. Launch the GUI or CLI using the supplied launchers:
+4. Open a launcher directly in the extracted directory. The GUI starts the local service and opens a browser.
 
    | OS | GUI | CLI |
    |---|---|---|
    | Windows | [GUI.cmd](../../launchers/GUI.cmd) | [CLI.cmd](../../launchers/CLI.cmd) |
-   | Linux | [GUI.sh](../../launchers/GUI.sh) | [CLI.sh](../../launchers/CLI.sh) |
+   | Linux | [GUI.desktop](../../launchers/GUI.desktop) or [GUI.sh](../../launchers/GUI.sh) | [CLI.sh](../../launchers/CLI.sh) |
    | macOS | [GUI.command](../../launchers/GUI.command) | [CLI.command](../../launchers/CLI.command) |
 
    Launchers locate the application independently of the working directory.
@@ -66,18 +66,25 @@ limits on mounted drivers, roles, metadata and tape.
 
 ## GUI walkthrough
 
+These steps describe **3.0 dev**. For a published build follow the guide inside
+that download. Launch the GUI directly or use the following terminal shortcut.
+
 ```sh
 python3 archivist.py --workspace ./demo/control gui
 ```
 
-1. **Open control workspace.** Set Appearance (System, Light or Dark) if needed. Enter the local control directory, optionally designate protected source roots, choose **Review workspace permission**, read the target and protection facts, then choose **Approve control workspace**. Changing either path invalidates the review. The control workspace is the database and job evidence, not a staging disk selection.
-2. **Sources.** Choose **Scan a source**, enter the mounted source directory, choose filesystem traversal and optionally record SHA-256. Review included files, exclusions and errors. Scan additional disks separately, then choose **Create plan**. A recorded scan does not establish that a disconnected disk is available.
-3. **Plan.** Select the wanted observations, choose package size goals and encoding, create the plan and review membership. **Check fit on media** distinguishes estimates from measured staged bytes. Choose **Build this plan**.
-4. **Archive.** Enter a new staging output directory and choose Build scope (all sources, selected observations or package IDs). Review the targets, capacity and preservation choices and confirm the exact operation. A partial build retains its packages; use **Continue build** with the remaining attached disks. Use **Reconnect staging** after an attachment change. Choose **Verify** on the built set to read it back; the result appears in Archive.
-5. **Copy.** Choose **Copy…** on a built set, or Copy this medium from a measured allocation. Register a disk directory or mounted LTFS destination if needed; registration and copying have separate approvals. A completed copy has its own readback evidence. Use the LTFS lifecycle controls to finalize, observe detachment and verify after remount. Raw tape instead uses **Sequential transport → Prepare transport images**, then the separate experimental native Linux tape operations. See the [workshop guide](workshop-first-archive.md) before any physical tape use.
-6. **Recover.** Choose **Recover** on the stored copy. Verify its contents and enter a new recovery output directory. Review and restore; compare actual files and empty directories against the originals. Keep the staging archive and the independent recovery files until you have verified real recovery.
+1. **Open control workspace.** Choose the local control directory. For the demo use the full path to `demo/control`. Review workspace permission and approve the workspace. Changing the path or protected roots invalidates the review. The workspace stores inventory, plans and operation evidence.
+2. **Source.** Choose **Scan a source**. Enter `demo/source` or browse to it. Leave the extra read for SHA-256 off. Choose **Scan** to review the observation that will be saved, then **Confirm scan**. Inspect counts, exclusions and errors. **Edit failed scan** reopens the failed inputs. A previous result must be selected explicitly after a failure.
+3. **Plan.** Choose **Create plan**. A single current observation is already selected. A fresh workspace uses plain PAX TAR. Review the size goals and **Confirm plan**. Select a bar segment or row to inspect its files. Open **Edit groups** only for manual changes. The minimum guides merging, the target is a preference, and the maximum counts TAR overhead. A tiny source can legitimately stay below the minimum. The directory metadata package is separate. Outer depth defaults to four and affects only the layout outside archives.
+4. **Stage.** Choose **Build this plan** and enter the new output path `demo/staging/archive-set`. Choose **Review build**, check the paths and available capacity, then **Confirm build**. **Back to edit** changes the draft. A partial build retains its completed packages. Use **Continue build** with the remaining attached disks, or **Reconnect staging** after a move.
+5. **Copy.** Open **4 Copy**, select the staged set and choose **Copy…**. If needed register `demo/replica` as a disk destination. Registration and copy require separate approvals. Choose **Review copy**, then **Confirm copy**. Inspect the separate readback result. Keep the stage. For mounted LTFS or experimental sequential transport, use the [workshop guide](workshop-first-archive.md) before any physical rehearsal.
+6. **Recover.** Choose **Recover** on the stored copy. Verify its contents, choose separate scratch and enter a new restore path. Review and confirm the restore. Compare the files and empty directories against the originals and test the independent recovery kit.
 
-The activity area shows recorded progress, and **Jobs → Details and events** gives durable attempts, outcomes, events and exact evidence. Dialog content scrolls separately from its title and actions in normal-height windows. Short windows scroll the entire dialog; tables may scroll horizontally without widening the document. Operation details exposes guarded CLI equivalents and redacted review copies.
+The folder picker uses the local desktop where the service runs. It needs Tk and an accessible display. Type or paste a path if the picker is unavailable. To create a new output, pick an existing parent and check or edit the proposed child name. Opening a picker never approves a write.
+
+While scanning, the counters describe the files observed so far. Type estimates use names. Unknown totals have no percentage. After completion the bar follows the displayed results. Read its label for scope and units. A page of files, a TAR budget, measured stage size and a readback total answer different questions. **Jobs → Details and events** retains attempts and outcomes.
+
+Expand the command in the review or open **Operation details**. Copying a command grants no permission. Use the matching shell on the same host, check paths again and approve in the terminal. Run either the GUI action or its equivalent once. When checks fail, inspect the reported reason. A real overlap or changed identity must be resolved.
 
 Where provided, the release's downloadable `-tutorial.zip` contains actual
 screenshots from its qualified browser run. Use the tutorial corresponding to your artifact. For
@@ -96,8 +103,8 @@ their exact targets. Inspect the displayed paths and enter `YES` only for the
 intended review. The examples omit automatic approval.
 
 ```sh
-python3 archivist.py --workspace ./demo/control scan ./demo/source --backend filesystem --hash-files
-python3 archivist.py --workspace ./demo/control plan SNAPSHOT_ID --codec gzip
+python3 archivist.py --workspace ./demo/control scan ./demo/source --backend filesystem
+python3 archivist.py --workspace ./demo/control plan SNAPSHOT_ID --codec none
 python3 archivist.py --workspace ./demo/control packages PLAN_ID
 python3 archivist.py --workspace ./demo/control review PLAN_ID --output ./demo/plan-review.html --format html
 python3 archivist.py --workspace ./demo/control build PLAN_ID --output ./demo/staging/archive-set
