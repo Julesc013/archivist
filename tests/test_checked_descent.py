@@ -1,6 +1,5 @@
 """Performance and failure oracles on actual disposable directories."""
 
-import os
 from pathlib import Path
 import sys
 import unittest

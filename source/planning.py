@@ -254,7 +254,9 @@ class Planner:
                     todo.append(child)
                     continue
                 codec = codec_for(policy, child["total_bytes"], child["text_bytes"])
-                pid = self.new_package(snapshot, "data", s.path(child["id"]), "WHOLE_DIRECTORY", codec)
+                pid = self.new_package(
+                    snapshot, "data", s.path(child["id"]), "WHOLE_DIRECTORY", codec
+                )
                 self.add_subtree(pid, child["id"])
             self.p.update(visited, s.path(node["id"]))
         packing.consolidate(s, self.id, snapshot, policy, self.p, PACKAGE_OVERHEAD)

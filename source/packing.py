@@ -25,7 +25,7 @@ def _candidate(db, item, kind, target, limit, *, siblings=False):
     preferred = target - item["cost"]
     if room < 0:
         return None
-    for local in ((True,) if siblings else (True, False)):
+    for local in (True,) if siblings else (True, False):
         where = "kind=? AND codec=? AND level=?"
         args = (kind, item["codec"], item["level"])
         if local:

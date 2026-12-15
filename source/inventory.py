@@ -240,7 +240,8 @@ class InventoryBuilder:
         )
         require(
             (mode is None or type(mode) is int and 0 <= mode <= 0o7777)
-            and type(attributes) is int and 0 <= attributes <= 0xFFFFFFFF,
+            and type(attributes) is int
+            and 0 <= attributes <= 0xFFFFFFFF,
             "METADATA_RANGE",
             "Invalid mode or filesystem attributes",
             path=path,
@@ -500,12 +501,15 @@ def scan_filesystem(
                 progress.check()
                 expected = None
                 require(
-                    directory.parts[:len(root_parts)] == root_parts,
-                    "SCAN_FRONTIER", "Queued directory is outside the source",
+                    directory.parts[: len(root_parts)] == root_parts,
+                    "SCAN_FRONTIER",
+                    "Queued directory is outside the source",
                 )
-                key = "/".join(directory.parts[len(root_parts):])
+                key = "/".join(directory.parts[len(root_parts) :])
                 if cursor.anchored:
-                    identity = store.one("SELECT device,inode FROM nodes WHERE id=?", (b.ensure_dir(key),))
+                    identity = store.one(
+                        "SELECT device,inode FROM nodes WHERE id=?", (b.ensure_dir(key),)
+                    )
                     expected = (identity["device"], identity["inode"])
                 try:
                     with cursor.entries(directory, expected) as entries:
@@ -517,8 +521,9 @@ def scan_filesystem(
                             b.counts["input_rows"] += 1
                             hashing = False
                             if (
-                                path.parts[:len(workspace_parts)] == workspace_parts
-                                if os.name == "posix" else within(path, store.root)
+                                path.parts[: len(workspace_parts)] == workspace_parts
+                                if os.name == "posix"
+                                else within(path, store.root)
                             ):
                                 b.issue(
                                     rel,
