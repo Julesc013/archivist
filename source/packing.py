@@ -44,17 +44,20 @@ def _candidate(db, item, kind, target, limit, *, siblings=False):
     return None
 
 
-def _absorb(db, host, item, threshold):
+def _absorb(db, host, item, threshold, *, ready="host"):
     size = host["size"] + item["size"]
     anchor = _common(host["anchor"], item["anchor"])
+    # A combined anchor can be the sibling directory itself. Moving its
+    # lookup key to the grandparent would strand the next local sibling.
+    parent = host["parent"] if host["parent"] == item["parent"] else anchor.rpartition("/")[0]
     db.execute(
         "UPDATE bins SET size=?,cost=cost+?,kind=?,anchor=?,parent=?,merged=1 WHERE id=?",
         (
             size,
             item["cost"],
-            "host" if size >= threshold else "pool",
+            ready if size >= threshold else "pool",
             anchor,
-            anchor.rpartition("/")[0],
+            parent,
             host["id"],
         ),
     )
@@ -69,14 +72,20 @@ def _group(db, threshold, target, limit, progress):
         partner = (
             _candidate(db, unit, "pool", target, limit, siblings=True) if kind == "pool" else None
         )
+        # Reaching the minimum does not close a group made of small
+        # siblings. Keep filling it up to the target. Intact projects are
+        # never candidates here, even if they have exactly the same size.
+        if kind == "pool" and not partner:
+            partner = _candidate(db, unit, "filling", target, target, siblings=True)
         if partner:
-            _absorb(db, partner, unit, threshold)
+            _absorb(db, partner, unit, threshold, ready="filling")
             owner = partner["id"]
         else:
             owner = unit["id"]
             db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,?,0)", (*unit, kind))
         db.execute("INSERT INTO assignments VALUES (?,?)", (unit["id"], owner))
 
+    db.execute("UPDATE bins SET kind='host' WHERE kind='filling'")
     _combine_pools(db, threshold, target, limit, progress)
     # Freeze the list before changing bins. A combined pool may fit nowhere
     # even though its original components can each fit a different host.

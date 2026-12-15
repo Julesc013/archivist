@@ -54,6 +54,19 @@ class AutomaticPacking(Fixture):
         self.assertEqual(encodings(make(codec="gzip")), ["gzip"])
         self.assertEqual(encodings(previous), ["zstd"])
 
+    def test_siblings_continue_toward_target_after_reaching_the_minimum(self):
+        sizes = {"part-%02d/x" % i: 10000000 for i in range(38)}
+        sizes["intact/a"] = 100000000
+        groups = self.layout(sizes)
+        self.assertIn(frozenset(["intact/a"]), groups)
+        # Twenty 10 MB pieces would exceed the 200 MB target with TAR headers.
+        self.assertEqual(sorted(len(g) for g in groups), [1, 19, 19])
+
+    def test_nested_siblings_keep_the_same_locality_while_filling(self):
+        sizes = {"volume/part-%02d/x" % i: 10000000 for i in range(38)}
+        groups = self.layout(sizes, maximum=300000000)
+        self.assertEqual(sorted(len(g) for g in groups), [19, 19])
+
     def test_root_and_88_bytes_join_nearest_under_target(self):
         groups = self.layout(
             {"root": 1420000, "misc/a": 342700000, "system/b": 88, "test/c": 135200000}
