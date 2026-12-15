@@ -16,6 +16,7 @@ from unittest import mock
 
 from test_core import ROOT
 from archivist import cli
+from archivist.application import Application
 from archivist.web import make_server
 
 
@@ -67,9 +68,37 @@ class WorkspaceApprovalAdapterTests(unittest.TestCase):
         self.assertEqual(getattr(caught.exception, "code", None), "NOT_APPROVED")
         self.assertFalse(self.workspace.exists())
 
+    def test_job_status_and_stop_paths_do_not_load_archive_writers(self):
+        for command in ("show", "cancel"):
+            with self.subTest(command=command):
+                script = """
+from archivist import cli
+import sys
+from archivist.util import Problem
+try:
+    cli.execute(["--workspace", sys.argv[1], "jobs", sys.argv[2], "task-0123456789abcdef", "--yes"])
+except Problem as exc:
+    if exc.code not in ("MISSING_PATH", "WORKSPACE_MISSING"):
+        raise
+else:
+    raise AssertionError("Missing workspace unexpectedly accepted")
+for name in ("application", "artifacts", "handoff", "tape_transport"):
+    if "archivist." + name in sys.modules:
+        raise AssertionError("Unneeded import: " + name)
+"""
+                proc = subprocess.run(
+                    [sys.executable, "-c", script, str(self.workspace), command],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertFalse(self.workspace.exists())
+
     def test_gui_launch_defers_application_initialization_to_browser(self):
         with mock.patch("archivist.web.serve", return_value="pending") as serve, mock.patch(
-            "archivist.cli.Application"
+            "archivist.application.Application"
         ) as application:
             result = cli.execute(["--workspace", str(self.workspace), "gui", "--no-browser"])
         self.assertEqual(result, "pending")
@@ -102,7 +131,7 @@ class WorkspaceApprovalAdapterTests(unittest.TestCase):
 
     def test_shell_gui_reuses_only_its_approved_control_workspace(self):
         approval = cli.approve_workspace(self.workspace, yes=True)
-        app = cli.Application(self.workspace, workspace_approval=approval)
+        app = Application(self.workspace, workspace_approval=approval)
         with mock.patch("archivist.web.serve", return_value="opened") as serve, mock.patch(
             "archivist.cli.approve_workspace", side_effect=AssertionError("Duplicate approval")
         ):

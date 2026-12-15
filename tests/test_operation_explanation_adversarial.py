@@ -141,7 +141,7 @@ class ExplanationBoundaryTests(Fixture):
         from archivist import cli
 
         with mock.patch(
-            "archivist.cli.Application.describe_unopened",
+            "archivist.application.Application.describe_unopened",
             side_effect=AssertionError("Ambiguous JSON reached description"),
         ):
             with self.assertRaises(Problem):

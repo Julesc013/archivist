@@ -10,17 +10,14 @@ import sys
 import time
 from pathlib import Path
 from . import __version__
-from .application import Application, diagnose_runtime
 from . import (
     media_profiles,
-    handoff,
-    intent_files,
     operations,
-    operation_explanation,
     preservation,
     recovery,
     source_media,
     storage_capabilities,
+    workspace_access,
 )
 from .progress import ConsoleProgress
 from .util import Problem, bytes_value, digest, json_read, require, sizes
@@ -947,7 +944,7 @@ def _print_review(review, machine=False):
 
 def approve_workspace(workspace, yes=False, protected_sources=None, *, machine=False):
     """Review without creating files; the constructor validates the accepted identity."""
-    review = Application.review_workspace(
+    review = workspace_access.review_workspace(
         workspace,
         **({"protected_sources": protected_sources} if protected_sources is not None else {}),
     )
@@ -1019,7 +1016,13 @@ def execute(argv, *, session_app=None):
         else:
             p.print_help()
             return
+    # Keep observer and stop commands independent of the archive writer and
+    # transport modules. They must stay usable while a worker holds SQLite.
+    if command in ("explain", "invoke", "handoff", "export-intent"):
+        from . import operation_explanation
     if command == "explain":
+        from .application import Application
+
         arguments = operation_explanation.parse_arguments(args["arguments_json"])
         result = Application.describe_unopened(
             args["action"],
@@ -1032,6 +1035,8 @@ def execute(argv, *, session_app=None):
         return result
     frozen_intent = None
     if command == "invoke":
+        from . import intent_files
+
         frozen_intent = (
             intent_files.read(args["intent_file"])
             if args["intent_file"] is not None
@@ -1059,6 +1064,8 @@ def execute(argv, *, session_app=None):
         # A policy mismatch already known here must not create control files.
         _require_intent_policy(frozen_intent, global_args.workspace)
     if command == "handoff":
+        from . import handoff, intent_files
+
         method = args.pop("handoff_command")
         if method == "inspect":
             with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
@@ -1136,6 +1143,8 @@ def execute(argv, *, session_app=None):
                 )
             command = "handoff_bind"
     if command == "doctor":
+        from .application import diagnose_runtime
+
         result = diagnose_runtime(global_args.workspace)
         print_result(result, global_args.json)
         return result
@@ -1174,7 +1183,9 @@ def execute(argv, *, session_app=None):
             global_args.protected_sources,
             machine=global_args.json,
         )
-        result = Application.request_job_control(
+        from .jobs import request_job_control
+
+        result = request_job_control(
             global_args.workspace, args["job_id"], args["job_command"], workspace_approval=approval
         )
         print_result(result, global_args.json)
@@ -1198,6 +1209,8 @@ def execute(argv, *, session_app=None):
             global_args.protected_sources,
             machine=global_args.json,
         )
+        from .application import Application
+
         app = Application(
             global_args.workspace,
             workspace_approval=approval,

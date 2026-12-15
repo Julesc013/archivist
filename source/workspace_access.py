@@ -104,3 +104,11 @@ def scope(path):
 def revoke(path):
     with _lock:
         _approved.pop(str(Path(path).absolute()), None)
+
+
+def review_workspace(workspace=None, protected_sources=None):
+    from .compat import require_runtime
+    from .store import default_workspace
+
+    require_runtime()
+    return review(workspace or default_workspace(), protected_sources=protected_sources)

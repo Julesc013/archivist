@@ -1745,3 +1745,16 @@ class JobObserver:
                 "has_more": False,
                 "durable_status_stale": True,
             }
+
+
+def request_job_control(workspace, job_id, action, *, workspace_approval=None):
+    """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
+    from .compat import require_runtime
+
+    require_runtime()
+    require(action in ("pause", "cancel"), "JOB_CONTROL", "Only stop requests are accepted")
+    root = no_links(Path(workspace or default_workspace()))
+    require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
+    workspace_access.approve(root, workspace_approval)
+    with workspace_access.scope(root):
+        return Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")

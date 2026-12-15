@@ -432,12 +432,7 @@ def diagnose_runtime(workspace=None):
 
 
 class Application:
-    @staticmethod
-    def review_workspace(workspace=None, protected_sources=None):
-        require_runtime()
-        return workspace_access.review(
-            workspace or default_workspace(), protected_sources=protected_sources
-        )
+    review_workspace = staticmethod(workspace_access.review_workspace)
 
     def __init__(self, workspace=None, *, workspace_approval=None, protected_sources=None):
         require_runtime()
@@ -509,16 +504,7 @@ class Application:
                 with Store(self.workspace, migrate=True):
                     pass
 
-    @staticmethod
-    def request_job_control(workspace, job_id, action, *, workspace_approval=None):
-        """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
-        require_runtime()
-        require(action in ("pause", "cancel"), "JOB_CONTROL", "Only stop requests are accepted")
-        root = no_links(Path(workspace or default_workspace()))
-        require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
-        workspace_access.approve(root, workspace_approval)
-        with workspace_access.scope(root):
-            return jobs.Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
+    request_job_control = staticmethod(jobs.request_job_control)
 
     def call(self, action, arguments=None, progress=None):
         if action == "operation_explain":
