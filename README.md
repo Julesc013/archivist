@@ -56,7 +56,7 @@ python3 archivist.py --help
 ### First archive in the GUI
 
 The development interface is labelled **3.0 dev**. Published downloads have
-their own guides. The [development record](docs/validation/README.md)
+their own guides. The [development record](docs/validation/workshop-development.md)
 covers the changing interface, remaining gaps and test scope.
 
 1. **Prepare a disposable demo.** Create `demo/source`, add sample files, and

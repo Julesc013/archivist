@@ -40,6 +40,8 @@ up to the whole-group ceiling; this does not merge every separate top-level
 project. Reasons/anchors/policy remain inspectable. Manual edits preserve
 exact-once membership and lineage.
 
+**PACK-02a · 3.0 development.** New automatic plans start with plain PAX TAR unless a workspace setting or the request selects another encoding. Use the explicit positive pooling threshold or the minimum. Zero for both disables automatic pooling. Pool compatible small root and sibling units from one observation and encoding, including level. Continue filling combined local groups towards the target, preserving intact projects. A remaining undersized pool can join a fitting established group even above target. If necessary reconsider its original parts separately. Recompute the TAR budget with one group allowance, then recheck complete logical membership. Keep directory records out of data groups. Changing defaults does not revise an existing plan. See [examples](../plans/2.5/rc2-packing.md).
+
 **PACK-03.** Logical membership is exact once. Allocation places complete
 payload groups: each payload plus every directory-metadata package for its
 source observation. Metadata shared within a medium is charged once; another

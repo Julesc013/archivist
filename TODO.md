@@ -4,15 +4,16 @@
 
 ## Work next
 
-**15 December 2026 · 3.0 planning target.** Start with the [workshop decision](docs/plans/3.0/Workshop-Decision.md)
-and [next implementation session](docs/plans/3.0/Qualification-Programme.md).
-Use the [scan, space and transfer measurements](docs/validation/acquisition-study.md)
-as a control. The [roadmap](ROADMAP.md) owns sequencing.
+**16 December 2026 · 3.0 development.** See the [first changes and field evidence](docs/validation/workshop-development.md),
+[decision](docs/plans/3.0/Workshop-Decision.md) and [qualification programme](docs/plans/3.0/Qualification-Programme.md).
+The ordinary Linux route now exercises scan, automatic packing, reviewed staging, copy with readback and independent recovery. This is an implementation checkpoint. Keep promotion on hold.
 
-1. Reproduce the failed timestamp insertion and stale scan state. Fix ingestion and build the real Source screen with a copyable command.
-2. Bound deep traversal with no loss of protection. Group compatible undersized siblings and absorb a fitting remainder.
-3. Prove a complete real flow to standalone recovery before replacing the remaining screens. Diagnose the macOS restart failure.
-4. Separate checked and unchecked copies, run native comparisons and physical pilots, then decide on a prerelease. No release is authorized by this plan.
+1. **P0 — Account for every accessible object.** Reproduce the reported crash from the actual log or a sanitised fixture. Distinguish a valid time outside the schema from a damaged record. Preserve wide timestamps without losing change detection. The 4,405-byte fixture still loses access to the final leaf. Prove bounded traversal, hashing, opening and restoration independently before calling this fixed. Exercise interrupted scans, low space and recovery of the control database.
+2. **P0 — Qualify the actual platforms.** Capture matched Windows and Linux filesystem results on NTFS, exFAT and FAT32. Include a real deep Windows tree, reparse points and cold and warm Everything. Reproduce the macOS restart failure. Exercise native folder selection on each desktop, launch from extracted packages, and test clipboard and shell equivalence for each supported operation.
+3. **P1 — Finish the interface replacement.** Move the remaining settings, jobs, expert media and recovery actions into the same review path. Audit every persistent operation against the [operation inventory](docs/plans/3.0/operation-surfaces.csv). Verify keyboard, touch, zoom, desktop screen readers and a first-time operator. Synchronise storage selection by identity across pages and measure render cost under large inventories.
+4. **P1 — Bound the cost of repeated work.** Profile import, aggregation, consolidation, coverage hashing and repeat planning on one quiet host. Recheck one million entries and larger shapes after each change. Use actual growth and reserves for admission. Extend grouping oracles to published exception reasons, cancellation, undo and allocation invalidation. Measure last source I/O, sustained rate and recovery after a stalled reader on independent media.
+5. **P1 — Design optional comparisons.** Record written, verified, partial and unknown independently before allowing deferred readback. Make comparison a shared operation from Recover. Prove restart, corruption and source-free recovery. Unverified media cannot authorize reclaim. Retain the checked reader as the reference throughout.
+6. **P1 — Rehearse real media.** Qualify actual mounted and sequential paths independently, including reload, interruption and the intended tape/cartridge combination. Review the exact artifacts and evidence before considering any prerelease. There is no release instruction in this plan.
 
 Keep [validation](docs/validation/README.md), [2.4.2 history](docs/validation/2.4.2-development.md)
 and the [2.4 acceptance map](docs/validation/2.4-acceptance.md). Historical IDs keep their scope.

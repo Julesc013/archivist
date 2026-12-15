@@ -7,7 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
-- [Scan, space and recovery baseline](acquisition-study.md) records Linux inventory, workspace growth, deep paths, transfer and independent restoration. The [3.0 plan](../plans/3.0/Workshop-Decision.md) is prospective.
+- [3.0 workshop development](workshop-development.md) records the first changes, the packing correction, real browser tests, limits and open hardware work.
+- [Scan, space and recovery baseline](acquisition-study.md) records Linux inventory, workspace growth, deep paths, transfer and independent restoration. The [3.0 plan](../plans/3.0/Workshop-Decision.md) defines the target.
 
 ## Published candidate
 

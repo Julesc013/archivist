@@ -4,7 +4,12 @@
 
 ## Current direction
 
-**15 December 2026 · Target the redesigned product at 3.0.**
+**16 December 2026 · 3.0 development is underway.**
+The [first implementation record](docs/validation/workshop-development.md)
+covers scanner bounds, consolidation, the main workflow and early Linux recovery.
+Stages 1 and 2 below have local evidence and open acceptance cases. Prioritise
+path limits, cost per entry and real host rehearsals before broadening the media contract.
+
 Keep [v2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4) stable and
 [v2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1)
 published as a prerelease. Hold promotion. Reserve compatible maintenance or

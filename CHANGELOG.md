@@ -6,7 +6,12 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-Changes after the numbered candidate is published will be recorded here.
+### 3.0 development
+
+- Scan, plan, stage, copy and recover from a task-oriented work area. Inspect measured and estimated sizes with labelled storage bars, review the command before saving a scan or plan and retry a failed scan without selecting stale data. A local folder dialog is available with Tk.
+- Fast metadata scans report observed counts and logical bytes. Guard numeric ranges, report out-of-range dates, and use checked directory handles on eligible Linux scans. Status and stop commands avoid loading archive writers.
+- New workspaces default to plain PAX TAR. Automatically group compatible small folders and root files towards the target, then place a fitting remainder under the maximum. Preserve original paths, historical revisions and separate directory metadata.
+- Keep the AP20 reader and verified copy contract. The development interface and [local results](docs/validation/workshop-development.md) do not qualify a new release. Published package versions have not changed.
 
 ## [2.5.0-rc.1] — 2026-12-14
 
