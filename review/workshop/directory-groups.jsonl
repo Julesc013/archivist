@@ -1,0 +1,2 @@
+{"data_packages": 1000, "directories": 10000, "files": 10000, "groups_by_files": {"10": 1000}, "logical_bytes": 10000000000000, "repeated_fingerprint": true, "source_tree": "b9c7d48ff5598596db18c9734b48b7a076a44b39", "total_packages": 1001}
+{"data_packages": 101, "directories": 10000, "files": 10000, "groups_by_files": {"99": 100, "100": 1}, "logical_bytes": 10000000000000, "repeated_fingerprint": true, "source_tree": "7bd8970c19c3b205eed4f74cf325443ce77f72bb", "total_packages": 102}

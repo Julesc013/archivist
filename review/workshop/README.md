@@ -66,3 +66,14 @@ python3 scripts/check_gui.py --help
 ```
 
 The focused check uses a temporary workspace and real HTTP service. It holds one scan event for a screenshot, then releases it and verifies the observations. It checks the hidden idle progress, the collapsed form, four viewport widths, a blocked destination, recovery after a failed scan and the actual copied POSIX command in a new shell. Its only automatic approval is an isolated comparison on the generated source. The GUI command never supplies that approval. The separate first-use test drives staging, registration, copying, readback and recovery. The larger GUI suite also exercises fallback dialogs. Browser runs cannot confirm a desktop Tk window, a physical tap target, a different operating system, native Everything or a tape drive.
+
+## Target-size correction
+
+[1b476fec](https://github.com/Julesc013/archivist/commit/1b476fec2fd6b55b872704c80a1812499df4a7fd) has local prefix 86c9f6a and source tree `7bd8970c19c3b205eed4f74cf325443ce77f72bb`. The final field event block is a new recovery run on this revision. [The paired run](directory-groups.jsonl) holds 10,000 sibling directories and 10 TB logical size fixed while using one file per directory. Run the same [probe](directories.py) by absolute script path with the current working directory first at 7b827537, then at 1b476fec. It verifies the resulting paths independently through SQL, preserves every folder payload, enforces the hard budget and compares a repeat fingerprint. It deliberately reduces membership overhead and cannot replace a repeat million-row performance test.
+
+The [additional run](target-recheck.jsonl) uses the ordinary 100 files per folder, 100 folders and a 500 GB generated EFU with two plans on 1b476fec.
+
+```sh
+python3 review/workshop/directories.py
+python3 review/acquisition-study/measure.py efu --files 10000 --gb 500 --repeat-plan
+```
