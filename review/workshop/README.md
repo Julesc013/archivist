@@ -77,3 +77,5 @@ The [additional run](target-recheck.jsonl) uses the ordinary 100 files per folde
 python3 review/workshop/directories.py
 python3 review/acquisition-study/measure.py efu --files 10000 --gb 500 --repeat-plan
 ```
+
+[Hosted scale measurements](ci-scaling.jsonl) project the case, state, file/directory counts, logical bytes, elapsed operation seconds, package count, closed workspace lengths and three invariants from the ten JSON log rows in [job 152970257333](https://github.com/Julesc013/archivist/actions/runs/49663907355/job/152970257333) at 1b476fec. Use [the benchmark](../../scripts/benchmark_v2.py) in that checkout with `--million-only` and separately `--filesystem-only --repetitions 3` on the same Linux runner class. The synthetic million-row tree has 1,000 intact projects. The three filesystem experiments deliberately set the minimum to zero.
