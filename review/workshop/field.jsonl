@@ -1,0 +1,39 @@
+{"event": "runtime", "python": "3.12.16", "source": "f5d630679d4ac63edbd7ebcc6efdf02536c1abae", "sqlite": "3.55.0", "system": "Linux-6.18.64-x86_64-with-glibc2.41"}
+{"error": "Python int too large to convert to SQLite INTEGER", "event": "overflow", "field": "native_mtime", "frames": ["_write:1194", "scan_filesystem:572", "add:259"], "states": ["FAILED"], "value": 10000000000000000000}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": -9223372036854775808}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 9223372036854775807}
+{"error": "Python int too large to convert to SQLite INTEGER", "event": "overflow", "field": "st_mtime_ns", "frames": ["_write:1194", "scan_filesystem:572", "add:259"], "states": ["FAILED"], "value": -9223372036854775809}
+{"error": "Python int too large to convert to SQLite INTEGER", "event": "overflow", "field": "st_mtime_ns", "frames": ["_write:1194", "scan_filesystem:572", "add:259"], "states": ["FAILED"], "value": 9223372036854775808}
+{"error": "Python int too large to convert to SQLite INTEGER", "event": "overflow", "field": "st_ctime_ns", "frames": ["_write:1194", "scan_filesystem:572", "add:259"], "states": ["FAILED"], "value": -11644473600000000000}
+{"errors": 0, "event": "scan", "field": "st_ino", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 170141183460469231731687303715884105728}
+{"errors": 0, "event": "scan", "field": "st_dev", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 1208925819614629174706176}
+{"errors": 1, "event": "scan", "field": "efu_time", "issues": 1, "observed": 1, "state": "REVIEW", "value": 1}
+{"event": "plan", "exact_once": true, "packages": [["P000001", "", "SMALL", 12, 1420000, 1466368], ["P000002", "Misc Archive", "READY", 73, 342700000, 342897664], ["P000003", "System Volume Information", "SMALL", 2, 88, 16384], ["P000004", "Test Archive", "READY", 285, 135200000, 136007680], ["P000005", "", "METADATA", 0, 0, 20480]]}
+{"event": "manual_merge"}
+{"event": "plan", "exact_once": true, "packages": [["P000002", "Misc Archive", "READY", 73, 342700000, 342897664], ["P000004", "", "READY", 299, 136620088, 137469952], ["P000005", "", "METADATA", 0, 0, 20480]]}
+{"event": "runtime", "python": "3.12.16", "source": "410df2e1f9d115d2777e5914573b61fb751f00ad", "sqlite": "3.55.0", "system": "Linux-6.18.64-x86_64-with-glibc2.41"}
+{"errors": 0, "event": "scan", "field": "sparse_size", "issues": 1, "observed": 1000000000000, "state": "REVIEW", "value": 1000000000000}
+{"errors": 1, "event": "scan", "field": "native_mtime", "issues": 1, "observed": 1, "state": "REVIEW", "value": 10000000000000000000}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": -9223372036854775808}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 9223372036854775807}
+{"errors": 1, "event": "scan", "field": "st_mtime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": -9223372036854775809}
+{"errors": 1, "event": "scan", "field": "st_mtime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": 9223372036854775808}
+{"errors": 1, "event": "scan", "field": "st_ctime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": -11644473600000000000}
+{"errors": 0, "event": "scan", "field": "st_ino", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 170141183460469231731687303715884105728}
+{"errors": 0, "event": "scan", "field": "st_dev", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 1208925819614629174706176}
+{"errors": 1, "event": "scan", "field": "efu_time", "issues": 1, "observed": 1, "state": "REVIEW", "value": 1}
+{"event": "plan", "exact_once": true, "packages": [["P000002", "Misc Archive", "READY", 73, 342700000, 342897664], ["P000004", "", "READY", 299, 136620088, 137469952], ["P000005", "", "METADATA", 0, 0, 20480]]}
+{"build": "COMPLETE", "event": "transfer", "logical": 479320088, "matched_files": 372, "matched_subdirectories": 3, "readback": "COPY_READBACK", "verify": "CONTENTS_VERIFIED"}
+{"event": "runtime", "python": "3.12.16", "source": "0eb7e2eb7033d101d971390309643ed4fe467ef5", "sqlite": "3.55.0", "system": "Linux-6.18.64-x86_64-with-glibc2.41"}
+{"errors": 0, "event": "scan", "field": "sparse_size", "issues": 1, "observed": 1000000000000, "state": "REVIEW", "value": 1000000000000}
+{"errors": 1, "event": "scan", "field": "native_mtime", "issues": 1, "observed": 1, "state": "REVIEW", "value": 10000000000000000000}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": -9223372036854775808}
+{"errors": 0, "event": "scan", "field": "st_mtime_ns", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 9223372036854775807}
+{"errors": 1, "event": "scan", "field": "st_mtime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": -9223372036854775809}
+{"errors": 1, "event": "scan", "field": "st_mtime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": 9223372036854775808}
+{"errors": 1, "event": "scan", "field": "st_ctime_ns", "issues": 1, "observed": 1, "state": "REVIEW", "value": -11644473600000000000}
+{"errors": 0, "event": "scan", "field": "st_ino", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 170141183460469231731687303715884105728}
+{"errors": 0, "event": "scan", "field": "st_dev", "issues": 0, "observed": 1, "state": "COMPLETE", "value": 1208925819614629174706176}
+{"errors": 1, "event": "scan", "field": "efu_time", "issues": 1, "observed": 1, "state": "REVIEW", "value": 1}
+{"event": "plan", "exact_once": true, "packages": [["P000002", "Misc Archive", "READY", 73, 342700000, 342897664], ["P000004", "", "READY", 299, 136620088, 137469952], ["P000005", "", "METADATA", 0, 0, 20480]]}
+{"build": "COMPLETE", "event": "transfer", "logical": 479320088, "matched_files": 372, "matched_subdirectories": 3, "readback": "COPY_READBACK", "verify": "CONTENTS_VERIFIED"}
