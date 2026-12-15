@@ -69,6 +69,16 @@ def check(page, base, app, out):
     page.locator("#new-scan").click()
     fill("Source directory", source)
     fill("Label (optional)", "Workshop disk")
+    # A partially hidden disclosure still satisfies a normal visibility check.
+    options = page.get_by_text("Advanced source and acquisition options", exact=True)
+    expect(options).to_be_visible()
+    assert options.evaluate(
+        """el => {
+            const area = el.closest('.dialog-content').getBoundingClientRect();
+            const rect = el.getBoundingClientRect();
+            return rect.top >= area.top && rect.bottom <= area.bottom;
+        }"""
+    ), "Advanced scan options are clipped above the action row"
     shot("scan")
     click("Scan")
     page.locator(".review-command summary").first.click()
