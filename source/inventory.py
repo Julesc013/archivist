@@ -106,9 +106,9 @@ def timestamp_ns(value):
                 1970, 1, 1, tzinfo=dt.timezone.utc
             )
             result = ((delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds) * 1000
-        except ValueError:
+        except (ValueError, OverflowError):
             return None
-    return result if -(2**63) < result < 2**63 else None
+    return result if -(2**63) <= result < 2**63 else None
 
 
 def windows_relative(full, root):
@@ -165,6 +165,11 @@ class InventoryBuilder:
             "outside_root_rows": 0,
             "invalid_rows": 0,
         }
+        # Bound every nonnegative subtotal before SQLite SUM or plan padding.
+        from .planning import PACKAGE_OVERHEAD
+
+        self.observed_bytes = 0
+        self.total_budget = PACKAGE_OVERHEAD
         self.pending = 0
         self.ensure_dir("")
         store.commit()
@@ -233,6 +238,29 @@ class InventoryBuilder:
         require(
             type(size) is int and 0 <= size < 2**63, "SIZE_RANGE", "Invalid file size", path=path
         )
+        require(
+            (mode is None or type(mode) is int and 0 <= mode <= 0o7777)
+            and type(attributes) is int and 0 <= attributes <= 0xFFFFFFFF,
+            "METADATA_RANGE",
+            "Invalid mode or filesystem attributes",
+            path=path,
+        )
+        observed = size if kind == "file" else 0
+        cost = tar_cost(size, len(path.encode("utf-8")) + 80) if eligible and kind == "file" else 0
+        require(
+            self.observed_bytes + observed < 2**63 and self.total_budget + cost < 2**63,
+            "INVENTORY_RANGE",
+            "Logical bytes or padded TAR cost exceed the inventory range",
+            path=path,
+        )
+        invalid_times = []
+        for field, value in (("mtime_ns", mtime_ns), ("ctime_ns", ctime_ns)):
+            if value is not None and (type(value) is not int or not -(2**63) <= value < 2**63):
+                invalid_times.append((field, value))
+                if field == "mtime_ns":
+                    mtime_ns = None
+                else:
+                    ctime_ns = None
         ext, cls = classify(name)
         values = (
             kind,
@@ -260,6 +288,17 @@ class InventoryBuilder:
                 "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.id, parent, name) + values,
             ).lastrowid
+        self.observed_bytes += observed
+        self.total_budget += cost
+        for field, value in invalid_times:
+            self.issue(
+                path,
+                "TIMESTAMP_RANGE",
+                f"{field}={value} cannot be stored as signed 64-bit nanoseconds. "
+                "Review the source metadata before building.",
+                "error",
+                ident,
+            )
         if kind == "directory":
             self.dirs[path] = ident
         if name and not portable_name(name):

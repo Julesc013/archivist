@@ -184,7 +184,7 @@ FIELDS = (
         "integer",
         Policy.outer_depth,
         "Planning",
-        "Directory-first grouping depth.",
+        "Maximum original folder levels outside each archive. Does not limit scanning or grouping.",
         minimum=0,
         maximum=32,
     ),
