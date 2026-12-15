@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 from .path_cache import PathCache
-from .traversal import DirectoryFrontier
+from .traversal import DirectoryCursor, DirectoryFrontier
 from .util import (
     Problem,
     canonical,
@@ -486,16 +486,21 @@ def scan_filesystem(
             device=rootstat.st_dev,
             inode=rootstat.st_ino,
         )
-        with DirectoryFrontier(store.root) as queue:
+        with DirectoryFrontier(store.root) as queue, DirectoryCursor(not hash_files and not cross_mounts) as cursor:
             queue.append(root)
             while queue:
-                directory = no_links(queue.pop())
+                directory = queue.pop()
                 progress.check()
+                expected = None
+                if cursor.anchored:
+                    key = directory.relative_to(root).as_posix() if directory != root else ""
+                    identity = store.one("SELECT device,inode FROM nodes WHERE id=?", (b.ensure_dir(key),))
+                    expected = (identity["device"], identity["inode"])
                 try:
-                    with os.scandir(directory) as entries:
+                    with cursor.entries(directory, expected) as entries:
                         for e in entries:
                             progress.check()
-                            path = Path(e.path)
+                            path = directory / e.name
                             rel = path.relative_to(root).as_posix()
                             seen += 1
                             b.counts["input_rows"] += 1
@@ -674,7 +679,9 @@ def scan_filesystem(
                                 progress.phase("Scan", None, "entries", force=False)
                             progress.set_overall(seen, None, "entries", force=False)
                             progress.update(seen, rel)
-                except OSError as exc:
+                except (OSError, Problem) as exc:
+                    if isinstance(exc, Problem) and exc.code not in ("LINK_PATH", "MISSING_PATH"):
+                        raise
                     b.issue(
                         directory.relative_to(root).as_posix(),
                         "ENUMERATION_ERROR",

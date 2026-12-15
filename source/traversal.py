@@ -125,3 +125,64 @@ class DirectoryFrontier:
                 raise
             exc.frontier_cleanup_errors = ["Directory frontier close: " + str(secondary)]
         return False
+
+
+def can_anchor():
+    return (
+        sys.platform.startswith("linux")
+        and os.open in os.supports_dir_fd
+        and os.scandir in os.supports_fd
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+        and os.path.isdir("/proc/self/fd")
+    )
+
+
+class DirectoryCursor:
+    """Retain just the last directory for a direct descent, never a path cache.
+
+    Linux exposes the current full name of a directory handle. Require it and
+    the recorded device/inode to agree before enumerating through that handle.
+    A sibling, branch or unsupported host goes through the full path guard.
+    """
+
+    def __init__(self, metadata_only):
+        self.anchored = metadata_only and can_anchor()
+        self.fd = None
+        self.path = None
+
+    def entries(self, directory, expected):
+        from .util import no_links
+
+        if not self.anchored:
+            return os.scandir(no_links(directory))
+
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        if self.fd is not None and self.path == directory.parent:
+            fd = os.open(directory.name, flags, dir_fd=self.fd)
+        else:
+            fd = os.open(no_links(directory), flags)
+        try:
+            actual = os.fstat(fd)
+            if (str(actual.st_dev), str(actual.st_ino)) != expected:
+                raise OSError("Directory identity changed since enumeration")
+            if os.readlink("/proc/self/fd/" + str(fd)) != os.fspath(directory):
+                raise OSError("Directory moved or its path can no longer be confirmed")
+        except BaseException:
+            os.close(fd)
+            raise
+        old, self.fd, self.path = self.fd, fd, directory
+        if old is not None:
+            os.close(old)
+        return os.scandir(fd)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                if exc is None:
+                    raise
