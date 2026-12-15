@@ -33,6 +33,25 @@ class Progress:
         self.overall = None
         self.package = None
         self.execution_trace = None
+        self.inventory = None
+
+    def start_inventory(self):
+        with self.lock:
+            self.inventory = {
+                "files": 0,
+                "logical_bytes": 0,
+                "text": 0,
+                "compressed": 0,
+                "unknown": 0,
+            }
+
+    def observe_file(self, category, size):
+        # Updated from the row already being recorded. No new callbacks, paths
+        # or I/O per file. The normal throttled progress publisher owns delivery.
+        with self.lock:
+            self.inventory["files"] += 1
+            self.inventory["logical_bytes"] += size
+            self.inventory[category] += size
 
     def check(self):
         with self.lock:
@@ -206,6 +225,8 @@ class Progress:
                     "worker_finished": self.finished is not None,
                 },
             }
+            if self.inventory is not None:
+                state["inventory"] = dict(self.inventory)
             if self.execution_trace is not None:
                 state["execution_trace"] = self.execution_trace.snapshot()
             if not include_events:

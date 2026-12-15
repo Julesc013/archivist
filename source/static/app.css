@@ -1479,3 +1479,8 @@ button.primary { font-weight:650; }
 #package-rows td { vertical-align:middle; }
 #source-table[hidden] { display:none; }
 #retry-scan:not([hidden]) ~ #use-plan { display:none; }
+#scan-live { margin:12px 0; }
+#scan-live .storage-track > span { flex:0 1 0; }
+#live-text { background:#56c6b0; }
+#live-compressed { background:#74aceb; }
+#live-unknown { background:#efb655; }

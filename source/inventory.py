@@ -168,6 +168,7 @@ class InventoryBuilder:
         # Bound every nonnegative subtotal before SQLite SUM or plan padding.
         from .planning import PACKAGE_OVERHEAD
 
+        self.p.start_inventory()
         self.observed_bytes = 0
         self.total_budget = PACKAGE_OVERHEAD
         self.pending = 0
@@ -289,6 +290,8 @@ class InventoryBuilder:
                 "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.id, parent, name) + values,
             ).lastrowid
+        if kind == "file":
+            self.p.observe_file(cls, size)
         self.observed_bytes += observed
         self.total_budget += cost
         for field, value in invalid_times:

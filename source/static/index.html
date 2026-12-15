@@ -70,6 +70,12 @@
     </section>
     <div id="source-inspection" class="workpair source-pair" hidden><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
       <section class="panel"><div class="toolbar" id="source-browse"><button id="tree-up" title="Parent directory" disabled>↑ Up</button><span id="tree-path" class="path"></span><button id="compare-source" class="end" disabled>Compare observations…</button><button id="rescan-source" disabled>Rescan source…</button></div><div id="scan-summary" class="summary"><p class="empty">Scan a source to inspect its contents and exclusions.</p></div>
+      <div id="scan-live" hidden>
+        <strong id="scan-live-total"></strong>
+        <div class="storage-track" aria-hidden="true"><span id="live-text"></span><span id="live-compressed"></span><span id="live-unknown"></span></div>
+        <div id="scan-live-types" class="storage-detail"></div>
+        <p class="field-help">File types are estimated from names. These sizes include excluded files and do not measure disk reads. The folder map opens after reconciliation.</p>
+      </div>
       <div id="source-space" class="storage-map" hidden></div><div id="source-table" class="table-scroll" tabindex="0" role="region" aria-label="Source directory contents"><table><thead><tr><th>Name</th><th>Kind</th><th>Logical size</th><th>Included</th></tr></thead><tbody id="tree-rows"></tbody></table></div><div id="tree-pages" class="pager"></div>
       <details id="source-issues"><summary>File-type totals and scan issues</summary><div class="workpair"><div id="type-list"></div><div id="issue-list"></div></div></details>
       <details id="observation-comparison"><summary>Recorded observation comparison</summary><div id="scan-comparison"></div><div id="scan-comparison-pages" class="pager"></div></details>

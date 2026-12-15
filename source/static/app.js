@@ -370,7 +370,8 @@ function workflowGuidance() {
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready && !failed);
     $('tree-up').disabled = !S.scan || S.parent === null;
-    $('source-title').textContent = scans ? 'Inspect your source' : 'Choose your source';
+    $('source-title').textContent = failed ? 'Review the failed scan' : scanAttempt ? 'Scanning your source' : scans ? 'Inspect your source' : 'Choose your source';
+    $('new-scan').disabled = !!scanAttempt && !failed;
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
     $('open-build').hidden = !S.plan;
@@ -1466,6 +1467,7 @@ async function runWork(action, args, completed) {
         }
         if (!response || typeof response.task_id !== 'string') { receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts(); throw new Error('The service did not confirm a durable job ID. Review the saved request receipt in Jobs before repeating work.'); }
         submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); renderSubmissionReceipts();
+        if (action === 'scan' && scanAttempt && !scanAttempt.id) scanAttempt.id = response.task_id;
         notice(`Queued: ${action.replace(/_/g, ' ')}`);
         const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
         schedulePolling(0);
@@ -1661,7 +1663,7 @@ $('retry-scan').onclick = safe(() => {
     restoreForm(scanAttempt.saved);
 });
 function clearObservation(attempt = null) {
-    scanAttempt = attempt;
+    scanAttempt = attempt; $('scan-live').hidden = true;
     $('source-issues').open = false;
     beginRead('tree'); beginRead('types'); beginRead('scan-diff');
     S.scan = S.scanRecord = S.node = S.parent = scanComparison = null; S.treeOffset = 0;
@@ -1696,7 +1698,7 @@ async function reviewRecord(action, args, description, completed) {
         catch (error) {
             if (action === 'scan' && workspace === workspaceVersion) {
                 if (scanAttempt && scanAttempt.saved === saved) {
-                    scanAttempt.failed = true;
+                    scanAttempt.failed = true; $('scan-live').hidden = true;
                     $('scan-summary').textContent = 'Scan did not complete. ' + error.message;
                     workflowGuidance();
                 }
@@ -1772,7 +1774,7 @@ async function reviewAndRun(action, args, completed) {
     $('dialog-close').focus(); resetDialogScroll();
 }
 function renderScans() { workflowGuidance(); const box = clear($('scan-list')); if (!S.scans.length) {
-    box.append(el('p', 'No recorded sources. Connect a source disk and choose Scan a source. Add each disk separately, then select its observation when creating a shared plan.', 'empty'));
+    box.append(el('p', scanAttempt && !scanAttempt.failed ? 'Your first inventory will appear here after the scan finishes.' : 'No completed scans in this workspace.', 'empty'));
     $('rescan-source').disabled = true;
     $('compare-source').disabled = true;
     return;
@@ -1887,7 +1889,7 @@ function newScan(snapshot = null, source = null) {
         if (source) args.source_id = source.source_id;
         if (snapshotId) args.filesystem_snapshot_id = snapshotId; else args.root = source ? source.root : root.input.value;
         await reviewRecord('scan', args, mode.textContent + ' This saves an inventory and job history. No source files will be written.', async result => {
-            scanAttempt = null; S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
+            scanAttempt = null; $('scan-live').hidden = true; S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
             if (result.counts.errors) $('source-issues').open = true;
             notice(result.counts.errors ? 'Scan recorded with ' + result.counts.errors + ' errors. Review the issues below before building.' :
                 'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
@@ -3644,7 +3646,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result', 'source-media-state']) clear($(id));
-        scanAttempt = null; S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
+        scanAttempt = null; $('scan-live').hidden = true; S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
         for (const id of ['source-space','plan-space','stage-space','copy-space','recovery-space']) {
             clear($(id)); $(id).hidden = true; delete $(id).dataset.selectedKey;
         }
@@ -3676,7 +3678,8 @@ function stopUncertainWorkspace(message) {
 function progressText(t) {
     const p = t.progress, running = t.state === 'RUNNING';
     const amountFor = count => p.unit === 'bytes' ? size(count) : count.toLocaleString() + ' ' + p.unit;
-    const amount = (Number.isFinite(p.done) ? amountFor(p.done) : 'Progress not measured') +
+    const inventory = running && p.inventory ? byteLabel(p.inventory.logical_bytes) + " observed · " : "";
+    const amount = inventory + (Number.isFinite(p.done) ? amountFor(p.done) : 'Progress not measured') +
         (Number.isFinite(p.total) ? ' of ' + amountFor(p.total) : ' · total not yet measured');
     const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? size(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
     const idle = running && p.idle_seconds > 10 ? ' · no counter update ' + duration(p.idle_seconds) : '';
@@ -3684,7 +3687,26 @@ function progressText(t) {
     const paused = running && p.pause_requested && !p.cancel_requested ? ' · pause requested' : '';
     return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running && Number.isFinite(p.eta_seconds) ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
 }
+function renderScanTotals(t) {
+    const active = t && t.action === 'scan' && t.state === 'RUNNING';
+    const info = active && t.progress.inventory;
+    $('scan-live').hidden = !info || !scanAttempt || scanAttempt.failed || scanAttempt.id !== t.id;
+    if ($('scan-live').hidden) return;
+    if ($('notice').textContent === 'Queued: scan') $('notice-dismiss').onclick();
+    $('scan-summary').textContent = t.progress.phase === 'Scan' ? 'Reading directory entries' : t.progress.phase;
+    $('scan-live-total').textContent = info.files.toLocaleString() + ' files observed · ' + byteLabel(info.logical_bytes);
+    const labels = { text: 'Text', compressed: 'Usually compressed', unknown: 'Other' };
+    const lines = [];
+    for (const name of Object.keys(labels)) {
+        const part = $('live-' + name);
+        part.hidden = !info[name];
+        part.style.flexGrow = info.logical_bytes ? String(info[name] / info.logical_bytes * 1000) : '0';
+        lines.push(labels[name] + ' ' + byteLabel(info[name]));
+    }
+    $('scan-live-types').textContent = lines.join(' · ');
+}
 function renderProgress(t) {
+    renderScanTotals(t);
     const compact = !t || !['RUNNING','QUEUED'].includes(t.state);
     $('task-progress').hidden = compact;
     $('pause-task').hidden = $('cancel-task').hidden = compact; document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);

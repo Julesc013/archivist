@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from approval_helpers import reviewed_app
 from archivist.web import make_server
+from archivist.progress import Progress
 
 
 @contextmanager
@@ -75,8 +77,32 @@ def check(page, base, app, out):
     assert "--yes" not in shlex.split(command)
     assert not app.call("scans")
     shot("review")
-    click("Confirm scan")
+    # Hold a real checkpoint long enough for the poller to see the live job.
+    # No injected file sizes, simulated completion or altered result.
+    release = threading.Event()
+    update = Progress.update
+
+    def checkpoint(progress, done, path=""):
+        update(progress, done, path)
+        if progress.name == "Scan" and done == 6:
+            progress.emit(True)
+            if not release.wait(40):
+                raise TimeoutError("No browser acknowledgement of the scan checkpoint")
+
+    with patch.object(Progress, "update", checkpoint):
+        try:
+            click("Confirm scan")
+            expect(page.locator("#scan-live-total")).to_contain_text(
+                "files observed", timeout=25000
+            )
+            expect(page.locator("#task-progress")).to_be_visible()
+            assert page.locator("#task-progress").get_attribute("value") is None
+            shot("running")
+        finally:
+            release.set()
     expect(page.locator("#tree-rows tr")).to_have_count(4, timeout=30000)
+    expect(page.locator("#scan-live")).to_be_hidden()
+    expect(page.locator("#task-progress")).to_be_hidden()
     shot("source")
     page.locator("#use-plan").click()
     for name, value in [
@@ -120,7 +146,9 @@ def check(page, base, app, out):
     expect(page.locator("#use-plan")).to_be_disabled()
     shot("failed")
     page.locator("#retry-scan").click()
-    expect(page.get_by_label("Source directory", exact=True)).to_have_value(str(base / "disconnected"))
+    expect(page.get_by_label("Source directory", exact=True)).to_have_value(
+        str(base / "disconnected")
+    )
     fill("Source directory", source)
     click("Scan")
     click("Confirm scan")
