@@ -63,7 +63,7 @@ archive open|RC1|read|FILE [--format auto,FMT]|Probe and list an external file. 
 archive import|RC1|write|FILE [--profile NAME]|Adopt checked external metadata into the local catalogue.|catalogue adopt;register-artifacts
 archive list|RC1|read|[--query TEXT]|Browse offline collections and available generations.|catalogue list
 archive show|RC1|read|ID [--generation GEN]|Show membership, available copies, recovery dependencies and lineage.|catalogue show;catalogue packages
-archive transform|3.0|write|--from GEN --target PATH --format FMT --compression METHOD [--level N]|Decode and encode a new generation. Retain its parent.|
+archive transform|3.0|write|--from GEN --target PATH --format FMT --compression METHOD [--level N] [--solid MODE] [--threads N] [--memory SIZE] [--profile NAME] [--parity PERCENT]|Decode and encode a new generation. Retain its parent.|
 archive manifest|RC1|write|SET --out FILE|Record exact sealed scope for comparison or manual duplication.|sealed-copy-manifest
 copy write|RC1|write|--stage ID --medium ID --transport TYPE [--readback now,later] [--drive-compression MODE] [--host-rate RATE] [--buffer SIZE] [--block-mode MODE] [--drive-speed MODE] [--provider-option KEY=VALUE]...|Copy a sealed stage. Immediate readback is the RC1 route. Later requires a versioned qualified capability.|copy
 copy plan|RC1|write|--from GEN --medium ID...|Freeze a multi-target replication plan.|batch plan
