@@ -19,7 +19,7 @@
 <div class="stack" id="related"></div><div class="row"><button class="tight" id="topHelp">Root help</button><button class="tight" id="allHelp">Expand all help for printing</button><button class="tight" id="copyAll">Copy full manual</button></div>
 </div></section><div class="stack" id="allbody" hidden></div>
 <section data-nav="Workflow" id="workflow"><div class="eyebrow">Operator walkthrough</div><h2>From first scan to one restored file</h2>
-<p class="sub">Proposed syntax. The examples assume paths and IDs issued by the preceding steps. Each write opens its own review. A working desktop launcher just opens <code>archivist ui</code>.</p>
+<p class="sub">Proposed syntax. The examples assume paths and IDs issued by the preceding steps. Each write opens its own review. Desktop launch goes directly to Sources. The terminal walkthrough below deliberately chooses a custom workspace.</p>
 <div class="panel stack"><div class="row" id="steps"></div><div class="between"><h3 id="stepTitle"></h3><button data-copy="stepCmd">Copy command</button></div><pre id="stepCmd"></pre><div id="outcome"></div><div class="row"><button id="prev">← Previous</button><button class="solid" id="next">Next →</button><button class="right" id="stepHelp">Read its help</button></div></div>
 </section>
 <section data-nav="Recipe builder" id="recipes"><h2>Write an archive override</h2><p>One repeatable archive ID per selection. The project path is quoted for the selected shell. This preview does not check your filesystem.</p>
@@ -66,11 +66,11 @@ Global options
   -h, --help            Show task help
 
 Run archivist COMMAND --help for details.
-A write needs a fresh, scoped review. No standing approval.
+The checked default opens automatically. Review each operation that writes.
 Use archivist explain -- COMMAND ... for preview.
 Delivery tags in this reference describe work still to do.`;
 const proposed=[{command:'',summary:'Root help',release:'RC1',effect:'read',arguments:''},...suggestions];
-const effects={read:'Read only. Do not create project state.',write:'Review effects and destination, then confirm explicitly.',session:'Start a local session. Writes inside it require review.',mixed:'Resolve the inner operation and review its complete effects.',control:'Review the job and the durable control request.'};
+const effects={read:'Read only. Do not create project state.',write:'Review effects and destination, then confirm explicitly.',session:'Use the checked default automatically. Review each operation that writes.',mixed:'Resolve the inner operation and review its complete effects.',control:'Review the job and the durable control request.'};
 const listings=()=>legacy?actual:proposed,nameOf=x=>legacy?x.path:x.command;
 const proposedHelp=r=>r.command?`usage: archivist [GLOBAL OPTIONS] ${r.command}${r.arguments?' '+r.arguments:''}
 
@@ -127,7 +127,7 @@ $('allHelp').onclick=()=>{let b=$('allbody');b.hidden=!b.hidden;if(!b.hidden){pu
 render();
 
 const steps=[
- ['Project','project init','/control/Workshop --protect /Volumes/Studio','Inspect the workspace and protected roots before writing any control data.'],
+ ['Custom project','project init','/control/Workshop --protect /Volumes/Studio','Inspect the workspace and protected roots before writing any control data.'],
  ['Scan','scan','/Volumes/Studio --mode quick --provider filesystem --label Studio','Review the observation write. Example result O1. An incomplete inventory retains its gap count.'],
  ['Plan','plan create','O1 --format pax --compression none --min 10GB --target 100GB --max 200GB','Example r1. Size goals are decimal. The maximum includes actual encoded overhead.'],
  ['Edit','plan set','--plan r1 --archive A4 --format zip --compression deflate --level 6','Create r2. Other groups keep their own recipes.'],

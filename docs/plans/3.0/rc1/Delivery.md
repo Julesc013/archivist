@@ -1,10 +1,10 @@
 # From approved design to a candidate
 
-**Status on 16 December 2026 · G0 awaiting review · Release on hold.**
+**16 December 2026 · G0 design direction accepted with amendments · Implementation next · Release on hold.**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
-The target is `3.0.0-rc.1`. A design decision, a working feature, a passed release gate and permission to publish have different meanings. This packet authorises none of the last three. Work in small reviewable commits on dev after the operator responds. Use one maintained implementation. Do not invalidate previously published archives or replace the stable branch with an unfinished application.
+The target is `3.0.0-rc.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
 
 ## Incoming evidence
 
@@ -12,14 +12,16 @@ The reference source is [1d39483](https://github.com/Julesc013/archivist/commit/
 
 [Incoming CI run 49666879995](https://github.com/Julesc013/archivist/actions/runs/49666879995) was unsuccessful when inspected. The macOS 15 corpus [job 152980926756](https://github.com/Julesc013/archivist/actions/runs/49666879995/job/152980926756) recorded no executed steps. Downstream recovery and evidence were skipped. Investigate runner availability and reproduce the separate earlier restart symptom independently. Do not attribute this workflow failure to application code without evidence. Require fresh foreign-host evidence, including Windows to Linux, on the actual candidate.
 
+The following [run 167 at f18ba7a](https://github.com/Julesc013/archivist/actions/runs/49699489966) also concluded in failure. The [macOS corpus job](https://github.com/Julesc013/archivist/actions/runs/49699489966/job/153093225053) was cancelled. Its cause was not established. Inspect the latest run before selecting a remedy.
+
 ## Decision gates
 
 A gate identifies an outcome, not a branch or a serial waterfall. Prove one small complete path through G1–G5 early. Start native and scale baselines immediately. Each commit names the behaviour changed, what was removed, how to reproduce it, the observed outcome and remaining limitations. For each defect preserve the control that failed for the expected reason and a known-good sibling.
 
 | Gate | First work | Required proof before closing |
 | --- | --- | --- |
-| G0 · Operator review | Test the four HTMLs. Record feedback under the corresponding screen, contract and release band. Confirm defaults, theme role, independent kit and candidate hardware scope. | Accepted or amended decisions, named blockers, unsupported combinations visible, immutable baseline, no implicit permission to publish. |
-| G1 · Model | Introduce a typed registry, side-effect descriptions, versions, identities, recipes, approved scopes and request equality. Map the current command/operation inventory and validate input types. | Same resolved request from CLI, GUI and jobs. Drift invalidates approval. Old archives open through a tested path. Missing data and future schema versions do not write. |
+| G0 · Design | Sidebar, spacing, direct portable launch, default workspace boundary, simple theme and compatibility policy settled in the [handoff](Implementation.md). | Proceed to implementation. Test the real workflow later under G4. Scope and independent recovery obligations remain in force. |
+| G1 · Model | Introduce shared desktop startup, typed operations, effects, versions, identities and request equality. | Same resolved request from CLI, GUI and jobs. Default bootstrap grants no operation consent. Drift invalidates approval. Refuse unknown or unsupported stores without mutation. |
 | G2 · Reader | Start with foreign PAX and ZIP members, plus the old AP20 fixture. Create a small independent recovery manifest example. Validate raw name handling, per-format limits and selectable extraction before building the writer. | Read, list and selectively recover without an installed application, workspace or original. Prove metadata results, unavailable features and cancellation. Compare with independent tools. |
 | G3 · Plan and writer | Introduce per-group recipe, exact membership, ancestor closure, deterministic residual consolidation, locks, bound estimates and fresh staged publication. Add each writer only when its reader passes. | Old planner oracles, all small-group cases, mixed formats, compressible and incompressible payloads, bounded memory, measured output limits and independent round trip. |
 | G4 · Clients | Replace the shell, launcher, picker, review, editor, jobs, progress, media and recovery views. Build help and command copy from the registry. Delete displaced routes after acceptance. | All supported surfaces exercised through visible clients. Exact argument round trip and durable results agree. Keyboard, zoom, screen reader, focus, pointer, narrow window and native desktop launch reviewed. |
@@ -30,10 +32,10 @@ A gate identifies an outcome, not a branch or a serial waterfall. Prove one smal
 ## First development sequence
 
 1. Refresh dev, the workflow and branch rules. Pin exact source and tool versions. Reproduce the unresolved path failure and repeated-plan cost on disposable data. Keep controls for the wide-time case and exact group membership. A setup exception or missing program cannot satisfy a negative test.
-2. Write the first black-box failing test. A small mixed project has two sources, an empty directory, Unicode names, a file that must move groups and a blocked path. Reject incomplete scope. Resolve the gap into a new observation. Persist only an approved revision. Require matching CLI, GUI and stored identity.
+2. Write the [portable-launch test](Implementation.md#first-change-to-make) first. Open the real Sources screen with the validated default and verify cancellation of a saved scan from GUI and CLI. Then use two sources, an empty directory, Unicode names, a file to move and a blocked path. Reject incomplete scope. Resolve the gap into a new observation. Persist only an approved revision. Require matching CLI, GUI and stored identity.
 3. Test a foreign PAX fixture and separate ZIP fixture in the independent reader. Use current AP20 as a control. Compare full and selected restore without any project. Reject unsupported features, mismatched checksums, duplicated entries or path collisions with actionable diagnostics.
 4. Add PAX plain and ZIP Store/Deflate through the new writer interface. Give the two groups different recipes and move one member. Build from the frozen revision, release original handles, copy from retained staging, interrupt once, reconcile, then verify. Rename the test-only source, workspace and staging paths out of reach. Restore using the replica on a clean second host. Compare the full path set, content, empty directories and all promised metadata independently.
-5. Drive this same test from the installed CLI and launched desktop. Compare the command that was actually copied into a clean shell. Validate first-use, failure, review, cancellation, navigation while running, pause, retry and stale-target responses. Confirm no persistence before the relevant review with filesystem snapshots of the disposable locations.
+5. Drive this same test from the portable CLI and the independently launched desktop. Compare the actual command pasted into a fresh shell. Check first use, review, cancellation, theme and focus during work, pause, retry and stale targets. Verify the permitted bootstrap footprint and zero additional operation writes before review.
 6. Complete the format and interface matrix in vertical changes. Keep independent readers ahead of every new writer. Add wrappers, USTAR, GNU, V7 reads and ZIP64. Qualify 7z separately. Move remaining operations into their intended homes and remove replaced state owners and unreferenced code. Keep old recovery fixtures and named control readers available.
 7. Reconcile the source map, operation ledger, docs and tests with the actual result. Run through G6 and G7. Publish a report with actual coverage, missing results and reasons. If any mandatory evidence is missing, stop at an unreleased development build with a reproducible next step.
 
@@ -41,7 +43,7 @@ A gate identifies an outcome, not a branch or a serial waterfall. Prove one smal
 
 | Band | Scope |
 | --- | --- |
-| RC1 core | One complete locally installed workflow, multiple observations, exact edits and project defaults, shared review and command disclosure, portable plan rebinding, bounded progress and cancellation, retained stage, checked mounted copy, independent file and full recovery, offline search and catalogued or ordinary output. PAX, GNU and USTAR for qualified files, V7 input, ZIP/ZIP64 Store and Deflate, gzip or Zstandard for TAR where available. |
+| RC1 core | One complete portable workflow, multiple observations, exact edits and project defaults, shared review and command disclosure, portable plan rebinding, bounded progress and cancellation, retained stage, checked mounted copy, independent file and full recovery, offline search and catalogued or ordinary output. PAX, GNU and USTAR for qualified files, V7 input, ZIP/ZIP64 Store and Deflate, gzip or Zstandard for TAR where available. |
 | RC1 capability-dependent | Enable only qualified 7z, parity, native fidelity, snapshots, Everything, LTFS and current sequential adapters. Do not depend on these to recover a core-only set. A profile advertised as supported must pass its own gate. Keep the catalogue available without hardware. No implied device support. |
 | 3.0 final | Completed conversion and recompression with new lineage, cross-generation merge and split, multiple locations and media prompts, complete operator and accessibility evidence, realistic 10 TB workload and documented 7z profile. Prove physical stage-to-tape with reload for the selected hardware before advertising that route. |
 | 3.x | More readable formats and methods, qualified additional tape families, one-drive spool migration, optional deferred readback, wider snapshot and incremental providers, additional preservation profiles, explicit archive interchange and measured optimisation. Spanning, encryption and new transports require independent readers and explicit review before activation. |
@@ -70,6 +72,8 @@ Use [the established native protocol](../Qualification-Programme.md#native-perfo
 Compare at least three repetitions on a healthy fixture where practical. Separate cold and warm caches. Keep the control and proposed build on the same physical setup. Report median and range, names of outliers and unobserved metrics. A solitary large run is one observation. The [prior million-entry import](../../../validation/workshop-development.md) was slower in the later trial and the repeated plan took 572.26 s. Reproduce in isolation and profile coverage checks before claiming an improvement.
 
 For the laptop, estimate from observed entries and name distribution. The earlier 1,600 bytes per file screening scenario gives 16 GB for 10 million entries and 160 GB for 100 million. With 100 GB free and a chosen 25 GB reserve, that scenario reaches about 46.9 million files. This is an illustration, no upper bound. Reserve space by observed local growth and handle unknown counts. Include database, journals, working revisions, provider data, export and import scratch. Exclude staged payloads from the control allowance and allocate them independently.
+
+At RC1 begin the [3.x compatibility corpus](Implementation.md#compatibility-contract-for-3x). Freeze the public behaviour and artifacts at 3.0 stable. Do not require pre-3.0 parser syntax, schema support or import compatibility.
 
 ## Candidate and publication
 

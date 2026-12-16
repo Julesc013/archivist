@@ -1,10 +1,10 @@
 # Archivist 3.0 design and delivery
 
-**Current proposal · 16 December 2026 · [3.0 RC1 design review](rc1/README.md)**
+**16 December 2026 · [3.0 RC1 implementation handoff](rc1/Implementation.md)** · [Plan](rc1/README.md)
 
 [Try the four HTML reviews](../../../review/rc1-design/README.md) · [Scope and evidence gates](rc1/Delivery.md) · [Interaction contract](rc1/Interface.md) · [Archive and device contract](rc1/Contracts.md)
 
-This is the review entry point for the proposed next implementation. The records below explain the incoming controls and previous design decisions. No candidate has been qualified by this review.
+The implementation handoff records the accepted design and takes precedence over earlier planning assumptions. The documents below explain the development baseline. Qualification and release decisions remain separate.
 
 ## Earlier development agreements
 

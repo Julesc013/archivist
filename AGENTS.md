@@ -7,13 +7,13 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
-For the next 3.0 design decision, consult the [RC1 review](docs/plans/3.0/rc1/README.md)
-and [delivery gates](docs/plans/3.0/rc1/Delivery.md). The interactive files under
-review/rc1-design are offline design studies. Preserve the distinction between
-proposed interfaces and installed behaviour.
-
-The [3.0 workshop decision](docs/plans/3.0/Workshop-Decision.md) and
-[implementation agreement](docs/plans/3.0/Workshop-Implementation.md) govern dev.
+Start 3.0 work with the [implementation handoff](docs/plans/3.0/rc1/Implementation.md)
+and [delivery gates](docs/plans/3.0/rc1/Delivery.md). These supersede the earlier
+workshop plans on conflicting points. The sidebar, direct portable launch,
+automatic validated default and one-button theme are settled. Treat the HTML
+under review/rc1-design as a design reference. Keep product code in source/.
+The public compatibility commitment starts at 3.0 stable and applies across 3.x.
+Keep earlier readers as controls without requiring old syntax or schemas in V3.
 Use one implementation and compare each replacement with the existing reader
 and release fixtures. Keep the [2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
 for compatible maintenance. Preserve published tags, artifacts and evidence.

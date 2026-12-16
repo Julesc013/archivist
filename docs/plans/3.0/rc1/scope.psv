@@ -11,7 +11,7 @@ id|decision|gate|next_action
 243-10|Recheck|G7|Rebuild launchers, wheel, portable archive and independent offline kit.
 243-11|Superseded|G0|2.4.4 is stable. No additional 2.4.3 train.
 243-12|Superseded|G0|Use the current design brief and preserve the earlier acceptance history.
-250-01|Superseded|G0|Preserve published readers. Fresh control projects are acceptable.
+250-01|Superseded|G0|Start fresh at 3.0. Freeze the compatibility corpus at stable and preserve it throughout 3.x.
 250-02|3.0|G1|Split ownership at tested seams and delete the displaced dispatch only after parity.
 250-03|3.0|G1|Define one typed request from client to receipt with independently testable effects.
 250-04|3.0|G1|Use distinct logical archives, immutable generations and attachment lifetimes.
@@ -23,14 +23,14 @@ id|decision|gate|next_action
 250-10|Recheck|G7|Keep the current floor unless a tested backend forces an explicitly approved change.
 250-11|3.0|G7|Isolate legacy readers. Remove the AP20 writer from the new default path after proof.
 250-12|Superseded|G0|Preserve the published 2.5 candidate as a reference. Direct new work to 3.0.
-300-01|3.0|G0|Confirm the ordinary six-task route with the owner and select a minimum usable release.
+300-01|3.0|G0|Sidebar and portable workflow agreed. Test the real path at G4.
 300-02|3.0|G1|Replace one application responsibility at a time with unchanged results at the edges.
 300-03|3.0|G1|Version project, portable plan, output, evidence and independent-reader contracts separately.
 300-04|3.0|G1|Make typed inputs and resolved defaults identical across CLI, GUI and job.
 300-05|Recheck|G5|Every retry records a new attempt. Uncertain device state requires reconciliation.
 300-06|3.0|G3|Load the versioned cartridge catalogue and distinguish observations from nominal limits.
 300-07|3.0|G6|Bound discovery, progress, name handling, gaps and recovery from storage exhaustion.
-300-08|Recheck|G5|One informed approval per durable operation. Confirm no target effects before approval.
+300-08|Recheck|G5|Allow only scoped default bootstrap. Require one review per persistent operation and no unapproved target effects.
 300-09|3.0|G2|Produce standard PAX and ZIP plus scoped USTAR, GNU and optional 7z adapters with recovery parity.
 300-10|3.0|G3|Use per-recipe budgets and a reversible editor above the checked packing kernel.
 300-11|Recheck|G5|Retain verified groups and invalidate previous identity decisions after reattachment.
@@ -62,9 +62,9 @@ id|decision|gate|next_action
 300-37|Recheck|G7|Reproducible packages, optional tool provenance and independent-reader dependencies.
 300-38|3.0|G7|Publish one current operator guide, updated CLI examples and architecture boundary map.
 300-39|Recheck|G7|Check the exact intended commit, version, archive hashes and action receipts before tagging.
-300-40|3.0|G4|Deliver a first-use rehearsal and source-free recovery from a clean installation.
+300-40|3.0|G4|Prove direct portable launch into Sources and source-free recovery on a clean host.
 300-41|3.0|G2|Round-trip Unicode, byte names and collisions or refuse with a reason before writing.
 300-42|Recheck|G5|Preserve existing handoff. Bind the new recipes and invalidate producer-host permissions.
 300-43|3.0|G2|Verify ordinary bytes with independent implementations and record per-feature results.
 300-44|3.0|G7|Remove superseded active modules after control and rollback gates. Preserve release kits.
-300-45|3.0|G0|Approve or amend designs and exercise an ordinary operator workflow before promotion.
+300-45|3.0|G0|Record accepted amendments. Require a separate operator walkthrough before promotion.

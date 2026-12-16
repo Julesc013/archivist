@@ -1,5 +1,5 @@
 command|release|effect|arguments|summary|baseline
-ui|RC1|session|[--port N] [--no-browser]|Open the local workbench with a pending workspace.|gui
+ui|RC1|session|[--port N] [--no-browser]|Open the same workbench as the portable desktop launcher. Use the validated default or review a custom location.|gui
 shell|RC1|session||Use the same parser in an interactive terminal.|shell
 doctor|RC1|read|[--tools] [--formats] [--devices]|Show runtime, reader and provider capabilities. Opt in to a device query.|doctor
 operations|RC1|read|[NAME]|Describe one operation or list the shared registry.|operations

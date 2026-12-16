@@ -10,7 +10,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Task | Guide |
 |---|---|
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
-| Try the proposed 3.0 RC1 experience | [Interactive HTML reviews](../review/rc1-design/README.md) · [Decision](plans/3.0/rc1/README.md) · [Delivery gates](plans/3.0/rc1/Delivery.md) |
+| Implement the accepted 3.0 RC1 design | [Start here](plans/3.0/rc1/Implementation.md) · [Offline examples](../review/rc1-design/README.md) · [Delivery gates](plans/3.0/rc1/Delivery.md) |
 | Inspect the redesigned workflow | [Implementation](plans/3.0/Workshop-Implementation.md) · [Current evidence](validation/workshop-development.md) |
 | Review the design choices | [3.0 decision](plans/3.0/Workshop-Decision.md) · [Measurements](validation/acquisition-study.md) · [Commands and checks](plans/3.0/Commands-and-Evidence.md) · [First tasks](plans/3.0/Qualification-Programme.md) |
 | Review the RC1 field failures and compatible remedies | [Field replay](validation/rc1-field-replay.md) · [RC2 decision](plans/2.5/rc2-reset.md) · [Interaction design](plans/2.5/rc2-workflow.md) |

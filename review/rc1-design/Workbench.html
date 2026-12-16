@@ -33,7 +33,20 @@ const navs={source:'Sources',plan:'Plan',stage:'Stage',copy:'Copy',recover:'Reco
 const groups=[['Camera originals',1,[['Pictures/2024',31.6,2800],['Pictures/2025',38.2,3510],['Pictures/2026',14.4,1311]]],['Project files',1,[['Studio/CAD',32.4,4251],['Studio/Designs',11.4,2100],['Studio/Code',7.8,18922]]],['Video masters',2,[['Masters/Events',47,226],['Masters/Reels',26.8,151]]],['Documents',1,[['Work/Accounts',4.2,3455],['Work/Research',12.4,6431],['Notes.txt',.000025,1]]],['Software',2,[['Installers',11.5,372],['Images/System',22,6],['Tools',.088,42]]],['Audio sessions',2,[['Sessions/Live',9.4,152],['Sessions/Stems',16.9,790]]]];
 function seed(){return groups.map(([name,src,list],i)=>({name,id:'A'+(i+1),src,lock:false,color:pal[i],recipe:i===3?{f:'pax',c:'zstd',level:3,solid:'off',profile:'portable'}:null,items:list.map(([path,size,count],j)=>({id:'E'+i+j,path,size,count,src}))}))}
 const standard=()=>({f:'pax',c:'none',level:0,solid:'off',profile:'portable'});
-const makeState=()=>({view:'plan',name:'Workshop collection',rev:7,items:seed(),excluded:[],sel:['A1'],tab:'recipe',picked:[],undo:[],redo:[],sort:'',dir:1,q:'',shell:'sh',source:1,observed:[1,2],scanned:true,provider:'filesystem',mode:'quick',issue:false,tree:'',sourcePath:'/Volumes/Studio',dest:'/stage/Workshop',out:'/restore/Workshop',workspace:'/control/Workshop',def:standard(),limits:[10,100,200],dirty:false,editSeq:8,relative:4,profile:'catalogued',built:null,replica:null,checked:null,restored:null,job:null,log:[],scenario:'normal',sev:true,theme:'light',density:'normal',tape:{target:'ltfs',code:'L8',drive:8,compression:'inherit',rate:0,buffer:256,block:'auto',speed:'auto',readback:'now'},range:'file',recoveryQ:'',chosen:'0',group:'all',revisionHistory:[],adopted:false,stagingSize:480})
+const systemDark=matchMedia('(prefers-color-scheme: dark)');
+let manualTheme=false;
+function syncTheme(){
+ activeTheme(S.theme);
+ const button=document.querySelector('[data-a="appearance"]');
+ if(button){
+  button.title=S.theme==='light'?'Switch to dark mode':'Switch to light mode';
+  button.setAttribute('aria-label',button.title)
+ }
+}
+systemDark.addEventListener('change',event=>{
+ if(!manualTheme){S.theme=event.matches?'dark':'light';syncTheme()}
+});
+const makeState=()=>({view:'plan',name:'Workshop collection',rev:7,items:seed(),excluded:[],sel:['A1'],tab:'recipe',picked:[],undo:[],redo:[],sort:'',dir:1,q:'',shell:'sh',source:1,observed:[1,2],scanned:true,provider:'filesystem',mode:'quick',issue:false,tree:'',sourcePath:'/Volumes/Studio',dest:'/stage/Workshop',out:'/restore/Workshop',workspace:'/control/Workshop',def:standard(),limits:[10,100,200],dirty:false,editSeq:8,relative:4,profile:'catalogued',built:null,replica:null,checked:null,restored:null,job:null,log:[],scenario:'normal',sev:true,theme:systemDark.matches?'dark':'light',tape:{target:'ltfs',code:'L8',drive:8,compression:'inherit',rate:0,buffer:256,block:'auto',speed:'auto',readback:'now'},range:'file',recoveryQ:'',chosen:'0',group:'all',revisionHistory:[],adopted:false,stagingSize:480})
 let S=makeState(),review=null,afterReview=null,returnFocus=null,notes=[],startTimer,infoCmd=[],dialogTask=null;
 const recipe=a=>a.recipe||S.def, findG=id=>S.items.find(a=>a.id===id), active=()=>S.sel.map(findG).filter(Boolean),one=()=>active()[0]||S.items[0],entries=()=>S.items.flatMap(a=>a.items),sourceData=(id=S.source)=>seed().flatMap(a=>a.items).filter(i=>i.src===id);
 const budget=a=>total(a.items)+.01+count(a.items)*.000004,
@@ -61,7 +74,7 @@ function bar(title,rows,act,selected='',note='',showLegend=true){
 function tab(list,key,action){return '<div class="tabs">'+list.map(([k,t])=>`<button aria-pressed="${k===key}" data-a="${action}" data-v="${k}">${t}</button>`).join('')+'</div>'}
 const search=(id,title,value='')=>`<div class="search">${ic('search')}<input type="search" id="${id}" placeholder="${esc(title)}" aria-label="${esc(title)}" value="${esc(value)}"></div>`;
 function setFocus(){if(innerWidth<=780)$('inspect')?.scrollIntoView({block:'start',behavior:'instant'})}
-const op=(...args)=>['archivist','--project',S.workspace,...args];
+const op=(...args)=>['archivist',...(S.defaultRoot?[]:['--project',S.workspace]),...args];
 function describe(argv){return cmd(argv,S.shell)}
 function describePanel(argv,open=false){
  infoCmd=argv;
@@ -73,7 +86,7 @@ function dialog(t,content,actions='',closeLabel='Cancel'){
 }
 function close(){if($('modal').open)$('modal').close();$('modal').replaceChildren();if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});review=null;dialogTask=null}
 const val=id=>$(id)?.value??'';
-function inspectCommand(){const g=one();const routes={source:scanCmd(),plan:S.dirty?op('plan','save','--base',revision(),'--changes','draft-changes.json'):op('plan','show',revision()),stage:buildCmd(),copy:copyCmd(),recover:restoreCmd(),archive:op('archive','list'),media:op('media','list'),jobs:S.job?op('jobs','show',S.job.id):op('jobs','list'),settings:op('settings','show'),tools:op('operations'),welcome:op('ui')};dialog('Command preview',describePanel(routes[S.view]||op('ui'),true)+hint('This view shows the current task. Each write review shows the exact operation being proposed.'),'','Done')}
+function inspectCommand(){const g=one();const routes={source:scanCmd(),plan:S.dirty?op('plan','save','--base',revision(),'--changes','draft-changes.json'):op('plan','show',revision()),stage:buildCmd(),copy:copyCmd(),recover:restoreCmd(),archive:op('archive','list'),media:op('media','list'),jobs:S.job?op('jobs','show',S.job.id):op('jobs','list'),settings:op('settings','show'),tools:op('operations')};dialog('Command preview',describePanel(routes[S.view]||op('ui'),true)+hint('This view shows the current task. Each write review shows the exact operation being proposed.'),'','Done')}
 function reviewWrite(t,effect,reads,writes,argv,fn,block='',extra='',edit=null){
  if(working()&&!['Resume job','Stop job','Pause job'].includes(t))return notify('Finish or cancel the current operation first.')
  review=fn;afterReview=edit;
@@ -291,8 +304,7 @@ function archive(){
 }
 function tools(){return head('All operations','Coverage map of the real development registry. Expert routes remain discoverable.')+`<div class="panel"><div class="toolbar">${search('opsQuery','Search all 156 surfaces')}${tag('93 reads · 55 writes · 8 lifecycle')}</div><div id="opRows">${opRows('')}</div></div>`}
 function opRows(q){let list=DATA.ops.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()));return `<div class="scroll"><table class="grid"><thead><tr><th>Operation</th><th>Dispatch</th><th>Proposed home</th><th class="col-method">Existing preflight</th></tr></thead><tbody>${list.map(r=>`<tr><td>${btn(esc(r.operation),'op',r.operation,'','link')}</td><td>${r.current_registry}</td><td>${esc(r.proposed_home)}</td><td class="col-method">${esc(r.current_review_action||'—')}</td></tr>`).join('')}</tbody></table><div class="foot">${list.length} registry records · dispatch is separate from physical effects</div></div>`}
-function settings(){return head('Project settings','Choose the default once. A saved generation never inherits later changes.',primary('Review defaults','defaults','','tick'))+`<div class="pair settingsPairs"><div class="panel detail">${detail('Archive defaults','Applies to inherited draft recipes','settings')}${recipeFields(S.def,'defaults')}${btn('Grouping rules','limits','','settings')}</div><div class="stack" style="align-content:start"><div class="panel detail">${detail('Desktop','This tab only','window')}${appearanceFields()}${sel('shell','Command syntax',[['sh','POSIX shell'],['ps','PowerShell']],S.shell)}<label class="check"><input type="checkbox" id="seven" ${S.sev?'checked':''}>Simulate qualified 7z backend</label></div><div class="panel detail">${detail('Control workspace',esc(S.workspace),'source')}${kv('Source protection','Required')}${kv('Free space','100 GB · simulated')}${kv('Job workers','1 per active writer')}${btn('Project and handoff','project','','folder')}${btn('Diagnostics','diagnostics','','code')}</div></div></div>`}
-function appearanceFields(){return sel('theme','Appearance',[['light','Light'],['dark','Dark'],['longhorn','Longhorn · blue glass']],S.theme)+sel('density','Table density',[['normal','Comfortable'],['compact','Compact']],S.density)}
+function settings(){return head('Project settings','Choose the default once. A saved generation never inherits later changes.',primary('Review defaults','defaults','','tick'))+`<div class="pair settingsPairs"><div class="panel detail">${detail('Archive defaults','Applies to inherited draft recipes','settings')}${recipeFields(S.def,'defaults')}${btn('Grouping rules','limits','','settings')}</div><div class="stack" style="align-content:start"><div class="panel detail">${detail('Desktop','This tab only','window')}${sel('shell','Command syntax',[['sh','POSIX shell'],['ps','PowerShell']],S.shell)}<label class="check"><input type="checkbox" id="seven" ${S.sev?'checked':''}>Simulate qualified 7z backend</label></div><div class="panel detail">${detail('Control workspace',esc(S.workspace),'source')}${kv('Source protection','Required')}${kv('Free space','100 GB · simulated')}${kv('Job workers','1 per active writer')}${btn('Project and handoff','project','','folder')}${btn('Diagnostics','diagnostics','','code')}</div></div></div>`}
 function startJob(kind,name,fn){
  const j={source:S.source,id:'J'+(S.log.length+1),p:0,name,kind,status:'running',complete:fn,reason:'',url:S.view};
  S.log.unshift(j);S.job=j;paint();startRun();
@@ -309,23 +321,22 @@ function tick(){const j=S.job;if(!j)return;
  if($('scanTick'))$('scanTick').innerHTML=`<progress aria-label="Unknown total"></progress><div class="row"><strong>${num(Math.floor(count(sourceData(j.source))*j.p/100))} observed</strong><span class="muted">${gb(total(sourceData())*j.p/100)} · simulated</span></div><div class="storage">${[.55,.32,.13].map((v,i)=>`<span style="flex:${v*j.p/100} 1 0;background:${pal[i]}"></span>`).join('')}</div><small>Relative composition so far · media / documents / other</small>`
 }
 function jobs(){const j=S.job;return head('Jobs','One local coordinator. A stop request is acknowledged separately.',btn('Diagnostics','diagnostics','','code'))+(!j?blank('No jobs yet','Start a scan, build a plan or try an interrupted job.',primary('Try interruption','scenario','interrupt')):split(`<table class="grid"><thead><tr><th>Job</th><th>Operation</th><th>State</th></tr></thead><tbody>${S.log.map(x=>`<tr><td>${btn(x.id,'jobinfo',x.id,'','link')}</td><td>${esc(x.name)}</td><td>${tag(cap(x.status),x.status==='complete'?'good':'')}</td></tr>`).join('')}</tbody></table>`,detail(j.name,j.id,'jobs')+'<div id="jobTick"></div>'+hint(j.reason||'The latest confirmed step and its receipt stay separate from in-flight bytes.')+btn('Open task','nav',j.url,'right')+btn('Inspect events','jobinfo',j.id,'jobs')))}
-function welcome(){return `<div class="hero stack"><h1>Start an archive</h1><p class="intro">Plan from local sources or look inside an existing archive. This is an offline simulation with prepared data.</p>${choice('Start a new project','Choose a control location and add sources.','newproj','','folder')}${choice('Inspect an existing archive','Try opening a ZIP from a different computer.','adopt','','archive')}${choice('Find and restore a file','Search an offline collection.','nav','recover','recover')}${choice('Resume the sample plan','Six archives with mixed settings.','scenario','normal','plan')}</div>`}
 function choice(t,s,a,v,icon='right'){return btn(`<span class="grow">${esc(t)}<small>${esc(s)}</small></span>${ic('right')}`,a,v,icon,'choice')}
 function paint(){
  const f=document.activeElement,focus=f?.dataset.a?[f.dataset.a,f.dataset.v]:null,scroll=$('view').scrollTop;
  if(!S.saved)S.saved=baseline();
- activeTheme(S.theme);document.documentElement.dataset.density=S.density;nav();
- $('view').innerHTML=({welcome,plan,source,stage,copy:copyPage,recover,media:mediaPage,jobs,archive,settings,tools}[S.view]||plan)();
+ nav();syncTheme();
+ $('view').innerHTML=({plan,source,stage,copy:copyPage,recover,media:mediaPage,jobs,archive,settings,tools}[S.view]||plan)();
  $('view').scrollTop=scroll;foot();tick();if($('draftPreview'))recipePreview();
  if(focus)all('[data-a]').find(x=>x.dataset.a===focus[0]&&x.dataset.v===focus[1])?.focus({preventScroll:true})
 }
 function invalid(msg){let b=$('modal').querySelector('.dialog-body .stack');if(!$('modal').open)return notify(msg);if(!$('validation'))b.insertAdjacentHTML('afterbegin','<p id="validation" class="bad" role="alert"></p>');$('validation').textContent=msg;$('validation').scrollIntoView({block:'nearest'})}
 
-function scenarios(){let list=[['normal','Original plan','Reset all simulated work and use six sample archives.'],['welcome','First use','Start with no project or recorded scan.'],['tiny','Small folders','Test the 88 MB folder and a residual root group.'],['gap','Unreadable path','An incomplete scan blocks a complete build.'],['offline','Offline original','Inspect the retained observation and blocked build.'],['full','Low staging space','Compare the proposal with the available headroom.'],['missing','Missing 7z adapter','Keep the requested recipe visible and block substitution.'],['swap','Changed cartridge','Inspect a refusal without losing access to the command.'],['interrupt','Interrupted copy','Pause at a checkpoint, reconcile and continue.'],['restore','Offline recovery','Search without the project or original source.']];
+function scenarios(){let list=[['normal','Original plan','Reset all simulated work and use six sample archives.'],['welcome','First use','Open Sources directly in the default workspace.'],['tiny','Small folders','Test the 88 MB folder and a residual root group.'],['gap','Unreadable path','An incomplete scan blocks a complete build.'],['offline','Offline original','Inspect the retained observation and blocked build.'],['full','Low staging space','Compare the proposal with the available headroom.'],['missing','Missing 7z adapter','Keep the requested recipe visible and block substitution.'],['swap','Changed cartridge','Inspect a refusal without losing access to the command.'],['interrupt','Interrupted copy','Pause at a checkpoint, reconcile and continue.'],['restore','Offline recovery','Search without the project or original source.']];
 dialog('Try a scenario',hint('Each scenario resets the in-memory rehearsal. Review notes and appearance are retained.')+list.map(([k,t,d])=>choice(t,d,'scenario',k)).join(''),'','Back')}
 function scenario(v){
- clearInterval(startTimer);close();let last=S;S=makeState();S.shell=last.shell;S.theme=last.theme;S.density=last.density;S.scenario=v;
- if(v==='welcome'){S.view='welcome';S.items=[];S.observed=[];S.scanned=false;S.rev=0;S.sel=[]}
+ clearInterval(startTimer);close();let last=S;S=makeState();S.shell=last.shell;S.theme=last.theme;S.scenario=v;
+ if(v==='welcome'){S.view='source';S.name='Default workspace';S.workspace='/home/demo/.local/share/archivist/v3';S.defaultRoot=true;S.items=[];S.observed=[];S.scanned=false;S.rev=0;S.sel=[]}
  if(v==='tiny'){
  S.items=[['Large collection',342.7],['Test archive',135.2],['System data',88],['Root files',2]].map(([name,mb],i)=>({id:'A'+(i+1),src:1,name,lock:false,color:pal[i],recipe:null,items:[{path:name+'/file.bin',size:mb/1000,count:1,id:'T'+i,src:1}]}));S.limits=[.1,.2,.4]
  }
@@ -339,7 +350,7 @@ function scenario(v){
  if(v==='interrupt')reviewCopy()
 }
 function markReview(){
- const context=`${navs[S.view]||'Welcome'} / ${S.scenario} / ${S.theme} / ${S.density} / r${S.rev}`;
+ const context=`${navs[S.view]||'Welcome'} / ${S.scenario} / ${S.theme} / r${S.rev}`;
  dialog('Review notes',hint(esc(context))+sel('vote','Verdict',['Change','Keep','Question'],'Change')+'<label>What should happen instead?<textarea rows="3" id="comment" placeholder="When I select two archives…"></textarea></label>'+btn('Add note','addnote','','plus')+
  (notes.length?' <pre id="notelist">'+esc(notes.join('\n\n'))+'</pre>':hint('The notes live in this tab. Copy them before closing it.')),btn('Copy all notes','copynotes','','copy','',!notes.length),'Done');
  dialogTask=context
@@ -366,13 +377,13 @@ function handle(a,v,el){
  case 'cmd':return inspectCommand();
  case 'cmdmedia':return dialog('Effective media request',describePanel(copyCmd(),true)+hint('Hardware parameters are negotiated separately from host I/O. No physical drive is present.'),'','Done');
  case 'copycmd':return copyText(el.closest('details').querySelector('pre').textContent);
- case 'appearance':return dialog('Appearance',appearanceFields()+hint('Longhorn is an optional blue-glass visual study. No specific operating system is required by the design.'),'','Done');
+ case 'appearance':manualTheme=true;S.theme=S.theme==='dark'?'light':'dark';syncTheme();return;
  case 'scenarios':return scenarios();
  case 'scenario':return scenario(v);
- case 'project':return dialog('Project',detail(S.name,esc(S.workspace),'folder')+choice('First-use walkthrough','Reset this mock collection. Review notes stay in memory.','scenario','welcome')+choice('Review handoff','Carry a frozen plan between hosts.','handoff','','swap')+choice('Load original sample','Reset this demo.','scenario','normal')+choice('Set project defaults','Edit format, method and appearance.','settingslink','','settings'),'','Done');
+ case 'project':return dialog('Project',detail(S.name,esc(S.workspace),'folder')+choice('First-use walkthrough','Open Sources with the automatic default. Review notes stay in memory.','scenario','welcome')+choice('Choose a custom workspace','Review a different location before use.','newproj','','folder')+choice('Review handoff','Carry a frozen plan between hosts.','handoff','','swap')+choice('Load original sample','Reset this demo.','scenario','normal')+choice('Set project defaults','Edit archive recipes and grouping rules.','settingslink','','settings'),'','Done');
  case 'settingslink':close();return navigate('settings');
- case 'newproj':return dialog('Create a project',input('newProject','Project name','Workshop collection')+input('rootPath','Control workspace','/control/Workshop')+hint('Use a location outside the source, stage and replica. No path is created until approval.'),primary('Review project','reviewProject'));
- case 'reviewProject':{let name=val('newProject').trim(),path=val('rootPath').trim();if(!name||!path)return invalid('Name and control path are required.');return reviewWrite('Create project','Create the local control database and job history.','Selected paths',path,['archivist','project','init',path],()=>{S.name=name;S.workspace=path;navigate('source')},path.startsWith('/Volumes/')?'A protected source cannot host the project.':'')}
+ case 'newproj':return dialog('Choose a custom workspace',input('newProject','Project name','Workshop collection')+input('rootPath','Control workspace','/control/Workshop')+hint('Use a location outside the source, stage and replica. No path is created until approval.'),primary('Review project','reviewProject'));
+ case 'reviewProject':{let name=val('newProject').trim(),path=val('rootPath').trim();if(!name||!path)return invalid('Name and control path are required.');return reviewWrite('Create project','Create the local control database and job history.','Selected paths',path,['archivist','project','init',path],()=>{const previous=S;S=makeState();S.shell=previous.shell;S.theme=previous.theme;S.name=name;S.workspace=path;S.items=[];S.observed=[];S.scanned=false;S.rev=0;S.sel=[];navigate('source')},path.startsWith('/Volumes/')?'A protected source cannot host the project.':'')}
  case 'handoff':return reviewWrite('Export plan','Save a portable revision with source requirements. No approvals travel with it.',revision(),'/exchange/plan.json',op('project','handoff','--plan',revision(),'--out','/exchange/plan.json'),()=>dialog('Receiving host',hint('Simulated export is ready. Inspect the manifest, rebind observation identities and recheck local tools and capacities before building.')+describePanel(op('project','bind','/exchange/plan.json','--bindings','host.json'),true),'','Done'),S.dirty||!S.rev?'Save a revision first.':'');
  case 'confirm':{if(el.disabled||!review)return;const fn=review;close();return fn()}
  case 'backedit':{const fn=afterReview;close();return fn?.()}
@@ -459,8 +470,6 @@ document.addEventListener('change',({target:t})=>{
  if(id==='format'||id==='compression')return changeRecipe(id);
  if(['level','preservation','solid','threads','memory','parity'].includes(id))return recipePreview();
  if(id==='basis')return comparison();
- if(id==='theme'){S.theme=v;return activeTheme(v)}
- if(id==='density'){S.density=v;document.documentElement.dataset.density=v;return}
  if(id==='shell'){S.shell=v;return}
  if(id==='seven'){S.sev=t.checked;return}
  if(['mode','provider','profile','range'].includes(id)){S[id]=v;paint();return $(id)?.focus({preventScroll:true})}

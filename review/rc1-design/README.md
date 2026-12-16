@@ -14,7 +14,7 @@ Open `Archivist-3.0-Workbench.html` in a modern browser. The four prefixed HTML 
 
 | File | What to try |
 | --- | --- |
-| Workbench | Change Documents to ZIP and Deflate. Move one subtree in Contents. Undo, redo, save, cancel a build, build again, copy, compare and restore. Try the first-use and failure scenarios, appearance and keyboard shortcuts. |
+| Workbench | Change Documents to ZIP and Deflate. Move one subtree in Contents. Undo, redo, save, cancel a build, build again, copy, compare and restore. First use opens Sources directly. Try the theme button while editing, switch projects, then try the failure scenarios and keyboard shortcuts. |
 | CLI | Compare proposed and current scan help. Switch a command to its predecessor. Browse the 10 steps. Change a recipe, shell and path. Print all help if needed. |
 | Architecture | Select a subsystem, inspect a file's current imports, follow a work package into its parents and records, test 100 GB of available space at two different mean file sizes. |
 | Formats-Media | Try GNU, USTAR at 8 GiB, ZIP64 and missing 7z. Compare M8 or LH writes with LA and PA. Try the optional simulated management adapter and a rate cap. |

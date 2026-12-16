@@ -1,12 +1,10 @@
 # Archivist TODO and acceptance backlog
 
-**Next decision · [3.0 RC1 review](docs/plans/3.0/rc1/README.md)**
+**Next work · [3.0 RC1 implementation handoff](docs/plans/3.0/rc1/Implementation.md)**
 
-1. Collect operator feedback on the [workbench, command reference, architecture and format laboratory](review/rc1-design/README.md). Record amendments and profile scope before implementation.
-2. After approval, follow the [first development sequence](docs/plans/3.0/rc1/Delivery.md#first-development-sequence). Establish the long-path and repeated-plan controls, then prove a mixed PAX and ZIP recovery before changing the default writer.
-3. Recheck the incomplete incoming macOS corpus job and full native handoff evidence. Keep every applicable acceptance case below. No release decision has been made.
-
-[3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
+1. Start with a failing extracted-GUI launch test. Require zero terminal input and no approval for the validated default. Keep custom workspace review and per-operation confirmation independent.
+2. Deliver the sidebar and one-button system-aware theme with the first real scan through both clients. Retain the long-path and repeated-plan controls. Prove a mixed PAX and ZIP recovery before changing the default writer.
+3. Follow the [implementation sequence](docs/plans/3.0/rc1/Delivery.md#first-development-sequence) and recheck the cancelled macOS corpus job. Preserve applicable acceptance tests. Promotion remains on hold.
 
 ## Work next
 

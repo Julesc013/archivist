@@ -41,7 +41,7 @@
 | D28 | Separate transport, optional checks and recovery proof. No retirement based on an unchecked write. | Restart, media swap, reload, absent reference and independent recovery tests. |
 | D29 | Keep AP20 as the initial control. Reconsider the envelope independently from application version. | A counterexample and working comparative reader before any replacement. |
 
-## 16 December 2026 · RC1 proposal awaiting review
+## 16 December 2026 · RC1 design proposal
 
 [Decision and alternatives](rc1/README.md) · [Interactive reviews](../../../review/rc1-design/README.md) · [Delivery](rc1/Delivery.md)
 
@@ -53,6 +53,18 @@
 | D33 | Use the workbench, CLI registry and one scoped review per persistent action. | Exercise real clients, shell parity, no unreviewed persistence, keyboard, accessible detail panes and selected restore. |
 | D34 | Separate cartridge, recording, drive, transport, host pacing and encoder. | Capability negotiation with refused combinations, physical finalisation and independent reload per advertised combination. |
 | D35 | Rebuild the weakest components behind the existing application and independent reader boundaries. | Validate public behaviour before retiring a route. Use the exact candidate gates and current requirements map. |
+
+## 16 December 2026 · Final planning amendments
+
+The [implementation handoff](rc1/Implementation.md) governs conflicting earlier assumptions, particularly D03, D11, D15, D19, D26 and D33. Design acceptance is separate from release qualification.
+
+| ID | Decision | Acceptance evidence |
+| --- | --- | --- |
+| D36 | Keep one sidebar, reference spacing and one system-aware light/dark button. | No display popup or lost form input. Reflow keeps task and selection. |
+| D37 | Start the portable GUI directly. Use the same application as the CLI with independent entry points. | Open Sources with closed stdin in a clean, extracted package. |
+| D38 | Auto-open only the validated private default. Keep custom locations and operation writes separately reviewed. | Test clean start, remembered path, environment override, unavailable or overlapping storage, newer schema, cancellations and reattachment. |
+| D39 | Permit a clean pre-stable break. Maintain stable public behaviour throughout 3.x. | Begin fixtures at RC1. Replay all earlier stable 3.x fixtures on every subsequent release. |
+| D40 | Spend complexity on authority, data coverage, sealed publication, restart and independent recovery. | Two independent clients and real format providers share one operation path. Remove displaced implementations at behavioural parity. |
 
 ## Decisions that require actual results before being frozen
 

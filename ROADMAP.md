@@ -1,10 +1,10 @@
 # Archivist release roadmap
 
-**16 December 2026 · [RC1 design review](docs/plans/3.0/rc1/README.md)**
+**16 December 2026 · [3.0 RC1 implementation handoff](docs/plans/3.0/rc1/Implementation.md)**
 
-The [release bands and gates](docs/plans/3.0/rc1/Delivery.md) propose a 3.0 candidate for the ordinary workflow, selectable formats and independent recovery. Gate hardware by actual evidence. Keep extensions on 3.x and reassess changes to independent recovery for 4.0. The decision remains open for operator testing.
+The [release bands and gates](docs/plans/3.0/rc1/Delivery.md) target the portable workflow, selectable formats and independent recovery. Pre-3.0 compatibility is optional. Protect the stable 3.0 contracts throughout 3.x, including later additive features. Reserve incompatible changes for 4.0. Gate hardware claims by evidence.
 
-[3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
+[Earlier workshop agreement](docs/plans/3.0/Workshop-Implementation.md)
 
 ## Current direction
 
@@ -27,7 +27,7 @@ and [69-parent trace](docs/plans/2.4/compatible-2x-trace.csv). The
 
 | Order | Delivery | Decision before continuing |
 | --- | --- | --- |
-| 1 | [Bounded inventory](docs/plans/3.0/Source-Exposure.md) and real Source screen | Can we preserve the reachable input and explain gaps without another full source read? |
+| 1 | [Portable launch and real Sources](docs/plans/3.0/rc1/Implementation.md#first-change-to-make), then [bounded inventory](docs/plans/3.0/Source-Exposure.md) | Can an operator launch directly, inspect storage, scan safely and account for every entry? |
 | 2 | Ordinary scan, automatic grouping, staged build, readback copy and restore | Can the operator do the whole job using the [new workflow and copied commands](docs/plans/3.0/Commands-and-Evidence.md)? Can the standalone kit recover it? |
 | 3 | Replace the remaining screens and separate written from verified | Are current settings, evidence, failures and obligations still correct after restart, removal and handoff? |
 | 4 | [Native qualification, physical pilots and release review](docs/plans/3.0/Qualification-Programme.md) | Are the exact artifacts, documented claims and operator acceptance supported by evidence? |
