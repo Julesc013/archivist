@@ -2,7 +2,7 @@ const DATA=@@DATA@@, $=id=>document.getElementById(id), all=(q,el=document)=>[..
 const num=(n,p=2)=>Number(n).toLocaleString('en-AU',{maximumFractionDigits:p}),gb=n=>n>=1000?num(n/1000,3)+' TB':n>0&&n<1?num(n*1000,3)+' MB':num(n,3)+' GB';
 const option=(value,label,chosen,disabled=false)=>`<option value="${esc(value)}" ${String(chosen)===String(value)?'selected':''} ${disabled?'disabled':''}>${esc(label)}</option>`;
 const opts=(rows,value)=>rows.map(r=>Array.isArray(r)?option(r[0],r[1],value,r[2]):option(r,r,value)).join('');
-const quote=(val,shell='sh')=>{const s=String(val);return /^[A-Za-z0-9_.:/@,+-]+$/.test(s)?s:"'"+s.replaceAll("'",shell==='ps'?"''":"'\"'\"'")+"'"}; 
+const quote=(val,shell='sh')=>{const s=String(val);return /^[A-Za-z0-9_.:/@,+-]+$/.test(s)?s:"'"+s.replaceAll("'",shell==='ps'?"''":"'\"'\"'")+"'"};
 const cmd=(argv,shell='sh')=>argv.map(x=>quote(x,shell)).join(' ');
 let toastTimer;
 function notify(s){const t=$('toast');if(!t)return;t.textContent=s;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3500)}
@@ -30,4 +30,3 @@ const pal=['#207b70','#5783cd','#9b79c9','#d38a44','#369dac','#d06f83','#879a40'
 const cap=(s)=>s.charAt(0).toUpperCase()+s.slice(1);
 function activeTheme(v){document.documentElement.dataset.theme=v}
 function linkSources(){return F.references.map(([label,url])=>`<a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(label)} ↗</a>`).join('')}
-
