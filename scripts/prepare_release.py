@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
 from scripts.patch_release_support import adversarial_evidence, cross_host_evidence
+from scripts.release_channel import release_channel
 from scripts.release_support import (
     operation_details_evidence,
     usability_evidence,
@@ -1519,12 +1520,7 @@ def handoff_evidence(inputs, commit):
 
 
 def prepare(inputs, output, commit, run_url):
-    require(
-        re.fullmatch(
-            r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?", __version__
-        ),
-        "Only a stable SemVer or explicit numbered release candidate may be assembled",
-    )
+    channel = release_channel(__version__)
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected an exact source commit")
     require(not output.exists(), "Release output must be new")
     qualified = inputs / "qualified-distributions"
@@ -1702,7 +1698,7 @@ def prepare(inputs, output, commit, run_url):
     receipt = {
         "version": __version__,
         "product_version": __version__,
-        "release_channel": "prerelease" if "-rc." in __version__ else "stable",
+        "release_channel": channel,
         "source_commit": commit,
         "workflow_run": run_url,
         "native_jobs": len(native),

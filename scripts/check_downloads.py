@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __package_version__, __version__
 from scripts.check_release import sha256
+from scripts.release_channel import release_channel
 
 PORTABLE = "archivist-" + __version__
 PACKAGE = "archivist_archive-" + __package_version__
@@ -60,7 +61,7 @@ def verify(directory, manifest_digest, commit, run_url):
     expected = {
         "version": __version__,
         "product_version": __version__,
-        "release_channel": "prerelease" if "-rc." in __version__ else "stable",
+        "release_channel": release_channel(__version__),
         "source_commit": commit,
         "workflow_run": run_url,
     }

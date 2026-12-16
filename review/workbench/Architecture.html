@@ -36,6 +36,15 @@
       payload.zip</pre></div>
 <div class="stack"><h3>Recovery without a database</h3><p>Proposed paths. Use relative identifiers and independently versioned manifests. A generation lists payload digests, logical entries, name mapping and any required sidecars. Every unit carries its own recovery dependencies. Rebuild the offline search index from checked manifests.</p><p>Ordinary mode emits standard files only. Explain loss of catalogue, repair and independent digest features before selection. A sidecar-dependent profile cannot use that mode. Keep the existing AP20/1 and /2 paths for old archives and compare a thin collection against BagIt before freezing the new layout.</p></div></div></details>
 </section>
+<section id="reuse" data-nav="Production UI"><h2>What transfers into production?</h2>
+<div class="note">Keep the interaction design. Rebuild the client against the same application service as the CLI. This browser mock contains sample records and simulated jobs.</div>
+<div class="triple equal">
+<div class="panel stack"><h4>Keep</h4><h3>Operator experience</h3><p>Dark sidebar, one primary action, system-aware light and dark appearance, adjustable inspector, transient progress, selectable storage bars and a fresh review for each durable operation.</p></div>
+<div class="panel stack"><h4>Extract after testing</h4><h3>Small components</h3><p>Use independent CSS variables for colour and dimensions. Test icons, accessible rows, keyboard selection and responsive layouts in the packaged application. Reuse the journeys with real client state.</p></div>
+<div class="panel stack"><h4>Replace</h4><h3>Simulated behaviour</h3><p>Do not promote demo state, inline scripts, whole-page repaints, timers or approximate file costs. The service owns command rendering, device eligibility, effect review and receipts.</p></div>
+</div><details class="panel"><summary>Beta 1 design checks for later features</summary>
+<p>Exercise a written but unchecked copy, missing optional decoder, interrupted media swap, incomplete change journal, competing reservations, unavailable key and missing segment. Demonstrate explicit refusal or reconciliation in each case before freezing any related public contract.</p>
+</details></section>
 <section data-nav="Source map" id="source"><div class="between"><h2>Source ownership</h2><span class="chip neutral">Current lines, proposed owners</span></div>
 <p class="sub">Select a segment or filter the files. Width represents physical source lines including comments. Import links cover explicit relative Python imports. They do not show every runtime dependency.</p>
 <div class="panel stack"><div id="bars" class="track" style="height:35px"></div><div id="legend" class="row"></div>
@@ -58,7 +67,7 @@
 <h3>Earlier control · 061b9067</h3><div id="sparse"></div><h3>Later control · 7b827537</h3><div id="recent"></div><p>The later control used 4.878 MB after scan and 6.173 MB with one plan. A separate same-host 372-file recovery matched 479,320,088 logical bytes. Both controls predate the proposed format changes. <a href="https://github.com/Julesc013/archivist/blob/1d39483a8232201a8523f9ed154d914bbcd86697/docs/validation/workshop-development.md">Workshop records ↗</a></p><p>10,000 sparse files, 101 directories, three runs per size. The data sizes are logical. The scanner did not read those payload bytes. The older and newer Linux tests missed the leaf at 4,475 and 4,405 bytes respectively. Keep the failure visible and use bounded traversal with directory handles where available.</p>
 <p>Require matched direct enumeration on Windows and Linux, cold and warm Everything on Windows, separate EFU import, native NTFS, exFAT, FAT32, native Linux and interrupted acquisition. Record time to first result, entry counts, bytes touched, last source access, memory, workspace growth and UI stalls.</p><a href="https://github.com/Julesc013/archivist/blob/1d39483a8232201a8523f9ed154d914bbcd86697/docs/validation/acquisition-study.md">Earlier protocol and recorded results ↗</a></div></details>
 </section>
-<section id="gates" data-nav="Release gates"><h2>What earns a candidate</h2>
+<section id="gates" data-nav="Release gates"><h2>What earns a beta</h2>
 <div class="note warn"><strong>Qualification remains open.</strong> <a href="https://github.com/Julesc013/archivist/actions/runs/49730278893">Run 168</a> passed on the development baseline. Repeat the complete evidence matrix on the actual beta.</div>
 <div class="gates" id="gateButtons"></div><div id="gateBody" class="panel stack"></div>
 <div class="pair equal"><div class="panel stack"><h3>First development milestone</h3><p>Open the portable GUI straight into Sources. Confirm the command and cancel the first saved scan. Freeze a small independent reader fixture before writing a new format. Use a PAX group and a ZIP group, move a member, save, stage, interrupt copy, reconcile and finish. Delete only the disposable test project copy. Restore one file on a different host using only retained output. Check bytes and declared metadata.</p></div><div class="panel stack">
@@ -126,7 +135,7 @@ const gates=[
  ['Clients','Run the portable desktop and CLI as independent clients of the same service. Inspect every write review and target. Exercise controls on Windows and Linux, keyboard, touch, zoom and assistive technology.'],
  ['Restart and recover','Exercise scan, build, retained copy, controlled stop, disconnect, crash recovery, verification and selected restore. Use another host without the project or source.'],
  ['Scale and devices','Qualify a real 1 TB collection, actual million-file enumeration and 10 million catalogue rows. Require a genuine 10 TB workload for Beta 1 and real load, finalise, reload and independent read for tape.'],
- ['Exact candidate','Run packaging, upgrade refusal, clean-machine launch, full CI, foreign-host restore and release rehearsal on one source tree. Require complete evidence for every included platform. Leave publication to explicit authorisation.']
+ ['Exact beta build','Run packaging, upgrade refusal, clean-machine launch, full CI, foreign-host restore and release rehearsal on one source tree. Require complete evidence for every included platform. Leave publication to explicit authorisation.']
 ];
 function gate(i){
  put('gateButtons',gates.map(([t],j)=>`<button onclick="gate(${j})" aria-pressed="${i===j}"><strong>G${j}</strong>${t}</button>`).join(''));

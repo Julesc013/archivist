@@ -1,5 +1,5 @@
 path,lines,target,domain,treatment,purpose,imports
-source/__init__.py,5,app/version,app,Retain the tested responsibility. Relocate only when its caller moves.,Archivist: explicit local archives and independent recovery.,
+source/__init__.py,12,app/version,app,Retain the tested responsibility. Relocate only when its caller moves.,Archivist: explicit local archives and independent recovery.,
 source/acquisition.py,106,acquire/acquisition,acquire,Retain the tested responsibility. Relocate only when its caller moves.,"Explicit, bounded Everything readiness observations without coverage claims.",native_command_recipes tooling util
 source/allocation_freeze.py,140,plan/allocation_freeze,plan,Retain the tested responsibility. Relocate only when its caller moves.,Explicitly retain exact allocation groups for bounded CLI/GUI handoffs.,artifact_locations planning selections util
 source/analytics.py,520,plan/analytics,plan,Retain the tested responsibility. Relocate only when its caller moves.,"Measured planning advice and non-destructive, bounded content reports.",contracts progress recovery store util

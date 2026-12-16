@@ -25,7 +25,7 @@ class PublishedDownloadsTests(unittest.TestCase):
                     "version": __version__,
                     "product_version": __version__,
                     "source_commit": self.commit,
-                    "release_channel": "prerelease" if "-rc." in __version__ else "stable",
+                    "release_channel": "prerelease" if "-" in __version__ else "stable",
                     "workflow_run": self.run,
                 }
             ),

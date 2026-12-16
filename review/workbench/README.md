@@ -1,6 +1,6 @@
 # Rehearse Archivist 3.0 Beta 1
 
-[Read the decision](../../docs/plans/3.0/README.md) and [execution order](../../docs/plans/3.0/Delivery.md). These templates build design artifacts. They are outside the application and are intentionally not live runtime assets. Use this review revision on dev. The original application comparison point is 1d39483. [Reuse rules](../../docs/plans/3.0/Foundation.md) explain how to build the production client. Do not open a template expecting a built page.
+[Read the decision](../../docs/plans/3.0/README.md) and [execution order](../../docs/plans/3.0/Delivery.md). These templates build design artifacts. They are outside the application and are intentionally not live runtime assets. Use this review revision on dev. The original application comparison point is 1d39483. The new release-name mapping is included in the current inventory. [Reuse rules](../../docs/plans/3.0/Foundation.md) explain how to build the production client. Do not open a template expecting a built page.
 
 ## Build and try
 

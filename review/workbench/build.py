@@ -234,7 +234,7 @@ def historic():
             ):
                 state, note = (
                     "Recheck",
-                    "Preserve original provenance. A separate exact-build gate applies to this candidate.",
+                    "Preserve original provenance. A separate exact-build gate applies to this beta.",
                 )
             if key in ("AP-022", "N24-020", "N242-024", "N242-023", "G9", "N23-17"):
                 state, note = (

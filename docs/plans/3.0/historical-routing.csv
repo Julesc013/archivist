@@ -1,5 +1,5 @@
 id,decision,parents,note,reference
-AP-001,Recheck,243-01; 250-01; 250-02; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,12-requirement-trace / AP-001
+AP-001,Recheck,243-01; 250-01; 250-02; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,12-requirement-trace / AP-001
 AP-002,Recheck,243-01; 250-01; 250-02; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-002
 AP-003,Recheck,300-09; 300-12; 300-19,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-003
 AP-004,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-004
@@ -16,7 +16,7 @@ AP-014,Recheck,243-01; 250-01; 250-02; 300-39,Keep the behavioural obligation. R
 AP-015,Recheck,300-05; 300-32; 300-34,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-015
 AP-016,Superseded,243-01; 250-01; 250-02; 300-39,"Keep the historical observation. Replace version-specific counts, physical layout or earlier comparison with the new acceptance record.",12-requirement-trace / AP-016
 AP-017,Recheck,300-09; 300-12; 300-19,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-017
-AP-018,Recheck,300-09; 300-12; 300-19,Preserve original provenance. A separate exact-build gate applies to this candidate.,12-requirement-trace / AP-018
+AP-018,Recheck,300-09; 300-12; 300-19,Preserve original provenance. A separate exact-build gate applies to this beta.,12-requirement-trace / AP-018
 AP-019,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-019
 AP-020,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-020
 AP-021,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-021
@@ -30,7 +30,7 @@ AP-028,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. R
 AP-029,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-029
 AP-030,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-030
 AP-031,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-031
-AP-032,Recheck,300-09; 300-12; 300-19,Preserve original provenance. A separate exact-build gate applies to this candidate.,12-requirement-trace / AP-032
+AP-032,Recheck,300-09; 300-12; 300-19,Preserve original provenance. A separate exact-build gate applies to this beta.,12-requirement-trace / AP-032
 AP-033,Recheck,300-06; 300-08; 300-10; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-033
 AP-034,Recheck,243-01; 250-01; 250-02; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-034
 AP-035,Recheck,300-04; 300-07; 300-28; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-035
@@ -75,7 +75,7 @@ N24-015,Beta 3,300-26,"Qualify scheduling, snapshot or staging support by profil
 N24-016,Beta 1,300-34,Translate the requirement into the new model. Old names and layouts are not acceptance criteria.,12-requirement-trace / N24-016
 N24-017,Beta 1,300-28; 300-29; 300-31,Translate the requirement into the new model. Old names and layouts are not acceptance criteria.,12-requirement-trace / N24-017
 N24-018,Recheck,300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-018
-N24-019,Recheck,300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,12-requirement-trace / N24-019
+N24-019,Recheck,300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,12-requirement-trace / N24-019
 N24-020,Recheck,243-04; 300-36,"Gather named host, drive, operator or device evidence. CI cannot qualify the actual combination.",12-requirement-trace / N24-020
 N24-021,Recheck,300-11; 300-17,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-021
 N24-022,Recheck,300-14; 300-23,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-022
@@ -107,7 +107,7 @@ N242-017,Recheck,250-05; 300-08; 300-33,"Repeat the command, review, effects and
 N242-018,Recheck,243-02; 300-33; 300-39,"Repeat the command, review, effects and client checks through a single resolved request.",12-requirement-trace / N242-018
 N242-019,Recheck,243-02; 300-33; 300-39,"Repeat the command, review, effects and client checks through a single resolved request.",12-requirement-trace / N242-019
 N242-020,Recheck,250-03; 300-04; 300-29,"Repeat the command, review, effects and client checks through a single resolved request.",12-requirement-trace / N242-020
-N242-021,Recheck,300-35; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,12-requirement-trace / N242-021
+N242-021,Recheck,300-35; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,12-requirement-trace / N242-021
 N242-022,Recheck,250-07; 300-12; 300-19; 300-35,"Repeat the command, review, effects and client checks through a single resolved request.",12-requirement-trace / N242-022
 N242-023,Recheck,243-03; 300-35,"Gather named host, drive, operator or device evidence. CI cannot qualify the actual combination.",12-requirement-trace / N242-023
 N242-024,Recheck,243-04; 300-36,"Gather named host, drive, operator or device evidence. CI cannot qualify the actual combination.",12-requirement-trace / N242-024
@@ -125,7 +125,7 @@ G6,Beta 1,243-09; 300-07; 300-27; 300-34,Translate the requirement into the new 
 G7,Beta 1,243-03; 243-05; 243-07; 300-04; 300-28; 300-30; 300-35,Translate the requirement into the new model. Old names and layouts are not acceptance criteria.,17-prior-requirements / G7
 G8,Recheck,300-17; 300-18; 300-33; 300-43,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / G8
 G9,Recheck,243-04; 300-36,"Gather named host, drive, operator or device evidence. CI cannot qualify the actual combination.",17-prior-requirements / G9
-G10,Recheck,243-11; 300-35; 300-37; 300-39; 300-43,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / G10
+G10,Recheck,243-11; 300-35; 300-37; 300-39; 300-43,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / G10
 N23-01,Recheck,250-04; 300-06; 300-11,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-01
 N23-02,Recheck,250-01; 250-04; 250-11; 300-03; 300-42; 300-44,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-02
 N23-03,Recheck,243-05; 300-07; 300-31,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-03
@@ -260,14 +260,14 @@ LTFS-03,Recheck,300-10; 300-11; 300-17; 300-33,Retain the qualified software bou
 LTFS-04,Recheck,300-09; 300-12; 300-17,Retain the qualified software boundary. Keep physical support and media turns separately gated.,17-prior-requirements / LTFS-04
 LTFS-05,Recheck,250-01; 300-09; 300-12; 300-17; 300-44,Retain the qualified software boundary. Keep physical support and media turns separately gated.,17-prior-requirements / LTFS-05
 LTFS-06,Recheck,300-10; 300-17; 300-36,Retain the qualified software boundary. Keep physical support and media turns separately gated.,17-prior-requirements / LTFS-06
-REL-01,Recheck,243-11; 300-30; 300-33; 300-35; 300-37; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-01
-REL-02,Recheck,243-09; 300-07; 300-10; 300-34,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-02
-REL-03,Recheck,300-07; 300-17; 300-21; 300-33; 300-35; 300-37,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-03
-REL-04,Recheck,243-10; 243-11; 300-37; 300-38; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-04
-REL-05,Recheck,243-11; 300-37; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-05
-REL-06,Recheck,243-07; 300-04; 300-29; 300-30; 300-35,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-06
-REL-07,Recheck,243-06; 300-13; 300-35; 300-41; 300-43,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-07
-REL-08,Recheck,243-02; 300-08; 300-33; 300-39,Preserve original provenance. A separate exact-build gate applies to this candidate.,17-prior-requirements / REL-08
+REL-01,Recheck,243-11; 300-30; 300-33; 300-35; 300-37; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-01
+REL-02,Recheck,243-09; 300-07; 300-10; 300-34,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-02
+REL-03,Recheck,300-07; 300-17; 300-21; 300-33; 300-35; 300-37,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-03
+REL-04,Recheck,243-10; 243-11; 300-37; 300-38; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-04
+REL-05,Recheck,243-11; 300-37; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-05
+REL-06,Recheck,243-07; 300-04; 300-29; 300-30; 300-35,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-06
+REL-07,Recheck,243-06; 300-13; 300-35; 300-41; 300-43,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-07
+REL-08,Recheck,243-02; 300-08; 300-33; 300-39,Preserve original provenance. A separate exact-build gate applies to this beta.,17-prior-requirements / REL-08
 STOR-01,Recheck,300-04; 300-06; 300-20,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / STOR-01
 STOR-02,Recheck,300-06; 300-12; 300-20; 300-35,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / STOR-02
 STOR-03,Recheck,300-10; 300-19; 300-20; 300-24,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / STOR-03
