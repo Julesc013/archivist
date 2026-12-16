@@ -1,6 +1,6 @@
 # Operator workflow
 
-For the proposed 3.0 workflow use the [separate interactive reviews](../../review/rc1-design/README.md). Their new commands are design examples.
+For the proposed 3.0 workflow use the [separate interactive reviews](../../review/workbench/README.md). Their new commands are design examples.
 
 Start with the [quickstart](quickstart.md) for installation and a complete small
 CLI or GUI workflow. Keep the storage roles separate: source data, working evidence, build

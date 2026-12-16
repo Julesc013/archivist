@@ -1,6 +1,6 @@
 # Architecture
 
-For proposed 3.0 responsibilities see the [source map](../plans/3.0/rc1/ownership.csv) and [application boundaries](../plans/3.0/rc1/Contracts.md).
+For planned Beta 1 responsibilities see the [source map](../plans/3.0/ownership.csv) and [application boundaries](../plans/3.0/Contracts.md).
 
 This page maps the current Archivist 2 implementation. The
 [3.0 overhaul plan](../plans/3.0/README.md) proposes replacement boundaries,

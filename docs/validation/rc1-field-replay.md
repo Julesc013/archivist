@@ -1,12 +1,12 @@
 # RC1 field replay · 15 December 2026
 
-**Decision.** Hold promotion of RC1. [RC2 work order](../plans/2.5/rc2-reset.md) is open. This is a diagnostic exercise, without a release qualification claim. Actual Windows operator feedback changes the acceptance decision even though the [previous release workflow](https://github.com/Julesc013/archivist/actions/runs/49184278983) passed.
+**Decision.** Hold promotion of RC1. [RC2 work order](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-reset.md) is open. This is a diagnostic exercise, without a release qualification claim. Actual Windows operator feedback changes the acceptance decision even though the [previous release workflow](https://github.com/Julesc013/archivist/actions/runs/49184278983) passed.
 
 ## Provenance and limits
 
 - Application replay from clean [RC1 source](https://github.com/Julesc013/archivist/commit/7a26163d50967ac00067fdb54a3f9df130be522d). Linux x86-64 6.18.64, Python 3.12.16, SQLite 3.55.0. Disposable ext4 temporary root for scan and transfer. Additional timestamp check on tmpfs. Headless Chromium 158.0.8127.0 via Playwright 1.62.0, dark appearance. Local HTTP server, real application operations.
 - The two Windows photographs show a raw overflow and a separate planning view. The scanner backend, first offending field, filesystem, exact input lengths, settings, and whether both views concern the same drive are unknown. Synthetic data only. No personal paths, photos, serials or actual source files retained here.
-- [Reproduction scripts and usage](https://github.com/Julesc013/archivist/tree/dev/review/rc2-reset) run outside the runtime tree. No downloaded Windows binary, real 1 TB transfer, independent physical devices, tape, native Windows or macOS reproduction in this exercise. No claims about elapsed time on real media.
+- [Reproduction scripts and usage](https://github.com/Julesc013/archivist/tree/dev/review/field) run outside the runtime tree. No downloaded Windows binary, real 1 TB transfer, independent physical devices, tape, native Windows or macOS reproduction in this exercise. No claims about elapsed time on real media.
 
 ## Inventory
 
@@ -28,7 +28,7 @@ These ten inputs yielded four raw failures, four complete scans and two reviews.
 
 ## Plan and transfer
 
-The synthetic [packing example](../plans/2.5/rc2-packing.md) uses four groups and plaintext PAX TAR with 100 / 200 / 400 decimal MB. Each file has a deterministic SHA-256-derived prefix and a sparse zero-filled tail. The original plan was exactly covered and nevertheless inconvenient.
+The synthetic [packing example](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-packing.md) uses four groups and plaintext PAX TAR with 100 / 200 / 400 decimal MB. Each file has a deterministic SHA-256-derived prefix and a sparse zero-filled tail. The original plan was exactly covered and nevertheless inconvenient.
 
 | RC1 row | Files | Logical bytes | Estimated bytes | State |
 | --- | ---: | ---: | ---: | --- |
@@ -69,4 +69,4 @@ On [dev baseline 316aa270](https://github.com/Julesc013/archivist/commit/316aa27
 - 66 workflow preflight cases passed, zero failures or skips. Configure apt, CI apt sources, control file identity v25, release handoff v25, release preparation, published downloads and native fixture safety.
 - ES5 bootstrap and ES2017 application syntax passed. Node reported 198 GUI state checks and four browser capability checks passed.
 
-These existing tests did not prevent the field failures. The [open matrix](../plans/2.5/rc2-acceptance.csv) adds the missing behaviours. Do not combine these results into a candidate qualification receipt.
+These existing tests did not prevent the field failures. The [open matrix](../plans/3.0/field-cases.csv) adds the missing behaviours. Do not combine these results into a candidate qualification receipt.

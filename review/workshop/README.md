@@ -23,8 +23,8 @@ The original scripts wrote the checkout commit at run time. The GitHub commits h
 The field fixture supplies a real future file time where the filesystem allows it, boundary stat values, a sparse 1 TB file, and a 372-file group. [Field events](field.jsonl) contain the script's single-line events only. The standalone reader's temporary permission review is excluded. Each runtime row starts a new invocation. The control's manual merge is deliberately labelled. A successful revised run must get the two data groups **without** that event. [Depth rows](depth.jsonl) add only a variant label. Use the directory-handle-only run as an intermediate comparison. Repeat the 1,050-level case three times for the control and full initial optimisation. Run the long path case separately. The depth fixture always includes a refused directory and an excluded link.
 
 ```sh
-python3 review/rc2-reset/field_probe.py --sparse
-python3 review/rc2-reset/field_probe.py --sparse --transfer
+python3 review/field/field_probe.py --sparse
+python3 review/field/field_probe.py --sparse --transfer
 for d in 128 256 512 1050 1050 1050
 do
     python3 review/acquisition-study/paths.py "$d" 1

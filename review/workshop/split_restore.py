@@ -11,7 +11,7 @@ import tempfile
 if not __debug__ or not sys.platform.startswith("linux"):
     raise SystemExit("Use Linux with assertions enabled.")
 root = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(root), str(root / "review/rc2-reset"), str(root / "tests")]
+sys.path[:0] = [str(root), str(root / "review/field"), str(root / "tests")]
 from field_probe import fingerprints, scan  # noqa: E402
 from approval_helpers import approved_call, reviewed_app  # noqa: E402
 

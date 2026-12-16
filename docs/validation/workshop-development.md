@@ -1,6 +1,6 @@
 # Archivist 3.0 workshop development
 
-16 December 2026 AEDT · [Plan](../plans/3.0/Workshop-Implementation.md) · [Fixtures, exact revisions and reproduction](../../review/workshop/README.md) · [Open work](../../TODO.md)
+16 December 2026 AEDT · [Plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/3.0/Workshop-Implementation.md) · [Fixtures, exact revisions and reproduction](../../review/workshop/README.md) · [Open work](../../TODO.md)
 
 **Keep 3.0 in development.** The first working route is Source → Plan → Stage → Copy → Recover. It retains the AP20 writer and independent reader as a control. The interface is marked 3.0 dev. The software and package identifiers still describe the 2.5.0-rc.1 base. No new release, migration or media-format change is implied.
 

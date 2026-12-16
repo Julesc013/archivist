@@ -142,8 +142,7 @@ Follow [independent recovery](docs/guides/quickstart.md#independent-recovery),
   [public contracts](docs/specs/README.md), and [qualification records](docs/validation/README.md).
 - [Contributing](CONTRIBUTING.md) · [Security and integrity](SECURITY.md) ·
   [Acceptance backlog](TODO.md) · [Roadmap](ROADMAP.md) · [License](LICENSE).
-- [Future architecture and release plan](docs/plans/3.0/README.md) — project-wide
-  review, proposed workflows and designs, decisions and unfinished work.
+- [3.0 development plan](docs/plans/3.0/README.md) and [production foundation](docs/plans/3.0/Foundation.md).
 - Code: [shared application](source/application.py), [CLI](source/cli.py),
   [HTTP service](source/web.py), [browser assets](source/static/),
   [standalone recovery](source/recovery.py), [tests](tests/) and [CI](.github/workflows/test.yml).

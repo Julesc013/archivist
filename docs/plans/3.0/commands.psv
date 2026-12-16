@@ -1,0 +1,117 @@
+command|release|effect|arguments|summary|baseline
+ui|Beta 1|session|[--port N] [--no-browser]|Open the same workbench as the portable desktop launcher. Use the validated default or review a custom location.|gui
+shell|Beta 1|session||Use the same parser in an interactive terminal.|shell
+doctor|Beta 1|read|[--tools] [--formats] [--devices]|Show runtime, reader and provider capabilities. Opt in to a device query.|doctor
+operations|Beta 1|read|[NAME]|Describe one operation or list the shared registry.|operations
+explain|Beta 1|read|-- COMMAND [ARG ...]|Show a resolved proposal and effects. Do not run it.|explain
+run|Beta 1|mixed|--intent FILE|Recheck an exported request and request new approval when required.|invoke
+intent save|Beta 1|write|--out FILE -- COMMAND [ARG ...]|Export one frozen intent without transferable permission.|export-intent
+project init|Beta 1|write|PATH [--protect ROOT]...|Review a separate control workspace and its protected roots.|
+project status|Beta 1|read||Summarise project, active revision, retained stage and current copy.|status
+project export|Beta 1|write|--out PATH [--scope SCOPE]|Export a portable, bounded evidence set.|export
+project import|Beta 1|write|FILE --into PATH|Import evidence into a new control location without accepting work.|import
+project handoff|Beta 1|write|--plan REV --out FILE|Send immutable selection, policy and recipes to a different host.|handoff export
+project inspect|Beta 1|read|FILE|Show the required bindings, versions and unproven fields.|handoff inspect
+project bind|Beta 1|write|FILE --bindings FILE|Resolve local source identities, tools and roots again.|handoff bind
+project protect|Beta 1|write|--root PATH [--root PATH]...|Set source protection after checking the storage roles.|source-media set
+project protection|Beta 1|read||Show path and backing protection independently.|source-media show
+source list|Beta 1|read|[--offline]|Show recorded source identities, paths and availability.|
+source bind|Beta 1|write|SOURCE PATH|Reconcile a moved source using current evidence.|bind
+scan|Beta 1|write|ROOT [--mode quick,detailed,hash] [--provider filesystem,everything,auto] [--label TEXT] [--coverage report,reconcile,require-complete]|Save one bounded observation. Quick uses metadata. Hash reads the entire selected content.|scan
+source import|Beta 1|write|FILE --root ROOT|Read an EFU listing and record its unproven coverage.|import-efu
+source export|Beta 1|write|OBS --out FILE|Export a closed observation for offline use.|export-inventory
+source browse|Beta 1|read|OBS [--path NAME] [--limit N] [--cursor TOKEN]|Read a bounded directory page from the catalogue.|browse
+source issues|Beta 1|read|OBS [--severity LEVEL]|Show refusals, exclusions and unreadable entries.|issues
+source types|Beta 1|read|OBS|Show extension-based estimates and their coverage.|types
+source diff|Beta 1|read|OBS OBS|Compare observations, including unavailable scope.|scan-diff
+source snapshot|Profile|write|ROOT --out PATH|Create a managed filesystem snapshot on a qualified provider.|snapshot-create
+source snapshots|Profile|read||Show managed snapshots, independently of scans.|snapshot-list
+source remove-snapshot|Profile|write|ID|Review removal of an identified owned snapshot.|snapshot-remove
+plan create|Beta 1|write|OBS [OBS ...] [--format FMT] [--compression METHOD] [--min SIZE] [--target SIZE] [--max SIZE] [--outer-depth N]|Freeze a first layout from selected observations.|plan
+plan list|Beta 1|read||Show versions with coverage and stage status.|list
+plan show|Beta 1|read|REV [--archive ID] [--cursor TOKEN] [--limit N]|Inspect grouping, exceptions, estimates and exact scope.|packages
+plan members|Beta 1|read|REV --archive ID [--cursor TOKEN] [--limit N]|Inspect original entry paths and membership.|members
+plan select|Beta 1|write|REV --query TEXT --out FILE|Freeze the full selection, including results on other pages.|package-selection
+plan set|Beta 1|write|--plan REV --archive ID... --format FMT --compression METHOD [--level N] [--solid MODE] [--threads N] [--memory SIZE] [--profile NAME] [--parity PERCENT]|Override the recipe of selected archives in a new revision.|edit
+plan inherit|Beta 1|write|--plan REV --archive ID...|Restore project recipe inheritance with a new checked revision.|
+plan move|Beta 1|write|--plan REV --entry ID... --to ID|Move entire files or subtrees in the plan. Source paths remain unchanged.|
+plan merge|Beta 1|write|--plan REV --archive ID... [--recipe-from ID]|Merge compatible selections. Resolve recipe conflict explicitly.|
+plan split|Beta 1|write|--plan REV --archive ID --entry ID... --name NAME|Create a new group from an explicit subset.|
+plan rename|Beta 1|write|--plan REV --archive ID --name NAME|Change the planned output name, preserving original paths.|
+plan exclude|Beta 1|write|--plan REV --entry ID... --reason TEXT|Exclude from this revision and record the reason.|
+plan lock|Beta 1|write|--plan REV --archive ID... [--unlock]|Protect manual grouping from automatic changes.|
+plan rebalance|Beta 1|write|--plan REV [--min SIZE] [--target SIZE] [--max SIZE]|Regroup unlocked small siblings and explain any remainder.|
+plan save|Beta 1|write|--base REV --changes FILE|Validate a series of in-memory edits and publish one child revision.|
+plan revert|Beta 1|write|REV --to REV|Reapply an earlier layout as a new child revision.|revert
+plan diff|Beta 1|read|REV REV|Show membership and recipe changes before use.|diff
+plan estimate|Beta 1|read|REV [--medium ID]|Compare predicted budget and measured sealed bytes.|estimates
+plan fit|Beta 1|read|REV --medium ID... [--reserve SIZE]|Calculate complete placement with metadata and reservations.|allocate;allocate-collection
+plan report|Beta 1|write|REV --out FILE|Export a readable plan and coverage report.|review
+plan duplicates|Beta 1|read|REV|Inspect known matching content and missing hashes.|duplicates
+plan sample|Profile|read|REV --archive ID --max-bytes SIZE|Explicitly read a bounded sample to compare codecs.|sample
+stage build|Beta 1|write|--plan REV --target PATH [--selection FILE] [--profile NAME] [--parity PERCENT]|Check inputs, stream and seal the chosen payloads on retained staging.|build
+stage resume|Beta 1|write|STAGE [--selection FILE]|Check receipts before continuing an interrupted stage.|build-resume
+stage reconnect|Beta 1|write|STAGE PATH|Revalidate moved staging and reconcile its recorded location.|build-rebind;build-rebind-recover
+stage list|Beta 1|read||List retained sets, pools and verification state.|staging list;artifact-locations
+stage pool|Beta 1|write|NAME --root PATH...|Create or revise an explicitly bounded staging pool.|staging save
+stage reservations|Beta 1|read||Show reserved and available bytes by backing identity.|staging reservations
+stage release|Beta 1|write|ID|Release a reservation after checking its owner.|staging release
+stage allocate|Beta 1|write|--plan REV --pool ID|Reserve capacity for complete groups on a pool.|staging allocate
+stage build-pool|Beta 1|write|--allocation ID|Build into accepted reserved locations.|staging build
+stage retire|Beta 1|write|ID --action quarantine,undo,reclaim|Review retained evidence before a separate retirement operation.|staging-retire
+archive open|Beta 1|read|FILE [--format auto,FMT]|Probe and list an external file. Report uncertain dialect and unsupported features.|
+archive import|Beta 1|write|FILE [--profile NAME]|Adopt checked external metadata into the local catalogue.|catalogue adopt;register-artifacts
+archive list|Beta 1|read|[--query TEXT]|Browse offline collections and available generations.|catalogue list
+archive show|Beta 1|read|ID [--generation GEN]|Show membership, available copies, recovery dependencies and lineage.|catalogue show;catalogue packages
+archive transform|Beta 1|write|--from GEN --target PATH --format FMT --compression METHOD [--level N] [--solid MODE] [--threads N] [--memory SIZE] [--profile NAME] [--parity PERCENT]|Decode and encode a new generation. Retain its parent.|
+archive manifest|Beta 1|write|SET --out FILE|Record exact sealed scope for comparison or manual duplication.|sealed-copy-manifest
+copy write|Beta 1|write|--stage ID --medium ID --transport TYPE [--readback now,later] [--drive-compression MODE] [--host-rate RATE] [--buffer SIZE] [--block-mode MODE] [--drive-speed MODE] [--provider-option KEY=VALUE]...|Copy a sealed stage. Immediate readback is the Beta 1 route. Later requires a versioned qualified capability.|copy
+copy plan|Beta 1|write|--from GEN --medium ID...|Freeze a multi-target replication plan.|batch plan
+copy review|Beta 1|read|BATCH|Inspect target-by-target effects.|batch review
+copy run|Beta 1|write|BATCH|Copy to the accepted media with independent results.|batch copy
+copy list|Beta 1|read||List recorded replication batches.|batch list
+copy show|Beta 1|read|ID|Inspect a placement and its checked coverage.|batch show
+copy history|Beta 1|read|ID|Inspect copy events and verification history.|batch history;replica-history
+copy cancel|Beta 1|control|BATCH|Request a stop and retain completed targets.|batch cancel
+copy finalise|Profile|write|COPY|Record checked transport finalisation before removal.|finalize-replica
+copy detached|Profile|write|COPY|Record observed detachment separately from a verified remount.|replica-detached
+copy migrate|Beta 2|write|--from COPY --spool PATH --medium ID|Plan a bounded, separately checked one-drive migration with media turns.|
+verify|Beta 1|write|--reference ID --subject ID [--basis encoded,logical,metadata] [--selection FILE]|Compare a defined scope and save a receipt. Comparison never repairs.|verify;verify-replica
+find|Beta 1|read|QUERY [--archive ID] [--limit N] [--cursor TOKEN]|Search the offline file index and disclose required media.|find
+restore|Beta 1|write|--from ID --entry ID... --to PATH [--scratch PATH] [--profile NAME]|Recover selected entries to a fresh directory with a reviewed name map.|restore;collection-restore
+media list|Beta 1|read|[--family NAME]|Inspect the predefined catalogue and current attachments.|media-profiles
+media inspect|Beta 1|read|PATH [--role ROLE]|Observe identity, limits, available bytes and confidence.|inspect-storage
+media register|Beta 1|write|PATH --kind TYPE --name NAME|Register a location. Every later write remains separately reviewed.|dest
+media reconcile|Beta 1|write|ID --path PATH|Review changed identity or an empty registration correction.|dest-repair
+media history|Beta 1|read|ID|Show attachments and media movements.|volume-history
+media fit|Beta 1|read|--drive MODEL --cartridge CODE [--transport TYPE]|Evaluate nominal generation compatibility and unknowns.|media-compatibility
+media health|Profile|read|ID|Observe device evidence where available.|health
+media calibrate|Profile|write|ID|Run a reviewed, separately scoped capacity or transfer experiment.|calibrate
+tape inspect|Profile|read|DRIVE|Read device identity and capabilities when explicitly requested.|tape-inspect
+tape capture|Profile|write|DRIVE --out PATH|Capture a supported transport into reviewed staging.|tape-capture
+tape write|Profile|write|IMAGE --drive ID --cartridge CODE|Use an approved sequential profile and current identity. No format operation is implied.|tape-write
+transport plan|Profile|read|SET --medium ID|Check whole-group image placement.|transport-plan
+transport write|Profile|write|SET --out PATH|Build a reviewed sequential image.|transport-write
+transport inspect|Profile|read|IMAGE|Inspect an image and its declared scope.|transport-inspect
+transport read|Profile|write|IMAGE --out PATH|Recover sealed groups to a fresh location.|transport-read
+jobs list|Beta 1|read|[--active]|List active, waiting and recent work.|jobs list
+jobs show|Beta 1|read|ID|Show the last durable result and next action.|jobs show
+jobs follow|Beta 1|read|ID|View live counters and pending stop acknowledgement.|jobs follow
+jobs events|Beta 1|read|ID [--cursor TOKEN]|Read bounded history.|jobs events
+jobs submit|Beta 1|write|--intent FILE|Queue reviewed work with fresh eligibility checks.|jobs submit
+jobs run|Beta 1|session|[--watch]|Run a local coordinator for accepted work.|jobs run
+jobs pause|Beta 1|control|ID|Ask to pause at a safe boundary.|jobs pause
+jobs cancel|Beta 1|control|ID|Request cancellation and keep the last durable result.|jobs cancel
+jobs resume|Beta 1|write|ID|Recheck state, identities and approval before continuing.|jobs resume
+jobs retry|Beta 1|write|ID|Begin another attempt after reviewing the cause.|jobs retry
+jobs reconcile|Beta 1|write|ID|Check uncertain effects without automatically repeating them.|jobs reconcile
+settings show|Beta 1|read|[KEY]|Show effective values and their origins.|settings show
+settings schema|Beta 1|read||List allowed values, units and availability.|settings schema
+settings set|Beta 1|write|KEY=VALUE...|Save reviewed project defaults. Existing generations stay immutable.|settings set
+settings reset|Beta 1|write|KEY...|Preview and restore selected defaults.|settings reset
+settings check|Beta 1|read|KEY=VALUE...|Validate a draft without saving.|settings check
+history review|Beta 1|read|[--scope ID]|Review retained evidence and eligible history.|history review
+history compact|Beta 1|write|--scope ID --export PATH|Preserve a checked export before compacting owned records.|history compact
+history inspect|Beta 1|read|FILE|Inspect an offline history export.|history inspect
+diagnostics|Beta 1|mixed|[--out PATH]|Show a redacted summary. Export requires review.|diagnostics
+legacy migrate|Isolated|write|FILE --into PATH|Keep the historical migration route isolated pending explicit retirement.|migrate-v13

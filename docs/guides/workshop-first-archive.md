@@ -5,7 +5,7 @@ Use disposable originals and a designated expendable cartridge for the first
 rehearsal. Never use the only existing copy for a first experiment. The software
 release and the physical media pilot have separate acceptance decisions.
 
-**Suspect originals and offline transfers** · Read the [USB, SAS and LTFS workshop plan](../plans/2.5/rc2-workshop.md) before connecting a deteriorating disk. A designated protected source may need to remain online for later write approvals. Rehearse that boundary with disposable data first.
+**Suspect originals and offline transfers** · Read the [USB, SAS and LTFS workshop plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-workshop.md) before connecting a deteriorating disk. A designated protected source may need to remain online for later write approvals. Rehearse that boundary with disposable data first.
 
 ## Minimal release-candidate workshop acceptance
 
@@ -188,6 +188,6 @@ merely to make space. Preserve the original sealed helper and trusted hashes.
 
 The current review export is a bounded report; copied intents are version-,
 platform-, workspace- and protection-bound. Preparing an unbuilt plan on Windows
-and automatically executing it on Linux from a file is a [2.5.0 feature](../plans/2.4/2.5.0-execution-handoff.md),
+and automatically executing it on Linux from a file is a [2.5.0 feature](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.4/2.5.0-execution-handoff.md),
 not an existing universal workflow. Until it qualifies, produce a fresh reviewed
 Linux plan or transfer already sealed verified sets using the existing contract.

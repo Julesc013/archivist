@@ -10,11 +10,9 @@ in the [validation index](validation/README.md), not in a feature description.
 | Task | Guide |
 |---|---|
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
-| Implement the accepted 3.0 RC1 design | [Start here](plans/3.0/rc1/Implementation.md) · [Offline examples](../review/rc1-design/README.md) · [Delivery gates](plans/3.0/rc1/Delivery.md) |
-| Inspect the redesigned workflow | [Implementation](plans/3.0/Workshop-Implementation.md) · [Current evidence](validation/workshop-development.md) |
-| Review the design choices | [3.0 decision](plans/3.0/Workshop-Decision.md) · [Measurements](validation/acquisition-study.md) · [Commands and checks](plans/3.0/Commands-and-Evidence.md) · [First tasks](plans/3.0/Qualification-Programme.md) |
-| Review the RC1 field failures and compatible remedies | [Field replay](validation/rc1-field-replay.md) · [RC2 decision](plans/2.5/rc2-reset.md) · [Interaction design](plans/2.5/rc2-workflow.md) |
-| Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](plans/2.5/rc2-workshop.md) |
+| Build 3.0 Beta 1 | [Start here](plans/3.0/Implementation.md) · [Design reference](../review/workbench/README.md) · [Foundation](plans/3.0/Foundation.md) · [Delivery](plans/3.0/Delivery.md) |
+| Check current evidence | [Workshop results](validation/workshop-development.md) · [Measurements](validation/acquisition-study.md) · [Field replay](validation/rc1-field-replay.md) |
+| Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-workshop.md) |
 | Prepare storage, approve writes and work through the four stages | [Operator workflow](guides/operator.md) |
 | Inspect effective arguments, effects, commands and job evidence | [Operation details](guides/operation-details.md) |
 | Choose Python, SQLite, browser, OS and media | [Compatibility](guides/compatibility.md), [filesystem support](guides/filesystem-support.md) |
@@ -47,14 +45,8 @@ in the [validation index](validation/README.md), not in a feature description.
   bounded software fixtures and distinguish native observations from models.
 - [Validation records](validation/README.md) — exact-source release receipts,
   historical development and test evidence; [source references](SOURCES.md).
-- [Accepted development plans](plans/) — versioned design and review material;
-  [project history](history/) and [naming](NAMING.md) are historical context.
-- [Current 2.x delivery plan](plans/2.4/compatible-2x-delivery-plan.md) — [active work](plans/2.4/compatible-2x-backlog.csv) and [parent-task disposition](plans/2.4/compatible-2x-trace.csv).
-- [3.0 design and history](plans/3.0/README.md) — the
-  [master report](plans/3.0/Archivist-3.0-Master-Report.md),
-  [release plans](plans/3.0/Release-Plans.md),
-  [decisions](plans/3.0/Decisions.md) and
-  [original design work packages](plans/3.0/annexes/15-release-backlog.csv).
+- [3.0 beta campaign](plans/3.0/README.md) · [release sequence](../ROADMAP.md) · [active work](../TODO.md)
+- [Earlier plans and review material](https://github.com/Julesc013/archivist/tree/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans) · [project history](history/) · [naming](NAMING.md)
 - [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md),
   [third-party notices](../THIRD-PARTY.md) and [license](../LICENSE).
 
@@ -66,8 +58,7 @@ in the [validation index](validation/README.md), not in a feature description.
 - [Roadmap](../ROADMAP.md): scope and sequencing of future work.
 
 Keep 2.4.4 stable. The published 2.5 RC1 is on hold for promotion.
-[3.0 is the new planning target](plans/3.0/Workshop-Decision.md).
-The [2.x ledger](plans/2.4/compatible-2x-backlog.csv) records compatible work.
+[3.0 Beta 1 is the development target](plans/3.0/README.md).
 Maintained guides and specifications describe current behaviour.
 Planning changes no format, version or published artifact.
 

@@ -63,7 +63,7 @@ Fix unreadable dark-mode startup and make the scan → plan → staging → copy
 
 - Add measured text contrast and viewport/confirmation checks before workspace opening, and an actual dark-mode first-use scan/build/copy/restore with byte and empty-directory comparisons. Require the new evidence for all native/fallback Linux browser runs and native Windows/macOS Chromium smoke tests.
 - Retain the existing exact-source qualification, archive format, standalone-reader and storage safety contracts. Actual workshop mounts, LTFS and raw tape hardware remain separate qualification requirements; no new cartridge generation is certified.
-- See the [first-use usability plan](docs/plans/2.4/usability-2.4.4.md) and [workshop procedure](docs/guides/workshop-first-archive.md).
+- See the [first-use usability plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.4/usability-2.4.4.md) and [workshop procedure](docs/guides/workshop-first-archive.md).
 
 ## [2.4.3] — 2026-12-07
 
@@ -97,7 +97,7 @@ Exact published release evidence and physical pilot evidence are separate.
 
 ### Documentation
 
-- Add the [compatible 2.x delivery plan](docs/plans/2.4/compatible-2x-delivery-plan.md),
+- Add the [compatible 2.x delivery plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.4/compatible-2x-delivery-plan.md),
   24 open implementation packages and a disposition for all 69 earlier parent tasks.
   Continue V2 with finite 2.4.3 stabilization and focused compatible 2.5.0
   file-execution/portable-handoff features; further patches follow actual findings.

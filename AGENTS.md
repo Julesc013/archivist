@@ -7,16 +7,16 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
-Start 3.0 work with the [implementation handoff](docs/plans/3.0/rc1/Implementation.md)
-and [delivery gates](docs/plans/3.0/rc1/Delivery.md). These supersede the earlier
-workshop plans on conflicting points. The sidebar, direct portable launch,
+Start 3.0 Beta 1 with the [implementation handoff](docs/plans/3.0/Implementation.md)
+and [delivery gates](docs/plans/3.0/Delivery.md). Use the [foundation checks](docs/plans/3.0/Foundation.md)
+for later beta capabilities and the root roadmap for milestone ownership. The sidebar, direct portable launch,
 automatic validated default and one-button theme are settled. Treat the HTML
-under review/rc1-design as a design reference. Keep product code in source/.
+under review/workbench as a design reference. Keep product code in source/.
 The public compatibility commitment starts at 3.0 stable and applies across 3.x.
 Keep earlier readers as controls without requiring old syntax or schemas in V3.
 Use one implementation and compare each replacement with the existing reader
-and release fixtures. Keep the [2.x plan](docs/plans/2.4/compatible-2x-delivery-plan.md)
-for compatible maintenance. Preserve published tags, artifacts and evidence.
+and release fixtures. Keep the [2.x controls](docs/specs/README.md)
+for maintenance. Preserve published tags, artifacts and evidence.
 Use TODO for active work. Never infer a passed gate from an earlier version.
 
 ## Compatibility and safety
@@ -55,8 +55,8 @@ qualification. Historical evidence is never proof of a newer build. Real hardwar
 claims require hardware evidence.
 
 The release workflow publishes a stable version only on a main-branch push
-containing `[release]`, or an explicit numbered release candidate only with
-`[prerelease]`, after every required job succeeds. A candidate never becomes
+containing `[release]`, or an explicit numbered beta or release candidate only with
+`[prerelease]`, after every required job succeeds. A prerelease never becomes
 the latest stable release automatically. Use only the matching intentional
 marker; never overwrite a published tag or artifact. The exact Windows-to-Linux portable handoff gate remains required within the
 full nine-cell native Windows/Linux/macOS ordinary-file handoff matrix. All earlier release gates remain required. Fast preflight checks gate expensive native jobs; they do not replace them.

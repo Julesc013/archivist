@@ -1,6 +1,6 @@
 # Archivist 2 contracts
 
-The [RC1 design packet](../plans/3.0/rc1/README.md) describes proposed 3.0 contracts. Use the documents below for installed 2.x behaviour.
+The [3.0 Beta 1 plan](../plans/3.0/README.md) describes proposed 3.0 contracts. Use the documents below for installed 2.x behaviour.
 
 These contracts define the **2.x implementation**, retaining valid earlier
 archive/recovery contracts. Spec 09 separates implemented complete-group transport
@@ -8,10 +8,10 @@ from deferred spanning/robotics; spec 10 remains an unimplemented design. A requ
 passing qualification: consult [validation](../validation/README.md) and the
 [root acceptance backlog](../../TODO.md) together.
 
-These are the current V2 contracts. The [compatible 2.x delivery plan](../plans/2.4/compatible-2x-delivery-plan.md)
+These are the current V2 contracts. The [compatible 2.x delivery plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.4/compatible-2x-delivery-plan.md)
 preserves them through stabilization and additive feature releases. New contracts
 must be explicitly versioned and qualified; file input and portable handoff are separately versioned in spec 24;
-qualification remains source-specific. The [3.0 design](../plans/3.0/README.md) is active on dev. The [implementation agreement](../plans/3.0/Workshop-Implementation.md)
+qualification remains source-specific. The [3.0 design](../plans/3.0/README.md) is active on dev. The [implementation agreement](../plans/3.0/Implementation.md)
 keeps the V2 reader and safety contracts as controls.
 Preserve historical requirements, readers and release evidence.
 
