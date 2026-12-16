@@ -1,0 +1,175 @@
+{
+  "python": "3.12.16",
+  "system": "Linux",
+  "gnu": "tar (GNU tar) 1.35",
+  "unzip": "UnZip 6.00 of 20 April 2009, by Debian. Original by Info-ZIP.",
+  "zstd": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+  "packages": {
+    "libarchive-c": "5.3",
+    "py7zr": "1.1.4"
+  },
+  "trials": [
+    {
+      "format": "v7",
+      "writer": "GNU tar",
+      "readers": [
+        "libarchive",
+        "tarfile"
+      ],
+      "entries": 3,
+      "bytes": 10240,
+      "sha256": "9e2a47a114b8615972468137df6e0c8d6cc2691e09c9c2ffb8a02e3fefcd4703",
+      "result": "same names and contents"
+    },
+    {
+      "format": "ustar",
+      "writer": "GNU tar",
+      "readers": [
+        "libarchive",
+        "tarfile"
+      ],
+      "entries": 3,
+      "bytes": 10240,
+      "sha256": "2b61e5f64732ef51c794e84bf1831fff68e1fe2cf018c74e1e51ad3d9e01f310",
+      "result": "same names and contents"
+    },
+    {
+      "format": "gnu",
+      "writer": "GNU tar",
+      "readers": [
+        "libarchive",
+        "tarfile"
+      ],
+      "entries": 5,
+      "bytes": 10240,
+      "sha256": "a3115cf5dea602963bb9f5078a28e633a2d39b5be5512babe5948d0f088b25c4",
+      "result": "same names and contents"
+    },
+    {
+      "format": "pax",
+      "writer": "GNU tar",
+      "readers": [
+        "libarchive",
+        "tarfile"
+      ],
+      "entries": 5,
+      "bytes": 20480,
+      "sha256": "ac2456f641bc46663abf720e9e604540add4a5df433c4315dbab580874ca0fdd",
+      "result": "same names and contents"
+    },
+    {
+      "format": "ustar / none",
+      "writer": "tarfile",
+      "readers": [
+        "libarchive",
+        "GNU tar"
+      ],
+      "entries": 3,
+      "bytes": 10240,
+      "sha256": "2b61e5f64732ef51c794e84bf1831fff68e1fe2cf018c74e1e51ad3d9e01f310",
+      "result": "same names and contents"
+    },
+    {
+      "format": "gnu / none",
+      "writer": "tarfile",
+      "readers": [
+        "libarchive",
+        "GNU tar"
+      ],
+      "entries": 5,
+      "bytes": 10240,
+      "sha256": "bb3acc2d398a2c5de188feb7e1cb2d0810cf03e83fbd6c0f0887c8f9eed609bc",
+      "result": "same names and contents"
+    },
+    {
+      "format": "pax / none",
+      "writer": "tarfile",
+      "readers": [
+        "libarchive",
+        "GNU tar"
+      ],
+      "entries": 5,
+      "bytes": 20480,
+      "sha256": "ae65760f1cd88f3f072e20d4b944ef4789124fdab42db2a1fac4eebd6fb7031f",
+      "result": "same names and contents"
+    },
+    {
+      "format": "pax / gzip",
+      "writer": "tarfile",
+      "readers": [
+        "libarchive"
+      ],
+      "entries": 5,
+      "bytes": 744,
+      "sha256": "cb399cbb170b36ed6a907ba1ee82eaa1fcd43b95cce832cb735174d8c6b57e87",
+      "result": "same names and contents"
+    },
+    {
+      "format": "pax / zstd",
+      "writer": "tarfile",
+      "readers": [
+        "libarchive"
+      ],
+      "entries": 5,
+      "bytes": 653,
+      "sha256": "65ebf69b8277292bd0ba7022397bc9a6533cf7f0a6f89e505b7a50d32ed5a04e",
+      "result": "same names and contents"
+    },
+    {
+      "format": "zip / store",
+      "writer": "zipfile",
+      "readers": [
+        "libarchive",
+        "unzip"
+      ],
+      "entries": 3,
+      "bytes": 4418,
+      "sha256": "7b175d9210df6c7ce40a0470a2ec6ca1dad489a1dd0094ea7caa1b88433ae0e3",
+      "result": "same names and contents"
+    },
+    {
+      "format": "zip / deflate",
+      "writer": "zipfile",
+      "readers": [
+        "libarchive",
+        "unzip"
+      ],
+      "entries": 3,
+      "bytes": 635,
+      "sha256": "d6b28f596661901828c4498d87f3f6edd3e7281267d4134528a863d9829671a9",
+      "result": "same names and contents"
+    },
+    {
+      "format": "7z / copy",
+      "writer": "py7zr",
+      "readers": [
+        "libarchive"
+      ],
+      "entries": 5,
+      "bytes": 4344,
+      "sha256": "6e205d7e05d8a8139e59a01bdda7aa39c8d938363001c1b1d93d0cb63510c615",
+      "result": "same names and contents"
+    },
+    {
+      "format": "7z / lzma2",
+      "writer": "py7zr",
+      "readers": [
+        "libarchive"
+      ],
+      "entries": 5,
+      "bytes": 510,
+      "sha256": "fef0a2389a6c5bb1b14dd0765d0f782468fe7a4f83559c123317d3408a290388",
+      "result": "same names and contents"
+    },
+    {
+      "format": "zip64 / count",
+      "writer": "zipfile",
+      "readers": [
+        "libarchive"
+      ],
+      "entries": 65536,
+      "result": "names and empty lengths match",
+      "bytes": 5767266
+    }
+  ]
+}

@@ -1,0 +1,394 @@
+{
+ "revision": "2026-12-16.1",
+ "defaultFormat": "pax",
+ "defaultCompression": "none",
+ "formats": [
+  [
+   "pax",
+   "PAX TAR",
+   "RC1",
+   "RC1",
+   "tar",
+   [
+    "none",
+    "gzip",
+    "zstd"
+   ],
+   "Standard first choice. Long names and times need precise field policy. Keep loss information. Test extended headers and large files."
+  ],
+  [
+   "ustar",
+   "USTAR",
+   "RC1",
+   "RC1",
+   "tar",
+   [
+    "none",
+    "gzip",
+    "zstd"
+   ],
+   "Conservative portable octal fields. Refuse a file at 8 GiB and names without legal component boundaries. Wrappers are removable streams."
+  ],
+  [
+   "gnu",
+   "GNU TAR",
+   "RC1",
+   "RC1",
+   "tar",
+   [
+    "none",
+    "gzip",
+    "zstd"
+   ],
+   "Ordinary files and directories. Qualify long records and binary numbers. Sparse, incremental and multi-volume features need distinct tests."
+  ],
+  [
+   "v7",
+   "V7 TAR",
+   "RC1",
+   "Read only",
+   "tar",
+   [],
+   "Basic files first. Confirm old name and type encodings. No promised POSIX metadata or legacy writer."
+  ],
+  [
+   "oldgnu",
+   "Old GNU",
+   "3.x",
+   "Read only",
+   "tar",
+   [],
+   "Detect variant. Refuse unqualified sparse or continuation records before extraction."
+  ],
+  [
+   "zip",
+   "ZIP / ZIP64",
+   "RC1",
+   "RC1",
+   "zip",
+   [
+    "store",
+    "deflate"
+   ],
+   "ZIP64 follows size, entry-count and offset limits. Confirm local and directory records, time precision and filename encoding."
+  ],
+  [
+   "7z",
+   "7z",
+   "Profile",
+   "Profile",
+   "7z",
+   [
+    "copy",
+    "lzma2"
+   ],
+   "Require a qualified backend, memory ceiling and a tested external recovery path. Start non-solid. Disclose extra bytes for solid blocks."
+  ],
+  [
+   "star",
+   "STAR / XSTAR",
+   "3.x",
+   "Read only",
+   "tar",
+   [],
+   "Treat vendor metadata and dialects as separate features. Report unrecognised extensions."
+  ],
+  [
+   "rar",
+   "RAR",
+   "3.x",
+   "Read only",
+   "rar",
+   [],
+   "Optional decoder by version and licence. No writer commitment."
+  ],
+  [
+   "cpio",
+   "CPIO",
+   "3.x",
+   "Evaluate",
+   "cpio",
+   [],
+   "Identify the specific variant, link rules and representable sizes."
+  ],
+  [
+   "ar",
+   "ar",
+   "3.x",
+   "Evaluate",
+   "ar",
+   [],
+   "Recognise thin variants. Do not resolve external members implicitly."
+  ],
+  [
+   "cab",
+   "CAB",
+   "3.x",
+   "Read only",
+   "cab",
+   [],
+   "Detect multi-cabinet sets and ask for dependencies."
+  ],
+  [
+   "iso",
+   "ISO 9660 / UDF",
+   "3.x",
+   "Separate image workflow",
+   "iso",
+   [],
+   "Image inspection is separate from optical mastering and device finalisation."
+  ],
+  [
+   "ap20",
+   "AP20 collection",
+   "Existing control",
+   "Control only",
+   "catalogue",
+   [],
+   "Keep the issued readers. Existing writer is the comparison path until the new generation and independent kit pass. Never relabel new bytes as AP20."
+  ]
+ ],
+ "methods": {
+  "none": [
+   "None",
+   "",
+   0,
+   0,
+   0
+  ],
+  "gzip": [
+   "gzip",
+   ".gz",
+   1,
+   9,
+   6
+  ],
+  "zstd": [
+   "Zstandard",
+   ".zst",
+   1,
+   19,
+   3
+  ],
+  "store": [
+   "Store",
+   "",
+   0,
+   0,
+   0
+  ],
+  "deflate": [
+   "Deflate",
+   "",
+   1,
+   9,
+   6
+  ],
+  "copy": [
+   "Copy",
+   "",
+   0,
+   0,
+   0
+  ],
+  "lzma2": [
+   "LZMA2",
+   "",
+   1,
+   9,
+   5
+  ]
+ },
+ "media": [
+  [
+   "L1",
+   1,
+   100,
+   "Data"
+  ],
+  [
+   "L2",
+   2,
+   200,
+   "Data"
+  ],
+  [
+   "L3",
+   3,
+   400,
+   "Data"
+  ],
+  [
+   "LT",
+   3,
+   400,
+   "WORM"
+  ],
+  [
+   "L4",
+   4,
+   800,
+   "Data"
+  ],
+  [
+   "LU",
+   4,
+   800,
+   "WORM"
+  ],
+  [
+   "L5",
+   5,
+   1500,
+   "Data"
+  ],
+  [
+   "LV",
+   5,
+   1500,
+   "WORM"
+  ],
+  [
+   "L6",
+   6,
+   2500,
+   "Data"
+  ],
+  [
+   "LW",
+   6,
+   2500,
+   "WORM"
+  ],
+  [
+   "L7",
+   7,
+   6000,
+   "Data"
+  ],
+  [
+   "LX",
+   7,
+   6000,
+   "WORM"
+  ],
+  [
+   "M8",
+   7,
+   9000,
+   "Type M"
+  ],
+  [
+   "L8",
+   8,
+   12000,
+   "Data"
+  ],
+  [
+   "LY",
+   8,
+   12000,
+   "WORM"
+  ],
+  [
+   "L9",
+   9,
+   18000,
+   "Data"
+  ],
+  [
+   "LZ",
+   9,
+   18000,
+   "WORM"
+  ],
+  [
+   "LA",
+   10,
+   30000,
+   "Data"
+  ],
+  [
+   "PA",
+   10,
+   40000,
+   "Data"
+  ],
+  [
+   "LH",
+   10,
+   30000,
+   "WORM"
+  ],
+  [
+   "clean",
+   0,
+   null,
+   "Cleaning"
+  ],
+  [
+   "unknown",
+   0,
+   null,
+   "Unidentified"
+  ]
+ ],
+ "driveGenerations": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "references": [
+  [
+   "IBM · cartridge capacity, LA, PA, LH and Type M",
+   "https://www.ibm.com/docs/en/i/7.6.0?topic=solution-lto-cartridges-tape-unit-compatibility"
+  ],
+  [
+   "IBM · LTO 1 through 9, WORM identifiers",
+   "https://www.redbooks.ibm.com/redbooks/pdfs/sg245946.pdf#page=381"
+  ],
+  [
+   "LTO Program · generation compatibility",
+   "https://www.lto.org/lto-generation-compatibility/"
+  ],
+  [
+   "IBM · Type M restrictions",
+   "https://www.ibm.com/docs/en/ts4500-tape-library?topic=media-lto-type-m-cartridge-m8"
+  ],
+  [
+   "IBM · drive speed matching",
+   "https://www.ibm.com/docs/en/ts2900tapeautoloader?topic=features-speed-matching"
+  ],
+  [
+   "GNU tar · Chapter 8, formats and portability",
+   "https://www.gnu.org/software/tar/manual/tar.pdf#page=147"
+  ],
+  [
+   "Python · tarfile formats and filters",
+   "https://docs.python.org/3/library/tarfile.html"
+  ],
+  [
+   "Python · ZIP64 and compression methods",
+   "https://docs.python.org/3/library/zipfile.html"
+  ],
+  [
+   "7-Zip · 7z and methods",
+   "https://www.7-zip.org/7z.html"
+  ],
+  [
+   "libarchive · reader and writer support",
+   "https://www.libarchive.org/"
+  ],
+  [
+   "IBM · earlier LTO capacities and compatibility",
+   "https://www.ibm.com/docs/en/i/7.5.0?topic=solution-lto-cartridges-tape-unit-compatibility"
+  ]
+ ]
+}
