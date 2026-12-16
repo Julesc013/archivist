@@ -112,6 +112,11 @@ def inspect(browser, output):
     page.fill("#find", "unmatched")
     assert loc("[data-a=restore]").is_disabled()
     page.fill("#find", "drawing")
+    select("#range", "all")
+    click("restore")
+    assert loc("dialog .cmdText").text_content().count("--entry ") == 6
+    click("close")
+    select("#range", "file")
     click("restore")
     confirm("restore --from C8")
     finish("restore")
@@ -155,6 +160,10 @@ def inspect(browser, output):
     print("Residual grouping, gaps, missing backend, changed media, resume and reload passed.")
 
     scenario("welcome")
+    click("adopt")
+    assert "archive open" in loc("dialog pre").text_content()
+    click("close")
+    assert ev("!S.adopted")
     click("newproj")
     click("reviewProject")
     confirm("project init")
