@@ -1,5 +1,7 @@
 # Archivist 3.0 · decision for the workshop
 
+> **Design update · 16 December 2026.** For the proposed next implementation see the [RC1 design and scope](rc1/README.md). Keep this document as the earlier baseline and retain its applicable acceptance checks.
+
 15 December 2026, Melbourne · Planning decision on dev, based on [061b9067](https://github.com/Julesc013/archivist/commit/061b9067f2e05b2b863dc7b24636064f308f4b56). Product code, on-media formats, published versions and approvals are unchanged.
 
 **Target 3.0 for the redesigned application. Start with a working, compatible scan-to-recovery path. Hold 2.5 promotion and avoid two parallel product builds.** RC1 remains an immutable prerelease. Keep 2.4.4 as the stable release. A small 2.x correction or RC2 is justified only for an identified near-term need that can keep all its contracts. No retirement, release or migration is implicit.

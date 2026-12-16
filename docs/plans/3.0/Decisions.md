@@ -41,6 +41,19 @@
 | D28 | Separate transport, optional checks and recovery proof. No retirement based on an unchecked write. | Restart, media swap, reload, absent reference and independent recovery tests. |
 | D29 | Keep AP20 as the initial control. Reconsider the envelope independently from application version. | A counterexample and working comparative reader before any replacement. |
 
+## 16 December 2026 · RC1 proposal awaiting review
+
+[Decision and alternatives](rc1/README.md) · [Interactive reviews](../../../review/rc1-design/README.md) · [Delivery](rc1/Delivery.md)
+
+| ID | Proposed decision | Required test |
+| --- | --- | --- |
+| D30 | Use a format-aware recipe per logical archive. Default to plain PAX TAR. | Independent readers and recovery behind each claimed writer and codec, including format-specific size boundaries. |
+| D31 | Use ordinary payloads with a thin optional kit. Keep AP20 as the existing control. | Restore a selection and its dependencies from one generation after losing the project. Demonstrate the limitations of ordinary-only output. |
+| D32 | Separate a draft, revision, sealed generation, storage placement and verification. | Edit, undo, repack and replicate without changing a prior recoverable generation. |
+| D33 | Use the workbench, CLI registry and one scoped review per persistent action. | Exercise real clients, shell parity, no unreviewed persistence, keyboard, accessible detail panes and selected restore. |
+| D34 | Separate cartridge, recording, drive, transport, host pacing and encoder. | Capability negotiation with refused combinations, physical finalisation and independent reload per advertised combination. |
+| D35 | Rebuild the weakest components behind the existing application and independent reader boundaries. | Validate public behaviour before retiring a route. Use the exact candidate gates and current requirements map. |
+
 ## Decisions that require actual results before being frozen
 
 The exact file names, schema version labels, public commands, pack target sizes, compression defaults, canonical serialization, metadata profile set, preservation of links/ACLs/sparse files, storage of raw names, encryption placement, browser build framework and minimum supported host matrix remain subject to experiments. The report deliberately supplies concrete candidates so these decisions can be reviewed; it does not pretend they are already proven optimal.

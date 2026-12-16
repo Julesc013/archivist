@@ -1,7 +1,9 @@
 # Archivist 3.0 — interface and workflow design
 
+> **Design update · 16 December 2026.** For the proposed next implementation see the [RC1 design and scope](rc1/README.md). Keep this document as the earlier baseline and retain its applicable acceptance checks.
+
 > **Historical dossier, 6 December 2026.** The [15 December workshop decision](Workshop-Decision.md)
-> now governs sequencing, interface choice and the initial format control.
+> records the previous sequencing, interface choice and format control.
 > Keep the [2.x commitments](../2.4/compatible-2x-delivery-plan.md) and
 > [69-parent map](../2.4/compatible-2x-trace.csv). The original proposal and its
 > evidence below retain their original scope.

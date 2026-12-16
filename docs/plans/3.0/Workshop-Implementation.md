@@ -1,5 +1,7 @@
 # Archivist 3.0 implementation agreement
 
+> **Design update · 16 December 2026.** For the proposed next implementation see the [RC1 design and scope](rc1/README.md). Keep this document as the earlier baseline and retain its applicable acceptance checks.
+
 16 December 2026 · Development on dev · [Decision](Workshop-Decision.md) · [Field cases](../2.5/rc2-acceptance.csv) · [Measurement protocol](Qualification-Programme.md)
 
 Use this alongside [Source exposure](Source-Exposure.md), [Commands and evidence](Commands-and-Evidence.md) and the [operation inventory](operation-surfaces.csv). This is an implementation order and acceptance contract. Only the [validation ledger](../../validation/README.md) records results. The interrupted work after f5d63067 did not advance dev. Reproduce its findings independently.

@@ -1,5 +1,11 @@
 # Archivist TODO and acceptance backlog
 
+**Next decision · [3.0 RC1 review](docs/plans/3.0/rc1/README.md)**
+
+1. Collect operator feedback on the [workbench, command reference, architecture and format laboratory](review/rc1-design/README.md). Record amendments and profile scope before implementation.
+2. After approval, follow the [first development sequence](docs/plans/3.0/rc1/Delivery.md#first-development-sequence). Establish the long-path and repeated-plan controls, then prove a mixed PAX and ZIP recovery before changing the default writer.
+3. Recheck the incomplete incoming macOS corpus job and full native handoff evidence. Keep every applicable acceptance case below. No release decision has been made.
+
 [3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
 
 ## Work next

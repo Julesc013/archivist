@@ -1,5 +1,9 @@
 # Archivist release roadmap
 
+**16 December 2026 · [RC1 design review](docs/plans/3.0/rc1/README.md)**
+
+The [release bands and gates](docs/plans/3.0/rc1/Delivery.md) propose a 3.0 candidate for the ordinary workflow, selectable formats and independent recovery. Gate hardware by actual evidence. Keep extensions on 3.x and reassess changes to independent recovery for 4.0. The decision remains open for operator testing.
+
 [3.0 implementation agreement · 16 December 2026](docs/plans/3.0/Workshop-Implementation.md)
 
 ## Current direction

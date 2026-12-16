@@ -1,5 +1,7 @@
 # Archivist 2 contracts
 
+The [RC1 design packet](../plans/3.0/rc1/README.md) describes proposed 3.0 contracts. Use the documents below for installed 2.x behaviour.
+
 These contracts define the **2.x implementation**, retaining valid earlier
 archive/recovery contracts. Spec 09 separates implemented complete-group transport
 from deferred spanning/robotics; spec 10 remains an unimplemented design. A requirement is not evidence of

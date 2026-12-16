@@ -1,8 +1,16 @@
 # Archivist 3.0 design and delivery
 
+**Current proposal · 16 December 2026 · [3.0 RC1 design review](rc1/README.md)**
+
+[Try the four HTML reviews](../../../review/rc1-design/README.md) · [Scope and evidence gates](rc1/Delivery.md) · [Interaction contract](rc1/Interface.md) · [Archive and device contract](rc1/Contracts.md)
+
+This is the review entry point for the proposed next implementation. The records below explain the incoming controls and previous design decisions. No candidate has been qualified by this review.
+
+## Earlier development agreements
+
 [3.0 implementation agreement · 16 December 2026](Workshop-Implementation.md)
 
-**15 December 2026 · [Start here](Workshop-Decision.md).** Target a new application
+**15 December 2026 · [Workshop decision](Workshop-Decision.md).** Target a new application
 contract and the full replacement UI. Prove the ordinary scan-to-recovery path
 with current working components before changing a format. Preserve 2.4.4 and RC1.
 
@@ -17,7 +25,7 @@ with current working components before changing a format. Preserve 2.4.4 and RC1
 
 The [2.x plan](../2.4/compatible-2x-delivery-plan.md), [compatible backlog](../2.4/compatible-2x-backlog.csv)
 and [69-parent map](../2.4/compatible-2x-trace.csv) preserve earlier scope.
-Where the earlier release order or interaction design differs, use the 15 December decision.
+Where the earlier release order or interaction design differs, see the updated [RC1 decision](rc1/README.md).
 
 This dossier remains the substantial future architecture, format and interface
 proposal. Its audit baseline is `ca57919a299b042419be5eff05f89d0bdeffba37`, whose

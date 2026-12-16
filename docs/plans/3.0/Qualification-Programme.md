@@ -1,5 +1,7 @@
 # How to prove the redesigned Archivist
 
+> **Design update · 16 December 2026.** For the proposed next implementation see the [RC1 design and scope](rc1/README.md). Keep this document as the earlier baseline and retain its applicable acceptance checks.
+
 [Decision](Workshop-Decision.md) · [IO design](Source-Exposure.md) · [Task and evidence model](Commands-and-Evidence.md) · 15 December 2026. Everything here remains open unless an exact evidence record states otherwise. This is a sequence over the [original 3.0 backlog](annexes/15-release-backlog.csv) and [35 field checks](../2.5/rc2-acceptance.csv). Existing gates continue. The 2.x [ledger](../2.4/compatible-2x-backlog.csv) tracks compatible delivery only. No parent closes because its name appears here.
 
 ## Next implementation session

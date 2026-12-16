@@ -7,6 +7,11 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
+For the next 3.0 design decision, consult the [RC1 review](docs/plans/3.0/rc1/README.md)
+and [delivery gates](docs/plans/3.0/rc1/Delivery.md). The interactive files under
+review/rc1-design are offline design studies. Preserve the distinction between
+proposed interfaces and installed behaviour.
+
 The [3.0 workshop decision](docs/plans/3.0/Workshop-Decision.md) and
 [implementation agreement](docs/plans/3.0/Workshop-Implementation.md) govern dev.
 Use one implementation and compare each replacement with the existing reader
