@@ -200,6 +200,18 @@ class ForeignArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(RecoveryError, "absent"):
             reader.inspect(self.path, "zip", verify=True, members=["missing"])
 
+    def test_tar_extension_depth_and_restore_capacity_budgets(self):
+        make_tar(self.path, [("file", b"payload")])
+        with mock.patch.object(reader, "MAX_EXTENSION_DEPTH", 1):
+            with self.assertRaisesRegex(RecoveryError, "chained TAR"):
+                reader.inspect(self.path, "tar")
+        output = self.root / "output"
+        with mock.patch.object(reader.shutil, "disk_usage", return_value=mock.Mock(free=0)):
+            with self.assertRaisesRegex(RecoveryError, "Insufficient space"):
+                reader.review_restore(self.path, "tar", output)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.root.glob(".output.partial-*")), [])
+
     def test_cancellation_and_input_change_do_not_return_success(self):
         make_tar(self.path, [("file", b"payload")])
 
@@ -220,6 +232,94 @@ class ForeignArchiveTests(unittest.TestCase):
 
         with self.assertRaises(RecoveryError):
             reader.inspect(self.path, "tar", progress=modify)
+
+    def test_reviewed_restore_full_and_selected_content_and_empty_directories(self):
+        for container, make in (("tar", make_tar), ("zip", make_zip)):
+            with self.subTest(container=container):
+                make(self.path, [("empty/", None), ("folder/data", b"payload"), ("other", b"x")])
+                for selection in ((), ("folder/data",)):
+                    with self.subTest(selection=selection):
+                        output = self.root / (container + ("-selected" if selection else "-full"))
+                        review = reader.review_restore(
+                            self.path, container, output, members=selection
+                        )
+                        self.assertFalse(output.exists())
+                        self.assertEqual(review["files"], 1 if selection else 2)
+                        self.assertIn("data-only", review["metadata_policy"])
+                        before = self.path.read_bytes()
+                        result = reader.restore(
+                            self.path,
+                            container,
+                            output,
+                            members=selection,
+                            approval=review["approval"],
+                        )
+                        self.assertEqual(result["restore"]["state"], "DATA_READBACK_VERIFIED")
+                        self.assertEqual((output / "folder/data").read_bytes(), b"payload")
+                        self.assertEqual((output / "other").exists(), not selection)
+                        self.assertEqual((output / "empty").is_dir(), not selection)
+                        self.assertEqual(self.path.read_bytes(), before)
+                        self.assertEqual(list(self.root.glob("." + output.name + ".partial-*")), [])
+
+    def test_missing_stale_approval_and_existing_output_never_create_partial(self):
+        make_tar(self.path, [("file", b"payload"), ("other", b"other")])
+        output = self.root / "output"
+        review = reader.review_restore(self.path, "tar", output)
+        with self.assertRaisesRegex(RecoveryError, "approval"):
+            reader.restore(self.path, "tar", output)
+        with self.assertRaisesRegex(RecoveryError, "review changed"):
+            reader.restore(self.path, "tar", output, members=["file"], approval=review["approval"])
+        make_tar(self.path, [("file", b"changed"), ("other", b"other")])
+        with self.assertRaisesRegex(RecoveryError, "review changed"):
+            reader.restore(self.path, "tar", output, approval=review["approval"])
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.root.glob(".output.partial-*")), [])
+        output.mkdir()
+        (output / "keep").write_bytes(b"untouched")
+        with self.assertRaisesRegex(RecoveryError, "already exist"):
+            reader.restore(self.path, "tar", output, approval=review["approval"])
+        self.assertEqual((output / "keep").read_bytes(), b"untouched")
+
+    def test_cancel_after_write_and_readback_failure_retain_partial_not_final(self):
+        make_zip(self.path, [("file", b"payload")])
+        for scenario in ("cancel", "readback"):
+            with self.subTest(scenario=scenario):
+                output = self.root / scenario
+                review = reader.review_restore(self.path, "zip", output)
+
+                def progress(phase, done, total, name):
+                    if phase == "Read member" and done > 0 and scenario == "cancel":
+                        raise KeyboardInterrupt
+
+                if scenario == "cancel":
+                    with self.assertRaises(KeyboardInterrupt) as caught:
+                        reader.restore(
+                            self.path, "zip", output, approval=review["approval"], progress=progress
+                        )
+                else:
+                    with mock.patch.object(reader.recovery, "file_hash", return_value="wrong"):
+                        with self.assertRaisesRegex(RecoveryError, "readback differs") as caught:
+                            reader.restore(self.path, "zip", output, approval=review["approval"])
+                self.assertFalse(output.exists())
+                partial = Path(caught.exception.partial_path)
+                self.assertTrue(partial.is_dir())
+                self.assertEqual(list(self.root.glob("." + output.name + ".partial-*")), [partial])
+
+    def test_output_appearing_during_restore_cannot_be_replaced(self):
+        make_tar(self.path, [("file", b"payload")])
+        output = self.root / "output"
+        review = reader.review_restore(self.path, "tar", output)
+
+        def compete(phase, done, total, name):
+            if phase == "Read member" and done == 0:
+                output.mkdir()
+                (output / "keep").write_bytes(b"original")
+
+        with self.assertRaisesRegex(RecoveryError, "already exist") as result:
+            reader.restore(self.path, "tar", output, approval=review["approval"], progress=compete)
+        self.assertEqual((output / "keep").read_bytes(), b"original")
+        self.assertFalse((output / "file").exists())
+        self.assertTrue(Path(result.exception.partial_path).is_dir())
 
     def test_standalone_copied_reader_no_project_no_writes(self):
         make_zip(self.path, [("file", b"payload")])
@@ -250,3 +350,32 @@ class ForeignArchiveTests(unittest.TestCase):
         self.assertEqual(record["entries"][0]["observed_sha256"], digest(b"payload"))
         self.assertEqual(self.path.read_bytes(), prior)
         self.assertEqual(set(self.root.rglob("*")), before)
+
+        output = self.root / "restored"
+        command = [
+            sys.executable,
+            "-E",
+            str(kit / "foreign_archive.py"),
+            str(self.path),
+            "--format",
+            "zip",
+            "--to",
+            str(output),
+            "--data-only",
+        ]
+        denied = subprocess.run(
+            command, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True
+        )
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertFalse(output.exists())
+        self.assertEqual(set(self.root.rglob("*")), before)
+        completed = subprocess.run(
+            [*command, "--yes"], cwd=self.root, capture_output=True, check=True
+        )
+        self.assertEqual(json.loads(completed.stdout)["restore"]["state"], "DATA_READBACK_VERIFIED")
+        displayed = json.loads(completed.stderr)
+        self.assertNotIn("approval", displayed)
+        self.assertNotIn("--yes", displayed["argv"])
+        self.assertIn("--data-only", displayed["argv"])
+        self.assertEqual((output / "file").read_bytes(), b"payload")
+        self.assertEqual(self.path.read_bytes(), prior)

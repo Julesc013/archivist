@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only ordinary TAR/ZIP inspection and selected content hashing.
+"""Ordinary TAR/ZIP inspection and explicitly approved data-only recovery.
 
 This experimental reader uses the standard library and the adjacent independent
-recovery module. No workspace, external executable, extraction or writes.
+recovery module. No workspace or external executable.
 """
 
 from __future__ import annotations
@@ -13,12 +13,16 @@ sys.dont_write_bytecode = True
 # ruff: noqa: E402
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import shutil
+import sqlite3
 import stat
 import tarfile
 import unicodedata
+import uuid
 import zipfile
 import zlib
 from pathlib import Path
@@ -211,6 +215,10 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
     CRC through its library on content read; TAR has only header checksums.
     Observed hashes are not reference comparisons or authenticity evidence.
     """
+    return _inspect(path, container, verify=verify, members=members, progress=progress)
+
+
+def _inspect(path, container, *, verify, members, progress, transaction=None):
     check(container in ("tar", "zip"), "Choose tar or zip explicitly")
     requested = set(members)
     check(not requested or verify, "Member selection requires content verification")
@@ -270,6 +278,12 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
                     recovery.validate_tar_trailer(archive, opened.st_size, progress)
                 paths = {r["path"] for r in records if r["kind"] == "file"}
                 check(requested <= paths, "Selection contains an absent or non-file member")
+                check(
+                    signature(os.fstat(raw.fileno())) == signature(opened),
+                    "Archive changed during inspection",
+                )
+                if transaction is not None:
+                    transaction.start(records, list(signature(opened)), progress)
                 stream.metadata = False
                 for record, info in zip(records, handles):
                     if (
@@ -280,7 +294,8 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
                         continue
                     digest, done = hashlib.sha256(), 0
                     source = archive.extractfile(info) if container == "tar" else archive.open(info)
-                    with source:
+                    sink = transaction.member(record) if transaction else contextlib.nullcontext()
+                    with source, sink as destination:
                         while True:
                             recovery.pulse(
                                 progress, "Read member", done, record["bytes"], record["path"]
@@ -291,6 +306,8 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
                             done += len(block)
                             check(done <= record["bytes"], "Member exceeded its recorded size")
                             digest.update(block)
+                            if destination is not None:
+                                destination.write(block)
                     check(done == record["bytes"], "Member content length differs from listing")
                     record["observed_sha256"] = digest.hexdigest()
                     verified_bytes += done
@@ -317,6 +334,7 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
         raise recovery.RecoveryError("Archive inspection failed: " + str(exc)) from exc
     return {
         "container": container,
+        "source_signature": list(signature(opened)),
         "state": "READ_COMPLETE",
         "selection": "selected" if requested else "all" if verify else "listing",
         "entries": records,
@@ -325,8 +343,251 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
         "bytes_hashed": verified_bytes,
         "metadata_bytes_read": stream.read_bytes,
         "integrity": "observed content only; no independent reference or authenticity",
-        "metadata_scope": "descriptive only; native metadata and restoration are not qualified",
+        "metadata_scope": "descriptive only; no source metadata is applied",
     }
+
+
+def _selected_paths(records, members):
+    """File-only named selections include their implicit ancestor directories."""
+    requested = set(members)
+    paths = {}
+    for record in records:
+        name, kind = record["path"], record["kind"]
+        if name == "." or (requested and name not in requested):
+            continue
+        components = name.split("/")
+        for i in range(1, len(components)):
+            paths["/".join(components[:i])] = ("directory", 0)
+        paths[name] = (kind, record["bytes"])
+    return paths
+
+
+def _restore_paths(db, paths):
+    recovery.create_path_table(db)
+    db.executemany(
+        "INSERT INTO paths VALUES (?, ?, ?, 1, ?, NULL, NULL)",
+        (
+            (name, unicodedata.normalize("NFC", name).casefold(), kind, size)
+            for name, (kind, size) in paths.items()
+        ),
+    )
+    db.commit()
+
+
+def _listing_hash(records):
+    digest = hashlib.sha256()
+    for record in records:
+        digest.update(recovery.canonical(record) + b"\n")
+    return digest.hexdigest()
+
+
+def _review(path, container, output, members, records, source_signature, db):
+    output = Path(output).absolute()
+    consent = recovery.write_review(Path(path).absolute(), output)
+    check(
+        list(signature(recovery.no_links(Path(path).absolute()).lstat())) == source_signature,
+        "Archive changed after inspection",
+    )
+    facts = recovery.filesystem_facts(output.parent)
+    check(
+        "ltfs" not in str(facts.get("driver")).lower(),
+        "Restore into an ordinary disk directory, not LTFS",
+    )
+    paths = _selected_paths(records, members)
+    _restore_paths(db, paths)
+    sizes = [size for kind, size in paths.values() if kind == "file"]
+    total = sum(sizes)
+    maximum = facts.get("max_file_bytes")
+    check(
+        maximum is None or max(sizes, default=0) <= maximum,
+        "A selected member exceeds the destination file-size limit",
+    )
+    recovery.check_destination_paths(
+        db,
+        facts,
+        output,
+        alternate_outputs=(output.with_name("." + output.name + ".partial-" + "0" * 32),),
+    )
+    check(
+        shutil.disk_usage(output.parent).free >= total + 16 * 1024**2,
+        "Insufficient space for expanded data and restore overhead",
+    )
+    value = {
+        "format": "ArchivistForeignDataRestoreReview/1",
+        "source": consent["archive"],
+        "source_signature": source_signature,
+        "container": container,
+        "output": consent["output"],
+        "output_review": consent["approval"],
+        "parent_identity": consent["parent_identity"],
+        "members": sorted(set(members)),
+        "listing_sha256": _listing_hash(records),
+        "files": len(sizes),
+        "directories": len(paths) - len(sizes),
+        "logical_bytes": total,
+        "metadata_policy": "data-only; no timestamps, modes, ACLs or other source metadata restored",
+    }
+    return {**value, "approval": hashlib.sha256(recovery.canonical(value)).hexdigest()}
+
+
+def review_restore(path, container, output, *, members=(), progress=None):
+    """Read-only review of the exact new destination and source selection."""
+    members = tuple(members)
+    # A selected listing is validated separately from content hashing.
+    listing = inspect(path, container, progress=progress)
+    available = {r["path"] for r in listing["entries"] if r["kind"] == "file"}
+    check(set(members) <= available, "Selection contains an absent or non-file member")
+    with contextlib.closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA temp_store=MEMORY")
+        return _review(
+            path, container, output, members, listing["entries"], listing["source_signature"], db
+        )
+
+
+class _RestoreTransaction:
+    """Owned partial output, explicit review and independent byte readback."""
+
+    def __init__(self, path, container, output, members, approval, db):
+        self.path = Path(path).absolute()
+        self.container = container
+        self.output = Path(output).absolute()
+        self.members = members
+        self.approval = approval
+        self.db = db
+        self.partial = None
+        self.identities = {}
+
+    def guard(self):
+        check(
+            recovery.directory_identity(self.output.parent) == self.review["parent_identity"],
+            "Restore parent identity changed; partial output retained",
+        )
+        if self.partial is not None:
+            check(
+                recovery.directory_identity(self.partial) == self.partial_identity,
+                "Restore partial directory identity changed",
+            )
+
+    def start(self, records, source_signature, progress):
+        self.review = _review(
+            self.path, self.container, self.output, self.members, records, source_signature, self.db
+        )
+        check(
+            self.approval == self.review["approval"],
+            "Restore review changed; review and approve again",
+        )
+        self.guard()
+        candidate = self.output.with_name("." + self.output.name + ".partial-" + uuid.uuid4().hex)
+        candidate.mkdir(mode=0o700)
+        self.partial = candidate
+        self.partial_identity = recovery.directory_identity(candidate)
+        recovery.prepare_destination_directories(candidate, self.db, progress)
+        self.guard()
+
+    def target(self, name):
+        self.guard()
+        target = self.partial.joinpath(*recovery.parts(name))
+        parent = target.parent
+        wanted = self.partial_identity
+        if parent != self.partial:
+            relative = parent.relative_to(self.partial).as_posix()
+            row = self.db.execute(
+                "SELECT device,inode FROM restored_directories WHERE path=?", (relative,)
+            ).fetchone()
+            check(row is not None, "Unexpected restore parent")
+            wanted = {"device": row[0], "inode": row[1], "platform": sys.platform}
+        check(recovery.directory_identity(parent) == wanted, "Restore member parent changed")
+        return target
+
+    @contextlib.contextmanager
+    def member(self, record):
+        target = self.target(record["path"])
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(target, flags, 0o600), "wb") as stream:
+            yield stream
+            stream.flush()
+            os.fsync(stream.fileno())
+            self.identities[record["path"]] = signature(os.fstat(stream.fileno()))
+
+    def publish(self, report, progress):
+        for record in report["entries"]:
+            if "observed_sha256" not in record:
+                continue
+            name = record["path"]
+            target = self.target(name)
+            check(
+                signature(recovery.no_links(target).lstat()) == self.identities[name],
+                "Restored file identity changed before readback",
+            )
+            check(
+                recovery.file_hash(target, progress, "Read back restored file")
+                == record["observed_sha256"],
+                "Restored file readback differs",
+            )
+            check(
+                signature(recovery.no_links(target).lstat()) == self.identities[name],
+                "Restored file identity changed during readback",
+            )
+        check(
+            len(self.identities) == self.review["files"] == report["files_hashed"]
+            and report["bytes_hashed"] == self.review["logical_bytes"],
+            "Restore readback scope differs from approved selection",
+        )
+        recovery.verify_destination_directories(self.partial, self.db, progress)
+        for (name,) in self.db.execute(
+            "SELECT path FROM paths WHERE kind='directory' ORDER BY length(path) DESC"
+        ):
+            recovery.sync_directory(self.partial.joinpath(*recovery.parts(name)))
+        recovery.sync_directory(self.partial)
+        self.guard()
+        check(
+            list(signature(recovery.no_links(self.path).lstat()))
+            == self.review["source_signature"],
+            "Archive changed before restore publication",
+        )
+        check(
+            recovery.write_review(self.path, self.output)["approval"]
+            == self.review["output_review"],
+            "Restore destination changed before publication",
+        )
+        recovery.publish_new(self.partial, self.output)
+        self.partial = None
+        try:
+            recovery.sync_directory(self.output.parent)
+        except OSError as exc:
+            exc.published_path = str(self.output)
+            raise
+        report["restore"] = {
+            "state": "DATA_READBACK_VERIFIED",
+            "output": str(self.output),
+            "files": self.review["files"],
+            "directories": self.review["directories"],
+            "metadata_policy": self.review["metadata_policy"],
+        }
+        return report
+
+
+def restore(path, container, output, *, members=(), approval=None, progress=None):
+    """Publish a new data-only tree only after current approval and readback."""
+    check(isinstance(approval, str) and bool(approval), "Explicit restore approval required")
+    members = tuple(members)
+    with contextlib.closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA temp_store=MEMORY")
+        transaction = _RestoreTransaction(path, container, output, members, approval, db)
+        try:
+            result = _inspect(
+                path,
+                container,
+                verify=True,
+                members=members,
+                progress=progress,
+                transaction=transaction,
+            )
+            return transaction.publish(result, progress)
+        except BaseException as exc:
+            if transaction.partial is not None:
+                exc.partial_path = str(transaction.partial)
+            raise
 
 
 def main(argv=None):
@@ -339,13 +600,58 @@ def main(argv=None):
     parser.add_argument(
         "--member", action="append", default=[], help="Exact logical file path to verify"
     )
+    parser.add_argument("--to", type=Path, help="New directory for data-only restore")
+    parser.add_argument(
+        "--data-only", action="store_true", help="Explicitly accept source metadata loss"
+    )
+    parser.add_argument("--yes", action="store_true", help="Approve the displayed restore review")
     args = parser.parse_args(argv)
     try:
-        result = inspect(args.archive, args.format, verify=args.verify, members=args.member)
+        if args.to is not None:
+            check(args.data_only, "Restore requires explicit --data-only metadata policy")
+            review = review_restore(args.archive, args.format, args.to, members=args.member)
+            replay = [
+                sys.executable,
+                str(Path(__file__).absolute()),
+                review["source"],
+                "--format",
+                args.format,
+                "--to",
+                review["output"],
+                "--data-only",
+            ]
+            for member in review["members"]:
+                replay.append("--member=" + member)
+            display = {
+                key: value
+                for key, value in review.items()
+                if key not in ("approval", "output_review")
+            }
+            print(json.dumps({**display, "argv": replay}, indent=2), file=sys.stderr)
+            check(
+                args.yes
+                or (sys.stdin.isatty() and input("Approve this restore? [no]: ").strip() == "YES"),
+                "Restore approval declined; no output created",
+            )
+            result = restore(
+                args.archive, args.format, args.to, members=args.member, approval=review["approval"]
+            )
+        else:
+            check(not args.yes and not args.data_only, "Restore options require --to")
+            result = inspect(args.archive, args.format, verify=args.verify, members=args.member)
         print(json.dumps(result, ensure_ascii=True, allow_nan=False))
-    except (recovery.RecoveryError, OSError) as exc:
+    except (recovery.RecoveryError, OSError, sqlite3.Error) as exc:
+        if getattr(exc, "published_path", None):
+            print(
+                "Restore published but final directory sync failed: " + exc.published_path,
+                file=sys.stderr,
+            )
+        if getattr(exc, "partial_path", None):
+            print("Partial restore retained: " + exc.partial_path, file=sys.stderr)
         parser.exit(1, "Inspection refused: " + str(exc) + "\n")
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as exc:
+        if getattr(exc, "partial_path", None):
+            print("Partial restore retained: " + exc.partial_path, file=sys.stderr)
         parser.exit(130, "Inspection cancelled\n")
     return 0
 
