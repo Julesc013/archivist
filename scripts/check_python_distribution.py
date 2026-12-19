@@ -151,6 +151,7 @@ def wheel_inventory(path):
             "archivist/__init__.py",
             "archivist/cli.py",
             "archivist/recovery.py",
+            "archivist/foreign_archive.py",
             "archivist/kit_publication.py",
             *("archivist/static/" + name for name in ASSETS),
         }
@@ -198,6 +199,7 @@ def extract_sdist(path, destination):
         "MANIFEST.in",
         "launchers/CLI.sh",
         "source/recovery.py",
+        "source/foreign_archive.py",
         "source/static/index.html",
     ):
         check((root / name).is_file(), "Source distribution is missing " + name)
@@ -239,7 +241,7 @@ from importlib import metadata
 import hashlib, json, sys
 from pathlib import Path
 import archivist
-from archivist import recovery, web
+from archivist import foreign_archive, recovery, web
 module = Path(archivist.__file__).resolve()
 assert sys.flags.isolated
 module.relative_to(Path(sys.prefix).resolve())
@@ -251,7 +253,8 @@ for name in ('app.css','app.js','bootstrap.js','index.html'):
 print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.flags.isolated),
     'version':archivist.__version__,'package_version':archivist.__package_version__,
     'metadata_version':metadata.version(sys.argv[1]),'assets':assets,
-    'helper_sha256':hashlib.sha256(Path(recovery.__file__).read_bytes()).hexdigest()}))
+    'helper_sha256':hashlib.sha256(Path(recovery.__file__).read_bytes()).hexdigest(),
+    'foreign_reader_sha256':hashlib.sha256(Path(foreign_archive.__file__).read_bytes()).hexdigest()}))
 """
         runtime = json.loads(
             execute([python, "-I", "-c", probe, inventory["name"]], unrelated).stdout
@@ -270,6 +273,38 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             runtime["helper_sha256"] == inventory["files"]["archivist/recovery.py"],
             "Installed recovery reader differs from wheel",
         )
+
+        check(
+            runtime["foreign_reader_sha256"] == inventory["files"]["archivist/foreign_archive.py"],
+            "Installed foreign reader differs from wheel",
+        )
+        foreign = working / "foreign.zip"
+        foreign_bytes = b"Foreign ordinary ZIP fixture."
+        with zipfile.ZipFile(foreign, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("folder/file.txt", foreign_bytes)
+            archive.writestr("other.txt", b"not selected")
+        foreign_args = [foreign, "--format", "zip", "--member=folder/file.txt"]
+        foreign_listing = json.loads(
+            execute(
+                [python, "-I", "-m", "archivist.foreign_archive", *foreign_args, "--verify"],
+                unrelated,
+            ).stdout
+        )
+        check(
+            foreign_listing["files_hashed"] == 1
+            and foreign_listing["entries"][0]["observed_sha256"]
+            == hashlib.sha256(foreign_bytes).hexdigest(),
+            "Installed foreign reader did not hash the selection",
+        )
+        foreign_kit = working / "foreign-reader"
+        foreign_kit.mkdir()
+        for name in ("foreign_archive.py", "recovery.py"):
+            candidate = Path(runtime["module"]).with_name(name)
+            shutil.copyfile(candidate, foreign_kit / name)
+            check(
+                sha256(foreign_kit / name) == inventory["files"]["archivist/" + name],
+                "Copied foreign reader component differs from wheel",
+            )
 
         source, workspace, bundle = (
             working / name for name in ("input", "workspace", "archive-set")
@@ -323,6 +358,29 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         shutil.rmtree(source)
         shutil.rmtree(workspace)
         shutil.rmtree(environment)
+        foreign_output = working / "foreign-restored-without-installation"
+        foreign_result = json.loads(
+            execute(
+                [
+                    sys.executable,
+                    "-E",
+                    "-S",
+                    foreign_kit / "foreign_archive.py",
+                    *foreign_args,
+                    "--to",
+                    foreign_output,
+                    "--data-only",
+                    "--yes",
+                ],
+                unrelated,
+            ).stdout
+        )
+        check(
+            foreign_result["restore"]["state"] == "DATA_READBACK_VERIFIED"
+            and (foreign_output / "folder/file.txt").read_bytes() == foreign_bytes
+            and not (foreign_output / "other.txt").exists(),
+            "Copied foreign reader did not recover the selected bytes independently",
+        )
         restored = working / "restored-without-installation"
         scratch = working / "recovery-scratch"
         scratch.mkdir()
@@ -430,6 +488,16 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             "isolated_installed_import": runtime,
             "console_entrypoint": "PASS",
             "installed_cli_flow": ["scan", "plan", "build", "verify"],
+            "standalone_foreign_restore": {
+                "state": foreign_result["restore"]["state"],
+                "files": foreign_result["restore"]["files"],
+                "logical_bytes": len(foreign_bytes),
+                "installed_module_selection": "PASS",
+                "source_workspace_and_venv_removed": True,
+                "metadata_policy": foreign_result["restore"]["metadata_policy"],
+                "interpreter_flags": ["-E", "-S"],
+                "helper_matches_installed_wheel": True,
+            },
             "standalone_restore": {
                 "state": recovery_result["state"],
                 "files": len(payloads),
