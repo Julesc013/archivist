@@ -1,6 +1,8 @@
 """The authenticated passive HTTP route never initializes or dispatches work."""
 
 import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 import subprocess
 import unittest
@@ -72,6 +74,19 @@ class OperationDetailsHttpTests(unittest.TestCase):
             self.server.session_token = token
         self.assertEqual(status, 403, result)
         self.assertEqual(result["error"]["code"], "TOKEN")
+        self.assertFalse(self.workspace.exists())
+
+    def test_invalid_session_body_is_not_parsed_or_dispatched(self):
+        request = urllib.request.Request(
+            self.url + "/api/describe",
+            data=b"not valid JSON",
+            headers={"X-AP20-Token": "wrong", "Content-Type": "application/json"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+        with caught.exception as response:
+            self.assertEqual(response.code, 403)
+            self.assertEqual(json.loads(response.read())["error"]["code"], "TOKEN")
         self.assertFalse(self.workspace.exists())
 
     def test_copy_projections_carry_no_supplied_approval(self):

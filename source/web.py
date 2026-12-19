@@ -118,7 +118,7 @@ def make_server(
             try:
                 self.end_headers()
                 self.wfile.write(raw)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 # The tab closed during delivery. Never send a second response
                 # or change the outcome of an operation that already ran.
                 self.close_connection = True
@@ -257,17 +257,23 @@ def make_server(
         def do_POST(self):
             nonlocal tasks
             try:
+                # Consume a bounded request before authenticating its contents.
+                # Closing with an unread POST body can abort the response on
+                # Windows; unauthenticated bytes are never parsed or dispatched.
+                n = int(self.headers.get("Content-Length", "0"))
+                require(
+                    0 < n <= 1024 * 1024, "REQUEST_SIZE", "Request body must be 1 byte to 1 MiB"
+                )
+                self.connection.settimeout(10)
+                raw = self.rfile.read(n)
                 self.auth(True)
+                require(len(raw) == n, "REQUEST_SIZE", "Incomplete request body")
                 require(
                     self.headers.get("Content-Type", "").split(";")[0] == "application/json",
                     "CONTENT_TYPE",
                     "JSON body required",
                 )
-                n = int(self.headers.get("Content-Length", "0"))
-                require(
-                    0 < n <= 1024 * 1024, "REQUEST_SIZE", "Request body must be 1 byte to 1 MiB"
-                )
-                body = json.loads(self.rfile.read(n))
+                body = json.loads(raw)
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
                 if self.path == "/api/choose-folder":
