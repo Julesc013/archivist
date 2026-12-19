@@ -30,7 +30,7 @@ jobs:
         run: |
           bash -n .github/scripts/configure-apt.sh
           python -m compileall -q source scripts tests .github/scripts archivist.py
-          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety
+          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety test_desktop_startup test_checked_descent
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:syntax
       - run: npm test
@@ -191,6 +191,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes zstd par2
       - run: python -m playwright install --with-deps ${{ matrix.engine }}
+      - name: Check extracted default desktop and cancelled scan in Chromium
+        if: matrix.engine == 'chromium'
+        env:
+          PYTHONPATH: tests
+        run: |
+          export ARCHIVIST_TEST_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python -m unittest -v test_desktop_startup
       - run: python scripts/check_gui.py --browser ${{ matrix.engine }} --parity-percent 5 --user-xattrs --output browser-validation/native
       - name: Exercise optional dialog fallback
         if: matrix.engine == 'chromium'

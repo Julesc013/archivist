@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [3.0 Beta 1 development checkpoint](3.0-beta.1-development.md) records the portable desktop and overlong acquisition fixes, focused test results and remaining release gates. No beta has been published.
+
 - [3.0 workshop development](workshop-development.md) records the first changes, the packing correction, real browser tests, limits and open hardware work.
 - [Scan, space and recovery baseline](acquisition-study.md) records Linux inventory, workspace growth, deep paths, transfer and independent restoration. The [3.0 plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/3.0/Workshop-Decision.md) defines the target.
 
