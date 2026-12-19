@@ -3858,7 +3858,7 @@ function showWorkspaceApproval(session) {
         inspect.classList.add('primary');
         step('location', 'No workspace has been opened. Choose its location, then select Review workspace permission.');
     };
-    invalidate(); path.addEventListener('input', invalidate); protectedRoots.addEventListener('input', invalidate);
+    invalidate(); if (session.startup_notice) step("location", session.startup_notice, true); path.addEventListener('input', invalidate); protectedRoots.addEventListener('input', invalidate);
     $('workspace-approval-details').onclick = handle(() => showOperationDetails('workspace', () => ({ path: path.value.trim(), protected_sources: protectedSourceRoots(protectedRoots.value) })));
     inspect.onclick = handle(async () => {
         const selected = path.value.trim(), sources = protectedSourceRoots(protectedRoots.value), sourceKey = JSON.stringify(sources); if (!selected) throw new Error('Choose a control workspace directory.');

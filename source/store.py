@@ -70,15 +70,18 @@ def default_workspace() -> Path:
             path=chosen,
         )
         return Path(chosen)
+    return platform_workspace()
+
+
+def platform_workspace() -> Path:
+    """Version-specific OS user data, independent of the launcher preference."""
     if sys.platform == "win32":
-        return config_directory() / "workspace"
+        return (
+            Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Archivist" / "v3"
+        )
     if sys.platform == "darwin":
-        return config_directory() / "workspace"
-    return (
-        Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-        / "archivist"
-        / "workspace"
-    )
+        return Path.home() / "Library/Application Support/Archivist/v3"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "archivist" / "v3"
 
 
 def remember_workspace(path):

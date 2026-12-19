@@ -1175,18 +1175,22 @@ def dispatch(app, action, args):
 class Coordinator:
     """Single local owner; durable queue remains usable without an open browser."""
 
-    def __init__(self, app):
+    def __init__(self, app, *, ownership=None):
         self.app = app
         self.lock = threading.RLock()
         self.owner = uid("coordinator")
         self.journal = Journal(app.workspace)
-        self._ownership = locked(app.workspace / ".jobs.lock")
-        with workspace_access.scope(app.workspace):
-            self._ownership.__enter__()
+        self._ownership = (
+            ownership if ownership is not None else locked(app.workspace / ".jobs.lock")
+        )
+        if ownership is None:
+            with workspace_access.scope(app.workspace):
+                self._ownership.__enter__()
         try:
             self.journal.recover()
         except BaseException:
-            self._ownership.__exit__(None, None, None)
+            if ownership is None:
+                self._ownership.__exit__(None, None, None)
             raise
         self.executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="archivist-worker"

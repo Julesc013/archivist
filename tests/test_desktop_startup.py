@@ -28,8 +28,9 @@ class DesktopStartupTests(unittest.TestCase):
         self.program.mkdir()
         shutil.copy2(ROOT / "archivist.py", self.program)
         for folder in ("source", "launchers"):
-            shutil.copytree(ROOT / folder, self.program / folder,
-                            ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(
+                ROOT / folder, self.program / folder, ignore=shutil.ignore_patterns("__pycache__")
+            )
         self.env = os.environ.copy()
         self.env.pop("ARCHIVIST_WORKSPACE", None)
         self.env.update(
@@ -47,15 +48,22 @@ class DesktopStartupTests(unittest.TestCase):
         self.cwd.mkdir()
 
     def launch(self, *args, alias=False):
-        command = ([sys.executable, str(self.program / "archivist.py"), "gui"]
-                   if alias else [str(self.program / "launchers" / "GUI.sh")])
+        command = (
+            [sys.executable, str(self.program / "archivist.py"), "gui"]
+            if alias
+            else [str(self.program / "launchers" / "GUI.sh")]
+        )
         output = tempfile.TemporaryFile()
         self.addCleanup(output.close)
         child = subprocess.Popen(
             command + ["--no-browser", "--port", "0", *args],
-            stdin=subprocess.DEVNULL, stdout=output, stderr=output,
-            cwd=self.cwd, env=self.env,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=output,
+            cwd=self.cwd,
+            env=self.env,
         )
+
         def stop():
             if child.poll() is None:
                 child.terminate()
@@ -64,6 +72,7 @@ class DesktopStartupTests(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+
         self.addCleanup(stop)
         deadline = time.monotonic() + 20
         while True:
@@ -79,15 +88,20 @@ class DesktopStartupTests(unittest.TestCase):
         with urllib.request.urlopen(url, timeout=5) as response:
             html = response.read().decode()
         headers = {}
-        for name, header in (("ap20-token", "X-AP20-Token"),
-                             ("ap20-workspace", "X-AP20-Workspace")):
+        for name, header in (
+            ("ap20-token", "X-AP20-Token"),
+            ("ap20-workspace", "X-AP20-Workspace"),
+        ):
             headers[header] = re.search(r'name="' + name + r'" content="([^"]+)"', html)[1]
+
         def request(path, body=None):
             payload = None if body is None else json.dumps(body).encode()
-            req = urllib.request.Request(url + path, data=payload,
-                                         headers={**headers, "Content-Type": "application/json"})
+            req = urllib.request.Request(
+                url + path, data=payload, headers={**headers, "Content-Type": "application/json"}
+            )
             with urllib.request.urlopen(req, timeout=10) as response:
                 return json.load(response)
+
         def finish():
             if child.poll() is not None:
                 return
@@ -96,6 +110,7 @@ class DesktopStartupTests(unittest.TestCase):
                 child.wait(timeout=10)
             finally:
                 stop()
+
         self.addCleanup(finish)
         return request("api/session"), finish
 
@@ -118,3 +133,63 @@ class DesktopStartupTests(unittest.TestCase):
         self.assertEqual(Path(session["workspace"]), custom)
         self.assertFalse(custom.exists())
         finish()
+        self.env["ARCHIVIST_WORKSPACE"] = str(self.expected)
+        session, finish = self.launch(alias=True)
+        self.assertFalse(session["workspace_approved"])
+        self.assertFalse(self.expected.exists())
+        finish()
+
+    def test_relaunch_reuses_collection_and_second_desktop_remains_pending(self):
+        session, finish = self.launch()
+        self.assertTrue(session["workspace_approved"], session)
+        competing, stop_competing = self.launch(alias=True)
+        self.assertFalse(competing["workspace_approved"], competing)
+        self.assertIn("startup_notice", competing)
+        stop_competing()
+        finish()
+        dbpath = self.expected / "workspace.sqlite"
+        with closing(sqlite3.connect(dbpath)) as db:
+            collection = db.execute("SELECT value FROM meta WHERE key='collection_id'").fetchone()
+        session, finish = self.launch(alias=True)
+        self.assertTrue(session["workspace_approved"], session)
+        finish()
+        with closing(sqlite3.connect(dbpath)) as db:
+            self.assertEqual(
+                db.execute("SELECT value FROM meta WHERE key='collection_id'").fetchone(),
+                collection,
+            )
+
+    def test_unknown_default_is_not_initialised(self):
+        self.expected.mkdir(parents=True, mode=0o700)
+        dbpath = self.expected / "workspace.sqlite"
+        dbpath.write_bytes(b"foreign store")
+        session, finish = self.launch()
+        self.assertFalse(session["workspace_approved"], session)
+        self.assertIn("startup_notice", session)
+        finish()
+        self.assertEqual(dbpath.read_bytes(), b"foreign store")
+        self.assertEqual(list(self.expected.iterdir()), [dbpath])
+
+    def test_future_schema_refused_without_mutation(self):
+        session, finish = self.launch()
+        self.assertTrue(session["workspace_approved"], session)
+        finish()
+        path = self.expected / "workspace.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA user_version=9999")
+            db.commit()
+        before = {p.name: p.read_bytes() for p in self.expected.iterdir() if p.is_file()}
+        session, finish = self.launch()
+        self.assertFalse(session["workspace_approved"], session)
+        finish()
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.expected.iterdir() if p.is_file()}, before
+        )
+
+    def test_linked_default_refused(self):
+        self.expected.parent.mkdir(parents=True)
+        self.expected.symlink_to(self.media, target_is_directory=True)
+        session, finish = self.launch()
+        self.assertFalse(session["workspace_approved"], session)
+        finish()
+        self.assertEqual([p.name for p in self.media.iterdir()], ["data.txt"])

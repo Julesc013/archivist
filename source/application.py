@@ -434,7 +434,14 @@ def diagnose_runtime(workspace=None):
 class Application:
     review_workspace = staticmethod(workspace_access.review_workspace)
 
-    def __init__(self, workspace=None, *, workspace_approval=None, protected_sources=None):
+    def __init__(
+        self,
+        workspace=None,
+        *,
+        workspace_approval=None,
+        protected_sources=None,
+        allow_migration=True,
+    ):
         require_runtime()
         sys.dont_write_bytecode = True
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
@@ -452,7 +459,7 @@ class Application:
         if pending:
             workspace_access.rebind_created(self.workspace)
         with workspace_access.scope(self.workspace):
-            self._initialize()
+            self._initialize(allow_migration=allow_migration)
             self._control = workspace_access.rebind_created(self.workspace)
             # Cache during the already approved bootstrap. Merely opening an
             # Operation details panel must never open a Store or source path.
@@ -490,7 +497,7 @@ class Application:
             source_policy=copy.deepcopy(self._explanation_source_policy),
         )
 
-    def _initialize(self):
+    def _initialize(self, *, allow_migration=True):
         with locked(self.workspace / ".initialise.lock"):
             if (self.workspace / "workspace.sqlite").exists():
                 try:
@@ -498,10 +505,10 @@ class Application:
                         pass
                     return
                 except Problem as exc:
-                    if exc.code != "WORKSPACE_MIGRATION":
+                    if exc.code != "WORKSPACE_MIGRATION" or not allow_migration:
                         raise
             with locked(self.workspace / ".writer.lock"):
-                with Store(self.workspace, migrate=True):
+                with Store(self.workspace, migrate=allow_migration):
                     pass
 
     request_job_control = staticmethod(jobs.request_job_control)

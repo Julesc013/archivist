@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json
 import secrets
+import sqlite3
 import threading
 import urllib.parse
 import webbrowser
@@ -30,7 +31,8 @@ Tasks = Coordinator
 class PendingWorkspace:
     """In-memory startup state: no workspace locks, database or job journal."""
 
-    def __init__(self, path, protected_sources=None):
+    def __init__(self, path, protected_sources=None, startup_notice=None):
+        self.startup_notice = startup_notice
         self.protected_sources = None if protected_sources is None else list(protected_sources)
         self.workspace = Path(path) if path is not None else default_workspace()
         self.lock = threading.RLock()
@@ -80,7 +82,15 @@ class PendingWorkspace:
         self.closed = True
 
 
-def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
+def make_server(
+    app=None,
+    port=8765,
+    *,
+    workspace=None,
+    protected_sources=None,
+    startup_notice=None,
+    auto_default=False,
+):
     token = secrets.token_urlsafe(32)
     lifecycle_lock = threading.RLock()
     picker = threading.Lock()
@@ -182,6 +192,11 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
                                     tasks.app.workspace if tasks.app else tasks.workspace
                                 ),
                                 "workspace_generation": tasks.workspace_generation,
+                                **(
+                                    {"startup_notice": tasks.startup_notice}
+                                    if tasks.app is None and tasks.startup_notice
+                                    else {}
+                                ),
                                 **(
                                     {"protected_sources": tasks.protected_sources}
                                     if tasks.app is None and tasks.protected_sources is not None
@@ -395,7 +410,23 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     try:
-        tasks = Tasks(app) if app is not None else PendingWorkspace(workspace, protected_sources)
+        if auto_default:
+            from .desktop import open_default_tasks
+            from . import workspace_access
+
+            try:
+                tasks = open_default_tasks(workspace)
+            except (Problem, OSError, sqlite3.Error, ValueError) as exc:
+                workspace_access.revoke(workspace)
+                tasks = PendingWorkspace(
+                    workspace, protected_sources, "Automatic startup declined: " + str(exc)
+                )
+        else:
+            tasks = (
+                Tasks(app)
+                if app is not None
+                else PendingWorkspace(workspace, protected_sources, startup_notice)
+            )
     except BaseException:
         server.server_close()
         raise
@@ -405,13 +436,27 @@ def make_server(app=None, port=8765, *, workspace=None, protected_sources=None):
     return server
 
 
-def serve(app=None, port=8765, open_browser=True, *, workspace=None, protected_sources=None):
+def serve(
+    app=None,
+    port=8765,
+    open_browser=True,
+    *,
+    workspace=None,
+    protected_sources=None,
+    startup_notice=None,
+    auto_default=False,
+):
     # Never silently attach to an older application or a different workspace.
     server = None
     for candidate in [port] if port == 0 else range(port, port + 10):
         try:
             server = make_server(
-                app, candidate, workspace=workspace, protected_sources=protected_sources
+                app,
+                candidate,
+                workspace=workspace,
+                protected_sources=protected_sources,
+                startup_notice=startup_notice,
+                auto_default=auto_default,
             )
             break
         except OSError:
@@ -421,12 +466,14 @@ def serve(app=None, port=8765, open_browser=True, *, workspace=None, protected_s
     url = f"http://127.0.0.1:{server.server_port}/"
     print(
         "Archivist\nWorkspace: "
-        + str(app.workspace if app is not None else server.tasks.workspace)
+        + str(
+            server.tasks.app.workspace if server.tasks.app is not None else server.tasks.workspace
+        )
         + "\nGUI: "
         + url
         + (
             "\nReview and approve the control workspace in the browser before it is opened."
-            if app is None
+            if server.tasks.app is None
             else ""
         )
         + "\nKeep this process open. Ctrl+C stops it; the GUI also has File → Quit.",

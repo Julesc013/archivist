@@ -4,7 +4,7 @@
 
 The baseline still identifies as 2.5.0-rc.1. No checklist item below constitutes qualification. Work on dev in small tested commits. Update the affected contract, operator instructions and actual results with each change.
 
-1. **Start the real desktop.** First demonstrate the failure with closed stdin and an extracted copy. Open Sources directly in the validated, private default. Preserve explicit custom-location review. Check that opening and cancelling a saved scan leave the source and all media untouched.
+1. **Start the real desktop.** [Initial Linux launch slice and evidence](docs/validation/3.0-beta.1-development.md): extracted default opens without stdin; other paths remain pending. Complete native Windows ACL/macOS and actual browser launch/cancel and CLI parity checks before closing G1.
 2. **Share the operation path.** Bind CLI, desktop and jobs to one resolver. Account for [every existing operation](docs/plans/3.0/operation-surfaces.csv), including the 25 write actions outside the current shared approval table. Compare the exact pasted command with the GUI's reviewed request and outcome.
 3. **Prove complete acquisition.** Reproduce the original crash and 4,405-byte long-component failure. Test enumeration, open, hashing and restore independently. Record gaps, bounded stop, workspace growth and time to last source access. Profile repeated planning in isolation.
 4. **Prove independent recovery.** Start with foreign PAX and ZIP examples. Build one mixed revision, interrupt and reconcile transfer, then restore on another host with the project, source and stage inaccessible. Retain the 88 MB residual and exact-cost regressions.

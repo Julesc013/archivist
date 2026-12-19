@@ -1163,18 +1163,13 @@ def execute(argv, *, session_app=None):
     ):
         session_app = None
     if command == "gui" and not explicit_yes and session_app is None:
-        from .web import serve
+        from .desktop import launch
 
-        return serve(
-            None,
-            workspace=global_args.workspace,
+        return launch(
+            global_args.workspace,
+            protected_sources=global_args.protected_sources,
             port=args["port"],
             open_browser=not args["no_browser"],
-            **(
-                {"protected_sources": global_args.protected_sources}
-                if global_args.protected_sources is not None
-                else {}
-            ),
         )
     if command == "jobs" and args["job_command"] in ("pause", "cancel"):
         approval = approve_workspace(

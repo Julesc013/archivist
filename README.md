@@ -61,7 +61,8 @@ covers the changing interface, remaining gaps and test scope.
 
 1. **Prepare a disposable demo.** Create `demo/source`, add sample files, and
    create separate `demo/staging` and `demo/replica` directories. Launch the
-   GUI, enter `demo/control` as an absolute path and review workspace permission.
+   GUI. The development launcher can open a verified private default on POSIX.
+   Explicit/custom locations and unverified hosts still require workspace review.
    For valuable media first read the [storage safety rules](#storage-safety).
 2. **Source.** Choose **Scan a source**, select the source folder and review the
    saved scan. A fresh workspace reads metadata. Leave the extra hash pass
@@ -104,7 +105,8 @@ plan, local operation files and receiving-host reconciliation, see the
 
 ## Storage safety
 
-- **Writes start denied.** The local control workspace needs approval; staging,
+- **Writes start denied.** The development desktop may initialize its validated,
+  private default control workspace automatically; other locations need approval. Staging,
   registration, copying, restore and other writable roles need current,
   operation-specific review. Registration is not permanent disk permission.
 - Sources are protected paths. For whole-media exclusion, explicitly assign

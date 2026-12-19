@@ -13,7 +13,7 @@ echo Install Python, then reopen this launcher. See START-HERE.txt.
 pause
 exit /b 2
 :run
-%AP_PY% "%~dp0..\archivist.py" gui %*
+%AP_PY% "%~dp0..\archivist.py" --desktop %*
 set "AP_STATUS=%ERRORLEVEL%"
 if "%AP_STATUS%"=="0" exit /b 0
 echo.

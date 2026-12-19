@@ -24,6 +24,11 @@ sys.modules["archivist"] = _package
 _spec.loader.exec_module(_package)
 
 if __name__ == "__main__":
-    from archivist.cli import main
+    if sys.argv[1:2] == ["--desktop"]:
+        from archivist.desktop import main
 
-    main()
+        main(sys.argv[2:])
+    else:
+        from archivist.cli import main
+
+        main()

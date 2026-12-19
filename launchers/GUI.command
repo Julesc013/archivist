@@ -7,7 +7,7 @@ if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2
     if [ -t 0 ]; then printf 'Press Enter to close. '; read answer; fi
     exit 2
 fi
-"$PYTHON" "$HERE/../archivist.py" gui "$@"
+"$PYTHON" "$HERE/../archivist.py" --desktop "$@"
 status=$?
 if [ "$status" -ne 0 ] && [ -t 0 ]; then
     printf 'Stopped with error %s. Press Enter to close. ' "$status" >&2
