@@ -156,9 +156,32 @@ def fixture(spec, directory):
     if spec["mode"] == "filesystem":
         source = directory / "source"
         source.mkdir()
-        content = (b"0123456789abcdef" * ((spec.get("file_bytes", 1024) + 15) // 16))[
-            : spec.get("file_bytes", 1024)
-        ]
+        file_bytes = spec.get("file_bytes", 1024)
+        sparse = spec.get("sparse", False)
+        if sparse:
+            if spec.get("hash_files"):
+                raise ValueError("Sparse metadata fixtures must not read logical payloads")
+            # A truncate can allocate data on filesystems without sparse
+            # support. Qualify the controlled Linux provider using a small
+            # owned probe before any multi-gigabyte logical truncation.
+            if not sys.platform.startswith("linux") or filesystem_facts(source).get(
+                "filesystem_type"
+            ) not in ("ext4", "xfs", "btrfs", "tmpfs"):
+                raise RuntimeError(
+                    "Sparse sweep requires a known hole-capable Linux fixture filesystem"
+                )
+            probe = source / ".sparse-probe"
+            try:
+                with probe.open("xb") as stream:
+                    stream.truncate(64 * 1024 * 1024)
+                blocks = getattr(probe.stat(), "st_blocks", None)
+                if blocks is None or blocks * 512 > 4096:
+                    raise RuntimeError("Sparse fixture allocation was not demonstrated")
+            finally:
+                if probe.exists():
+                    probe.unlink()
+        content = b"" if sparse else (b"0123456789abcdef" * ((file_bytes + 15) // 16))[:file_bytes]
+        source_allocated = 0 if sparse else None
         groups, members, depth = (
             spec.get("groups", 2000),
             spec.get("members", 5),
@@ -175,8 +198,17 @@ def fixture(spec, directory):
                     folder.mkdir()
                     directories += 1
                 for member in range(members):
-                    (folder / f"file-{member}.bin").write_bytes(content)
-                    expected_bytes += len(content)
+                    path = folder / f"file-{member}.bin"
+                    if sparse:
+                        with path.open("xb") as stream:
+                            stream.truncate(file_bytes)
+                        blocks = getattr(path.stat(), "st_blocks", None)
+                        if blocks is None or blocks * 512 > 4096:
+                            raise RuntimeError("Sparse fixture unexpectedly allocated source data")
+                        source_allocated += blocks * 512
+                    else:
+                        path.write_bytes(content)
+                    expected_bytes += file_bytes
                     files += 1
         return {
             **spec,
@@ -184,14 +216,16 @@ def fixture(spec, directory):
             "expected_files": files,
             "expected_directories": directories,
             "expected_bytes": expected_bytes,
-            "expected_content_sha256": hashlib.sha256(content).hexdigest(),
+            "expected_content_sha256": None if sparse else hashlib.sha256(content).hexdigest(),
+            "source_file_allocated_bytes": source_allocated,
             "source_create_seconds": time.perf_counter() - started,
             "filesystem": filesystem_facts(source),
             "shape": {
                 "groups": groups,
                 "members_per_level": members,
                 "nested_levels": depth,
-                "file_bytes": len(content),
+                "file_bytes": file_bytes,
+                "sparse": sparse,
                 "cache": "recently-created; no cold-cache flush",
                 "hash_files": spec.get("hash_files", False),
             },
@@ -411,6 +445,10 @@ def application_worker(spec):
             "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='file' AND sha256=?",
             (observation["snapshot_id"], spec.get("expected_content_sha256", "")),
         ).fetchone()[0]
+        issues = store.rows(
+            "SELECT severity,code,COUNT(*) AS count FROM issues WHERE snapshot_id=? GROUP BY severity,code ORDER BY severity,code",
+            (observation["snapshot_id"],),
+        )
     expected = {
         "files": spec["expected_files"],
         "directories": spec["expected_directories"],
@@ -426,12 +464,22 @@ def application_worker(spec):
         == plan["counts"]["packages"],
         "expected_last_page_count": len(last["packages"])
         == min(100, max(0, first["total"] - last_offset)),
-        "acquisition_complete": state == "COMPLETE",
+        "acquisition_state_matches_fixture": (
+            state == "REVIEW"
+            and issues
+            == [{"severity": "info", "code": "SPARSE_EXPANDED", "count": expected["files"]}]
+            and observation["counts"]["errors"] == 0
+            and observation["counts"]["excluded"] == 0
+            if spec.get("sparse")
+            else state == "COMPLETE" and not issues
+        ),
         "plan_ready": plan["state"] == "READY",
         "requested_hashes_match_independent_fixture": hashed == spec["expected_files"]
         if spec.get("hash_files")
         else hashed == 0,
     }
+    if not spec.get("sparse"):
+        invariants["acquisition_complete"] = state == "COMPLETE"
     if not all(invariants.values()):
         raise AssertionError({"expected": expected, "actual": actual, "invariants": invariants})
     final_footprint = workspace_footprint(workspace)
@@ -440,6 +488,7 @@ def application_worker(spec):
         "plan_seconds": planned - plan_started,
         "acquisition_workspace": scan_footprint,
         "acquisition_state": state,
+        "acquisition_issues": issues,
         "counts": actual,
         "counts_match_fixture": True,
         "invariants": invariants,
@@ -538,6 +587,11 @@ def main():
         action="store_true",
         help="Exactly one million actual empty files in 1,000 owned directories; metadata scaling, not payload throughput",
     )
+    parser.add_argument(
+        "--sparse-sweep",
+        action="store_true",
+        help="Metadata-only 0.5, 1, 2, 5 and 10 decimal TB sparse logical sizes at a fixed 1,000 files",
+    )
     parser.add_argument("--worker", nargs=2, metavar=("KIND", "SPEC"))
     parser.add_argument(
         "--filesystem-only",
@@ -550,7 +604,10 @@ def main():
         parser.error("--max-seconds must be positive")
     if (
         not 1 <= args.repetitions <= 10
-        or sum((args.filesystem_only, args.million_only, args.filesystem_million)) > 1
+        or sum(
+            (args.filesystem_only, args.million_only, args.filesystem_million, args.sparse_sweep)
+        )
+        > 1
     ):
         parser.error("Choose one benchmark mode and between one and ten repetitions")
     if args.filesystem_million and args.repetitions != 1:
@@ -599,6 +656,24 @@ def main():
                 "file_bytes": 0,
             }
         ]
+    if args.sparse_sweep:
+        cases = [
+            {
+                "name": "sparse-%s-TB" % label,
+                "mode": "filesystem",
+                "groups": 100,
+                "members": 10,
+                "file_bytes": logical // 1000,
+                "sparse": True,
+            }
+            for label, logical in (
+                ("0.5", 500_000_000_000),
+                ("1", 1_000_000_000_000),
+                ("2", 2_000_000_000_000),
+                ("5", 5_000_000_000_000),
+                ("10", 10_000_000_000_000),
+            )
+        ]
     if args.filesystem_only:
         cases = [
             {
@@ -645,6 +720,7 @@ def main():
         "million_only": args.million_only,
         "filesystem_only": args.filesystem_only,
         "filesystem_million": args.filesystem_million,
+        "sparse_sweep": args.sparse_sweep,
         "repetitions": args.repetitions,
         "source_commit": os.environ.get("GITHUB_SHA"),
     }
@@ -661,6 +737,13 @@ def main():
         )
         report["interpretation"] = (
             "Acquisition and planning wall time and observed workspace bytes on the recorded host; empty files are not a representative multi-terabyte filesystem."
+        )
+    if args.sparse_sweep:
+        report["scope"] = (
+            "Fixed 1,000-file metadata-only sparse size sweep; no content reads, dense payload, physical throughput or real TB-scale qualification."
+        )
+        report["interpretation"] = (
+            "Compare logical bytes at fixed entry count; report source file allocation separately when observable. Sparse files do not model dense media."
         )
     try:
         with tempfile.TemporaryDirectory(

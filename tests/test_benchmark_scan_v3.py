@@ -2,7 +2,9 @@
 
 import json
 import tempfile
+import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from scripts import benchmark_v2 as benchmark
@@ -38,3 +40,59 @@ class BenchmarkScanTests(unittest.TestCase):
                 report["workspace_after_plan_and_queries"]["logical_bytes"],
                 report["workspace_bytes"],
             )
+
+    def test_sparse_fixture_refuses_unqualified_provider_before_large_truncate(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-sparse-refusal-") as temporary:
+            base = Path(temporary)
+            with mock.patch.object(
+                benchmark, "filesystem_facts", return_value={"filesystem_type": "unknown"}
+            ):
+                with self.assertRaisesRegex(RuntimeError, "hole-capable"):
+                    benchmark.fixture(
+                        {
+                            "mode": "filesystem",
+                            "groups": 1,
+                            "members": 1,
+                            "file_bytes": 10_000_000_000,
+                            "sparse": True,
+                        },
+                        base,
+                    )
+            self.assertEqual(list((base / "source").iterdir()), [])
+
+    def test_sparse_fixture_reports_expected_review_and_zero_payload_allocation(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-sparse-test-") as temporary:
+            base = Path(temporary).resolve()
+            if not sys.platform.startswith("linux") or benchmark.filesystem_facts(base).get(
+                "filesystem_type"
+            ) not in ("ext4", "xfs", "btrfs", "tmpfs"):
+                self.skipTest("Known Linux sparse fixture filesystem required")
+            implementation = base / "implementation"
+            benchmark.snapshot_implementation(implementation)
+            fixture = base / "fixture"
+            fixture.mkdir()
+            spec = benchmark.fixture(
+                {
+                    "name": "small-sparse",
+                    "mode": "filesystem",
+                    "groups": 2,
+                    "members": 3,
+                    "file_bytes": 1024 * 1024,
+                    "sparse": True,
+                },
+                fixture,
+            )
+            self.assertEqual(spec["source_file_allocated_bytes"], 0)
+            spec.update(
+                workspace=str(fixture / "workspace"), implementation_root=str(implementation)
+            )
+            descriptor = fixture / "case.json"
+            descriptor.write_text(json.dumps(spec))
+            report = benchmark.execute_worker("application", descriptor, timeout=30)
+            self.assertTrue(all(report["invariants"].values()))
+            self.assertEqual(report["acquisition_state"], "REVIEW")
+            self.assertEqual(
+                report["acquisition_issues"],
+                [{"severity": "info", "code": "SPARSE_EXPANDED", "count": 6}],
+            )
+            self.assertEqual(report["counts"]["logical_bytes"], 6 * 1024 * 1024)
