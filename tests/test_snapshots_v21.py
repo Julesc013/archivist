@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import snapshots
 from archivist.progress import Progress
@@ -171,9 +172,11 @@ class SnapshotTests(Fixture):
 
     def test_explicit_removal_of_scanned_owned_snapshot_preserves_original_source(self):
         original = self.file("data.txt", b"original source")
-        self.app.call("scan", {"root": str(self.source), "backend": "filesystem"})
+        approved_call(self.app, "scan", {"root": str(self.source), "backend": "filesystem"})
         frozen = self.create()
-        self.app.call("scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"})
+        approved_call(
+            self.app, "scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"}
+        )
         args = {"snapshot_id": frozen["id"]}
         review = self.app.call("preflight_snapshot_remove", args)
         self.assertEqual([target["role"] for target in review["write_targets"]], ["snapshot"])
@@ -184,9 +187,11 @@ class SnapshotTests(Fixture):
 
     def test_owned_snapshot_cleanup_never_grants_original_source_writes(self):
         original = self.file("data.txt", b"original source")
-        self.app.call("scan", {"root": str(self.source), "backend": "filesystem"})
+        approved_call(self.app, "scan", {"root": str(self.source), "backend": "filesystem"})
         frozen = self.create()
-        self.app.call("scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"})
+        approved_call(
+            self.app, "scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"}
+        )
         args = {"snapshot_id": frozen["id"]}
         review = self.app.call("preflight_snapshot_remove", args)
         self.native_remove.side_effect = lambda *a, **kw: original.write_bytes(b"must not write")

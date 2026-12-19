@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import handoff, storage_capabilities
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.util import canonical, hash_file, json_read, require
 from scripts.qualify_cross_host import HOSTS, host, source_record, _source_unchanged
 
@@ -76,7 +77,8 @@ def produce(output, local=False, dirty=False):
             root = base / ("Original " + label)
             root.mkdir()
             fixture(root, label)
-            scan = app.call(
+            scan = approved_call(
+                app,
                 "scan",
                 {"root": str(root), "label": label, "backend": "filesystem", "hash_files": True},
             )

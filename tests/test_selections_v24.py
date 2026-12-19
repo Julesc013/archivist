@@ -22,7 +22,7 @@ class SelectionReceiptTests(Fixture):
         other = self.base / "second-source"
         other.mkdir()
         (other / "three").write_bytes(b"source two")
-        second = self.app.call("scan", {"root": str(other), "backend": "filesystem"})
+        second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})
         plan = self.app.call(
             "plan",
             {

@@ -74,7 +74,7 @@ class WindowsJunctionTests(Fixture):
             self.assertEqual(caught.exception.code, "LINK_PATH")
             with self.assertRaisesRegex(recovery.RecoveryError, "Link/reparse path refused"):
                 recovery.no_links(junction)
-            self.assert_problem(
+            self.assert_approved_problem(
                 "LINK_PATH", "scan", {"root": str(junction), "backend": "filesystem"}
             )
 

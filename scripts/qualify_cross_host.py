@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from archivist import __version__, recovery, storage_capabilities
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.compat import platform_description
 from archivist.util import Problem, canonical, hash_file, json_read, no_links, require
 from scripts.qualify_additional_filesystems import source_identity
@@ -429,8 +430,8 @@ def _build(area, fixture_root, profile, fixture, name):
     workspace = area / (name + "-control")
     approval = Application.review_workspace(workspace)
     app = Application(workspace, workspace_approval=approval["approval"])
-    observed = app.call(
-        "scan", {"root": str(fixture_root), "backend": "filesystem", "hash_files": True}
+    observed = approved_call(
+        app, "scan", {"root": str(fixture_root), "backend": "filesystem", "hash_files": True}
     )
     plan = app.call(
         "plan",

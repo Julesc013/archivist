@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import reviewed_app
+from approval_helpers import approved_call, reviewed_app
 from archivist import acquisition, application
 from archivist.store import Store
 from archivist.util import Problem
@@ -47,7 +47,7 @@ class OperationalSettingsTests(Fixture):
         with mock.patch.object(application, "os", SimpleNamespace(name="nt")), mock.patch(
             "archivist.inventory.scan_everything"
         ) as indexed:
-            scan = self.app.call("scan", {"root": str(self.source)})
+            scan = approved_call(self.app, "scan", {"root": str(self.source)})
         indexed.assert_not_called()
         self.assertEqual(self.app.call("scans")[0]["backend"], "filesystem")
         self.assertEqual(scan["counts"]["eligible_files"], 1)
@@ -184,7 +184,7 @@ class OperationalSettingsTests(Fixture):
 
     def test_required_index_completeness_never_silently_enumerates_filesystem(self):
         with mock.patch("archivist.inventory.scan_filesystem") as filesystem:
-            self.assert_problem(
+            self.assert_approved_problem(
                 "INDEX_COVERAGE_UNPROVEN",
                 "scan",
                 {
@@ -199,7 +199,8 @@ class OperationalSettingsTests(Fixture):
     def test_explicit_reconciliation_enumerates_and_records_missing_index_limit(self):
         self.file("omitted-from-an-index.txt", b"real filesystem entry")
         with mock.patch("archivist.inventory.scan_everything") as indexed:
-            result = self.app.call(
+            result = approved_call(
+                self.app,
                 "scan",
                 {
                     "root": str(self.source),

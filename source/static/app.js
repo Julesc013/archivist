@@ -1650,8 +1650,8 @@ async function reviewWorkspace(path, protectedSources = []) {
     });
     if (saved) { reviewDraft = saved; $('dialog-edit').hidden = false; $('dialog-edit').onclick = () => { beginRead('workspace-review'); restoreForm(saved); }; }
 }
-// A saved scan or plan changes only the approved workspace. Media operations
-// still require their own live preflight, identity checks and approval.
+// Saved scans bind the source and effective options without enumerating it.
+// The plan review is still presentation-only until its shared policy is added.
 function commandDisclosure(panel) {
     const box = el('details', undefined, 'review-command');
     box.append(el('summary', 'Show command and operation details'), panel);
@@ -1680,10 +1680,15 @@ async function reviewRecord(action, args, description, completed) {
             formKey(saved.nodes) === saved.key && (!saved.context || saved.context.revision === saved.revision);
     }
     if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
+    const live = action === 'scan' ? await read('preflight_scan', input.arguments) : null;
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
+    if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
+    if (action === 'scan' && (!live || !live.approval || !Array.isArray(live.write_targets))) throw new Error('The service did not return a complete scan review. No scan was submitted.');
     const panel = operationExplanation(report, { current: true });
     const target = el('section', undefined, 'record-review');
     target.append(el('h3', 'Save to the control workspace'), el('p', submissionWorkspace(), 'path'), el('p', description));
-    if (args.root) target.append(el('p', 'Read from ' + args.root, 'path'));
+    if (live) { target.append(el('p', 'Read from ' + live.source, 'path'), exactRecord(live, 'Current source and scan options')); }
+    else if (args.root) target.append(el('p', 'Read from ' + args.root, 'path'));
     if (report.blockers && report.blockers.length) {
         for (const blocker of report.blockers) target.append(el('p', explanationMessage(blocker), 'error'));
     }
@@ -1694,7 +1699,7 @@ async function reviewRecord(action, args, description, completed) {
             clearObservation({ saved, failed: false });
             $('scan-summary').textContent = 'Waiting for this scan to finish…';
         }
-        try { await work(action, input.arguments, completed); }
+        try { await work(action, live ? Object.assign({}, live.arguments, { approval: live.approval }) : input.arguments, completed); }
         catch (error) {
             if (action === 'scan' && workspace === workspaceVersion) {
                 if (scanAttempt && scanAttempt.saved === saved) {

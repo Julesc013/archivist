@@ -6,6 +6,7 @@ import subprocess
 import sys
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture, ROOT
 from archivist import artifacts, build_history
 from archivist.store import Store
@@ -19,7 +20,9 @@ class BuildGenerationTests(Fixture):
         second_root = self.base / "second-source"
         second_root.mkdir()
         (second_root / "second.txt").write_bytes(b"second source")
-        second = self.app.call("scan", {"root": str(second_root), "backend": "filesystem"})
+        second = approved_call(
+            self.app, "scan", {"root": str(second_root), "backend": "filesystem"}
+        )
         plan = self.app.call(
             "plan",
             {

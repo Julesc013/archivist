@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__, recovery
 from archivist.compat import platform_description
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -105,7 +106,8 @@ def qualify(everything, es):
             app = Application(
                 workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
             )
-            scan = app.call(
+            scan = approved_call(
+                app,
                 "scan",
                 {
                     "root": str(source),
@@ -149,7 +151,8 @@ def qualify(everything, es):
             built = app.call("build", {**args, "approval": review["approval"]})
             checks.append("live indexed observation builds and verifies against actual source")
             try:
-                app.call(
+                approved_call(
+                    app,
                     "scan",
                     {
                         "root": str(source),

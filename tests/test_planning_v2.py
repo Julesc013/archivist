@@ -303,7 +303,9 @@ class PlanningV2Tests(Fixture):
         other = self.base / "other"
         other.mkdir()
         (other / "y").write_bytes(b"y")
-        second = self.app.call("scan", {"root": str(other), "backend": "filesystem"})["snapshot_id"]
+        second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})[
+            "snapshot_id"
+        ]
         plan = self.app.call(
             "plan",
             {

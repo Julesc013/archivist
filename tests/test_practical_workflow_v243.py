@@ -44,7 +44,9 @@ class PracticalWorkflowTests(Fixture):
         originals = [file_digests(root) for root in source_roots]
         directories = [directory_paths(root) for root in source_roots]
         snapshots = [
-            self.app.call("scan", {"root": str(root), "backend": "filesystem", "hash_files": True})
+            approved_call(
+                self.app, "scan", {"root": str(root), "backend": "filesystem", "hash_files": True}
+            )
             for root in source_roots
         ]
         chosen = [row["snapshot_id"] for row in snapshots[:2]]

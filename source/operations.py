@@ -12,6 +12,7 @@ from .util import require
 APPROVALS = {
     name: "preflight_" + name
     for name in (
+        "scan",
         "destination",
         "export",
         "export_inventory",

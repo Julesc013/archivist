@@ -8,7 +8,7 @@ import time
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import reviewed_app
+from approval_helpers import approved_arguments, reviewed_app
 from archivist.jobs import Coordinator, JobObserver, Journal
 from archivist.progress import Progress
 from archivist.util import atomic_json, json_read
@@ -17,7 +17,9 @@ from archivist.util import atomic_json, json_read
 class JobLivenessTests(Fixture):
     def recorded_observation(self):
         journal = Journal(self.workspace)
-        row = journal.enqueue(self.app, "scan", {"root": str(self.source)})
+        row = journal.enqueue(
+            self.app, "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+        )
         attempt = journal.claim(row["id"], "controlled-observer-fixture")
         row = journal.show(row["id"])
         progress = Progress()
@@ -60,7 +62,9 @@ class JobLivenessTests(Fixture):
             app._write = worker
             coordinator = Coordinator(app)
             try:
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(app, "scan", {"root": str(self.source)})
+                )
                 self.assertTrue(ready.wait(5))
                 # First publication precedes the payload's database lock; the
                 # external process has no access to worker memory.
@@ -194,7 +198,9 @@ class JobLivenessTests(Fixture):
         self.file("data", b"payload")
         coordinator = Coordinator(self.app)
         try:
-            ident = coordinator.submit("scan", {"root": str(self.source)})
+            ident = coordinator.submit(
+                "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             deadline = time.monotonic() + 8
             while coordinator.busy() and time.monotonic() < deadline:
                 time.sleep(0.02)

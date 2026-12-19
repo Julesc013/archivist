@@ -7,6 +7,7 @@ import subprocess
 import sys
 from unittest import mock
 
+from approval_helpers import approved_arguments
 from test_core import Fixture, ROOT
 from archivist import cli
 from archivist.jobs import Journal
@@ -34,12 +35,14 @@ class JobExitTests(Fixture):
 
     def test_foreground_failure_has_nonzero_exit_and_one_final_result(self):
         args = self.base / "scan.json"
-        args.write_text(json.dumps({"root": str(self.base / "missing"), "backend": "filesystem"}))
+        args.write_text(
+            json.dumps({"root": str(self.source), "backend": "everything", "hash_files": True})
+        )
         result = self.invoke("submit", "scan", "--arguments", str(args), "--run")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         row = json.loads(result.stdout)
         self.assertEqual(row["state"], "FAILED")
-        self.assertEqual(row["error"]["code"], "MISSING_PATH")
+        self.assertEqual(row["error"]["code"], "INDEX_HASH_MODE")
         error = json.loads(result.stderr)["error"]
         self.assertEqual(error["code"], "JOB_FAILED")
         self.assertEqual(error["detail"]["job_id"], row["id"])
@@ -71,7 +74,11 @@ class JobExitTests(Fixture):
         }
         for state, (code, error_code) in expected.items():
             with self.subTest(state=state):
-                row = journal.enqueue(self.app, "scan", {"root": str(self.source)})
+                row = journal.enqueue(
+                    self.app,
+                    "scan",
+                    approved_arguments(self.app, "scan", {"root": str(self.source)}),
+                )
                 attempt = journal.claim(row["id"], "controlled-terminal-fixture")
                 progress = Progress()
                 progress.finish()

@@ -30,6 +30,7 @@ from archivist import (
 )
 from archivist.compat import platform_description
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.store import Store
 from archivist.tooling import run_tool
 from archivist.util import Problem, no_links, now, require
@@ -289,7 +290,8 @@ def qualify(mount):
                 "Reuse changed snapshot identity",
             )
             passed("owned-snapshot-reuse-keeps-original-time")
-            scan = app.call(
+            scan = approved_call(
+                app,
                 "scan",
                 {
                     "filesystem_snapshot_id": record["id"],

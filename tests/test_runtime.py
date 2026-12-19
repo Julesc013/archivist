@@ -277,9 +277,11 @@ class HttpTests(Fixture):
 
     def test_http_scan_and_plan_share_real_core(self):
         self.file("A/x.txt", b"bytes")
+        args = {"root": str(self.source), "backend": "filesystem"}
+        review = self.app.call("preflight_scan", args)
         status, raw, _ = self.request(
             "/api/task",
-            {"action": "scan", "args": {"root": str(self.source), "backend": "filesystem"}},
+            {"action": "scan", "args": {**args, "approval": review["approval"]}},
         )
         self.assertEqual(status, 202)
         task = json.loads(raw)["task_id"]

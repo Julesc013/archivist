@@ -30,7 +30,7 @@ jobs:
         run: |
           bash -n .github/scripts/configure-apt.sh
           python -m compileall -q source scripts tests .github/scripts archivist.py
-          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety test_desktop_startup test_checked_descent
+          python -m unittest -v test_configure_apt test_ci_apt_sources test_control_file_identity_v25 test_release_handoff_gate_v25 test_release_preparation test_published_downloads test_native_fixture_safety test_desktop_startup test_checked_descent test_scan_review_v3
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:syntax
       - run: npm test

@@ -10,6 +10,7 @@ from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
     (
+        "scan",
         "destination",
         "export",
         "export_inventory",
@@ -71,7 +72,7 @@ def protected_paths(store, action, arguments, raw=None):
 
 
 def output_review(store, action, arguments, progress):
-    require(action in NEW_APPROVALS - {"destination"}, "ACTION", "Unknown output review")
+    require(action in NEW_APPROVALS - {"scan", "destination"}, "ACTION", "Unknown output review")
     if action == "export":
         source_media.require_transfer_supported(store.root)
     require(
@@ -236,6 +237,7 @@ def access_review(store, action, arguments, raw):
     ):
         file(arguments["output"], create=action in ("export", "export_inventory"))
     elif action not in (
+        "scan",
         "replica_verify",
         "destination_repair",
         "source_media_update",

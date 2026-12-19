@@ -22,6 +22,7 @@ PREFERENCE_KEYS = ("appearance", "view", "selected_plan", "selected_snapshot")
 CONFIGURABLE_ACTIONS = frozenset(
     (
         "scan",
+        "preflight_scan",
         "plan",
         "build",
         "preflight_build",
@@ -402,7 +403,7 @@ def resolve_document(settings, action, arguments):
             origins[setting] = settings["origins"][setting]
         BY_KEY[setting].validate(target[key])
 
-    if action == "scan":
+    if action in ("scan", "preflight_scan"):
         for key in ("backend", "hash_files", "cross_mounts", "timeout", "index_policy"):
             option(result, key, "defaults.scan." + key)
         option(result, "es", "tools.everything.executable")

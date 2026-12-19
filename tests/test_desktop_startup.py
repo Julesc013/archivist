@@ -223,6 +223,12 @@ class DesktopStartupTests(unittest.TestCase):
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("Review scan")
                 expect(page.locator("#dialog-body")).to_contain_text(str(self.media))
+                self.assertTrue(
+                    any(
+                        method == "GET" and "action=preflight_scan" in url
+                        for method, url, _ in requests
+                    )
+                )
                 page.locator("#dialog-cancel").click()
                 expect(page.locator("#dialog")).to_be_hidden()
                 self.assertFalse(
@@ -242,6 +248,52 @@ class DesktopStartupTests(unittest.TestCase):
             for table in ("sources", "snapshots", "jobs"):
                 self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 0)
         self.assertEqual((self.media / "data.txt").read_text(), "untouched")
+
+    @unittest.skipUnless(
+        os.environ.get("ARCHIVIST_TEST_CHROMIUM"), "Optional actual Chromium check"
+    )
+    def test_confirmed_scan_uses_the_live_review_in_the_extracted_client(self):
+        from playwright.sync_api import expect, sync_playwright
+
+        session, finish = self.launch()
+        self.assertTrue(session["workspace_approved"], session)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=os.environ["ARCHIVIST_TEST_CHROMIUM"], chromium_sandbox=True
+            )
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 800})
+                page.goto(self.url)
+                expect(page.locator("#app-shell")).to_be_visible(timeout=15000)
+                page.locator("#new-scan").click()
+                page.locator("#dialog-body").get_by_role(
+                    "textbox", name="Source directory", exact=True
+                ).fill(str(self.media))
+                with page.expect_response(
+                    lambda response: "action=preflight_scan" in response.url
+                ) as reviewed:
+                    page.locator("#dialog-submit").click()
+                review = reviewed.value.json()
+                self.assertEqual(review["write_targets"], [])
+                expect(page.locator("#dialog-title")).to_have_text("Review scan")
+                with page.expect_request(
+                    lambda request: (
+                        request.url.endswith("/api/task")
+                        and request.post_data
+                        and json.loads(request.post_data).get("action") == "scan"
+                    )
+                ) as submitted:
+                    page.locator("#dialog-submit").click()
+                args = json.loads(submitted.value.post_data)["args"]
+                self.assertEqual(args, {**review["arguments"], "approval": review["approval"]})
+                expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
+            finally:
+                browser.close()
+        finish()
+        with closing(sqlite3.connect(self.expected / "workspace.sqlite")) as db:
+            for table in ("sources", "snapshots", "jobs"):
+                self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT state FROM snapshots").fetchone()[0], "COMPLETE")
 
     def test_queued_work_is_not_adopted_by_automatic_startup(self):
         session, finish = self.launch()

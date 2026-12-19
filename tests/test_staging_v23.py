@@ -98,7 +98,7 @@ class StagingPoolTests(Fixture):
         root = self.base / "source-two"
         root.mkdir()
         (root / "second.txt").write_bytes(b"b" * 100000)
-        second = self.app.call("scan", {"root": str(root), "backend": "filesystem"})
+        second = approved_call(self.app, "scan", {"root": str(root), "backend": "filesystem"})
         plan = self.app.call(
             "plan",
             {

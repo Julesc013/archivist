@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import external_change
+from approval_helpers import approved_call, external_change
 from archivist import artifacts, recovery
 from archivist.util import Problem, json_read
 
@@ -93,7 +93,7 @@ class BuildDestinationIdentityTests(Fixture):
         unrelated = self.base / "another-source"
         unrelated.mkdir()
         (unrelated / "keep.txt").write_bytes(b"other source")
-        self.app.call("scan", {"root": str(unrelated), "backend": "filesystem"})
+        approved_call(self.app, "scan", {"root": str(unrelated), "backend": "filesystem"})
         args = {"plan_id": plan["id"], "output": str(unrelated / "archives")}
         self.assert_problem("OUTPUT_OVERLAP", "preflight_build", args)
         unrelated.rename(self.base / "disconnected-other-source")

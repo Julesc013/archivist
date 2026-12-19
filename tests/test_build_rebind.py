@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture, ROOT
 from archivist import build_rebind, recovery
 from archivist.progress import Progress
@@ -107,7 +108,9 @@ class BuildRebindTests(Fixture):
         second_root = self.base / "second-source"
         second_root.mkdir()
         (second_root / "B").write_bytes(b"second")
-        second = self.app.call("scan", {"root": str(second_root), "backend": "filesystem"})
+        second = approved_call(
+            self.app, "scan", {"root": str(second_root), "backend": "filesystem"}
+        )
         plan = self.app.call(
             "plan",
             {

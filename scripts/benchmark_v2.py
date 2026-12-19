@@ -286,6 +286,7 @@ def query_timing(app, action, arguments):
 def application_worker(spec):
     sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
     from archivist.application import Application
+    from scripts.qualified_operations import approved_call
     from archivist.store import Store
     from archivist.progress import Progress
 
@@ -310,7 +311,8 @@ def application_worker(spec):
 
     progress = Progress(observe_progress)
     if spec["mode"] == "filesystem":
-        observation = app.call(
+        observation = approved_call(
+            app,
             "scan",
             {
                 "root": spec["input"],

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import external_change
+from approval_helpers import approved_call, external_change
 from archivist import recovery, transport_reader, write_access, write_policy
 from archivist.util import Problem, disjoint
 
@@ -70,7 +70,7 @@ class NativeCaseSourceAliasTests(SourceAliasFixture):
         database = self.workspace / "workspace.sqlite"
         before = database.read_bytes()
         with self.assertRaises(Problem) as caught:
-            self.app.call("scan", {"root": str(alias), "backend": "filesystem"})
+            approved_call(self.app, "scan", {"root": str(alias), "backend": "filesystem"})
         self.assertEqual(caught.exception.code, "SOURCE_WORKSPACE")
         self.assertEqual(database.read_bytes(), before)
 

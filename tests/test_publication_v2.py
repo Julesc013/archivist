@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture, ROOT
 from archivist import archive_html, kit_publication, recovery
 from archivist.util import Problem, hash_file, json_read
@@ -219,7 +220,7 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
         other = self.base / "other-source"
         other.mkdir()
         (other / "y").write_bytes(b"B")
-        second = self.app.call("scan", {"root": str(other), "backend": "filesystem"})
+        second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})
         plan = self.app.call(
             "plan",
             {

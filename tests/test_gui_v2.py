@@ -12,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 from test_core import Fixture
-from approval_helpers import reviewed_app
+from approval_helpers import approved_arguments, reviewed_app
 from archivist.progress import Progress
 from archivist.web import Tasks, make_server
 from archivist.util import Problem
@@ -79,7 +79,7 @@ class ProgressLifecycleTests(unittest.TestCase):
 
         tasks = self.tasks(ImmediateApplication())
         try:
-            ident = tasks.submit("scan", {})
+            ident = tasks.submit("scan", {"approval": "fixture-model-only"})
             tasks.items[ident]["future"].result(timeout=2)
             before = tasks.list(ident)[0]
             self.assertFalse(tasks.cancel(ident)["cancel_requested"])
@@ -110,9 +110,9 @@ class ProgressLifecycleTests(unittest.TestCase):
         tasks = self.tasks(WaitingApplication())
         closer = None
         try:
-            tasks.submit("scan", {})
+            tasks.submit("scan", {"approval": "fixture-model-only"})
             self.assertTrue(entered.wait(timeout=2))
-            queued = tasks.submit("scan", {})
+            queued = tasks.submit("scan", {"approval": "fixture-model-only"})
             closer = threading.Thread(target=tasks.close)
             closer.start()
             with self.assertRaises(concurrent.futures.CancelledError):
@@ -160,9 +160,9 @@ class ProgressLifecycleTests(unittest.TestCase):
 
         tasks = self.tasks(WaitingApplication())
         try:
-            tasks.submit("scan", {})
+            tasks.submit("scan", {"approval": "fixture-model-only"})
             self.assertTrue(entered.wait(timeout=2))
-            queued = tasks.submit("scan", {})
+            queued = tasks.submit("scan", {"approval": "fixture-model-only"})
             tasks.cancel(queued)
             first = tasks.list(queued)[0]
             time.sleep(0.02)
@@ -247,7 +247,9 @@ class GuiServiceContractTests(Fixture):
             "/api/task",
             {
                 "action": "scan",
-                "args": {"root": str(self.source), "backend": "filesystem"},
+                "args": approved_arguments(
+                    self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                ),
             },
         )
         deadline = time.monotonic() + 5

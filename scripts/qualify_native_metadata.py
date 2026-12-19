@@ -18,6 +18,7 @@ from pathlib import Path
 
 from archivist import recovery, storage_capabilities
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.util import hash_file, json_read, no_links, require
 from scripts.qualify_filesystems import command, copy_with_interruption, passed
 
@@ -246,7 +247,8 @@ def exercise_metadata(mounted, work, row, *, native_supported):
     app = Application(
         workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
     )
-    snapshot = app.call(
+    snapshot = approved_call(
+        app,
         "scan",
         {
             "root": str(source),

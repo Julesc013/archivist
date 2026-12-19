@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import inventory
 from archivist.progress import Progress
@@ -15,7 +16,8 @@ class ScanTotals(Fixture):
         updates = []
         progress = Progress(updates.append)
         with patch.object(inventory, "regular_source", side_effect=AssertionError("payload read")):
-            result = self.app.call(
+            result = approved_call(
+                self.app,
                 "scan",
                 {"root": str(self.source), "backend": "filesystem", "hash_files": False},
                 progress,

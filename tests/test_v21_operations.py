@@ -68,7 +68,7 @@ class V21OperationsTests(Fixture):
         built = self.build()
         medium_path = self.base / "disk"
         medium = approved_call(self.app, "destination", {"path": str(medium_path), "label": "Disk"})
-        self.app.call("scan", {"root": str(medium_path), "backend": "filesystem"})
+        approved_call(self.app, "scan", {"root": str(medium_path), "backend": "filesystem"})
         with self.assertRaises(Problem) as caught:
             self.app.call("preflight_copy", {"bundle": built["path"], "destination": medium["id"]})
         self.assertEqual(caught.exception.code, "DEST_SOURCE")

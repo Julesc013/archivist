@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import reviewed_app
+from approval_helpers import approved_arguments, reviewed_app
 from archivist.jobs import Coordinator, Journal, dispatch
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -63,15 +63,16 @@ class JobStatusTests(Fixture):
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
             app = reviewed_app(self.base / "rollback-workspace")
             app._write = worker
+            scan_args = approved_arguments(app, "scan", {"root": str(self.source)})
             coordinator = Coordinator(app)
             contender = None
             try:
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit("scan", scan_args)
                 self.assertTrue(locked.wait(5))
 
                 def submit():
                     try:
-                        outcomes["id"] = coordinator.submit("scan", {"root": str(self.source)})
+                        outcomes["id"] = coordinator.submit("scan", scan_args)
                     except Exception as exc:
                         outcomes["error"] = exc
 
@@ -126,7 +127,9 @@ class JobStatusTests(Fixture):
 
         coordinator = Coordinator(Waiting())
         try:
-            ident = coordinator.submit("scan", {})
+            ident = coordinator.submit(
+                "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             self.assertTrue(ready.wait(5))
             journal = Journal(self.workspace)
             self.terminal_history(journal)
@@ -152,7 +155,9 @@ class JobStatusTests(Fixture):
         future = concurrent.futures.Future()
         try:
             with mock.patch.object(coordinator.executor, "submit", return_value=future):
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             record = coordinator.items[ident]
             coordinator.journal.control(ident, "CANCEL")
             self.assertEqual(record["row"]["state"], "QUEUED")
@@ -182,7 +187,9 @@ class JobStatusTests(Fixture):
                 side_effect=lambda *args: concurrent.futures.Future(),
             ):
                 for _ in range(17):
-                    ident = coordinator.submit("scan", {"root": str(self.source)})
+                    ident = coordinator.submit(
+                        "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                    )
                     coordinator.journal.control(ident, "CANCEL")
                     cancelled.add(ident)
             self.terminal_history(coordinator.journal)
@@ -207,7 +214,9 @@ class JobStatusTests(Fixture):
 
         try:
             with mock.patch.object(coordinator.executor, "submit", return_value=future):
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             record = coordinator.items[ident]
             coordinator.journal.control(ident, "CANCEL")
             self.assertTrue(future.set_running_or_notify_cancel())
@@ -250,13 +259,17 @@ class JobStatusTests(Fixture):
             coordinator = Coordinator(Waiting())
         pending = []
         try:
-            active = coordinator.submit("scan", {})
+            active = coordinator.submit(
+                "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             self.assertTrue(ready.wait(5))
             # Model the monitor adopting 130 independent queue generations
             # before their external cancellation is observed. Only bookkeeping
             # and the already-validated inbox reader are modeled; the blocked
             # running worker, status path and pending Future objects are real.
-            template = coordinator.journal.enqueue(self.app, "scan", {"root": str(self.source)})
+            template = coordinator.journal.enqueue(
+                self.app, "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             coordinator.journal.control(template["id"], "CANCEL")
             with coordinator.lock, mock.patch.object(
                 coordinator.executor,
@@ -329,7 +342,9 @@ class JobStatusTests(Fixture):
             coordinator = Coordinator(Completed())
         try:
             with mock.patch.object(Journal, "finish", side_effect=OSError("fixture disk full")):
-                ident = coordinator.submit("scan", {})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
                 with self.assertRaisesRegex(OSError, "fixture disk full"):
                     coordinator.items[ident]["future"].result(timeout=10)
             # Later completed work must not evict this unresolved durable
@@ -373,7 +388,9 @@ class JobStatusTests(Fixture):
         future = concurrent.futures.Future()
         try:
             with mock.patch.object(coordinator.executor, "submit", return_value=future):
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             record = coordinator.items[ident]
             with coordinator.journal.connection() as locked:
                 locked.db.execute("BEGIN IMMEDIATE")
@@ -408,7 +425,9 @@ class JobStatusTests(Fixture):
         first, retried = concurrent.futures.Future(), concurrent.futures.Future()
         try:
             with mock.patch.object(coordinator.executor, "submit", return_value=first):
-                ident = coordinator.submit("scan", {"root": str(self.source)})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             coordinator.journal.control(ident, "CANCEL")
             coordinator._poll_controls(coordinator.journal, [coordinator.items[ident]])
             self.assertTrue(first.cancelled())
@@ -443,7 +462,9 @@ class JobStatusTests(Fixture):
         future = concurrent.futures.Future()
         try:
             with mock.patch.object(coordinator.executor, "submit", return_value=future):
-                ident = coordinator.submit("scan", {})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             record = coordinator.items[ident]
             coordinator.journal.control(ident, "CANCEL")
             coordinator.journal.resume(self.app, ident)
@@ -526,7 +547,10 @@ class JobStatusTests(Fixture):
 
                     try:
                         with mock.patch.object(coordinator.executor, "submit", return_value=first):
-                            ident = coordinator.submit("scan", {})
+                            ident = coordinator.submit(
+                                "scan",
+                                approved_arguments(self.app, "scan", {"root": str(self.source)}),
+                            )
                         with mock.patch("archivist.jobs.dispatch", side_effect=delayed_dispatch):
                             result = coordinator.control(ident, action)
                         record = coordinator.items[ident]
@@ -566,7 +590,9 @@ class JobStatusTests(Fixture):
                 attempt = None
                 try:
                     with mock.patch.object(coordinator.executor, "submit", return_value=future):
-                        ident = coordinator.submit("scan", {"root": str(self.source)})
+                        ident = coordinator.submit(
+                            "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                        )
                     record = coordinator.items[ident]
                     record["progress"].phase("Old generation")
                     coordinator.journal.control(ident, "CANCEL")
@@ -622,6 +648,7 @@ class JobStatusTests(Fixture):
                         return {"controlled": True}
 
                     app._write = payload
+                    scan_args = approved_arguments(app, "scan", {"root": str(self.source)})
                     with mock.patch.object(Coordinator, "_watch"):
                         coordinator = Coordinator(app)
                     journal = coordinator.journal
@@ -655,12 +682,16 @@ class JobStatusTests(Fixture):
 
                     try:
                         if operation == "resume":
-                            row = journal.enqueue(app, "scan", {"root": str(self.source)})
+                            row = journal.enqueue(
+                                app,
+                                "scan",
+                                approved_arguments(app, "scan", {"root": str(self.source)}),
+                            )
                             ident = row["id"]
                             journal.control(ident, "PAUSE")
                         with mock.patch.object(journal, "connection", observed_connection):
                             if operation == "submit":
-                                ident = coordinator.submit("scan", {"root": str(self.source)})
+                                ident = coordinator.submit("scan", scan_args)
                             else:
                                 with mock.patch.object(
                                     journal, "control_lock", observed_control_lock
@@ -708,7 +739,9 @@ class JobStatusTests(Fixture):
             ), mock.patch.object(
                 coordinator.executor, "submit", wraps=coordinator.executor.submit
             ) as submitted:
-                ident = coordinator.submit("scan", {})
+                ident = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             self.assertEqual(submitted.call_count, 1)
             self.assertEqual(coordinator.items[ident]["row"]["state"], "COMPLETE")
             self.assertEqual(coordinator._rows[ident]["state"], "COMPLETE")
@@ -731,7 +764,9 @@ class JobStatusTests(Fixture):
 
         def submit():
             try:
-                result["id"] = coordinator.submit("scan", {"root": str(self.source)})
+                result["id"] = coordinator.submit(
+                    "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+                )
             except Exception as exc:
                 result["error"] = exc
 

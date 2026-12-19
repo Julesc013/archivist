@@ -99,6 +99,7 @@ function harness(options = {}) {
                 setImmediate(() => api.polling());
             } else if (url === '/api/tasks' && queuedTasks.size) value = [...queuedTasks.values()];
             else if (url.startsWith('/api/task/') && queuedTasks.has(url.split('/').pop())) value = queuedTasks.get(url.split('/').pop());
+            else if (readAction(url) === "preflight_scan") { const args = readArgs(url); value = { operation: "scan", source: args.root || "/snapshot", arguments: args, approval: "fixture-scan-approval", write_targets: [] }; }
             else value = await respond(url, options);
             return { ok: true, status: 200, json: async () => value };
         }
@@ -881,7 +882,7 @@ async function check(name, fn) {
         h.respondWork(() => ({ snapshot_id: 'scan-frozen', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
         h.api.newScan({ id: 'fsnap-one', path: '/frozen/root' });
         assert(input(h, 'Acquisition').disabled); assert(input(h, 'Source directory').disabled);
-        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args;
+        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.approval, 'fixture-scan-approval');
         assert.equal(args.filesystem_snapshot_id, 'fsnap-one'); assert.equal(args.backend, 'filesystem'); assert.equal(args.root, undefined);
         assert(h.node('notice').textContent.includes('Scan complete'));
     });
@@ -1322,7 +1323,7 @@ async function check(name, fn) {
         h.respond(url => readAction(url) === 'browse' ? { scan: { ...source, id: 'scan-new', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : baseRead(url));
         h.respondWork(() => ({ snapshot_id: 'scan-new', backend: 'filesystem', counts: { errors: 0, excluded: 0 } }));
         await h.node('rescan-source').onclick(); assert(input(h, 'Source directory').disabled); input(h, 'Source directory').value = '/unrelated';
-        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.source_id, 'source-stable'); assert.equal(args.root, '/disk'); assert.equal(h.api.S.scan, 'scan-new');
+        await submit(h); assert.equal(posted(h,'scan').length,0); assert.equal(h.node('dialog-title').textContent,'Review scan'); await submit(h); const args = posted(h, 'scan')[0].args; assert.equal(args.approval, 'fixture-scan-approval'); assert.equal(args.source_id, 'source-stable'); assert.equal(args.root, '/disk'); assert.equal(h.api.S.scan, 'scan-new');
     });
     await check('Directory navigation reuses immutable type and issue summaries without losing stale-read guards', async () => {
         const h = harness(), scan = { id: 'scan-one', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0, issues: 0 } }; h.api.S.scan = scan.id;

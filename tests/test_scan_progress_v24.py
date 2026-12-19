@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import inventory
 from archivist.progress import Progress
@@ -45,7 +46,8 @@ class ScanProgressTests(Fixture):
         p = Progress()
         samples = []
         with self.observe_reads(p, samples):
-            result = self.app.call(
+            result = approved_call(
+                self.app,
                 "scan",
                 {
                     "root": str(self.source),
@@ -78,7 +80,8 @@ class ScanProgressTests(Fixture):
         samples = []
         with self.observe_reads(p, samples, cancel_at=2 * 1024 * 1024):
             with self.assertRaises(Problem) as stopped:
-                self.app.call(
+                approved_call(
+                    self.app,
                     "scan",
                     {
                         "root": str(self.source),
@@ -98,7 +101,8 @@ class ScanProgressTests(Fixture):
         callbacks = []
         with mock.patch("archivist.progress.time.monotonic", return_value=1000):
             p = Progress(callbacks.append)
-            self.app.call(
+            approved_call(
+                self.app,
                 "scan",
                 {
                     "root": str(self.source),

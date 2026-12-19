@@ -1148,7 +1148,10 @@ def _effects(action, arguments):
         or action.startswith("preflight_")
     ):
         result.add("native_observation")
-    if base == "scan":
+    if action == "preflight_scan":
+        result -= {"scratch_write", "owned_cleanup"}
+        result.add("control_read")
+    if base == "scan" and action != "preflight_scan":
         if arguments.get("hash_files"):
             result.add("content_read")
         if arguments.get("backend") != "filesystem":

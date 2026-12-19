@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__, storage_capabilities
 from archivist.compat import platform_description
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.store import Store
 from archivist.util import Problem, no_links, now, require
 from scripts.qualify_filesystems import (
@@ -552,7 +553,8 @@ def exercise(image, base, row):
     row["stage"] = "mixed-source-scan-and-build"
     for name, source in zip(("native", "host"), sources):
         contents[name] = write_source(source, name)
-        scanned = app.call(
+        scanned = approved_call(
+            app,
             "scan",
             {"root": str(source), "label": name, "backend": "filesystem", "hash_files": True},
         )

@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace
 
 from archivist.util import Problem
+from approval_helpers import approved_arguments
 from test_core import Fixture, ROOT
 from archivist import cli, operations
 from archivist.jobs import Journal
@@ -137,7 +138,9 @@ class OperationContractTests(Fixture):
             "job_submit",
             {
                 "action": "scan",
-                "arguments": {"root": str(self.source), "backend": "filesystem"},
+                "arguments": approved_arguments(
+                    self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                ),
                 "idempotency_key": "request-1",
             },
         )
@@ -148,7 +151,7 @@ class OperationContractTests(Fixture):
         for key in (None, "", "x" * 129, 1):
             self.assert_problem("IDEMPOTENCY_KEY", "job_lookup", {"idempotency_key": key})
 
-    def test_operation_catalogue_matches_registered_clients_without_adding_scan_prompts(self):
+    def test_operation_catalogue_matches_registered_clients_and_scan_review(self):
         result = self.invoke("operations")
         self.assertEqual(result.returncode, 0, result.stderr)
         catalogue = json.loads(result.stdout)
@@ -161,7 +164,7 @@ class OperationContractTests(Fixture):
             self.assertEqual(rows[action]["preflight_action"], "preflight_" + action)
             self.assertIn(rows[action]["preflight_action"], rows)
             self.assertTrue(rows[action]["queueable"])
-        for action in ("scan", "settings_update"):
+        for action in ("settings_update",):
             self.assertFalse(rows[action]["approval_required"])
         self.assertEqual(rows["tape_write"]["retry_class"], "device_reconciliation")
         self.assertFalse(rows["job_cancel"]["queueable"])

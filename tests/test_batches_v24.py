@@ -121,7 +121,7 @@ class BatchTests(Fixture):
         other = self.base / "source-two"
         other.mkdir()
         (other / "two").write_bytes(b"two")
-        scan = self.app.call("scan", {"root": str(other), "backend": "filesystem"})
+        scan = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})
         second = self.build(self.plan(sid=scan["snapshot_id"]), output=str(self.base / "second"))
         targets = self.targets()
         plan = self.ready(

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import reviewed_app
+from approval_helpers import approved_call, reviewed_app
 from archivist import recovery, collection_restore
 from archivist.progress import Progress
 from archivist.jobs import Coordinator
@@ -132,7 +132,9 @@ class CollectionRestoreTests(Fixture):
         self.second.mkdir()
         (self.second / "two.txt").write_bytes(b"source two")
         first_scan = self.scan()
-        second_scan = self.app.call("scan", {"root": str(self.second), "backend": "filesystem"})
+        second_scan = approved_call(
+            self.app, "scan", {"root": str(self.second), "backend": "filesystem"}
+        )
         plan = self.app.call(
             "plan",
             {

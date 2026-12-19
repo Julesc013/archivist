@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_arguments, approved_call, reviewed_app
 from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute
@@ -36,7 +36,9 @@ class JobTests(Fixture):
             "job_submit",
             {
                 "action": "scan",
-                "arguments": {"root": str(self.source), "backend": "filesystem"},
+                "arguments": approved_arguments(
+                    self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                ),
                 "idempotency_key": key,
             },
         )
@@ -65,7 +67,7 @@ class JobTests(Fixture):
             "job_submit",
             {
                 "action": "scan",
-                "arguments": {"root": "other"},
+                "arguments": {"root": "other", "approval": first["arguments"]["approval"]},
                 "idempotency_key": "browser-request-1",
             },
         )
@@ -78,7 +80,7 @@ class JobTests(Fixture):
 
             def call(self, action, args):
                 return {
-                    "arguments": {"root": "fixed", "nested": [1]},
+                    "arguments": {"root": "fixed", "nested": [1], "approval": "fixture-model-only"},
                     "settings_revision": 7,
                     "origins": {"acquisition.backend": "workspace"},
                 }
@@ -89,7 +91,11 @@ class JobTests(Fixture):
         saved = journal.show(row["id"])
         self.assertEqual(
             saved["arguments"],
-            {"root": str(no_links(Path("fixed"), missing_ok=True)), "nested": [1]},
+            {
+                "root": str(no_links(Path("fixed"), missing_ok=True)),
+                "nested": [1],
+                "approval": "fixture-model-only",
+            },
         )
         self.assertEqual(saved["settings_revision"], 7)
         self.assertEqual(saved["settings_origins"]["acquisition.backend"], "workspace")
@@ -249,15 +255,33 @@ class JobTests(Fixture):
         selected.parent.mkdir()
         selected.write_bytes(b"test-only resolver identity; never executed")
         with mock.patch("archivist.jobs.shutil.which", return_value=str(selected)) as resolver:
-            row = journal.enqueue(self.app, "scan", {"root": str(self.source), "es": "es.exe"})
+            row = journal.enqueue(
+                self.app,
+                "scan",
+                {"root": str(self.source), "es": "es.exe", "approval": "fixture-path-freeze-only"},
+            )
             resolver.assert_called_once_with("es.exe")
         self.assertEqual(row["arguments"]["es"], str(no_links(selected)))
         with mock.patch("archivist.jobs.shutil.which", return_value=None):
             row = journal.enqueue(
-                self.app, "scan", {"root": str(self.source), "es": "missing-es.exe"}
+                self.app,
+                "scan",
+                {
+                    "root": str(self.source),
+                    "es": "missing-es.exe",
+                    "approval": "fixture-path-freeze-only",
+                },
             )
         self.assertEqual(row["arguments"]["es"], "missing-es.exe")
-        row = journal.enqueue(self.app, "scan", {"root": str(self.source), "es": "tools/es.exe"})
+        row = journal.enqueue(
+            self.app,
+            "scan",
+            {
+                "root": str(self.source),
+                "es": "tools/es.exe",
+                "approval": "fixture-path-freeze-only",
+            },
+        )
         self.assertEqual(row["arguments"]["es"], str(Path.cwd() / "tools/es.exe"))
 
     def test_job_freezing_rejects_user_link_instead_of_adopting_its_target(self):
@@ -291,7 +315,11 @@ class JobTests(Fixture):
             app = reviewed_app(self.base / "rollback-workspace")
             journal = Journal(app.workspace)
             scan_job = journal.enqueue(
-                app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                app,
+                "scan",
+                approved_arguments(
+                    app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                ),
             )
             coordinator = Coordinator(app)
             try:
@@ -342,7 +370,9 @@ def payload(store, action, args, progress):
 app._write=payload
 coordinator=Coordinator(app)
 try:
-    ident=coordinator.submit('scan', {'root':sys.argv[2], 'backend':'filesystem'})
+    args={'root':sys.argv[2], 'backend':'filesystem'}
+    args['approval']=app.call('preflight_scan', args)['approval']
+    ident=coordinator.submit('scan', args)
     print(ident, flush=True)
     while coordinator.busy():
         time.sleep(0.02)
@@ -392,7 +422,9 @@ def payload(store, action, args, progress):
 app._write=payload
 coordinator=Coordinator(app)
 try:
-    ident=coordinator.submit('scan', {'root':sys.argv[2], 'backend':'filesystem'})
+    args={'root':sys.argv[2], 'backend':'filesystem'}
+    args['approval']=app.call('preflight_scan', args)['approval']
+    ident=coordinator.submit('scan', args)
     print(ident, flush=True)
     while coordinator.busy():
         time.sleep(0.02)
@@ -457,7 +489,13 @@ finally:
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
             app = reviewed_app(self.base / "inbox-workspace")
             journal = Journal(app.workspace)
-            row = journal.enqueue(app, "scan", {"root": str(self.source), "backend": "filesystem"})
+            row = journal.enqueue(
+                app,
+                "scan",
+                approved_arguments(
+                    app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                ),
+            )
             journal.claim(row["id"], "terminated-fixture")
             with Store(app.workspace) as writer:
                 writer.db.execute("BEGIN EXCLUSIVE")
@@ -553,7 +591,9 @@ with locked(workspace/'.jobs.lock'):
 
         coordinator = Coordinator(Payload())
         try:
-            ident = coordinator.submit("scan", {})
+            ident = coordinator.submit(
+                "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             self.assertTrue(started.wait(2))
             reviewed_app(self.workspace).call("job_pause", {"job_id": ident})
             row = self.wait(self.app, ident, ("PAUSED",))
@@ -688,7 +728,9 @@ with locked(workspace/'.jobs.lock'):
         with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
             app = reviewed_app(self.base / "interrupted-control-workspace")
             journal = Journal(app.workspace)
-            row = journal.enqueue(app, "scan", {"root": str(self.source)})
+            row = journal.enqueue(
+                app, "scan", approved_arguments(app, "scan", {"root": str(self.source)})
+            )
             journal.claim(row["id"], "terminated-fixture")
             journal.control(row["id"], "CANCEL")
             journal.recover()
@@ -850,7 +892,9 @@ with locked(workspace/'.jobs.lock'):
 
         coordinator = Coordinator(Full())
         try:
-            ident = coordinator.submit("scan", {})
+            ident = coordinator.submit(
+                "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+            )
             row = self.wait(self.app, ident, ("WAITING",))
             self.assertIn("Free staging", row["wait_reason"])
             self.assertEqual(row["attempts"][0]["error"]["code"], "STAGING_SPACE")
@@ -877,7 +921,12 @@ with locked(workspace/'.jobs.lock'):
                 coordinator.executor, "submit", side_effect=RuntimeError("fixture refusal")
             ):
                 with self.assertRaises(RuntimeError):
-                    coordinator.submit("scan", {"root": str(self.source), "backend": "filesystem"})
+                    coordinator.submit(
+                        "scan",
+                        approved_arguments(
+                            self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+                        ),
+                    )
                 row = self.app.call("jobs")[0]
                 self.assertEqual(row["state"], "QUEUED")
             self.wait(self.app, row["id"])

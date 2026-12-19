@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__, ltfs_publication, recovery
 from archivist.compat import platform_description
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.progress import Progress
 from archivist.tooling import run_tool
 from archivist.util import CHUNK, Problem
@@ -365,8 +366,8 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             app = Application(
                 workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
             )
-            observation = app.call(
-                "scan", {"root": str(source), "backend": "filesystem", "hash_files": True}
+            observation = approved_call(
+                app, "scan", {"root": str(source), "backend": "filesystem", "hash_files": True}
             )
             plan = app.call(
                 "plan",

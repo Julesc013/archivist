@@ -190,7 +190,7 @@ def planned(action, arguments):
             "Only if selected archive receipts declare Zstandard content.",
             "Read-only archive descriptor to bounded decoded pipe; scratch explicitly assigned.",
         )
-    if base == "scan" and a.get("backend") == "everything" or base == "settings_check":
+    if (action == "scan" and a.get("backend") == "everything") or base == "settings_check":
         exe, instance = a.get("es") or "<resolved es.exe>", a.get("instance", "1.5a")
         root = a.get("root") or "<selected source root>"
         timeout = a.get("timeout")

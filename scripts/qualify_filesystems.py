@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 from archivist import __version__, recovery, storage_capabilities
 from archivist.compat import platform_description
 from archivist.application import Application
+from scripts.qualified_operations import approved_call
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.tooling import run_tool
@@ -511,7 +512,9 @@ def fat_limit_check(app, work, mounted, record):
             "FIXTURE_FAT",
             "Oversized metadata fixture must actually be unreadable to this ordinary user",
         )
-        scan = app.call("scan", {"root": str(source), "backend": "filesystem", "hash_files": False})
+        scan = approved_call(
+            app, "scan", {"root": str(source), "backend": "filesystem", "hash_files": False}
+        )
         plan = app.call(
             "plan",
             {
@@ -659,7 +662,8 @@ def qualify(parent, formats=FORMATS):
                     output_roles="NOT_QUALIFIED",
                 )
             original_sources.append(source)
-            scan = app.call(
+            scan = approved_call(
+                app,
                 "scan",
                 {"root": str(source), "label": name, "backend": "filesystem", "hash_files": True},
             )

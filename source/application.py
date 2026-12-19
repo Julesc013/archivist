@@ -77,7 +77,6 @@ from .util import (
     no_links,
     require,
     root_identity,
-    within,
 )
 
 READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
@@ -88,6 +87,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "source_media",
         "preflight_source_media_update",
         "sources",
+        "preflight_scan",
         "scans",
         "scan_diff",
         "browse",
@@ -553,7 +553,9 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
-        if action in ("scan", "bind", "import_efu") and isinstance(args.get("root"), str):
+        if action in ("scan", "preflight_scan", "bind", "import_efu") and isinstance(
+            args.get("root"), str
+        ):
             if action != "import_efu" or os.name == "nt":
                 source_root = no_links(Path(args["root"]), missing_ok=True)
                 require(
@@ -608,6 +610,9 @@ class Application:
                             execution_evidence.stage("current_approval_validated")
                             if action in write_policy.NEW_APPROVALS:
                                 execution.pop("approval", None)
+                                if action == "scan":
+                                    execution = dict(raw["arguments"])
+                                    execution["_checked_source"] = raw["source_identity"]
                                 if action == "sealed_copy_manifest":
                                     execution["_checked_closure"] = raw["closure"]
                                 if action == "handoff_export":
@@ -674,6 +679,8 @@ class Application:
             return handoff.inspect(a["input"], p)
         if action == "preflight_handoff_bind":
             return handoff.review_bind(s, progress=p, **a)
+        if action == "preflight_scan":
+            return self._scan_review(s, a, p)
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
@@ -1076,6 +1083,83 @@ class Application:
             )
         raise Problem("ACTION", "Unknown read operation")
 
+    def _scan_source(self, store, arguments, progress):
+        """Resolve only the selected root; do not enumerate or read payloads."""
+        frozen = None
+        root = arguments.get("root")
+        if arguments.get("filesystem_snapshot_id"):
+            frozen = snapshots.inspect(store, arguments["filesystem_snapshot_id"], progress)
+            require(
+                not root or no_links(Path(root)) == Path(frozen["path"]),
+                "SNAPSHOT_ROOT",
+                "Source must be the owned read-only snapshot path",
+            )
+            root = frozen["path"]
+        require(
+            isinstance(root, str) and root,
+            "SOURCE_REQUIRED",
+            "Choose a source directory or filesystem snapshot",
+        )
+        root = no_links(Path(root))
+        require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
+        require(
+            disjoint(root, store.root),
+            "SOURCE_WORKSPACE",
+            "Source media must be separate from the approved control workspace",
+        )
+        require(
+            frozen is None or arguments["backend"] == "filesystem",
+            "SNAPSHOT_BACKEND",
+            "Owned snapshot acquisition uses the filesystem backend",
+        )
+        return str(root), frozen
+
+    def _scan_review(self, store, arguments, progress):
+        args = jobs._freeze_paths("scan", copy.deepcopy(arguments))
+        require(
+            set(args)
+            <= {
+                "root",
+                "filesystem_snapshot_id",
+                "source_id",
+                "label",
+                "backend",
+                "index_policy",
+                "es",
+                "instance",
+                "timeout",
+                "hash_files",
+                "cross_mounts",
+            },
+            "ARGUMENTS",
+            "Unknown scan option",
+        )
+        root, frozen = self._scan_source(store, args, progress)
+        source = store.need("sources", args["source_id"]) if args.get("source_id") else None
+        if source:
+            require(
+                os.path.normcase(os.path.abspath(source["root"])) == os.path.normcase(root),
+                "SOURCE_BINDING",
+                "Source ID is registered to a different root; explicitly bind it first",
+            )
+        value = {
+            "operation": "scan",
+            "workspace": str(store.root),
+            "workspace_identity": root_identity(store.root),
+            "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+            "source": root,
+            "source_identity": root_identity(Path(root)),
+            "source_binding": source,
+            "filesystem_snapshot": frozen,
+            "arguments": args,
+            "effect": "Read the selected source and save a new observation in the control workspace",
+        }
+        return {
+            **value,
+            "settings_revision": configuration.read(store)["revision"],
+            "approval": digest(value),
+        }
+
     def _write(self, s, action, a, p):
         if action == "source_media_update":
             return source_media.update(
@@ -1094,38 +1178,13 @@ class Application:
         if action == "rebase_rebind":
             return build_rebind.rebase(s, progress=p, **a)
         if action == "scan":
-            frozen = None
-            if a.get("filesystem_snapshot_id"):
-                frozen = snapshots.inspect(s, a["filesystem_snapshot_id"], p)
-                require(
-                    not a.get("root") or no_links(Path(a["root"])) == Path(frozen["path"]),
-                    "SNAPSHOT_ROOT",
-                    "Source must be the owned read-only snapshot path",
-                )
-                root = frozen["path"]
-            else:
-                root = a.get("root")
+            root, frozen = self._scan_source(s, a, p)
             require(
-                isinstance(root, str) and root,
-                "SOURCE_REQUIRED",
-                "Choose a source directory or filesystem snapshot",
+                root_identity(Path(root)) == a["_checked_source"],
+                "SOURCE_CHANGED",
+                "Source identity changed after approval; review it again",
             )
             backend = a["backend"]
-            require(
-                backend in ("everything", "filesystem", "auto"),
-                "BACKEND",
-                "Unknown acquisition backend",
-            )
-            require(
-                frozen is None or backend == "filesystem",
-                "SNAPSHOT_BACKEND",
-                "Owned snapshot acquisition uses the filesystem backend",
-            )
-            require(
-                not within(Path(root).resolve(), s.root.resolve()),
-                "SOURCE_WORKSPACE",
-                "A source cannot be the working-evidence directory or its descendant",
-            )
             label = a.get("label")
             source_id = a.get("source_id")
             requested_backend = backend

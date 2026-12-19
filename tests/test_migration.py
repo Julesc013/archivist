@@ -58,14 +58,14 @@ class LegacyMigrationTests(Fixture):
         source_id = self.app.call("scans")[0]["source_id"]
         other = self.base / "other"
         other.mkdir()
-        self.assert_problem(
+        self.assert_approved_problem(
             "SOURCE_BINDING",
             "scan",
             {"root": str(other), "source_id": source_id, "backend": "filesystem"},
         )
 
     def test_indexed_hash_request_is_not_silently_ignored(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "INDEX_HASH_MODE",
             "scan",
             {"root": str(self.source), "backend": "everything", "hash_files": True},

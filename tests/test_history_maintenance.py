@@ -9,7 +9,7 @@ import sys
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
-from approval_helpers import external_change
+from approval_helpers import approved_arguments, external_change
 from archivist import history_maintenance as history
 from archivist import jobs, recovery
 from archivist.progress import Progress
@@ -20,7 +20,11 @@ from archivist.util import Problem, now
 class HistoryMaintenanceTests(Fixture):
     def seed(self, state="COMPLETE", phases=12):
         job = self.app.call(
-            "job_submit", {"action": "scan", "arguments": {"root": str(self.source)}}
+            "job_submit",
+            {
+                "action": "scan",
+                "arguments": approved_arguments(self.app, "scan", {"root": str(self.source)}),
+            },
         )
         journal = jobs.Journal(self.workspace)
         attempt = journal.claim(job["id"], "fixture-owner")

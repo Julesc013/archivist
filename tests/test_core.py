@@ -49,7 +49,9 @@ class Fixture(unittest.TestCase):
         return p
 
     def scan(self, **kw):
-        return self.app.call("scan", {"root": str(self.source), "backend": "filesystem", **kw})
+        return approved_call(
+            self.app, "scan", {"root": str(self.source), "backend": "filesystem", **kw}
+        )
 
     def plan(self, sid=None, **policy):
         sid = sid or self.scan()["snapshot_id"]
@@ -191,7 +193,7 @@ class InventoryTests(Fixture):
         self.assertEqual(s["counts"]["files"], 1)
 
     def test_workspace_cannot_be_source(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "SOURCE_WORKSPACE", "scan", {"root": str(self.workspace), "backend": "filesystem"}
         )
 
@@ -199,7 +201,7 @@ class InventoryTests(Fixture):
         nested_source = self.workspace / "nested" / "source"
         nested_source.mkdir(parents=True)
         (nested_source / "data.txt").write_bytes(b"working evidence must not be scanned")
-        self.assert_problem(
+        self.assert_approved_problem(
             "SOURCE_WORKSPACE",
             "scan",
             {"root": str(nested_source), "backend": "filesystem"},
@@ -269,13 +271,13 @@ class InventoryTests(Fixture):
 
     @unittest.skipIf(os.name == "nt", "Failure branch asserted on non-Windows")
     def test_required_everything_never_falls_back(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "EVERYTHING_PLATFORM", "scan", {"root": str(self.source), "backend": "everything"}
         )
         self.assertEqual(self.app.call("scans"), [])
 
     def test_indexed_hash_request_not_silently_ignored(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "INDEX_HASH_MODE",
             "scan",
             {"root": str(self.source), "backend": "everything", "hash_files": True},
@@ -398,7 +400,9 @@ class PlanningTests(Fixture):
         other = self.base / "other"
         other.mkdir()
         (other / "same.txt").write_bytes(b"b")
-        b = self.app.call("scan", {"root": str(other), "backend": "filesystem"})["snapshot_id"]
+        b = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})[
+            "snapshot_id"
+        ]
         p = self.app.call(
             "plan",
             {
@@ -609,7 +613,7 @@ class ArchiveTests(Fixture):
         p = Progress()
         p.cancelled.set()
         with self.assertRaises(Problem):
-            self.app.call("scan", {"root": str(self.source), "backend": "filesystem"}, p)
+            approved_call(self.app, "scan", {"root": str(self.source), "backend": "filesystem"}, p)
         self.assertEqual((self.source / "x").read_bytes(), b"hello")
         self.assertEqual(self.app.call("history")[0]["state"], "CANCELLED")
 
