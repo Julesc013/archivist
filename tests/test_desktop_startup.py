@@ -84,7 +84,7 @@ class DesktopStartupTests(unittest.TestCase):
             self.assertIsNone(child.poll(), log)
             self.assertLess(time.monotonic(), deadline, log)
             time.sleep(0.05)
-        url = match.group(1)
+        url = self.url = match.group(1)
         with urllib.request.urlopen(url, timeout=5) as response:
             html = response.read().decode()
         headers = {}
@@ -193,3 +193,85 @@ class DesktopStartupTests(unittest.TestCase):
         self.assertFalse(session["workspace_approved"], session)
         finish()
         self.assertEqual([p.name for p in self.media.iterdir()], ["data.txt"])
+
+    @unittest.skipUnless(
+        os.environ.get("ARCHIVIST_TEST_CHROMIUM"), "Optional actual Chromium check"
+    )
+    def test_visible_sources_and_cancel_saved_scan(self):
+        from playwright.sync_api import expect, sync_playwright
+
+        session, finish = self.launch()
+        self.assertTrue(session["workspace_approved"], session)
+        requests = []
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=os.environ["ARCHIVIST_TEST_CHROMIUM"], chromium_sandbox=True
+            )
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 800})
+                page.on(
+                    "request", lambda req: requests.append((req.method, req.url, req.post_data))
+                )
+                page.goto(self.url)
+                expect(page.locator("#app-shell")).to_be_visible(timeout=15000)
+                expect(page.locator("#workspace-onboarding")).to_be_hidden()
+                expect(page.locator("#view-sources")).to_be_visible()
+                page.locator("#new-scan").click()
+                page.locator("#dialog-body").get_by_role(
+                    "textbox", name="Source directory", exact=True
+                ).fill(str(self.media))
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-title")).to_have_text("Review scan")
+                expect(page.locator("#dialog-body")).to_contain_text(str(self.media))
+                page.locator("#dialog-cancel").click()
+                expect(page.locator("#dialog")).to_be_hidden()
+                self.assertFalse(
+                    [
+                        (url, payload)
+                        for method, url, payload in requests
+                        if method == "POST"
+                        and url.endswith("/api/task")
+                        and payload
+                        and json.loads(payload).get("action") == "scan"
+                    ]
+                )
+            finally:
+                browser.close()
+        finish()
+        with closing(sqlite3.connect(self.expected / "workspace.sqlite")) as db:
+            for table in ("sources", "snapshots", "jobs"):
+                self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 0)
+        self.assertEqual((self.media / "data.txt").read_text(), "untouched")
+
+    def test_queued_work_is_not_adopted_by_automatic_startup(self):
+        session, finish = self.launch()
+        self.assertTrue(session["workspace_approved"], session)
+        finish()
+        # Synthetic durable job header: the default bootstrap must stop at
+        # the read-only state check without decoding/dispatching its operation.
+        dbpath = self.expected / "workspace.sqlite"
+        with closing(sqlite3.connect(dbpath)) as db:
+            db.execute(
+                "INSERT INTO jobs(id, action, arguments, settings_origins, intent_digest, "
+                "state, created, updated) VALUES(?,?,?,?,?,?,?,?)",
+                ("queued-fixture", "scan", "{}", "{}", "fixture", "QUEUED", "fixture", "fixture"),
+            )
+            db.commit()
+        before = dbpath.read_bytes()
+        session, finish = self.launch()
+        self.assertFalse(session["workspace_approved"], session)
+        self.assertIn("Outstanding jobs", session["startup_notice"])
+        finish()
+        self.assertEqual(dbpath.read_bytes(), before)
+
+    def test_remembered_default_spelling_does_not_grant_authority(self):
+        config = Path(self.env["ARCHIVIST_CONFIG_HOME"])
+        config.mkdir()
+        (config / "launcher.json").write_text(
+            json.dumps({"format": "AP20Launcher/1", "workspace": str(self.expected)})
+        )
+        session, finish = self.launch()
+        self.assertFalse(session["workspace_approved"], session)
+        self.assertIn("remembered", session["startup_notice"])
+        finish()
+        self.assertFalse(self.expected.exists())
