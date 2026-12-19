@@ -21,7 +21,7 @@ the requested behavior, or that a tape is ready.
 | **Observed operation outcome** in Jobs | Retained dispatch milestones, native launch observations and actual job/result evidence | A complete syscall transcript, unobserved branch execution or hardware qualification |
 
 The distinction matters for reads as well as writes. A scan reads source files
-but records its inventory in the approved control workspace. Verification can
+but records its inventory in the approved control workspace. Confirm a saved scan separately from workspace approval. Its live review inspects the selected root and resolved scan options, without enumerating the tree or reading payload bytes. Editing the source or scan options requires another review. A queued scan preserves the effective options and rechecks the reviewed identity before reading; changed defaults do not rewrite an already frozen job. Verification can
 use approved scratch for temporary indexes. Device observations can have
 physical effects, including changed counters or tape position. The effects list
 describes those consequences separately from payload writes.

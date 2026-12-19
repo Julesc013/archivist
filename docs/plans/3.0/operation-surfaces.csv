@@ -89,6 +89,7 @@ preflight_rebind_build,read,rebind,,Stage / Build,Current review for rebind_buil
 preflight_replica_finalize,read,tools,,Copy / Finalize,Current review for replica_finalize
 preflight_replica_verify,read,readback,,Recover / Verify,Current review for replica_verify
 preflight_restore,read,restore,,Recover / Restore,Current review for restore
+preflight_scan,read,acquire,,Source / Inventory,Current review for scan
 preflight_sealed_copy_manifest,read,export,,Copy / Destination,Current review for sealed_copy_manifest
 preflight_snapshot_create,read,snapshot,,Source / Snapshots,Current review for snapshot_create
 preflight_snapshot_remove,read,snapshot,,Source / Snapshots,Current review for snapshot_remove
@@ -112,7 +113,7 @@ restore,write,restore,preflight_restore,Recover / Restore,Primary when eligible
 revert,write,plan,,Plan / Layout,Explicit contextual action
 revise,write,plan,,Plan / Layout,Explicit contextual action
 sample,write,tools,,Plan / Layout,Explicit contextual action
-scan,write,acquire,,Source / Inventory,Primary when eligible
+scan,write,acquire,preflight_scan,Source / Inventory,Primary when eligible
 scan_diff,read,catalogue,,Source / Inventory,Contextual inspection
 scans,read,catalogue,,Source / Inventory,Contextual inspection
 sealed_copy_manifest,write,export,preflight_sealed_copy_manifest,Copy / Destination,Explicit contextual action
