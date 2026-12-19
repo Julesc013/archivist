@@ -321,6 +321,24 @@ class ForeignArchiveTests(unittest.TestCase):
         self.assertFalse((output / "file").exists())
         self.assertTrue(Path(result.exception.partial_path).is_dir())
 
+    def test_postpublication_sync_failure_names_the_published_destination(self):
+        make_zip(self.path, [("file", b"payload")])
+        output = self.root / "output"
+        review = reader.review_restore(self.path, "zip", output)
+        sync = reader.recovery.sync_directory
+
+        def fail_parent(path):
+            if Path(path) == self.root:
+                raise OSError("final parent sync failed")
+            return sync(path)
+
+        with mock.patch.object(reader.recovery, "sync_directory", side_effect=fail_parent):
+            with self.assertRaisesRegex(OSError, "final parent sync failed") as caught:
+                reader.restore(self.path, "zip", output, approval=review["approval"])
+        self.assertEqual(caught.exception.published_path, str(output))
+        self.assertEqual((output / "file").read_bytes(), b"payload")
+        self.assertEqual(list(self.root.glob(".output.partial-*")), [])
+
     def test_standalone_copied_reader_no_project_no_writes(self):
         make_zip(self.path, [("file", b"payload")])
         kit = self.root / "kit"
