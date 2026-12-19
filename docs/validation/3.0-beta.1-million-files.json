@@ -1,0 +1,310 @@
+{
+  "recorded_utc": "2026-12-19T11:56:07.672478+00:00",
+  "scope": "One million actual empty regular files, recently-created metadata fixture. No content throughput, cold-cache or physical disk qualification.",
+  "interpretation": "Acquisition and planning wall time and observed workspace bytes on the recorded host; empty files are not a representative multi-terabyte filesystem.",
+  "runs": [
+    {
+      "name": "filesystem-million-empty",
+      "status": "COMPLETE",
+      "fixture": {
+        "name": "filesystem-million-empty",
+        "mode": "filesystem",
+        "groups": 1000,
+        "members": 1000,
+        "file_bytes": 0,
+        "base_name": "filesystem-million-empty",
+        "repetition": 1,
+        "input": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt/filesystem-million-empty/source",
+        "expected_files": 1000000,
+        "expected_directories": 1001,
+        "expected_bytes": 0,
+        "expected_content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_create_seconds": 19.482441205999976,
+        "filesystem": {
+          "path": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt/filesystem-million-empty/source",
+          "device": 65040,
+          "block_size": 4096,
+          "fragment_size": 4096,
+          "mount": "/workspace",
+          "filesystem_type": "ext4"
+        },
+        "shape": {
+          "groups": 1000,
+          "members_per_level": 1000,
+          "nested_levels": 0,
+          "file_bytes": 0,
+          "cache": "recently-created; no cold-cache flush",
+          "hash_files": false
+        },
+        "policy": {
+          "minimum": 0,
+          "target": 100000000000,
+          "maximum": 200000000000,
+          "codec": "none"
+        },
+        "workspace": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt/filesystem-million-empty/workspace",
+        "implementation_root": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt/implementation"
+      },
+      "measurement": {
+        "acquisition_seconds": 81.95816971700015,
+        "plan_seconds": 18.052599215999862,
+        "acquisition_workspace": {
+          "logical_bytes": 341815298,
+          "allocated_bytes": 341827584
+        },
+        "acquisition_state": "COMPLETE",
+        "counts": {
+          "files": 1000000,
+          "directories": 1001,
+          "logical_bytes": 0
+        },
+        "counts_match_fixture": true,
+        "invariants": {
+          "counts_match_fixture": true,
+          "membership_covers_each_file_and_directory": true,
+          "exact_once_reported": true,
+          "package_query_totals_match_plan": true,
+          "expected_last_page_count": true,
+          "acquisition_complete": true,
+          "plan_ready": true,
+          "requested_hashes_match_independent_fixture": true
+        },
+        "plan_state": "READY",
+        "packages": 1001,
+        "recorded_members": 1001001,
+        "queries": {
+          "first_package_page": {
+            "seconds": 0.0040121629999703146,
+            "rows_returned": 100,
+            "response_kind": "page",
+            "result": {
+              "total": 1001,
+              "offset": 0,
+              "limit": 100
+            }
+          },
+          "last_package_page": {
+            "seconds": 0.004353256000058536,
+            "rows_returned": 1,
+            "response_kind": "page",
+            "result": {
+              "total": 1001,
+              "offset": 1000,
+              "limit": 100
+            }
+          },
+          "package_detail": {
+            "seconds": 0.006256336999967971,
+            "rows_returned": null,
+            "response_kind": "object",
+            "result": {}
+          },
+          "first_member_page": {
+            "seconds": 0.003965242000049329,
+            "rows_returned": 100,
+            "response_kind": "page",
+            "result": {
+              "total": 1000
+            }
+          }
+        },
+        "memory": {
+          "before_acquisition": {
+            "current_rss_bytes": 30867456,
+            "peak_rss_bytes": 30728192
+          },
+          "after_acquisition": {
+            "current_rss_bytes": 180027392,
+            "peak_rss_bytes": 180105216
+          },
+          "after_plan": {
+            "current_rss_bytes": 180359168,
+            "peak_rss_bytes": 180236288
+          },
+          "after_queries": {
+            "current_rss_bytes": 180359168,
+            "peak_rss_bytes": 180236288
+          }
+        },
+        "progress": {
+          "callbacks": 187,
+          "maximum_callback_gap_seconds": 4.037493825999945,
+          "phases": {
+            "Scan": 94,
+            "Reconcile": 33,
+            "Aggregate": 33,
+            "Plan directories": 2,
+            "Check coverage": 25
+          }
+        },
+        "traversal": {
+          "frontier_peak_bytes": 110000,
+          "frontier_peak_entries": 1000,
+          "frontier_memory_budget": 1048576,
+          "frontier_spilled": 0
+        },
+        "workspace_bytes": 469479426,
+        "workspace_after_plan_and_queries": {
+          "logical_bytes": 469479426,
+          "allocated_bytes": 469491712
+        },
+        "workspace_definition": "Control files after Store connections close; logical sizes and st_blocks allocation when available. Excludes source/payload bytes and transient peaks."
+      },
+      "directory_cache_probe": {
+        "seconds": 0.10820483900010913,
+        "entries": 1001,
+        "path_characters": 15000,
+        "average_characters_per_directory": 14.985014985014985,
+        "maximum_path_characters": 15,
+        "python_cache_object_bytes": 169565,
+        "memory_before": {
+          "current_rss_bytes": 29896704,
+          "peak_rss_bytes": 29687808
+        },
+        "memory_after": {
+          "current_rss_bytes": 35033088,
+          "peak_rss_bytes": 34930688
+        },
+        "cache_limits": {
+          "max_entries": 8192,
+          "max_key_value_bytes": 8388608,
+          "accounted_key_value_bytes": 84069
+        },
+        "scope": "Explicitly visits every directory path in a separate fresh worker. Python dict/key/value getsizeof total is diagnostic object size, not an exclusive allocation or process-RSS measure. Does not measure InventoryBuilder.dirs separately."
+      }
+    }
+  ],
+  "max_seconds": 900,
+  "million_only": false,
+  "filesystem_only": false,
+  "filesystem_million": true,
+  "repetitions": 1,
+  "source_commit": null,
+  "temporary_root_removed_after_run": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt",
+  "tested_source_sha256": {
+    "archivist.py": "eddd89c5eab600b6cfacce95fc0a955062dd373ad0f2cc8ef4aea119176d7a33",
+    "scripts/qualified_operations.py": "83514af798d01ad45eba85bc2bf1d09e0b7888594da216140dabf039f324ef3b",
+    "source/__init__.py": "61bd58ffbe2e6c97e961376d4cebe222964deb7df7fcb6afd504fc70f9159e89",
+    "source/acquisition.py": "915d79189099ca256fd699eebfa40773e198f5ce1afc2d4aa076d122a81af764",
+    "source/allocation_freeze.py": "3521e5c454234a5d4fac0afd0e631f448c3eba28d0378932c1daabc9b021a540",
+    "source/analytics.py": "3a6cdfbcb920327ff35c2876c0c0368d0dc028303143862c2870264666ce29ca",
+    "source/application.py": "f1c337c53f69fcdb61f98aea9da36d13431d333561a93d5eab2b9e4523d174eb",
+    "source/archive_catalogues.py": "0c764f939170c8f76ddd966adc3f3abbf22faeed2053c97f0dcf08121cbbc00d",
+    "source/archive_html.py": "4bb076369167c1670b62dd952632a9a70c47cb47abb9eae68a358e8f44c1bf3d",
+    "source/artifact_locations.py": "4b2df07e49fd237d67cf23b70e855e936f15ee8f87dd72c824faa554d0c3b931",
+    "source/artifacts.py": "4a86dd1f18e57bc705a6b4dc238ad1cacc4b33e0a6d5bf73a93eb9775c281818",
+    "source/batches.py": "1b4da627102e525a7de2ea365b31923b3cd76f108ec0d2d39c59b2e2022c41c8",
+    "source/build_history.py": "fe8ae38d1a3567a11603e809d73268360bb81ad8ef3ec60a68e0cb4c959bc018",
+    "source/build_rebind.py": "024ef520d4f9e472f3c9c06c891b4aae0c27f380e49afa62b20c2fa28c2f50d2",
+    "source/build_service.py": "ffc1fde2c670793058b7d249857c8db436b48f1a66ce1c1aae6ef90153006714",
+    "source/capacity.py": "b5e38bb065c9b97ff95b54abd5a2db0021ed2b0f08e9aa5396209f4dade6d154",
+    "source/catalogue.py": "da855c158a140544d9e16454f57169b05c78322fcddc07ad586c3b497acf2fc0",
+    "source/cli.py": "7f048971a933a2e8404cb89fc71ad0dd34801018a9ead7a3cde54e0f46bcd2c7",
+    "source/collection_restore.py": "eb96f649cdacf85bbdc04f2a7866bf237722dd0ff99930e99ca94c85fc28d039",
+    "source/compat.py": "6018729e3beaa785af928494aef60cdbc8532589264be0e0480066a6863613a6",
+    "source/content_signatures.py": "aeceb13ae0742d004fc2e1622ea8d02db7afeb668edc5c94f52a420ef38a0c18",
+    "source/contracts.py": "099bbc3f589253531c35c2feda0bffdab0fd71f0d201c4ae948c856803b4b783",
+    "source/desktop.py": "1ffd41bcfb70e7e08a1f34a5e208def1f32e8d89c9de6d21c2522acf9498b66a",
+    "source/destination_repair.py": "afa71a085dd44ff342c8074c1636e4bf7c2a1c240ab5f1e32c9f771a20dd9143",
+    "source/destinations.py": "343c12caa7d0d45b5422cfe9a8f930ec1aec8e3acc1351c11c56376c6635bfff",
+    "source/diagnostics.py": "9973e2a57d3a27f3a134514795cc3bc1a4276e2c6211f2b5df1670bb88760c66",
+    "source/evidence.py": "7d05ba8a032aae5108e92642f9f34182f042f6e7901086a6b19bafa713879eb9",
+    "source/execution_evidence.py": "0ed8322f1146972631ad27bfbf95f948c136cd3abcf1cf6268bf3b2b902a4308",
+    "source/folder_picker.py": "812806a1d5b600cbbda6de6560c63c2c1596855be054240571a3b21070faff68",
+    "source/handoff.py": "0ecfff97d87ba25c9f6a00de7a03a1dfb65642a406a74f5371d37a30276341db",
+    "source/health.py": "b74220739bed31e36f1cec174c3ecfc2764e39178a4dbc67cfe7e60897c5e0ab",
+    "source/history_maintenance.py": "839304424c0a7be8d7202bb14b24aa64facee98d2f1bb93b7ecbe550a34ed14a",
+    "source/intent_files.py": "b4d71258e61cbbe8a4248f36a989aae3f926439a6ab1a269191f31ebece35eaa",
+    "source/inventory.py": "e8cebd3579ebf0ba96c4f82bab1f6f65bc33ab28dc0b0ec73ca292a5029f528a",
+    "source/job_schema.py": "eea8bf5aa0491df4c252ff10dd9bbfdd6385e6f7da7660ae939d6f944bd82400",
+    "source/jobs.py": "31669b0b8bc61938913c369122740af6e6d297d6e2ce0f50480216ec0bccfc8a",
+    "source/kit_publication.py": "de14ae4121d940edb528c7c216291a2af360655e265b6bba8e2d31cc29ebdabb",
+    "source/linux_tape.py": "5881a8227978c421a1b361a931dd9daf30c95d18cb3c6d8e617b7117a4ef7853",
+    "source/ltfs_lifecycle.py": "f6474fe96ef0c1765e6b12596b962730776702b48d41081093fe1c2ce12f1bfb",
+    "source/ltfs_publication.py": "86c0d3b9bef595007754e7734dfbb052820c92d2269c79dd8628e18618d62a35",
+    "source/media_profiles.py": "e53a095488a99b87f3ddc1fc286bcc20f082377173329e40bd007b0319f369f6",
+    "source/native_command_recipes.py": "8d62a1b7c26483cbb1087ade338010a1e874da8f489b5366b6db80b9dfb4e313",
+    "source/native_storage.py": "01ad844fdbf5055b1a82fbc4c21fa575b0d1f0d1076f0ff177e113a1079bef2f",
+    "source/native_transport.py": "f022d8e760ba298f23feec12f4ec529db9083963634f3ddd1c0bacacf7a10f7a",
+    "source/observation_diff.py": "12db210652d3840c7d3423d4af888798c3eeadfe0a708b557d9f47fa598e9c03",
+    "source/operation_explanation.py": "ffa4c53be5cd80d4e94126740da5dcf6fbbd410f67a768ed38cbf60edba32710",
+    "source/operations.py": "7017d42fa5b99366f1f6565561c520aa5c2e4ff8c656dffccbba50ac84e7833f",
+    "source/packing.py": "2cc1640124d1e4ebff5c7b41132a71b446beb0a20a544d979b4b852fcfab17cd",
+    "source/parity.py": "92530bbf41d983172568f8dd16d9b0884c0e92bb5af2946b79f2df226ea110c2",
+    "source/path_cache.py": "728db8fea0ed5ed431b92e20b8b5ae3341f11b411549025fba6175376a55504a",
+    "source/planning.py": "05991801ee612d95e1c3fb4e80a7a2ba5f552e2537d8aebea02cfd546954b792",
+    "source/preservation.py": "6f3864ee11523945375f19e18dc67f14e22b81347afcae367d43918efc0c2374",
+    "source/progress.py": "650d99e6a984bc5ff98ab2b4ac5a1bd2acaa7f0c81d5b752fffeacb4899de08c",
+    "source/recovery.py": "ba8472eaa255d760699f2b724dcf17538af7d0efb17f40bf6d8abc3f83b76450",
+    "source/recovery_commands.py": "1b54d025424b432fcd3083a693722d72eefd9069ceb5f085a9a1642544a558be",
+    "source/replicas.py": "28c697ec8a547dc7ab79c883ff53af1575ebd3a891c0d498326dcd096450a080",
+    "source/retention.py": "4ef5936d21aa45c676bea6d280884ceab92aeab4f64e1eaacb3c338328942297",
+    "source/review.py": "df386f624c5484fb95d845303e361a177e75acce1e93052c922d95e4fc5a6fd9",
+    "source/sampling.py": "2d6f0bb1e331fce3aaa801d216d8a401164b01f77d8fc069c0fbfad8dcf2099a",
+    "source/schema.py": "6b1dc7c8cd88855ba06bebabfa97f2b65b1eaf516cd572e37428923789c32d9e",
+    "source/sealed_copy.py": "d82f1223953ed9f7829456e0c23c110bbe15fa746ababaf752e9bc98ffe76384",
+    "source/selections.py": "762f6061c7b4144df734f1ec822a4d90be6c2c200509228a31db3cfdd4668c3e",
+    "source/settings.py": "8a58cdea5bb07cce39c071c6d981a9c00d07ddbdaa87c8698116ec70c20ca21e",
+    "source/snapshot_ioctl.py": "2502dc815147b59a5b0358bea6dcb3de0f0aa576c565e1572258032973a6da4e",
+    "source/snapshots.py": "8749199656483267d86b33abed4bc8ff743af09af6d816c46459d5097441d8ac",
+    "source/source_media.py": "333a5225015b92f16b2d0cba3ff035b06078014310fe9450f05422a2c0924147",
+    "source/source_media_native.py": "6d9026d69bce335d1cc1fa1f07264dd6227e3eb0ef3889e03a1316fea4e0f537",
+    "source/staging.py": "5c7588e0b2ba987fa6bf23f6f7148a58a057e5352f99ffebbd34c89a76af0e90",
+    "source/storage_capabilities.py": "a7eed667390b4cf3cf79907ff79a200f6a10a0c89b41606ce15213b1685dcea1",
+    "source/storage_probe.py": "6214aee95035e3233c13a5e01421e8a595947d4bcf7de85c55f1e720f318d7c8",
+    "source/store.py": "cd070e535e24a5ec3df1fe37914090658064f169e163897de16fd7814d5f72ff",
+    "source/tape_transport.py": "ec3a1dc8023d6010cf4cda168874554890ffe10d74d8fec47812b62b11de2df8",
+    "source/tooling.py": "007f549cdff288fc37e8f8a211e31f3b7cdadcb2c8fc0e7e91da9ec299b39018",
+    "source/transport_reader.py": "895408e1c2a481dc496ab5d04adb586c4f12db2fbc77295843a5ef4464c1d9cd",
+    "source/traversal.py": "a7b30e2715ce18eda806452328128312d60308bf22c0196d39f5a25a5659e38a",
+    "source/util.py": "26f36dda33486e2d6757a84719c465b28425973e7905052697202e8295ade7df",
+    "source/volumes.py": "abe516fddf7d809c8329b3bfea9659034d3416c4b3af57bfbf86cca6eb178907",
+    "source/web.py": "0d5003b913df15fbddebbc6e63060dfd8afa0b328309af16ac1ce1176b4c112c",
+    "source/workflow_review.py": "faa5ba98c1f8443ef3bbff700bbda2f5dea2644dd07cda55ab596b8fc37d1e90",
+    "source/workspace_access.py": "a67463e2a201fc0497b0501a06841126e531ed17fb20193af1598dae75363e40",
+    "source/write_access.py": "759fa931715e3048bd127880de8cf6d79b44315c965efaf8b4600d31a353fd78",
+    "source/write_policy.py": "2596bfb42c3f19aeedd52f8c9b72c2d2534e56009527da331322c3248305ca7b"
+  },
+  "product_version": "2.5.0-rc.1",
+  "implementation_frozen": true,
+  "environment": {
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "machine": "x86_64",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "sqlite": "3.55.0",
+    "cpu_model_reported": "AMD EPYC 9V74 80-Core Processor",
+    "logical_cpus_visible": 9,
+    "cpu_affinity_count": 9,
+    "filesystem": {
+      "path": "/workspace/scratch/bb37642a0557/archivist-scaling-_4y4_fxt",
+      "device": 65040,
+      "block_size": 4096,
+      "fragment_size": 4096,
+      "mount": "/workspace",
+      "filesystem_type": "ext4"
+    },
+    "isolation": "Fresh Python workers; shared host and uncontrolled concurrent load; no cold-cache flush."
+  },
+  "source_unchanged_during_run": true,
+  "temporary_root_exists_after_cleanup": false,
+  "elapsed_total_seconds": 134.57911854400004,
+  "repeat_summary": {
+    "filesystem-million-empty": {
+      "completed_samples": 1,
+      "acquisition_seconds": {
+        "median": 81.95816971700015,
+        "maximum": 81.95816971700015
+      },
+      "plan_seconds": {
+        "median": 18.052599215999862,
+        "maximum": 18.052599215999862
+      },
+      "workspace_bytes": {
+        "median": 469479426,
+        "maximum": 469479426
+      }
+    }
+  },
+  "working_tree_still_matches_tested_snapshot": true,
+  "state": "PASS"
+}
