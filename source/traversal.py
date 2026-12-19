@@ -8,6 +8,7 @@ observation and a new scan enumerates afresh.
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import sys
@@ -138,6 +139,50 @@ def can_anchor():
     )
 
 
+def open_directory_components(directory, flags):
+    """Open absolute components without a PATH_MAX-sized system call."""
+    parts = directory.parts
+    fd = os.open(parts[0], flags)
+    try:
+        for part in parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def confirm_directory_components(fd, directory, flags):
+    """Verify an overlong handle's ancestry using bounded descriptors.
+
+    /proc/self/fd uses the kernel's bounded path rendering. Once that cannot
+    render the name, verify each actual parent and its named child instead.
+    This remains a live observation, not an atomic filesystem snapshot.
+    """
+    current = os.dup(fd)
+    try:
+        for name in reversed(directory.parts[1:]):
+            child = os.fstat(current)
+            parent = os.open("..", flags, dir_fd=current)
+            try:
+                named = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if (child.st_dev, child.st_ino) != (named.st_dev, named.st_ino):
+                    raise OSError("Directory moved or its ancestry changed")
+            except BaseException:
+                os.close(parent)
+                raise
+            os.close(current)
+            current = parent
+        observed = os.fstat(current)
+        root = os.stat(directory.anchor, follow_symlinks=False)
+        if (observed.st_dev, observed.st_ino) != (root.st_dev, root.st_ino):
+            raise OSError("Directory no longer reaches its recorded root")
+    finally:
+        os.close(current)
+
+
 class DirectoryCursor:
     """Retain just the last directory for a direct descent, never a path cache.
 
@@ -146,8 +191,8 @@ class DirectoryCursor:
     A sibling, branch or unsupported host goes through the full path guard.
     """
 
-    def __init__(self, metadata_only):
-        self.anchored = metadata_only and can_anchor()
+    def __init__(self, same_filesystem):
+        self.anchored = same_filesystem and can_anchor()
         self.fd = None
         self.path = None
 
@@ -161,13 +206,25 @@ class DirectoryCursor:
         if self.fd is not None and self.path == directory.parent:
             fd = os.open(directory.name, flags, dir_fd=self.fd)
         else:
-            fd = os.open(no_links(directory), flags)
+            try:
+                fd = os.open(no_links(directory), flags)
+            except OSError as exc:
+                if exc.errno != errno.ENAMETOOLONG:
+                    raise
+                fd = open_directory_components(directory, flags)
         try:
             actual = os.fstat(fd)
             if (str(actual.st_dev), str(actual.st_ino)) != expected:
                 raise OSError("Directory identity changed since enumeration")
-            if os.readlink("/proc/self/fd/" + str(fd)) != os.fspath(directory):
-                raise OSError("Directory moved or its path can no longer be confirmed")
+            try:
+                rendered = os.readlink("/proc/self/fd/" + str(fd))
+            except OSError as exc:
+                if exc.errno != errno.ENAMETOOLONG:
+                    raise
+                confirm_directory_components(fd, directory, flags)
+            else:
+                if rendered != os.fspath(directory):
+                    raise OSError("Directory moved or its path can no longer be confirmed")
         except BaseException:
             os.close(fd)
             raise

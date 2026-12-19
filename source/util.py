@@ -371,19 +371,19 @@ def regular_source(root: Path, relative: str):
     """
     parts = rel_parts(relative)
     root = no_links(root)
-    descriptors = []
+    directory_fd = None
     try:
         if os.name != "nt" and os.open in os.supports_dir_fd:
             flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(root, flags)
-            descriptors.append(fd)
+            directory_fd = os.open(root, flags)
             for part in parts[:-1]:
-                fd = os.open(part, flags, dir_fd=fd)
-                descriptors.append(fd)
+                child_fd = os.open(part, flags, dir_fd=directory_fd)
+                os.close(directory_fd)
+                directory_fd = child_fd
             final = os.open(
                 parts[-1],
                 os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
-                dir_fd=fd,
+                dir_fd=directory_fd,
             )
         else:
             target = no_links(root.joinpath(*parts))
@@ -398,5 +398,5 @@ def regular_source(root: Path, relative: str):
             )
             yield stream, st
     finally:
-        for fd in reversed(descriptors):
-            os.close(fd)
+        if directory_fd is not None:
+            os.close(directory_fd)

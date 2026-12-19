@@ -142,7 +142,10 @@ class WindowsIdentityTests(Fixture):
             return SimpleNamespace(**fields)
 
         def path_stat(entry):
-            return replacement(os.stat(entry.path, follow_symlinks=False), birthtime)
+            # An fd-backed DirEntry exposes the basename; the fixture's full
+            # path independently supplies the modeled path-based metadata.
+            self.assertEqual(entry.name, path.name)
+            return replacement(os.stat(path, follow_symlinks=False), birthtime)
 
         def descriptor_stat(descriptor):
             actual = real_fstat(descriptor)

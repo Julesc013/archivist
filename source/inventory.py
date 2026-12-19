@@ -495,9 +495,7 @@ def scan_filesystem(
         # relative path on deep POSIX trees. Preserve Windows case handling.
         root_parts = root.parts
         workspace_parts = store.root.parts
-        with DirectoryFrontier(store.root) as queue, DirectoryCursor(
-            not hash_files and not cross_mounts
-        ) as cursor:
+        with DirectoryFrontier(store.root) as queue, DirectoryCursor(not cross_mounts) as cursor:
             queue.append(root)
             while queue:
                 directory = queue.pop()
