@@ -1,0 +1,252 @@
+"""Reader-first proof for ordinary local TAR and ZIP inputs."""
+
+import hashlib
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import warnings
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from source import foreign_archive as reader
+from source.recovery import RecoveryError
+
+
+def make_tar(path, entries, variant=tarfile.PAX_FORMAT):
+    with tarfile.open(path, "w", format=variant) as archive:
+        for name, content in entries:
+            item = tarfile.TarInfo(name)
+            if content is None:
+                item.type = tarfile.DIRTYPE
+            else:
+                item.size = len(content)
+                if variant == tarfile.PAX_FORMAT:
+                    item.pax_headers = {"mtime": "1234567890.123456789"}
+            archive.addfile(item, io.BytesIO(content) if content is not None else None)
+
+
+def make_zip(path, entries, compression=zipfile.ZIP_STORED):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        with zipfile.ZipFile(path, "w", compression=compression) as archive:
+            for name, content in entries:
+                archive.writestr(name, b"" if content is None else content)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ForeignArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.path = self.root / "foreign"
+
+    def test_pax_listing_and_selected_hash_preserve_decoded_name_and_time(self):
+        long_name = "./folder/" + "é" * 80 + "/file.txt"
+        make_tar(self.path, [("./folder", None), (long_name, b"first"), ("other", b"second")])
+        listing = reader.inspect(self.path, "tar")
+        self.assertEqual(listing["files_hashed"], 0)
+        self.assertEqual(listing["logical_bytes"], 11)
+        item = listing["entries"][1]
+        self.assertEqual(item["raw_name"], long_name)
+        self.assertEqual(item["path"], long_name[2:])
+        self.assertEqual(item["metadata"]["mtime"], "1234567890.123456789")
+        result = reader.inspect(self.path, "tar", verify=True, members=[long_name[2:]])
+        self.assertEqual(result["selection"], "selected")
+        self.assertEqual(result["files_hashed"], 1)
+        self.assertEqual(result["bytes_hashed"], 5)
+        self.assertEqual(result["entries"][1]["observed_sha256"], digest(b"first"))
+        self.assertNotIn("observed_sha256", result["entries"][2])
+
+    def test_zip_stored_and_deflated_with_local_zip64_header(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("empty/", b"")
+            archive.writestr("é.txt", b"compressed", compress_type=zipfile.ZIP_DEFLATED)
+            with archive.open("zip64.txt", "w", force_zip64=True) as stream:
+                stream.write(b"zip64 member")
+        result = reader.inspect(self.path, "zip", verify=True)
+        self.assertEqual(result["files_hashed"], 2)
+        self.assertEqual(result["bytes_hashed"], 22)
+        self.assertEqual(result["entries"][1]["observed_sha256"], digest(b"compressed"))
+        self.assertEqual(result["entries"][2]["observed_sha256"], digest(b"zip64 member"))
+        self.assertEqual(result["entries"][0]["kind"], "directory")
+
+    def test_tar_gnu_longname_and_ustar_split_prefix(self):
+        for variant, name in [
+            (tarfile.GNU_FORMAT, "a" * 150 + "/file"),
+            (tarfile.USTAR_FORMAT, "a" * 150 + "/file"),
+        ]:
+            with self.subTest(variant=variant):
+                make_tar(self.path, [(name, b"test")], variant)
+                self.assertEqual(
+                    reader.inspect(self.path, "tar", verify=True)["entries"][0]["observed_sha256"],
+                    digest(b"test"),
+                )
+
+    def test_actual_gnu_tar_v7_ustar_pax_gnu_inputs(self):
+        command = shutil.which("tar")
+        if command is None:
+            self.skipTest("GNU tar is an optional independent fixture producer")
+        version = subprocess.run([command, "--version"], capture_output=True, text=True)
+        if "GNU tar" not in version.stdout:
+            self.skipTest("GNU tar is required for genuine V7 and GNU fixture generation")
+        source = self.root / "source"
+        source.mkdir()
+        (source / "file").write_bytes(b"independent bytes")
+        (source / "empty").mkdir()
+        for variant in ("v7", "ustar", "pax", "gnu"):
+            with self.subTest(variant=variant):
+                subprocess.run(
+                    [command, "--format=" + variant, "-cf", str(self.path), "-C", str(source), "."],
+                    capture_output=True,
+                    check=True,
+                )
+                result = reader.inspect(self.path, "tar", verify=True)
+                by_name = {item["path"]: item for item in result["entries"]}
+                self.assertEqual(set(by_name), {".", "empty", "file"})
+                self.assertEqual(by_name["file"]["observed_sha256"], digest(b"independent bytes"))
+
+    def test_independent_zip_producer_and_reader(self):
+        producer, consumer = shutil.which("zip"), shutil.which("unzip")
+        if not producer or not consumer:
+            self.skipTest("Independent Info-ZIP tools are optional")
+        original = self.root / "file.txt"
+        original.write_bytes(b"independent ZIP bytes")
+        archive = self.root / "example.zip"
+        subprocess.run([producer, "-q", str(archive), original.name], cwd=self.root, check=True)
+        independently_read = subprocess.check_output([consumer, "-p", str(archive), original.name])
+        result = reader.inspect(archive, "zip", verify=True)
+        self.assertEqual(independently_read, original.read_bytes())
+        self.assertEqual(result["entries"][0]["observed_sha256"], digest(independently_read))
+
+    def test_real_zip64_entry_count_boundary(self):
+        with zipfile.ZipFile(self.path, "w", allowZip64=True) as archive:
+            for index in range(65_536):
+                archive.writestr("f%05d" % index, b"")
+        result = reader.inspect(self.path, "zip", verify=True, members=["f65535"])
+        self.assertEqual(len(result["entries"]), 65_536)
+        self.assertEqual(result["files_hashed"], 1)
+        self.assertEqual(result["entries"][-1]["observed_sha256"], digest(b""))
+
+    def test_namespace_duplicates_collisions_and_parent_conflicts_are_refused(self):
+        for container, make in (("tar", make_tar), ("zip", make_zip)):
+            for names in (
+                ["file", "./file"],
+                ["Case/a", "case/b"],
+                ["é", "e\u0301"],
+                ["parent", "parent/child"],
+                ["parent/child", "parent"],
+                ["../outside"],
+                ["absolute/../file"],
+                ["/absolute"],
+            ):
+                with self.subTest(container=container, names=names):
+                    make(self.path, [(name, b"x") for name in names])
+                    with self.assertRaises(RecoveryError):
+                        reader.inspect(self.path, container)
+
+    def test_unsupported_nonregular_members_do_not_pass_as_ordinary_files(self):
+        with tarfile.open(self.path, "w") as archive:
+            info = tarfile.TarInfo("link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "file"
+            archive.addfile(info)
+        with self.assertRaisesRegex(RecoveryError, "Unsupported TAR member type"):
+            reader.inspect(self.path, "tar")
+        with zipfile.ZipFile(self.path, "w") as archive:
+            info = zipfile.ZipInfo("link")
+            info.create_system = 3
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(info, b"file")
+        with self.assertRaisesRegex(RecoveryError, "Unsupported ZIP member type"):
+            reader.inspect(self.path, "zip")
+
+    def test_truncated_tar_and_corrupt_zip_content_differ_from_listing(self):
+        make_tar(self.path, [("file", b"payload")], tarfile.USTAR_FORMAT)
+        with self.path.open("r+b") as stream:
+            stream.truncate(1536)
+        with self.assertRaises(RecoveryError):
+            reader.inspect(self.path, "tar")
+        make_zip(self.path, [("file", b"payload")])
+        encoded = self.path.read_bytes()
+        self.assertEqual(encoded.count(b"payload"), 1)
+        self.path.write_bytes(encoded.replace(b"payload", b"damaged"))
+        self.assertEqual(reader.inspect(self.path, "zip")["files_hashed"], 0)
+        with self.assertRaisesRegex(RecoveryError, "CRC"):
+            reader.inspect(self.path, "zip", verify=True)
+
+    def test_budgets_refuse_before_content_read(self):
+        make_zip(self.path, [("a", b"x"), ("b", b"y")])
+        with mock.patch.object(reader, "MAX_METADATA_READ", 32):
+            with self.assertRaisesRegex(RecoveryError, "metadata read"):
+                reader.inspect(self.path, "zip")
+        with mock.patch.object(reader, "MAX_ENTRIES", 1):
+            with self.assertRaisesRegex(RecoveryError, "member count"):
+                reader.inspect(self.path, "zip")
+        with mock.patch.object(reader, "MAX_LOGICAL_BYTES", 1):
+            with self.assertRaisesRegex(RecoveryError, "logical bytes"):
+                reader.inspect(self.path, "zip")
+        with self.assertRaisesRegex(RecoveryError, "absent"):
+            reader.inspect(self.path, "zip", verify=True, members=["missing"])
+
+    def test_cancellation_and_input_change_do_not_return_success(self):
+        make_tar(self.path, [("file", b"payload")])
+
+        def cancel(*args):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            reader.inspect(self.path, "tar", progress=cancel)
+
+        changed = False
+
+        def modify(phase, *args):
+            nonlocal changed
+            if phase == "Inspect archive" and not changed:
+                changed = True
+                with self.path.open("ab") as stream:
+                    stream.write(b"\0" * 512)
+
+        with self.assertRaises(RecoveryError):
+            reader.inspect(self.path, "tar", progress=modify)
+
+    def test_standalone_copied_reader_no_project_no_writes(self):
+        make_zip(self.path, [("file", b"payload")])
+        kit = self.root / "kit"
+        kit.mkdir()
+        for name in ("foreign_archive.py", "recovery.py"):
+            shutil.copyfile(Path(reader.__file__).with_name(name), kit / name)
+        prior = self.path.read_bytes()
+        before = set(self.root.rglob("*"))
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-E",
+                str(kit / "foreign_archive.py"),
+                str(self.path),
+                "--format",
+                "zip",
+                "--verify",
+                "--member",
+                "file",
+            ],
+            cwd=self.root,
+            env={**os.environ, "PYTHONPATH": ""},
+            capture_output=True,
+            check=True,
+        )
+        record = json.loads(result.stdout)
+        self.assertEqual(record["entries"][0]["observed_sha256"], digest(b"payload"))
+        self.assertEqual(self.path.read_bytes(), prior)
+        self.assertEqual(set(self.root.rglob("*")), before)
