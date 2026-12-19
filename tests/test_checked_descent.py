@@ -1,9 +1,12 @@
 """Performance and failure oracles on actual disposable directories."""
 
 import hashlib
+import json
 import os
+import subprocess
 from pathlib import Path
 import sys
+import tarfile
 import unittest
 from unittest.mock import patch
 
@@ -127,6 +130,68 @@ class CheckedDescent(Fixture):
             hashes, {hashlib.sha256(leaf.encode()).hexdigest() for leaf in ("left", "right")}
         )
 
+    def test_complete_pax_build_contains_both_leaves_beyond_path_max(self):
+        self.long_tree()
+        result = self.scan(hash_files=True)
+        plan = self.plan(result["snapshot_id"])
+        build = self.build(plan)
+        observed = {}
+        for path in Path(build["path"]).rglob("payload.tar"):
+            with tarfile.open(path, "r:") as archive:
+                for member in archive:
+                    if member.isfile():
+                        with archive.extractfile(member) as stream:
+                            observed[member.name] = stream.read()
+        self.assertEqual(len(observed), 2)
+        self.assertEqual(set(observed.values()), {b"left", b"right"})
+        self.assertTrue(all(len(os.fsencode(name)) > 4096 for name in observed))
+        sealed = Path(build["path"])
+        self.source.rename(self.base / "offline")
+        command = [
+            sys.executable,
+            "-I",
+            "-S",
+            str(sealed / "RESTORE.py"),
+            str(sealed),
+            "--scratch",
+            str(self.standalone_scratch()),
+            "--yes",
+        ]
+        verified = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        # The standalone restore writer still has an explicit PATH_MAX
+        # refusal. Do not silently claim a filesystem round trip yet.
+        output = self.base / "restore"
+        refused = subprocess.run(
+            command + ["--to", str(output)], capture_output=True, text=True, timeout=30
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("destination total path limit", refused.stderr)
+        self.assertFalse(output.exists())
+
+    def test_pax_build_refuses_overlong_directory_that_moves_after_open(self):
+        from archivist import traversal
+
+        name = self.long_tree()
+        plan = self.plan(self.scan()["snapshot_id"])
+        original = traversal.confirm_directory_components
+        moved = []
+
+        def move(fd, directory, flags):
+            if not moved:
+                external_change(lambda: (self.source / name).rename(self.base / "moved"))
+                moved.append(True)
+            return original(fd, directory, flags)
+
+        with patch.object(traversal, "confirm_directory_components", move):
+            with self.assertRaises(OSError):
+                self.build(plan)
+        self.assertTrue(moved)
+        catalogue = self.base / "build" / "ARCHIVE.json"
+        if catalogue.exists():
+            self.assertEqual(json.loads(catalogue.read_text())["scope"], "PARTIAL_PLAN")
+        self.assertNotEqual(self.app.call("history")[0]["state"], "COMPLETE")
+
     def test_overlong_moved_ancestry_is_not_accepted(self):
         name = self.long_tree()
         original = DirectoryFrontier.pop
@@ -147,7 +212,6 @@ class CheckedDescent(Fixture):
         self.assertEqual(self.plan(result["snapshot_id"])["state"], "BLOCKED")
 
     def test_opening_deep_file_does_not_retain_one_descriptor_per_directory(self):
-        import subprocess
 
         relative = "d/" * 100 + "leaf"
         self.file(relative, b"bounded")

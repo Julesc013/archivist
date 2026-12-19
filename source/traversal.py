@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import io
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -181,6 +182,32 @@ def confirm_directory_components(fd, directory, flags):
             raise OSError("Directory no longer reaches its recorded root")
     finally:
         os.close(current)
+
+
+def directory_stat(path):
+    """Inspect an ordinary directory without a path-length-dependent open.
+
+    Ordinary names retain the checked path fast path; Linux overlong names
+    use the same bounded descriptor ancestry proof as enumeration.
+    """
+    from .util import no_links
+
+    try:
+        return no_links(path).stat()
+    except OSError as exc:
+        if exc.errno != errno.ENAMETOOLONG or not can_anchor():
+            raise
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = open_directory_components(path, flags)
+    try:
+        confirm_directory_components(fd, path, flags)
+        observed = os.fstat(fd)
+        require(
+            stat.S_ISDIR(observed.st_mode), "DIRECTORY_CHANGED", "Selected entry is not a directory"
+        )
+        return observed
+    finally:
+        os.close(fd)
 
 
 class DirectoryCursor:

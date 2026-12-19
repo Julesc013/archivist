@@ -28,6 +28,7 @@ from . import (
 from . import preservation as preservation_profiles
 from . import recovery, recovery_commands, native_command_recipes
 from .planning import Policy, finalize
+from .traversal import directory_stat
 from .util import (
     Problem,
     CHUNK,
@@ -623,16 +624,17 @@ def build_package(
                     )
                     mtime = node["mtime_ns"]
                     if node["kind"] == "directory":
-                        source = no_links(root.joinpath(*relative.split("/")) if relative else root)
+                        source = root.joinpath(*relative.split("/")) if relative else root
+                        observed = directory_stat(source)
                         require(
-                            source.is_dir(),
+                            stat.S_ISDIR(observed.st_mode),
                             "DIRECTORY_CHANGED",
                             "Recorded directory is not present",
                             path=relative,
                         )
                         # Inferred directories have no recorded time; disclose build-time observation.
                         if mtime is None:
-                            mtime = source.stat().st_mtime_ns
+                            mtime = observed.st_mtime_ns
                     require(
                         mtime is not None, "MTIME_UNKNOWN", "A file modification time is required"
                     )
