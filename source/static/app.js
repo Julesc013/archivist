@@ -1673,21 +1673,27 @@ function clearObservation(attempt = null) {
 }
 async function reviewRecord(action, args, description, completed) {
     const workspace = workspaceVersion, opened = dialogVersion, revision = explanationSettingsRevision();
-    const saved = captureForm(), input = explanationInput(action, args), report = await describeOperation(input);
-    if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
+    const saved = captureForm(), input = explanationInput(action, args);
     function unchanged() {
         return workspace === workspaceVersion && revision === explanationSettingsRevision() &&
             formKey(saved.nodes) === saved.key && (!saved.context || saved.context.revision === saved.revision);
     }
-    if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
     const live = action === 'scan' ? await read('preflight_scan', input.arguments) : null;
     if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
     if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
-    if (action === 'scan' && (!live || !live.approval || !Array.isArray(live.write_targets))) throw new Error('The service did not return a complete scan review. No scan was submitted.');
+    if (action === 'scan' && (!live || live.operation !== 'scan' || typeof live.approval !== 'string' || !live.approval ||
+        !Array.isArray(live.write_targets) || live.write_targets.length || !live.arguments || Array.isArray(live.arguments) ||
+        typeof live.arguments !== 'object' || Object.prototype.hasOwnProperty.call(live.arguments, 'approval'))) throw new Error('The service did not return a complete scan review. No scan was submitted.');
+    // Describe the exact service-resolved arguments, not the preflight draft.
+    // In particular, resolved tool paths and defaults can differ from the form.
+    const reviewedInput = live ? explanationInput(action, live.arguments) : input;
+    const report = await describeOperation(reviewedInput);
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
+    if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
     const panel = operationExplanation(report, { current: true });
     const target = el('section', undefined, 'record-review');
     target.append(el('h3', 'Save to the control workspace'), el('p', submissionWorkspace(), 'path'), el('p', description));
-    if (live) { target.append(el('p', 'Read from ' + live.source, 'path'), exactRecord(live, 'Current source and scan options')); }
+    if (live) { const facts = Object.assign({}, live); delete facts.approval; target.append(el('p', 'Read from ' + live.source, 'path'), exactRecord(facts, 'Current source and scan options')); }
     else if (args.root) target.append(el('p', 'Read from ' + args.root, 'path'));
     if (report.blockers && report.blockers.length) {
         for (const blocker of report.blockers) target.append(el('p', explanationMessage(blocker), 'error'));
@@ -1699,7 +1705,7 @@ async function reviewRecord(action, args, description, completed) {
             clearObservation({ saved, failed: false });
             $('scan-summary').textContent = 'Waiting for this scan to finish…';
         }
-        try { await work(action, live ? Object.assign({}, live.arguments, { approval: live.approval }) : input.arguments, completed); }
+        try { await work(action, live ? Object.assign({}, reviewedInput.arguments, { approval: live.approval }) : reviewedInput.arguments, completed); }
         catch (error) {
             if (action === 'scan' && workspace === workspaceVersion) {
                 if (scanAttempt && scanAttempt.saved === saved) {
@@ -1715,7 +1721,7 @@ async function reviewRecord(action, args, description, completed) {
     });
     reviewDraft = saved; $('dialog-edit').hidden = false;
     $('dialog-edit').onclick = () => restoreForm(saved);
-    operationDetailsState = { panel, workspace, generation: workspaceGeneration, settings: revision, key: explanationKey(input), input: () => input };
+    operationDetailsState = { panel, workspace, generation: workspaceGeneration, settings: revision, key: explanationKey(reviewedInput), input: () => reviewedInput, current: unchanged };
     $('dialog-close').focus();
 }
 async function reviewAndRun(action, args, completed) {

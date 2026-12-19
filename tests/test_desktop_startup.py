@@ -271,9 +271,19 @@ class DesktopStartupTests(unittest.TestCase):
                 ).fill(str(self.media))
                 with page.expect_response(
                     lambda response: "action=preflight_scan" in response.url
-                ) as reviewed:
+                ) as reviewed, page.expect_response(
+                    lambda response: (
+                        response.url.endswith("/api/describe")
+                        and response.request.post_data
+                        and json.loads(response.request.post_data).get("action") == "scan"
+                    )
+                ) as described:
                     page.locator("#dialog-submit").click()
                 review = reviewed.value.json()
+                report = described.value.json()
+                described_args = json.loads(described.value.request.post_data)["arguments"]
+                self.assertEqual(described_args, review["arguments"])
+                self.assertNotIn(review["approval"], json.dumps(report["copy"]))
                 self.assertEqual(review["write_targets"], [])
                 expect(page.locator("#dialog-title")).to_have_text("Review scan")
                 with page.expect_request(
