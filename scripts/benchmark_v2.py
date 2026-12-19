@@ -118,7 +118,11 @@ def snapshot_implementation(directory):
     """Freeze only executable Python inputs; ongoing edits cannot alter workers."""
     directory.mkdir()
     for attempt in range(3):
-        paths = [ROOT / "archivist.py", *sorted((ROOT / "source").rglob("*.py"))]
+        paths = [
+            ROOT / "archivist.py",
+            ROOT / "scripts/qualified_operations.py",
+            *sorted((ROOT / "source").rglob("*.py")),
+        ]
         digests = {}
         for source in paths:
             relative = source.relative_to(ROOT)
@@ -127,9 +131,11 @@ def snapshot_implementation(directory):
             content = source.read_bytes()
             target.write_bytes(content)
             digests[str(relative)] = hashlib.sha256(content).hexdigest()
-        if paths == [ROOT / "archivist.py", *sorted((ROOT / "source").rglob("*.py"))] and all(
-            file_hash(ROOT / path) == value for path, value in digests.items()
-        ):
+        if paths == [
+            ROOT / "archivist.py",
+            ROOT / "scripts/qualified_operations.py",
+            *sorted((ROOT / "source").rglob("*.py")),
+        ] and all(file_hash(ROOT / path) == value for path, value in digests.items()):
             return digests
     raise RuntimeError("Implementation changed repeatedly while freezing benchmark inputs")
 
@@ -283,6 +289,21 @@ def query_timing(app, action, arguments):
     return trace, answer
 
 
+def workspace_footprint(workspace):
+    logical = allocated = 0
+    allocation_known = True
+    for item in workspace.rglob("*"):
+        if item.is_file():
+            observed = item.stat()
+            logical += observed.st_size
+            blocks = getattr(observed, "st_blocks", None)
+            if blocks is None:
+                allocation_known = False
+            else:
+                allocated += blocks * 512
+    return {"logical_bytes": logical, "allocated_bytes": allocated if allocation_known else None}
+
+
 def application_worker(spec):
     sys.path.insert(0, str(spec.get("implementation_root", ROOT)))
     from archivist.application import Application
@@ -328,6 +349,8 @@ def application_worker(spec):
         )
     acquired = time.perf_counter()
     memory["after_acquisition"] = rss()
+    scan_footprint = workspace_footprint(workspace)
+    plan_started = time.perf_counter()
     plan = app.call(
         "plan", {"snapshots": [observation["snapshot_id"]], "policy": spec["policy"]}, progress
     )
@@ -411,9 +434,11 @@ def application_worker(spec):
     }
     if not all(invariants.values()):
         raise AssertionError({"expected": expected, "actual": actual, "invariants": invariants})
+    final_footprint = workspace_footprint(workspace)
     result = {
         "acquisition_seconds": acquired - start,
-        "plan_seconds": planned - acquired,
+        "plan_seconds": planned - plan_started,
+        "acquisition_workspace": scan_footprint,
         "acquisition_state": state,
         "counts": actual,
         "counts_match_fixture": True,
@@ -429,10 +454,9 @@ def application_worker(spec):
             for key, value in observation.get("counts", {}).items()
             if key.startswith("frontier_")
         },
-        "workspace_bytes": sum(
-            item.stat().st_size for item in workspace.rglob("*") if item.is_file()
-        ),
-        "workspace_definition": "Sum of regular-file logical sizes after Store connections close; not allocated blocks and not source/payload bytes.",
+        "workspace_bytes": final_footprint["logical_bytes"],
+        "workspace_after_plan_and_queries": final_footprint,
+        "workspace_definition": "Control files after Store connections close; logical sizes and st_blocks allocation when available. Excludes source/payload bytes and transient peaks.",
     }
     return result
 
@@ -509,6 +533,11 @@ def main():
         action="store_true",
         help="Exactly 1,000,000 synthetic EFU file entries; no physical source payloads",
     )
+    parser.add_argument(
+        "--filesystem-million",
+        action="store_true",
+        help="Exactly one million actual empty files in 1,000 owned directories; metadata scaling, not payload throughput",
+    )
     parser.add_argument("--worker", nargs=2, metavar=("KIND", "SPEC"))
     parser.add_argument(
         "--filesystem-only",
@@ -519,8 +548,15 @@ def main():
     args = parser.parse_args()
     if args.max_seconds < 1:
         parser.error("--max-seconds must be positive")
-    if not 1 <= args.repetitions <= 10 or (args.filesystem_only and args.million_only):
+    if (
+        not 1 <= args.repetitions <= 10
+        or sum((args.filesystem_only, args.million_only, args.filesystem_million)) > 1
+    ):
         parser.error("Choose one benchmark mode and between one and ten repetitions")
+    if args.filesystem_million and args.repetitions != 1:
+        parser.error(
+            "Run one million-file fixture per invocation so owned inodes can be released between samples"
+        )
     if args.worker:
         spec = json.loads(Path(args.worker[1]).read_text())
         function = application_worker if args.worker[0] == "application" else cache_worker
@@ -551,6 +587,16 @@ def main():
                 "shape_name": "fixed_tree",
                 "files": 1_000_000,
                 "extended_queries": True,
+            }
+        ]
+    if args.filesystem_million:
+        cases = [
+            {
+                "name": "filesystem-million-empty",
+                "mode": "filesystem",
+                "groups": 1000,
+                "members": 1000,
+                "file_bytes": 0,
             }
         ]
     if args.filesystem_only:
@@ -598,6 +644,7 @@ def main():
         "max_seconds": args.max_seconds,
         "million_only": args.million_only,
         "filesystem_only": args.filesystem_only,
+        "filesystem_million": args.filesystem_million,
         "repetitions": args.repetitions,
         "source_commit": os.environ.get("GITHUB_SHA"),
     }
@@ -608,6 +655,13 @@ def main():
         report["interpretation"] = (
             "Compare medians and observed maxima on the recorded host. Three samples do not estimate a tail distribution. Whole-worker peak RSS includes planning; frontier byte metrics describe only queued paths."
         )
+    if args.filesystem_million:
+        report["scope"] = (
+            "One million actual empty regular files, recently-created metadata fixture. No content throughput, cold-cache or physical disk qualification."
+        )
+        report["interpretation"] = (
+            "Acquisition and planning wall time and observed workspace bytes on the recorded host; empty files are not a representative multi-terabyte filesystem."
+        )
     try:
         with tempfile.TemporaryDirectory(
             prefix="archivist-scaling-", dir=args.temporary_parent
@@ -617,6 +671,15 @@ def main():
             available = shutil.disk_usage(base).free
             if available < 2 * 1024**3:
                 raise RuntimeError("Benchmark requires 2 GiB available for bounded owned fixtures")
+            if args.filesystem_million:
+                if available < 5 * 1024**3:
+                    raise RuntimeError("Million-file fixture requires 5 GiB available")
+                if hasattr(os, "statvfs"):
+                    fs = os.statvfs(base)
+                    if fs.f_files and fs.f_favail < 1_020_000:
+                        raise RuntimeError(
+                            "Million-file fixture requires at least 1,020,000 free inodes"
+                        )
             implementation = base / "implementation"
             report["tested_source_sha256"] = snapshot_implementation(implementation)
             report["product_version"] = product_version(implementation)
@@ -639,7 +702,11 @@ def main():
                         "application",
                         spec_file,
                         min(
-                            900 if args.million_only else 300 if args.filesystem_only else 90,
+                            900
+                            if args.million_only or args.filesystem_million
+                            else 300
+                            if args.filesystem_only
+                            else 90,
                             remaining,
                         ),
                     )
