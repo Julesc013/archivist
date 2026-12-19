@@ -17,6 +17,8 @@ class BenchmarkScanTests(unittest.TestCase):
             implementation = base / "implementation"
             digest = benchmark.snapshot_implementation(implementation)
             self.assertIn("scripts/qualified_operations.py", digest)
+            self.assertIn("source/recovery.py", digest)
+            self.assertTrue(all("\\" not in key for key in digest))
             self.assertEqual(
                 benchmark.file_hash(implementation / "scripts/qualified_operations.py"),
                 digest["scripts/qualified_operations.py"],

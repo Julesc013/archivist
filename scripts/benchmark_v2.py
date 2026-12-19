@@ -130,7 +130,7 @@ def snapshot_implementation(directory):
             target.parent.mkdir(parents=True, exist_ok=True)
             content = source.read_bytes()
             target.write_bytes(content)
-            digests[str(relative)] = hashlib.sha256(content).hexdigest()
+            digests[relative.as_posix()] = hashlib.sha256(content).hexdigest()
         if paths == [
             ROOT / "archivist.py",
             ROOT / "scripts/qualified_operations.py",
