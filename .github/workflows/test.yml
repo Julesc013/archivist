@@ -224,6 +224,13 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-browser.txt
       - run: python -m playwright install chromium
+      - name: Check native macOS extracted desktop startup and reviewed scan
+        if: matrix.os == 'macos-15-intel'
+        env:
+          PYTHONPATH: tests
+        run: |
+          export ARCHIVIST_TEST_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python -m unittest -v test_desktop_startup
       - run: python scripts/gui_usability.py --output browser-usability/usability.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()

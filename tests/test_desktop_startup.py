@@ -18,7 +18,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "Linux default path qualification")
+@unittest.skipUnless(
+    sys.platform.startswith("linux") or sys.platform == "darwin",
+    "POSIX default path qualification; Windows ACL path remains separate",
+)
 class DesktopStartupTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="archivist-desktop-")
@@ -40,7 +43,11 @@ class DesktopStartupTests(unittest.TestCase):
             ARCHIVIST_CONFIG_HOME=str(self.base / "config"),
             ARCHIVIST_PYTHON=sys.executable,
         )
-        self.expected = self.base / "data" / "archivist" / "v3"
+        self.expected = (
+            self.base / "Library" / "Application Support" / "Archivist" / "v3"
+            if sys.platform == "darwin"
+            else self.base / "data" / "archivist" / "v3"
+        )
         self.media = self.base / "source-disk"
         self.media.mkdir()
         (self.media / "data.txt").write_text("untouched", encoding="utf-8")
@@ -51,7 +58,13 @@ class DesktopStartupTests(unittest.TestCase):
         command = (
             [sys.executable, str(self.program / "archivist.py"), "gui"]
             if alias
-            else [str(self.program / "launchers" / "GUI.sh")]
+            else [
+                str(
+                    self.program
+                    / "launchers"
+                    / ("GUI.command" if sys.platform == "darwin" else "GUI.sh")
+                )
+            ]
         )
         output = tempfile.TemporaryFile()
         self.addCleanup(output.close)
