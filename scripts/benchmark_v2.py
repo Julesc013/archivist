@@ -25,6 +25,17 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Exercise the real 1 MiB queue independently of the runner's absolute path.
+# 20,000 relative names of 64 ASCII bytes plus their four-byte lengths.
+WIDE = {
+    "name": "filesystem-wide",
+    "mode": "filesystem",
+    "groups": 20000,
+    "directory_name_bytes": 64,
+    "members": 1,
+    "file_bytes": 128,
+}
+
 DEFAULT_POLICY = {
     "minimum": 10_000_000_000,
     "target": 100_000_000_000,
@@ -189,7 +200,8 @@ def fixture(spec, directory):
         )
         files, directories = 0, 1
         for group in range(groups):
-            folder = source / f"Directory-{group:05d}"
+            name = f"Directory-{group:05d}".ljust(spec.get("directory_name_bytes", 0), "x")
+            folder = source / name
             folder.mkdir()
             directories += 1
             for level in range(max(1, depth)):
@@ -480,6 +492,14 @@ def application_worker(spec):
     }
     if not spec.get("sparse"):
         invariants["acquisition_complete"] = state == "COMPLETE"
+    if spec.get("base_name") == WIDE["name"]:
+        counts = observation["counts"]
+        invariants["wide_frontier_spilled"] = (
+            counts.get("frontier_memory_budget") == 1024 * 1024
+            and counts.get("frontier_peak_entries") == WIDE["groups"]
+            and counts.get("frontier_peak_bytes", 0) > 1024 * 1024
+            and counts.get("frontier_spilled") == 1
+        )
     if not all(invariants.values()):
         raise AssertionError({"expected": expected, "actual": actual, "invariants": invariants})
     final_footprint = workspace_footprint(workspace)
@@ -676,13 +696,7 @@ def main():
         ]
     if args.filesystem_only:
         cases = [
-            {
-                "name": "filesystem-wide",
-                "mode": "filesystem",
-                "groups": 20000,
-                "members": 1,
-                "file_bytes": 128,
-            },
+            WIDE,
             {
                 "name": "filesystem-deep",
                 "mode": "filesystem",

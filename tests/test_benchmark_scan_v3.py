@@ -11,6 +11,26 @@ from scripts import benchmark_v2 as benchmark
 
 
 class BenchmarkScanTests(unittest.TestCase):
+    def test_the_wide_fixture_spills_with_only_relative_directory_bytes(self):
+        from archivist.traversal import DirectoryFrontier
+
+        with tempfile.TemporaryDirectory(prefix="archivist-wide-") as temporary:
+            base = Path(temporary).resolve()
+            # Use generated components without making 20,000 directories in
+            # each interpreter job. The full topology job enumerates all of them.
+            spec = benchmark.fixture({**benchmark.WIDE, "groups": 1}, base)
+            root = Path(spec["input"])
+            name = next(root.iterdir()).name
+            self.assertEqual(len(name.encode("ascii")), 64)
+            self.assertEqual(benchmark.WIDE["groups"], 20000)
+            with DirectoryFrontier(base) as frontier:
+                frontier.bind_root(root)
+                for index in range(benchmark.WIDE["groups"]):
+                    frontier.append(root / (str(index).zfill(5) + name[5:]))
+                self.assertEqual(frontier.metrics()["frontier_peak_bytes"], 1360000)
+                self.assertTrue(frontier.spilled)
+                self.assertEqual(frontier.pop(), root / ("19999" + name[5:]))
+
     def test_owned_small_filesystem_fixture_after_freezing_implementation(self):
         with tempfile.TemporaryDirectory(prefix="archivist-benchmark-test-") as temporary:
             base = Path(temporary).resolve()

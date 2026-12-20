@@ -112,8 +112,11 @@ fresh worker processes. It records all observations and medians, exact membershi
 and requested hashes, peak RSS, traversal spill and retained files. Fixtures may
 remain in filesystem cache; they are not described as cold-cache tests.
 
-The wide fixture contains 20,000 directories and 20,000 files; the deep fixture
-has four branches of 128 levels; the hashed fixture reads 64 MiB of actual bytes.
+The wide fixture contains 20,000 directories and 20,000 files. Its 64-byte
+relative names plus four-byte lengths occupy 1,360,000 queued bytes. This
+exceeds the 1 MiB buffer even on a runner with a short temporary root. Require
+the actual spill in the worker and again in the release evidence. The deep
+fixture has four branches of 128 levels. The hashed fixture reads 64 MiB.
 The configured envelopes are 256 MiB peak worker RSS and 300 seconds per scan or
 plan. These are fixed-fixture regression limits on the recorded host, not
 predictions of arbitrary storage performance. The separate million-record EFU
