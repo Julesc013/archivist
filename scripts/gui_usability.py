@@ -344,6 +344,8 @@ def first_use(page, base, app):
     )
     assert all((source / name).read_bytes() == data for name, data in files.items())
     assert (staging / "ARCHIVE.json").is_file() and (replica / "ARCHIVE.json").is_file()
+    # Finish the original first-use path before altering the source list.
+    source_review(page, base, app)
     digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
     return {
         "status": "PASS",
@@ -358,6 +360,7 @@ def first_use(page, base, app):
             name: hashlib.sha256(data).hexdigest() for name, data in observed.items()
         },
         "empty_directory_restored": True,
+        "reviewed_listing_and_binding": True,
         "source_bytes_unchanged": True,
         "staging_retained": True,
         "archive_verification_visible": True,
@@ -367,6 +370,54 @@ def first_use(page, base, app):
         "restore_state": "RESTORED_VERIFIED",
         "physical_tape_qualification": "NOT_PERFORMED",
     }
+
+
+def source_review(page, base, app):
+    """Only the chosen listing is read. Its synthetic Windows source stays offline."""
+    from playwright.sync_api import expect
+
+    offline = str(base / "offline") if os.name == "nt" else r"D:\Offline"
+    listing = base / "offline.efu"
+    listing.write_text(
+        f'Filename,Size,Date Modified,Attributes\n"{offline}\\one.txt",3,133000000000000000,32\n',
+        encoding="utf-8",
+    )
+    target = base / "relocated"
+    target.mkdir()
+    (target / "one.txt").write_bytes(b"one")
+    before = app.call("scans")
+    navigate(page, "1 Source")
+    page.locator("#file-menu summary").click()
+    page.locator('[data-file="efu"]').click()
+    page.get_by_label("Everything export path (.efu / .csv)", exact=True).fill(str(listing))
+    page.get_by_label("Original Windows root", exact=True).fill(offline)
+    page.get_by_label("Source label", exact=True).fill("Offline listing")
+    submit = page.locator("#dialog-submit")
+    submit.click()
+    expect(page.locator("#dialog-title")).to_have_text("Review import")
+    expect(page.locator(".review-command")).to_be_visible()
+    assert app.call("scans") == before
+    submit.click()
+    expect(page.locator("#scan-list")).to_contain_text("Offline listing", timeout=30000)
+    expect(page.locator("#tree-rows")).to_contain_text("one.txt", timeout=30000)
+    expect(page.locator("#task-progress")).to_be_hidden()
+    imported = next(row for row in app.call("scans") if row["label"] == "Offline listing")
+    assert imported["root"] == offline
+    page.locator("#source-bind").click()
+    expect(page.get_by_label("Source", exact=True)).to_have_value(imported["source_id"])
+    page.get_by_label("Current root directory", exact=True).fill(str(target))
+    submit.click()
+    expect(page.locator("#dialog-title")).to_have_text("Review binding")
+    expect(page.locator(".review-command")).to_be_visible()
+    expect(page.locator("#dialog-body")).to_contain_text(offline)
+    expect(page.locator("#dialog-body")).to_contain_text(str(target))
+    assert not any(row["root"] == str(target) for row in app.call("sources"))
+    submit.click()
+    expect(page.locator("#scan-list")).to_contain_text(str(target), timeout=30000)
+    expect(page.locator("#task-progress")).to_be_hidden()
+    after = app.call("scans")
+    assert [row for row in after if row["id"] != imported["id"]] == before
+    assert next(row for row in after if row["id"] == imported["id"])["root"] == str(target)
 
 
 def main():
