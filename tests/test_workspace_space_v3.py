@@ -81,7 +81,18 @@ class WorkspaceSpaceTests(Fixture):
         self.assertEqual(scan["state"], "COMPLETE")
         self.assertGreaterEqual(scan["control_space"]["samples"], 2)
         self.assertEqual(scan["control_space"]["reserve_bytes"], 100)
-        self.assertGreater(scan["control_space"]["peak_catalogue_logical_bytes"], 0)
+        space = scan["control_space"]
+        self.assertGreater(space["peak_catalogue_logical_bytes"], 0)
+        self.assertEqual(
+            space["peak_growth_bytes"],
+            space["peak_catalogue_logical_bytes"] - space["initial_catalogue_logical_bytes"],
+        )
+        self.assertGreaterEqual(
+            space["peak_catalogue_logical_bytes"], space["last_catalogue_logical_bytes"]
+        )
+        self.assertGreaterEqual(space["elapsed_ms"], 0)
+        logged = self.app.call("history")[0]["result"]
+        self.assertEqual(logged["control_space"], space)
         request = {"snapshots": [scan["snapshot_id"]], "workspace_reserve": 100}
         with patch("archivist.workspace_budget.available", side_effect=[101, 99]):
             self.assert_approved_problem("WORKSPACE_SPACE", "plan", request)

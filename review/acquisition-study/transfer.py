@@ -139,6 +139,12 @@ def main():
         )
         if child.returncode:
             raise RuntimeError(child.stderr)
+        # This is the only child launched in the measured interval.
+        peaks.pop("restore")
+        if sys.platform == "linux":
+            import resource
+
+            peaks["restore_child"] = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
         if digests(output / namespace) != expected or digests(base / "offline") != expected:
             raise RuntimeError("Names or contents changed")
         # Separate control, after the transfer. A hash scan is not required above.

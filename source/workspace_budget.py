@@ -26,6 +26,7 @@ class WorkspaceBudget:
     def __init__(self, root, reserve):
         self.root = root
         self.reserve = reserve
+        self.started = time.monotonic()
         self.next_check = 0.0
         self.failed = False
         self.summary = {
@@ -74,11 +75,18 @@ class WorkspaceBudget:
                 reason=str(exc),
             ) from exc
         data = self.summary
+        if not data["samples"]:
+            data["initial_catalogue_logical_bytes"] = logical
+        data["last_catalogue_logical_bytes"] = logical
+        data["elapsed_ms"] = int((now - self.started) * 1000)
         data["samples"] += 1
         data["minimum_free_bytes"] = (
             free if data["minimum_free_bytes"] is None else min(data["minimum_free_bytes"], free)
         )
         data["peak_catalogue_logical_bytes"] = max(data["peak_catalogue_logical_bytes"], logical)
+        data["peak_growth_bytes"] = (
+            data["peak_catalogue_logical_bytes"] - data["initial_catalogue_logical_bytes"]
+        )
         prior = data["peak_catalogue_allocated_bytes"]
         data["peak_catalogue_allocated_bytes"] = (
             None if allocated is None or prior is None else max(prior, allocated)
