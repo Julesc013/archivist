@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), token = document.querySelector('met
 const workspaceMeta = document.querySelector('meta[name=ap20-workspace]');
 let workspaceGeneration = workspaceMeta ? workspaceMeta.content : '';
 const PAGE_SIZE = 100;
-const REPORT_ACTIONS = ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan', 'history_review', 'history_inspect'];
+const REPORT_ACTIONS = ['archive_verify', 'plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'collection_allocate', 'staging_allocate', 'scan_diff', 'export_diagnostics', 'package_selection', 'freeze_allocation', 'batch_plan', 'history_review', 'history_inspect'];
 const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replicas: [], destinations: [], view: 'sources', scan: null, scanRecord: null, node: null, parent: null, treeOffset: 0, plan: null, planRecord: null, packages: [], package: null, packageRecord: null, packagePlan: null, packageOffset: 0, memberOffset: 0, selected: new Set(), members: new Set(), tasks: [], active: null, appearance: 'system', offsets: {}, more: {}, recoveryPackages: null, recoverySearch: null, recoveryOffset: 0, report: null, snapshotOffset: 0 };
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
@@ -1820,7 +1820,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1828,6 +1828,12 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
     const target = writeTargetsReview(r);
+    if (action === 'archive_restore') {
+        if (r.format !== 'ArchivistForeignDataRestoreReview/2' || !r.write_targets.length || !r.selection_sha256) throw new Error('Incomplete archive review. No files were restored.');
+        target.append(el('h3', (r.members.length ? 'Selected files' : 'Complete archive') + ' · ' + r.files + ' files · ' + byteLabel(r.logical_bytes)),
+            el('p', r.source, 'path'), el('p', 'Original dates, modes, ACLs and extended attributes will be lost. Files will be read back before publication.', 'review-note'));
+        if (r.members.length) target.append(exactRecord(r.members, 'Selected paths'));
+    }
     if (editing) {
         if (!current()) throw new Error('Plan selection changed. Start a new review.');
         const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id :
@@ -3656,12 +3662,79 @@ function exportHandoffTask() {
     setDialogOperation('handoff_export', args);
 }
 $('export-handoff').onclick = safe(exportHandoffTask);
+function ordinaryRestore(request) {
+    const output = field('New recovery folder'), folder = el('div', undefined, 'directory-field');
+    folder.append(output.label, folderButton(output.input, 'Recovered'));
+    const args = () => Object.assign({}, request, { output: output.input.value, data_only: true });
+    const scope = request.members.length ? request.members.length + ' selected files' : 'All supported entries';
+    taskPage('Recover files from an archive', [
+        el('p', request.input, 'path'), el('p', scope),
+        el('p', 'Data only. Original timestamps, permissions, ACLs and extended attributes will be lost. Keep the archive for its metadata.', 'review-note'),
+        folder, el('p', 'Choose a new folder. Review reads the selected files. Confirmation reads them again and checks the recovered bytes before publishing the folder.', 'muted')
+    ], 'Review data-only restore', async () => {
+        if (!output.input.value) throw new Error('Choose a new recovery folder.');
+        await reviewAndRun('archive_restore', args(), result => notice('Readback verified · ' + result.files + ' files · ' + result.output));
+    });
+    setDialogOperation('archive_restore', args);
+}
+function ordinaryActions(panel, request, container, selected) {
+    const scope = el('p'), receipt = el('div'), buttons = el('div', undefined, 'toolbar');
+    const reference = field('Previous selection SHA-256 (optional)');
+    const args = () => ({ input: request.input, format: container, members: Array.from(selected) });
+    const verifyArgs = () => {
+        const value = args(), expected = reference.input.value.trim();
+        if (expected) value.expect_sha256 = expected;
+        return value;
+    };
+    const verify = button('Check contents', async () => {
+        const context = activeFormContext, frozen = verifyArgs(), ticket = beginRead('ordinary-verification');
+        verify.disabled = true;
+        clear(receipt).append(el('p', 'Reading files… Progress and cancellation are available in Jobs.'));
+        try {
+            const result = await work('archive_verify', frozen);
+            if (context !== activeFormContext || !currentRead('ordinary-verification', ticket)) return;
+            clear(receipt).append(el('h3', result.state === 'REFERENCE_MATCH' ? 'Reference matched' : 'Contents read'),
+                el('p', result.files_hashed + ' files · ' + byteLabel(result.bytes_hashed)),
+                el('p', result.integrity), el('p', 'Selection SHA-256'), el('code', result.selection_sha256, 'path'),
+                exactRecord(result, 'File hashes and coverage'));
+        } catch (error) {
+            if (currentRead('ordinary-verification', ticket)) clear(receipt).append(el('p', error.message, 'error'));
+        } finally { verify.disabled = false; }
+    });
+    const restore = button('Restore files…', () => ordinaryRestore(args()));
+    const options = el('details');
+    options.append(el('summary', 'Compare with a previous check'), reference.label);
+    receipt.setAttribute('role', 'status');
+    buttons.append(verify, operationDetailsButton('archive_verify', verifyArgs, { preserveForm: true }), restore);
+    clear(panel).append(scope, buttons, options, receipt);
+    function changed() {
+        beginRead('ordinary-verification'); clear(receipt);
+        scope.textContent = selected.size ? selected.size + ' files selected across pages' : 'All files · select individual rows to narrow the scope';
+    }
+    reference.input.addEventListener('input', changed);
+    changed();
+    return row => {
+        if (row.kind !== 'file') return '—';
+        const box = el('input');
+        box.type = 'checkbox'; box.checked = selected.has(row.path);
+        box.setAttribute('aria-label', 'Select ' + row.path);
+        box.onchange = () => {
+            if (box.checked && selected.size >= 1000) {
+                box.checked = false; $('dialog-error').textContent = 'Select up to 1,000 files, or check the whole archive.'; return;
+            }
+            if (box.checked) selected.add(row.path); else selected.delete(row.path);
+            changed();
+        };
+        return box;
+    };
+}
 function openOrdinaryArchive() {
     const path = field('Archive file'), location = el('div', undefined, 'directory-field');
     location.append(path.label, folderButton(path.input, '', true));
     const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · unwrapped'], ['zip', 'ZIP · Store or Deflate']], 'auto');
     const status = el('p', '', 'muted'), list = el('div'), navigation = el('div', undefined, 'pager');
     status.setAttribute('role', 'status');
+    const actions = el('section'), selected = new Set();
     let position = null;
     const args = () => {
         const values = { input: path.input.value, format: format.input.value, limit: PAGE_SIZE };
@@ -3670,6 +3743,7 @@ function openOrdinaryArchive() {
     };
     const reset = () => {
         beginRead('ordinary-archive');
+        beginRead('ordinary-verification'); selected.clear(); clear(actions);
         position = null; clear(status); clear(navigation); clear(list);
         $('dialog-submit').textContent = 'List entries';
         $('dialog-error').textContent = '';
@@ -3679,7 +3753,8 @@ function openOrdinaryArchive() {
         if (!request.input) throw new Error('Choose or enter an archive file.');
         const current = () => currentRead('ordinary-archive', ticket) && context === activeFormContext &&
             dialogOpen() && request.input === path.input.value && request.format === format.input.value;
-        clear(list); clear(navigation); $('dialog-error').textContent = '';
+        if (!position) selected.clear();
+        beginRead('ordinary-verification'); clear(actions); clear(list); clear(navigation); $('dialog-error').textContent = '';
         status.textContent = 'Checking the archive listing…';
         let result;
         try { result = await read('archive_open', request); }
@@ -3696,14 +3771,15 @@ function openOrdinaryArchive() {
             if (result.container === 'tar') return 'Uncompressed';
             return row.metadata.compression_method === 0 ? 'Store' : 'Deflate';
         };
-        if (rows.length) list.append(reportTable(['Path', 'Type', 'Logical size', 'Compression', 'Recorded metadata'], rows.map(row =>
-            [row.path, row.kind, size(row.bytes), method(row), exactRecord({ original: row.raw_name, metadata: row.metadata }, 'Inspect')])));
+        const choose = ordinaryActions(actions, request, result.container, selected);
+        if (rows.length) list.append(reportTable(['Select', 'Path', 'Type', 'Logical size', 'Compression', 'Recorded metadata'], rows.map(row =>
+            [choose(row), row.path, row.kind, size(row.bytes), method(row), exactRecord({ original: row.raw_name, metadata: row.metadata }, 'Inspect')])));
         if (start) navigation.append(button('First page', () => { reset(); return load(); }));
         position = result.next_cursor;
         $('dialog-submit').textContent = position ? 'Next entries' : 'Read again';
         status.tabIndex = -1; status.focus();
     }
-    taskPage('Open an archive', [location, format.label, el('p', 'Read a directory listing only. No extraction or content verification. Each page rechecks the archive.', 'muted'), status, navigation, list], 'List entries', load);
+    taskPage('Open an archive', [location, format.label, el('p', 'Listing reads metadata only. Each page checks the listing again. Choose Check contents to read file data.', 'muted'), status, navigation, actions, list], 'List entries', load);
     path.input.addEventListener('input', reset);
     format.input.addEventListener('change', reset);
     setDialogOperation('archive_open', args);

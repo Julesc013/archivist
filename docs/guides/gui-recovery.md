@@ -128,6 +128,18 @@ approval or source/destination validation.
 
 ## Checking ordinary TAR and ZIP files
 
+In **Archive Library → Open TAR or ZIP…**, choose the file and select
+**List entries**. No files are extracted. Select individual file rows or
+leave the selection empty for the full archive. Selections follow **Next
+entries**. Returning to the first page, reading again or changing the input
+clears them. Inspect the scope above **Check contents** before proceeding.
+Use **Compare with a previous check** for a selection digest. Changing the
+selection clears the displayed result. Open Jobs to follow or cancel a check.
+
+Choose **Restore files…** and a new folder to recover the displayed scope.
+Review the selected paths and metadata loss before **Confirm data-only
+restore**. Closing the review leaves the destination untouched.
+
 Use `archive open` first to list exact member names. Run `archive verify` to
 read file data. The following commands need no workspace.
 

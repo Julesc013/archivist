@@ -2528,13 +2528,45 @@ def main():
                     page.get_by_role("button", name="List entries", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("résumé-000.txt")
                     expect(page.locator("#dialog-body")).to_contain_text("Deflate")
+                    page.get_by_label("Select résumé-000.txt", exact=True).check()
                     page.get_by_role("button", name="Next entries", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("résumé-100.txt")
                     expect(page.locator("#dialog-body")).not_to_contain_text("résumé-000.txt")
+                    page.get_by_label("Select résumé-100.txt", exact=True).check()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "2 files selected across pages"
+                    )
+                    page.get_by_role("button", name="Check contents", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Contents read", timeout=15000
+                    )
+                    expect(page.locator("#dialog-body")).to_contain_text("2 files · 26")
                     entry.fill(str(ordinary) + ".missing")
                     expect(page.locator("#dialog-body")).not_to_contain_text("résumé-100.txt")
                     page.keyboard.press("Escape")
-                    passed("Archive library reads and pages ordinary ZIP without extracting it")
+                    passed("Archive library lists ZIP and checks selected contents across pages")
+                    page.locator("#open-ordinary-archive").click()
+                    page.get_by_label("Archive file", exact=True).fill(str(ordinary))
+                    page.get_by_role("button", name="List entries", exact=True).click()
+                    page.get_by_label("Select résumé-001.txt", exact=True).check()
+                    page.get_by_role("button", name="Restore files…", exact=True).click()
+                    recovered = base / "ordinary-recovered"
+                    page.get_by_label("New recovery folder", exact=True).fill(str(recovered))
+                    page.get_by_role("button", name="Review data-only restore", exact=True).click()
+                    confirm = page.get_by_role(
+                        "button", name="Confirm data-only restore", exact=True
+                    )
+                    expect(confirm).to_be_visible(timeout=15000)
+                    assert not recovered.exists()
+                    confirm.click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Readback verified", timeout=15000
+                    )
+                    assert [item.name for item in recovered.iterdir()] == ["résumé-001.txt"]
+                    assert (recovered / "résumé-001.txt").read_bytes() == b"ordinary data"
+                    passed(
+                        "Reviewed ordinary ZIP restore publishes only the selected file after readback"
+                    )
                     # Native browser/API fleet workflow with real archive copies.
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.

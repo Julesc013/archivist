@@ -156,6 +156,29 @@ async function check(name, fn) {
         assert.deepEqual(chosen, [0]);
         assert.equal(h.api.addBytes(Number.MAX_SAFE_INTEGER, 2), '9007199254740993');
     });
+    await check('Checking an ordinary archive carries exact names, optional digest and no write approval', async () => {
+        const h = harness(), name = 'folder/résumé & 001.txt';
+        h.respond(url => readAction(url) === 'archive_open' ? {
+            dialect: 'ZIP', container: 'zip', offset: 0, total: 1, logical_bytes: 42,
+            entries: [{path: name, kind: 'file', bytes: 42, metadata: {compression_method: 0}}]
+        } : baseRead(url));
+        h.respondWork(action => {
+            assert.equal(action, 'archive_verify');
+            return {state: 'REFERENCE_MATCH', files_hashed: 1, bytes_hashed: 42, selection_sha256: 'a'.repeat(64), integrity: 'match'};
+        });
+        await h.node('open-ordinary-archive').onclick();
+        input(h, 'Archive file').value = '/source.zip';
+        await submit(h);
+        assert.equal(posted(h, 'archive_verify').length, 0);
+        const chosen = input(h, 'Select ' + name); chosen.checked = true; chosen.onchange();
+        input(h, 'Previous selection SHA-256 (optional)').value = 'a'.repeat(64);
+        await clickIn(h, 'dialog-body', 'Check contents');
+        assert.deepEqual(posted(h, 'archive_verify')[0].args, {input: '/source.zip', format: 'zip', members: [name], expect_sha256: 'a'.repeat(64)});
+        assert.match(h.node('dialog-body').textContent, /Reference matched/);
+        chosen.checked = false; chosen.onchange();
+        assert.doesNotMatch(h.node('dialog-body').textContent, /Reference matched/);
+        assert.equal(posted(h, 'archive_restore').length, 0);
+    });
     await check('Plan changes use read-only revision cursors and never treat empty ranges as completion', async () => {
         const h = harness(), revision = { ...plan, parent_plan: 'plan-prior' };
         const sample = { path: 'leaf', change: 'MOVED', before_package: 'P1', after_package: 'P2', before_codec: 'none', after_codec: 'gzip', after_level: 4, size: 4 };
