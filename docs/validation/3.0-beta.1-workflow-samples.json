@@ -1,0 +1,1519 @@
+{
+  "browser": [
+    {
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "case": "first-use",
+      "checks": null,
+      "source_dirty": true,
+      "status": "PASS"
+    },
+    {
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "case": "native-dialog",
+      "checks": 65,
+      "source_dirty": true,
+      "status": "PASS"
+    },
+    {
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "case": "fallback-dialog",
+      "checks": 65,
+      "source_dirty": false,
+      "status": "PASS"
+    }
+  ],
+  "environment": {
+    "address_space_limit_bytes_for_count_trials": 1610612736,
+    "cpu_affinity_count": 9,
+    "filesystem": "ext4 on virtual storage",
+    "isolation": "Fresh Python workers; shared host and uncontrolled concurrent load; no cold-cache flush.",
+    "node": "24.24.0",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "sqlite": "3.55.0",
+    "zstd_cli": "1.5.7"
+  },
+  "js_checks": {
+    "bootstrap": 4,
+    "state": 204
+  },
+  "linux_suite": {
+    "created_utc": "2026-12-20T11:05:09.225363+00:00",
+    "errors": 0,
+    "failed": 0,
+    "passed": 1465,
+    "run": 1491,
+    "seconds": 279.46801965800114,
+    "skipped": 26,
+    "skips": [
+      {
+        "outcomes": [
+          {
+            "reason": "Requires actual macOS resource-fork APIs",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Requires actual macOS resource-fork APIs",
+        "seconds": 0.0021113740003784187,
+        "status": "SKIP",
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Requires actual Windows ADS APIs",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Requires actual Windows ADS APIs",
+        "seconds": 0.0003241500016883947,
+        "status": "SKIP",
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Requires a native macOS mounted volume",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Requires a native macOS mounted volume",
+        "seconds": 0.00024078599381027743,
+        "status": "SKIP",
+        "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Directory data streams require Windows",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Directory data streams require Windows",
+        "seconds": 0.0002566090042819269,
+        "status": "SKIP",
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Native streams require their host OS",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Native streams require their host OS",
+        "seconds": 0.00040178499330068007,
+        "status": "SKIP",
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Native PowerShell qualification runs on Windows",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Native PowerShell qualification runs on Windows",
+        "seconds": 0.001266523999220226,
+        "status": "SKIP",
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Native PowerShell qualification runs on Windows",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Native PowerShell qualification runs on Windows",
+        "seconds": 0.00024449200282106176,
+        "status": "SKIP",
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00023142300051404163,
+        "status": "SKIP",
+        "test": "test_preservation_parity.ParityTests.test_actual_tool_failure_retains_partial_without_committing"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.0003838889970211312,
+        "status": "SKIP",
+        "test": "test_preservation_parity.ParityTests.test_cancellation_during_native_parity_child_is_reaped"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00029200200515333563,
+        "status": "SKIP",
+        "test": "test_preservation_parity.ParityTests.test_measured_allocation_and_disk_copy_include_every_sidecar"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00031274800130631775,
+        "status": "SKIP",
+        "test": "test_preservation_parity.ParityTests.test_missing_parity_keeps_intact_payload_decodable_and_is_visible"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00043659900256898254,
+        "status": "SKIP",
+        "test": "test_preservation_parity.ParityTests.test_real_par2_corruption_repair_and_independent_restore"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00026477799838175997,
+        "status": "SKIP",
+        "test": "test_preservation_parity.UserXattrTests.test_compressed_xattrs_and_parity_share_independent_reader"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Native Windows launcher execution requires Windows",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Native Windows launcher execution requires Windows",
+        "seconds": 0.00023576799867441878,
+        "status": "SKIP",
+        "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.015494551000301726,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.014631687001383398,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.014891300997987855,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.014592705003451556,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.012958951003383845,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "The owned fixture filesystem is case-sensitive",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "seconds": 0.01309106499684276,
+        "status": "SKIP",
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Required native backing is unavailable: Cannot establish native source-media separation",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "seconds": 0.0016538909985683858,
+        "status": "SKIP",
+        "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Darwin header ABI oracle requires macOS",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Darwin header ABI oracle requires macOS",
+        "seconds": 0.00026884600083576515,
+        "status": "SKIP",
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Darwin volume capabilities require macOS",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Darwin volume capabilities require macOS",
+        "seconds": 0.0002269140022690408,
+        "status": "SKIP",
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Darwin header ABI oracle requires macOS",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Darwin header ABI oracle requires macOS",
+        "seconds": 0.00036326500412542373,
+        "status": "SKIP",
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "External par2cmdline unavailable",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "External par2cmdline unavailable",
+        "seconds": 0.00033618599991314113,
+        "status": "SKIP",
+        "test": "test_tape_transport.TapeTransportTests.test_real_par2_volume_names_and_portable_paths_recover_independently"
+      },
+      {
+        "outcomes": [
+          {
+            "reason": "Requires actual Windows junction/reparse semantics",
+            "status": "SKIP"
+          }
+        ],
+        "reason": "Requires actual Windows junction/reparse semantics",
+        "seconds": 0.0010504129968467169,
+        "status": "SKIP",
+        "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded"
+      }
+    ],
+    "source_commit": null
+  },
+  "local_handoff": {
+    "actual_client": "NOT_PERFORMED",
+    "cleanup": "PASS",
+    "counts": {
+      "directories": 124,
+      "excluded": 0,
+      "files": 120,
+      "issues": 0,
+      "packages": 134,
+      "selected_bytes": 2400000,
+      "selected_members": 244,
+      "selected_packages": 134
+    },
+    "empty_directories": 2,
+    "files_compared": 120,
+    "host": "linux",
+    "independent_restore": "PASS",
+    "metadata_differences": {
+      "metadata": 244,
+      "unhashed": 0
+    },
+    "physical_media": "NOT_PERFORMED",
+    "producer_host": "linux",
+    "qualification": "local-rehearsal",
+    "refusals": {
+      "changed_content": "HANDOFF_CONTENT_CHANGED",
+      "changed_membership": "HANDOFF_CHANGED",
+      "no_plan_or_output_published": true,
+      "offline_before_bootstrap": true,
+      "offline_source": "MISSING_PATH"
+    },
+    "source_tree_sha": "adc0b6d2be6f5f1a53a427131b4e83085f5de5eb",
+    "source_workspace_staging_absent": true,
+    "state": "PASS"
+  },
+  "matching_public_tree": "5006d38eea63d7a4b97cd5cc31be3bdd3c6e3e51",
+  "million": {
+    "elapsed_total_seconds": 121.65723230799631,
+    "fixture": {
+      "expected_bytes": 0,
+      "expected_directories": 1001,
+      "expected_files": 1000000,
+      "policy": {
+        "codec": "none",
+        "maximum": 200000000000,
+        "minimum": 0,
+        "target": 100000000000
+      },
+      "shape": {
+        "cache": "recently-created; no cold-cache flush",
+        "file_bytes": 0,
+        "groups": 1000,
+        "hash_files": false,
+        "members_per_level": 1000,
+        "nested_levels": 0,
+        "sparse": false
+      },
+      "source_create_seconds": 26.125061065999034
+    },
+    "implementation_frozen": true,
+    "measurement": {
+      "acquisition_issues": [],
+      "acquisition_seconds": 70.89948360999551,
+      "acquisition_state": "COMPLETE",
+      "acquisition_workspace": {
+        "allocated_bytes": 343445504,
+        "logical_bytes": 343433218
+      },
+      "counts": {
+        "directories": 1001,
+        "files": 1000000,
+        "logical_bytes": 0
+      },
+      "counts_match_fixture": true,
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "memory": {
+        "after_acquisition": {
+          "current_rss_bytes": 39661568,
+          "peak_rss_bytes": 39944192
+        },
+        "after_plan": {
+          "current_rss_bytes": 39788544,
+          "peak_rss_bytes": 39944192
+        },
+        "after_queries": {
+          "current_rss_bytes": 39788544,
+          "peak_rss_bytes": 39944192
+        },
+        "before_acquisition": {
+          "current_rss_bytes": 31432704,
+          "peak_rss_bytes": 31334400
+        }
+      },
+      "packages": 1001,
+      "plan_seconds": 14.146718149000662,
+      "plan_state": "READY",
+      "progress": {
+        "callbacks": 163,
+        "maximum_callback_gap_seconds": 3.9049709769969922,
+        "phases": {
+          "Aggregate": 39,
+          "Check coverage": 20,
+          "Plan directories": 2,
+          "Reconcile": 22,
+          "Scan": 80
+        }
+      },
+      "queries": {
+        "first_member_page": {
+          "response_kind": "page",
+          "result": {
+            "total": 1000
+          },
+          "rows_returned": 100,
+          "seconds": 0.0053829180033062585
+        },
+        "first_package_page": {
+          "response_kind": "page",
+          "result": {
+            "limit": 100,
+            "offset": 0,
+            "total": 1001
+          },
+          "rows_returned": 100,
+          "seconds": 0.005093870000564493
+        },
+        "last_package_page": {
+          "response_kind": "page",
+          "result": {
+            "limit": 100,
+            "offset": 1000,
+            "total": 1001
+          },
+          "rows_returned": 1,
+          "seconds": 0.003916086003300734
+        },
+        "package_detail": {
+          "response_kind": "object",
+          "result": {},
+          "rows_returned": null,
+          "seconds": 0.003566469000361394
+        }
+      },
+      "recorded_members": 1001001,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 19000,
+        "frontier_peak_entries": 1000,
+        "frontier_spilled": 0
+      },
+      "workspace_after_plan_and_queries": {
+        "allocated_bytes": 430899200,
+        "logical_bytes": 430886914
+      },
+      "workspace_bytes": 430886914,
+      "workspace_definition": "Control files after Store connections close; logical sizes and st_blocks allocation when available. Excludes source/payload bytes and transient peaks."
+    },
+    "recorded_utc": "2026-12-20T10:58:34.111204+00:00",
+    "source_commit": null,
+    "source_unchanged_during_run": true,
+    "state": "PASS",
+    "temporary_root_exists_after_cleanup": false,
+    "tested_files_matching_public_tree": 85,
+    "working_tree_still_matches_tested_snapshot": true
+  },
+  "packaging": {
+    "distribution_version": "2.5.0rc1",
+    "installed_cli_flow": [
+      "scan",
+      "plan",
+      "build",
+      "verify"
+    ],
+    "isolated_installed_import": {
+      "assets": {
+        "app.css": {
+          "bytes": 50550,
+          "sha256": "6275efda579ccd04927932422d9e3803659873e39a9b5f75a3b92e28eb8e6200"
+        },
+        "app.js": {
+          "bytes": 408561,
+          "sha256": "d3851b48b84ec1700325fca82e8f5da2985c7527aa368245abd692d8ecf63607"
+        },
+        "bootstrap.js": {
+          "bytes": 4615,
+          "sha256": "752ea41c35f3a930e2d16bb825c34bbe07ba50c27489b84a2df2a8952d381ab7"
+        },
+        "index.html": {
+          "bytes": 41437,
+          "sha256": "44419e4c0f476736e84eb6ac20f450ad60c2acb88a719087db2d6b99501ac041"
+        }
+      },
+      "foreign_reader_sha256": "2b37ccd0aebc8647562a269416966e1cbc71e20fe3f5409f167002e24d5f7187",
+      "helper_sha256": "c3f361734f040772fab0c418a87b63e3d41d314e42e30cbd05cee9270305e04f",
+      "isolated": true,
+      "metadata_version": "2.5.0rc1",
+      "package_version": "2.5.0rc1",
+      "relative_module": "lib/python3.12/site-packages/archivist/__init__.py",
+      "version": "2.5.0-rc.1"
+    },
+    "sdist_bootstrap_from_unrelated_cwd": "PASS",
+    "sdist_rebuilt_wheel_contents_equal": true,
+    "standalone_foreign_restore": {
+      "files": 1,
+      "helper_matches_installed_wheel": true,
+      "installed_module_selection": "PASS",
+      "interpreter_flags": [
+        "-E",
+        "-S"
+      ],
+      "logical_bytes": 29,
+      "metadata_policy": "data-only; no timestamps, modes, ACLs or other source metadata restored",
+      "source_workspace_and_venv_removed": true,
+      "state": "DATA_READBACK_VERIFIED"
+    },
+    "standalone_restore": {
+      "empty_directories": 1,
+      "files": 3,
+      "helper_matches_installed_wheel": true,
+      "interpreter_flags": [
+        "-I",
+        "-S"
+      ],
+      "logical_bytes": 2116,
+      "source_workspace_and_venv_removed": true,
+      "state": "RESTORED_VERIFIED"
+    },
+    "state": "PASS"
+  },
+  "scope": "Development measurements. Temporary paths omitted. Results from different checkpoints are distinguished below.",
+  "series": [
+    {
+      "maximum": 100000,
+      "phase": "start",
+      "repetitions": 3,
+      "seed": 20261220,
+      "source_tree": "38a4d5cc389f4e42e6820419529fa605fb449c78"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.8530138509999983,
+        "sampled_catalogue_bytes": 62985688,
+        "settled_bytes": 54263810,
+        "wall_seconds": 1.8703733600050327,
+        "worker_peak_rss_bytes": 37867520
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 8.925901789,
+        "sampled_catalogue_bytes": 70925624,
+        "settled_bytes": 45674498,
+        "wall_seconds": 9.073963914997876,
+        "worker_peak_rss_bytes": 37867520
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 24000000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.5009790490000015,
+        "sampled_catalogue_bytes": 141780320,
+        "settled_bytes": 133079042,
+        "wall_seconds": 1.5187979109978187,
+        "worker_peak_rss_bytes": 37257216
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 9.036876316,
+        "sampled_catalogue_bytes": 176899392,
+        "settled_bytes": 124510210,
+        "wall_seconds": 9.360556703002658,
+        "worker_peak_rss_bytes": 37257216
+      },
+      "shape": "long"
+    },
+    {
+      "count": 1,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 28,
+      "hashed": false,
+      "logical_bytes": 1,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.012567955999999991,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.01629355500335805,
+        "worker_peak_rss_bytes": 29773824
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 0.015486441000000017,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.019352573006472085,
+        "worker_peak_rss_bytes": 29638656
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 1600000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.2818898899999986,
+        "sampled_catalogue_bytes": 52925960,
+        "settled_bytes": 44195842,
+        "wall_seconds": 1.3134378000031575,
+        "worker_peak_rss_bytes": 37801984
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 6.674817679,
+        "sampled_catalogue_bytes": 57569944,
+        "settled_bytes": 35598338,
+        "wall_seconds": 6.807200611998269,
+        "worker_peak_rss_bytes": 37801984
+      },
+      "shape": "short"
+    },
+    {
+      "count": 10000,
+      "directories": 11,
+      "fanout": 1000,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.20461880300000002,
+        "sampled_catalogue_bytes": 5874760,
+        "settled_bytes": 5787650,
+        "wall_seconds": 0.21600384100020165,
+        "worker_peak_rss_bytes": 31891456
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 0.9077866099999999,
+        "sampled_catalogue_bytes": 11646880,
+        "settled_bytes": 4956162,
+        "wall_seconds": 0.9409260969987372,
+        "worker_peak_rss_bytes": 31891456
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 1000,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 42168,
+      "hashed": false,
+      "logical_bytes": 125716,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.030342573999999956,
+        "sampled_catalogue_bytes": 1049424,
+        "settled_bytes": 966658,
+        "wall_seconds": 0.040125111998349894,
+        "worker_peak_rss_bytes": 29949952
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 0.080386715,
+        "sampled_catalogue_bytes": 981880,
+        "settled_bytes": 876546,
+        "wall_seconds": 0.08704927299550036,
+        "worker_peak_rss_bytes": 29818880
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 4116,
+      "hashed": false,
+      "logical_bytes": 5050,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.01728495400000002,
+        "sampled_catalogue_bytes": 569640,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.022897314993315376,
+        "worker_peak_rss_bytes": 29941760
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 0.026376133000000024,
+        "sampled_catalogue_bytes": 594600,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.034776046995830256,
+        "worker_peak_rss_bytes": 29810688
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10000,
+      "directories": 10001,
+      "fanout": 1,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.9021535090000006,
+        "sampled_catalogue_bytes": 13499584,
+        "settled_bytes": 13393922,
+        "wall_seconds": 0.9145847969994065,
+        "worker_peak_rss_bytes": 41439232
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 2.912712652,
+        "sampled_catalogue_bytes": 18130464,
+        "settled_bytes": 9396226,
+        "wall_seconds": 2.9924518250045367,
+        "worker_peak_rss_bytes": 41439232
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": true,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.379748762000002,
+        "sampled_catalogue_bytes": 69899736,
+        "settled_bytes": 61177858,
+        "wall_seconds": 1.4076488700011396,
+        "worker_peak_rss_bytes": 38359040
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 19.398310482,
+        "sampled_catalogue_bytes": 85853072,
+        "settled_bytes": 52588546,
+        "wall_seconds": 19.67353389400523,
+        "worker_peak_rss_bytes": 38359040
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 284,
+      "hashed": false,
+      "logical_bytes": 55,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.01273436,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.017173185995488893,
+        "worker_peak_rss_bytes": 29736960
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 0.019891779000000054,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.027132752002216876,
+        "worker_peak_rss_bytes": 29736960
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 2,
+      "fanout": 100000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.764169679,
+        "sampled_catalogue_bytes": 61419840,
+        "settled_bytes": 52899842,
+        "wall_seconds": 1.788869102994795,
+        "worker_peak_rss_bytes": 43876352
+      },
+      "repetition": 1,
+      "scan": {
+        "cpu_seconds": 8.479332540000001,
+        "sampled_catalogue_bytes": 69667600,
+        "settled_bytes": 44511234,
+        "wall_seconds": 9.212523348003742,
+        "worker_peak_rss_bytes": 43876352
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10000,
+      "directories": 10001,
+      "fanout": 1,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.1378398030000003,
+        "sampled_catalogue_bytes": 13499584,
+        "settled_bytes": 13393922,
+        "wall_seconds": 1.1521227389966953,
+        "worker_peak_rss_bytes": 41439232
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 2.753124605,
+        "sampled_catalogue_bytes": 18130464,
+        "settled_bytes": 9396226,
+        "wall_seconds": 2.865890816996398,
+        "worker_peak_rss_bytes": 41439232
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 1600000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.4537972319999994,
+        "sampled_catalogue_bytes": 52925960,
+        "settled_bytes": 44195842,
+        "wall_seconds": 1.4683972549973987,
+        "worker_peak_rss_bytes": 37822464
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 6.723828086000001,
+        "sampled_catalogue_bytes": 57569944,
+        "settled_bytes": 35598338,
+        "wall_seconds": 6.8900759470052435,
+        "worker_peak_rss_bytes": 37822464
+      },
+      "shape": "short"
+    },
+    {
+      "count": 100,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 4116,
+      "hashed": false,
+      "logical_bytes": 5050,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.012705226999999986,
+        "sampled_catalogue_bytes": 569640,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.01627355300297495,
+        "worker_peak_rss_bytes": 29888512
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 0.020191201000000047,
+        "sampled_catalogue_bytes": 594600,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.025680106999061536,
+        "worker_peak_rss_bytes": 29757440
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10000,
+      "directories": 11,
+      "fanout": 1000,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.157317849,
+        "sampled_catalogue_bytes": 5874760,
+        "settled_bytes": 5787650,
+        "wall_seconds": 0.17196670900011668,
+        "worker_peak_rss_bytes": 31907840
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 0.6274535,
+        "sampled_catalogue_bytes": 11646880,
+        "settled_bytes": 4956162,
+        "wall_seconds": 0.648436664007022,
+        "worker_peak_rss_bytes": 31907840
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 24000000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.627156983999999,
+        "sampled_catalogue_bytes": 141780320,
+        "settled_bytes": 133079042,
+        "wall_seconds": 1.6703162690027966,
+        "worker_peak_rss_bytes": 37507072
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 10.068736509,
+        "sampled_catalogue_bytes": 176899392,
+        "settled_bytes": 124510210,
+        "wall_seconds": 10.437895105998905,
+        "worker_peak_rss_bytes": 37507072
+      },
+      "shape": "long"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": true,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.5058913670000003,
+        "sampled_catalogue_bytes": 69899736,
+        "settled_bytes": 61177858,
+        "wall_seconds": 1.5276985910022631,
+        "worker_peak_rss_bytes": 38191104
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 19.996551373,
+        "sampled_catalogue_bytes": 85853072,
+        "settled_bytes": 52588546,
+        "wall_seconds": 20.326749256004405,
+        "worker_peak_rss_bytes": 38191104
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 1000,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 42168,
+      "hashed": false,
+      "logical_bytes": 125716,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.023502758000000012,
+        "sampled_catalogue_bytes": 1049424,
+        "settled_bytes": 966658,
+        "wall_seconds": 0.027651978001813404,
+        "worker_peak_rss_bytes": 29691904
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 0.07585026700000003,
+        "sampled_catalogue_bytes": 981880,
+        "settled_bytes": 876546,
+        "wall_seconds": 0.08164890499756439,
+        "worker_peak_rss_bytes": 29691904
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 2,
+      "fanout": 100000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.730091013000001,
+        "sampled_catalogue_bytes": 61419840,
+        "settled_bytes": 52899842,
+        "wall_seconds": 1.7473376449997886,
+        "worker_peak_rss_bytes": 43876352
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 8.819342562,
+        "sampled_catalogue_bytes": 69667600,
+        "settled_bytes": 44511234,
+        "wall_seconds": 9.571796319003624,
+        "worker_peak_rss_bytes": 43876352
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 1,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 28,
+      "hashed": false,
+      "logical_bytes": 1,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.012080373000000089,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.01684412799659185,
+        "worker_peak_rss_bytes": 29958144
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 0.014654028999999902,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.022281846002442762,
+        "worker_peak_rss_bytes": 29827072
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.5411091089999989,
+        "sampled_catalogue_bytes": 62985688,
+        "settled_bytes": 54263810,
+        "wall_seconds": 1.5731240379973315,
+        "worker_peak_rss_bytes": 38051840
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 6.829656903000001,
+        "sampled_catalogue_bytes": 70925624,
+        "settled_bytes": 45674498,
+        "wall_seconds": 7.007799635000993,
+        "worker_peak_rss_bytes": 38051840
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 284,
+      "hashed": false,
+      "logical_bytes": 55,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.013139140999999965,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.01703048600029433,
+        "worker_peak_rss_bytes": 29704192
+      },
+      "repetition": 2,
+      "scan": {
+        "cpu_seconds": 0.018304315000000015,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.023652127994864713,
+        "worker_peak_rss_bytes": 29704192
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.3596924860000001,
+        "sampled_catalogue_bytes": 62985688,
+        "settled_bytes": 54263810,
+        "wall_seconds": 1.3749956999963615,
+        "worker_peak_rss_bytes": 37904384
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 6.882986298,
+        "sampled_catalogue_bytes": 70925624,
+        "settled_bytes": 45674498,
+        "wall_seconds": 7.0415312009936315,
+        "worker_peak_rss_bytes": 37904384
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 1000,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 42168,
+      "hashed": false,
+      "logical_bytes": 125716,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.02420623299999991,
+        "sampled_catalogue_bytes": 1049424,
+        "settled_bytes": 966658,
+        "wall_seconds": 0.0286090170047828,
+        "worker_peak_rss_bytes": 29949952
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 0.081196975,
+        "sampled_catalogue_bytes": 981880,
+        "settled_bytes": 876546,
+        "wall_seconds": 0.08744801600551,
+        "worker_peak_rss_bytes": 29818880
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 2,
+      "fanout": 100000,
+      "file_name_bytes": 4228932,
+      "hashed": false,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.6590420909999999,
+        "sampled_catalogue_bytes": 61419840,
+        "settled_bytes": 52899842,
+        "wall_seconds": 1.6926073290014756,
+        "worker_peak_rss_bytes": 43679744
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 8.800075254,
+        "sampled_catalogue_bytes": 69667600,
+        "settled_bytes": 44511234,
+        "wall_seconds": 9.519734431996767,
+        "worker_peak_rss_bytes": 43679744
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 4228932,
+      "hashed": true,
+      "logical_bytes": 12842320,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.5241124169999978,
+        "sampled_catalogue_bytes": 69899736,
+        "settled_bytes": 61177858,
+        "wall_seconds": 1.546571362996474,
+        "worker_peak_rss_bytes": 38047744
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 18.873584523,
+        "sampled_catalogue_bytes": 85853072,
+        "settled_bytes": 52588546,
+        "wall_seconds": 19.24121193299652,
+        "worker_peak_rss_bytes": 38047744
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 1600000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.1931633240000004,
+        "sampled_catalogue_bytes": 52925960,
+        "settled_bytes": 44195842,
+        "wall_seconds": 1.2098599660021137,
+        "worker_peak_rss_bytes": 37814272
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 7.350924663999999,
+        "sampled_catalogue_bytes": 57569944,
+        "settled_bytes": 35598338,
+        "wall_seconds": 7.536496014996374,
+        "worker_peak_rss_bytes": 37814272
+      },
+      "shape": "short"
+    },
+    {
+      "count": 10000,
+      "directories": 10001,
+      "fanout": 1,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.4541406669999999,
+        "sampled_catalogue_bytes": 13499584,
+        "settled_bytes": 13393922,
+        "wall_seconds": 1.4734903700009454,
+        "worker_peak_rss_bytes": 41172992
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 3.108891105,
+        "sampled_catalogue_bytes": 18130464,
+        "settled_bytes": 9396226,
+        "wall_seconds": 3.2519633370029624,
+        "worker_peak_rss_bytes": 41172992
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 284,
+      "hashed": false,
+      "logical_bytes": 55,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.013494596999999997,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.017241895002371166,
+        "worker_peak_rss_bytes": 29954048
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 0.01701069999999999,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.022111293001216836,
+        "worker_peak_rss_bytes": 29822976
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 4116,
+      "hashed": false,
+      "logical_bytes": 5050,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.014866150999999994,
+        "sampled_catalogue_bytes": 569640,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.01898033700126689,
+        "worker_peak_rss_bytes": 29835264
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 0.02768911400000007,
+        "sampled_catalogue_bytes": 594600,
+        "settled_bytes": 491522,
+        "wall_seconds": 0.03389244699792471,
+        "worker_peak_rss_bytes": 29700096
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 10000,
+      "directories": 11,
+      "fanout": 1000,
+      "file_name_bytes": 422748,
+      "hashed": false,
+      "logical_bytes": 1283080,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.14341005400000006,
+        "sampled_catalogue_bytes": 5874760,
+        "settled_bytes": 5787650,
+        "wall_seconds": 0.14929029500490287,
+        "worker_peak_rss_bytes": 31907840
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 0.6276892119999999,
+        "sampled_catalogue_bytes": 11646880,
+        "settled_bytes": 4956162,
+        "wall_seconds": 0.6453827299992554,
+        "worker_peak_rss_bytes": 31907840
+      },
+      "shape": "mixed"
+    },
+    {
+      "count": 100000,
+      "directories": 101,
+      "fanout": 1000,
+      "file_name_bytes": 24000000,
+      "hashed": false,
+      "logical_bytes": 0,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 1.3630124329999997,
+        "sampled_catalogue_bytes": 141780320,
+        "settled_bytes": 133079042,
+        "wall_seconds": 1.3879816679982468,
+        "worker_peak_rss_bytes": 37249024
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 8.630298412,
+        "sampled_catalogue_bytes": 176899392,
+        "settled_bytes": 124510210,
+        "wall_seconds": 9.08752505099983,
+        "worker_peak_rss_bytes": 37249024
+      },
+      "shape": "long"
+    },
+    {
+      "count": 1,
+      "directories": 2,
+      "fanout": 1000,
+      "file_name_bytes": 28,
+      "hashed": false,
+      "logical_bytes": 1,
+      "phase": "verified",
+      "plan": {
+        "cpu_seconds": 0.011772116,
+        "sampled_catalogue_bytes": 528680,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.01519628000096418,
+        "worker_peak_rss_bytes": 29925376
+      },
+      "repetition": 3,
+      "scan": {
+        "cpu_seconds": 0.014960931999999982,
+        "sampled_catalogue_bytes": 549280,
+        "settled_bytes": 450562,
+        "wall_seconds": 0.019346282999322284,
+        "worker_peak_rss_bytes": 29794304
+      },
+      "shape": "mixed"
+    },
+    {
+      "phase": "complete",
+      "trials": 33
+    }
+  ],
+  "series_script_commit": "7003412487a2bb4db1b2ab64dc6e9568528f0803",
+  "source_tree": "38a4d5cc389f4e42e6820419529fa605fb449c78",
+  "transfers": {
+    "samples": [
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "none",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 134430269,
+        "seconds": {
+          "additional_verify": 0.244873,
+          "build": 1.277699,
+          "build_review": 0.008472,
+          "copy": 0.991932,
+          "copy_review": 0.011137,
+          "destination": 0.021219,
+          "destination_review": 0.006477,
+          "extra_hash_scan": 0.126941,
+          "plan": 0.02869,
+          "plan_review": 0.007187,
+          "restore": 1.241501,
+          "scan": 0.042638
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "gzip",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67634403,
+        "seconds": {
+          "additional_verify": 0.366386,
+          "build": 2.780874,
+          "build_review": 0.007566,
+          "copy": 0.630759,
+          "copy_review": 0.011223,
+          "destination": 0.018809,
+          "destination_review": 0.005275,
+          "extra_hash_scan": 0.201268,
+          "plan": 0.014273,
+          "plan_review": 0.005031,
+          "restore": 1.046161,
+          "scan": 0.022159
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "zstd",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67316546,
+        "seconds": {
+          "additional_verify": 0.260728,
+          "build": 1.282107,
+          "build_review": 0.013084,
+          "copy": 0.525523,
+          "copy_review": 0.009437,
+          "destination": 0.028776,
+          "destination_review": 0.010703,
+          "extra_hash_scan": 0.111925,
+          "plan": 0.018143,
+          "plan_review": 0.005954,
+          "restore": 1.379147,
+          "scan": 0.032467
+        }
+      }
+    ],
+    "source_tree": "e8acfb0479290229fce7aacb203697d89781c350",
+    "timed_script_commit": "edd02eeaa2560f85a3244cd5d62c5ef98552d89b"
+  }
+}

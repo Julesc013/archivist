@@ -4,7 +4,7 @@
 
 The baseline still identifies as 2.5.0-rc.1. No checklist item below constitutes qualification. Work on dev in small tested commits. Update the affected contract, operator instructions and actual results with each change.
 
-[Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
+[Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
 
 See [the boundary and storage results](docs/validation/3.0-beta.1-boundaries.md) for the follow-up to the two scale reviews. New workspaces cluster membership by the primary key. Compare parent revisions with cursors, list, check and restore ordinary TAR/ZIP selections in Archive Library and exercise the sampled scan/plan floor in Resources. Keep the exact native and physical gates open.
 

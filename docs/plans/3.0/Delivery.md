@@ -8,6 +8,12 @@ The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementa
 
 ## Incoming evidence
 
+Use [the updated workflow and count trials](../../validation/3.0-beta.1-workflow.md)
+for the shared plan review, selected ordinary recovery, directory and hashing
+costs, one million actual files and closed workspace budget. Repeat under
+candidate conditions. The 100 GB laptop goal remains open. Keep native handoff,
+representative dense hardware and tape evidence independent of this control.
+
 [Run 190](https://github.com/Julesc013/archivist/actions/runs/50600766584) passed on dddee54f. Treat it as a development control. Apply [the updated scale programme](ScaleQualification.md) to subsequent changes. Require separate proof of deep traversal, path handling, output fit and independent restore. Record the host limit and smallest failing case when a physical probe is impossible. Keep the physical workload and tape gates below.
 
 [Run 168](https://github.com/Julesc013/archivist/actions/runs/49730278893) completed successfully at [631933f](https://github.com/Julesc013/archivist/commit/631933f2593560d9dd2d6a22f6d059d360c9b2eb), after the incomplete macOS corpus runs 166 and 167. This is evidence for that baseline alone. Retain the earlier failure records and require fresh native handoff results on each beta.
