@@ -33,6 +33,8 @@ Proposed state progression is prepared → reviewed → running → acknowledged
 
 A progress event carries attempt, increasing sequence, phase, selected scope, confirmed units, measured bytes and current activity. Use bounded batches, cursor resume and terminal summaries. Keep the event stream out of the authoritative membership and seal. Use explicit resource budgets for processes, queues, open descriptors and device workers. One ordered reader on a suspect disk, a separately bounded encoder and one target writer are the initial policy. Increase concurrency only with measured improvement in source release time and recovery equivalence.
 
+Apply the [numeric and fidelity contract](ScaleQualification.md#data-and-failure-contracts) to each request, response and portable record. Revision comparisons use a bounded continuation bound to project, ordered plan pair, fingerprints, query and sort version. An exact total is optional and separately costed. Hide no changes when a page contains only unchanged records.
+
 ## Store only evidence that changes a decision
 
 | Entity | Required fields | Derived, optional or excluded |

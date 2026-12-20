@@ -4,6 +4,8 @@
 [Trials](../../validation/3.0-beta.1-catalogue.md) · [Earlier review](ScaleReview.md) ·
 [Invariants](Contracts.md) · [Release scope](../../../ROADMAP.md).
 
+See [scale qualification](ScaleQualification.md) for accepted boundary profiles, proposed budgets and the implementation sequence. The 65,000 cases below remain regression controls.
+
 ## Decision
 
 Keep the shared application, portable CLI and desktop paths, SQLite coordinator,

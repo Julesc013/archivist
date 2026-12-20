@@ -1,6 +1,8 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**16 December 2026 · Design direction accepted with amendments · Next work is implementation on dev.**
+**20 December 2026 · Implementation in progress on dev**
+
+Resume with [the integrated scale programme](ScaleQualification.md) and [open work](../../../TODO.md). The launch and acquisition cases below are retained controls. Keep the working sidebar, shared revisions and reader limits in [the measured baseline](../../validation/3.0-beta.1-implementation.md). Do not restart completed work.
 
 Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [foundation decisions](Foundation.md) before implementing a production view. The [reference workbench](../../../review/workbench/README.md) sets the layout. [Interface](Interface.md) defines behaviour, [Contracts](Contracts.md) defines invariants and [Delivery](Delivery.md) defines release evidence. Keep those responsibilities separate. The comparison application at [f18ba7a](https://github.com/Julesc013/archivist/tree/f18ba7a4c25a022efbaee782ef2437c591461b72) is the comparison point. No implementation or release is claimed by this handoff.
 
@@ -15,7 +17,7 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 Write a failing portable-launch test with isolated user directories, disposable volumes and a closed stdin. Start from an unrelated working directory. Expect the visible Sources screen with the default path discoverable and no approval. Confirm that opening the GUI issued no scan, source probe, import, media registration, resume or target write. Then select a folder, inspect the request and cancel the first saved scan. Expect zero new observations. Exercise the same review through the CLI. Capture this failure before changing startup.
 
-The existing GUI launchers already select `gui`. Today `cli.execute` can start `web.PendingWorkspace`, which waits for approval. The interactive shell has its own approval path. `store.default_workspace()` can return an environment override or remembered path. `Application._initialize` can migrate a database. These are four distinct decisions. Passing `--yes` or accepting the output of that resolver would couple default startup to unrelated write permissions.
+At the original comparison point the GUI launchers already select `gui`. Today `cli.execute` can start `web.PendingWorkspace`, which waits for approval. The interactive shell has its own approval path. `store.default_workspace()` can return an environment override or remembered path. `Application._initialize` can migrate a database. These are four distinct decisions. Passing `--yes` or accepting the output of that resolver would couple default startup to unrelated write permissions.
 
 ### Launch rules
 

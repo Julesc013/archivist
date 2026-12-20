@@ -1,12 +1,14 @@
 # Archivist 3.0 beta delivery and qualification
 
-**16 December 2026 · G0 design direction accepted with amendments · Implementation next · Release on hold.**
+**20 December 2026 · G0 accepted · G1–G7 open · Release on hold**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
 The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
 
 ## Incoming evidence
+
+[Run 190](https://github.com/Julesc013/archivist/actions/runs/50600766584) passed on dddee54f. Treat it as a development control. Apply [the updated scale programme](ScaleQualification.md) to subsequent changes. Require separate proof of deep traversal, path handling, output fit and independent restore. Record the host limit and smallest failing case when a physical probe is impossible. Keep the physical workload and tape gates below.
 
 [Run 168](https://github.com/Julesc013/archivist/actions/runs/49730278893) completed successfully at [631933f](https://github.com/Julesc013/archivist/commit/631933f2593560d9dd2d6a22f6d059d360c9b2eb), after the incomplete macOS corpus runs 166 and 167. This is evidence for that baseline alone. Retain the earlier failure records and require fresh native handoff results on each beta.
 
@@ -58,6 +60,7 @@ Use [the acquisition protocol](../../../review/acquisition-study/README.md) and 
 
 | Risk | Cases | Acceptance |
 | --- | --- | --- |
+| Limits and fidelity | Exercise the [boundary programme](ScaleQualification.md#boundary-programme), checked totals across SQLite, JSON and clients, an independent enumeration oracle, resource stops and compact catalogue comparisons. | Retain gaps, count every expected entry, refuse unrepresentable output before payload access, bound transient space and recover consistently. Record whether each result is representational, operational or qualified. |
 | Workload | 0.5, 1, 2, 5 and 10 decimal TB. Separate fixed-count sparse sweeps, real mixed files, an actual million-file tree, a 10 million-entry catalogue and a large single file. | Beta 1 requires a real representative 1 TB scan and plan, actual million-file enumeration, 10 million-row stress and a dense real 10 TB run. Label unrun cells explicitly. No crash, lost observations, duplicate members or silent gaps. |
 | Providers | Windows and Linux on matched NTFS, exFAT and FAT32, native Linux filesystem, macOS native handoff. Compare direct Windows enumeration with cold index creation, warm Everything query and separate EFU import. | Same eligible membership and comparable evidence, or a reconciled difference by class. Measure setup and query separately. Record when a backend has weaker metadata. |
 | Problem trees | Deep directory chain, long components and Windows path semantics, wide tree, zero lengths, empty parents, sparse files, hard links, reparse points, refused scope, dates outside supported ranges, removed or changed source. | A truth record for every entry or explicit gap. Compare scan, open, build, hash and restore separately. A complete plan cannot omit the final leaf. No uncontrolled recursion or retry. |

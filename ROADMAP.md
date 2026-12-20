@@ -1,6 +1,6 @@
 # Archivist release roadmap
 
-**16 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
+**20 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
 
 Use [TODO](TODO.md) for the next tasks and [the 3.0 plan](docs/plans/3.0/README.md) for implementation. The stable download remains [2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). Keep [2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) and its independent reader available. No new 2.x train is scheduled.
 
@@ -18,6 +18,12 @@ Beta 1 takes the complete former 3.0 stable target, including its evidence requi
 | **RC 1, then 3.0 stable** | Freeze public contracts and exact release scope. Publish RC 1 only after all cumulative beta work and stable-level qualification; the RC is the exact candidate for final human usage/testing. | All campaign work accounted for and mandatory evidence complete. No feature quietly moved past stable. Explicit release approval and exact-version gates still apply; any changed candidate must repeat affected gates. |
 
 Hardware breadth is a matrix of named combinations. Catalogue entries and simulated backends do not qualify a driver. If a promised profile cannot be verified, keep the milestone open or record an explicit scope decision. No untested fallback. Distinguish a completed feature gated on compatible hardware from a feature whose implementation is unfinished.
+
+## Scale work across the campaign
+
+Use the [scale qualification programme](docs/plans/3.0/ScaleQualification.md) alongside the gates above. Beta 1 covers checked counters and browser transport, bounded comparisons, per-pool admission and recoverable exhaustion, equivalent compact-catalogue trials, deep acquisition through recovery and an independent diagnosis of the terabyte failure. Keep actual measured and extended stress workloads separate.
+
+Beta 2 adds optional local aggregate profiling from existing observations, comparison and explicitly reviewed export without names or contents by default. Retain only measured capabilities, distributions and uncertainties. Keep drive age, data age and timestamps distinct. Advance revision sharing and multi-volume catalogue recovery with migration. Beta 3 exercises change continuity, external indexes and device-aware scheduling against fresh truth, plus repeatable 100-million-entry and billion-row generated trials. Keep 100-million physical tests distinct from simulations. Use native accelerators only after profiling. Preserve long-lived reader fixtures and evaluate format migration before stable.
 
 ## Design ahead before Beta 1
 
