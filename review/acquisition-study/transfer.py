@@ -68,7 +68,7 @@ def main():
             "snapshots": [scan["snapshot_id"]],
             "policy": {"minimum": 0, "codec": args.codec, "level": 3},
         }
-        plan = measure("plan", app.call, "plan", spec)
+        plan = execute("plan", spec)
         read_bytes = 0
         original = artifacts.HashReader.read
 
