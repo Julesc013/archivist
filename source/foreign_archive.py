@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -218,7 +219,7 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
     return _inspect(path, container, verify=verify, members=members, progress=progress)
 
 
-def _inspect(path, container, *, verify, members, progress, transaction=None):
+def _inspect(path, container, *, verify, members, progress, preflight=None, transaction=None):
     check(container in ("tar", "zip"), "Choose tar or zip explicitly")
     requested = set(members)
     check(not requested or verify, "Member selection requires content verification")
@@ -239,7 +240,7 @@ def _inspect(path, container, *, verify, members, progress, transaction=None):
         with os.fdopen(os.open(path, flags), "rb") as raw:
             opened = os.fstat(raw.fileno())
             check(
-                stat.S_ISREG(opened.st_mode) and signature(before) == signature(opened),
+                stat.S_ISREG(opened.st_mode) and recovery._native_path_matches(before, opened),
                 "Archive changed while opening",
             )
             stream = MetadataBudget(raw, opened.st_size)
@@ -282,18 +283,42 @@ def _inspect(path, container, *, verify, members, progress, transaction=None):
                     signature(os.fstat(raw.fileno())) == signature(opened),
                     "Archive changed during inspection",
                 )
-                if transaction is not None:
-                    transaction.start(records, list(signature(opened)), progress)
+                if preflight:
+                    preflight(records, list(signature(before)))
                 stream.metadata = False
-                for record, info in zip(records, handles):
-                    if (
-                        not verify
-                        or record["kind"] != "file"
-                        or (requested and record["path"] not in requested)
-                    ):
-                        continue
+
+                def selected():
+                    for record, info in zip(records, handles):
+                        if record["kind"] == "file" and (
+                            not requested or record["path"] in requested
+                        ):
+                            yield record, info
+
+                def open_member(info):
+                    return archive.extractfile(info) if container == "tar" else archive.open(info)
+
+                cached = {}
+                if transaction is not None:
+                    # Small selections can be checked entirely before creating a partial.
+                    # For larger selections compute the same proof while streaming the copy.
+                    fits = sum(r["bytes"] for r, _ in selected()) <= recovery.CHUNK
+                    if fits:
+                        for record, info in selected():
+                            recovery.pulse(
+                                progress, "Check selection", len(cached), None, record["path"]
+                            )
+                            with open_member(info) as member:
+                                data = member.read(record["bytes"] + 1)
+                            check(
+                                len(data) == record["bytes"],
+                                "Member content length differs from listing",
+                            )
+                            cached[record["path"]] = data
+                            record["observed_sha256"] = hashlib.sha256(data).hexdigest()
+                    transaction.start(records, progress, fits)
+                for record, info in selected() if verify else ():
                     digest, done = hashlib.sha256(), 0
-                    source = archive.extractfile(info) if container == "tar" else archive.open(info)
+                    source = io.BytesIO(cached.pop(record["path"])) if cached else open_member(info)
                     sink = transaction.member(record) if transaction else contextlib.nullcontext()
                     with source, sink as destination:
                         while True:
@@ -316,7 +341,7 @@ def _inspect(path, container, *, verify, members, progress, transaction=None):
                 "Archive changed during read",
             )
             check(
-                signature(recovery.no_links(path).lstat()) == signature(opened),
+                signature(recovery.no_links(path).lstat()) == signature(before),
                 "Archive path changed during read",
             )
     except (
@@ -334,7 +359,7 @@ def _inspect(path, container, *, verify, members, progress, transaction=None):
         raise recovery.RecoveryError("Archive inspection failed: " + str(exc)) from exc
     return {
         "container": container,
-        "source_signature": list(signature(opened)),
+        "source_signature": list(signature(before)),
         "state": "READ_COMPLETE",
         "selection": "selected" if requested else "all" if verify else "listing",
         "entries": records,
@@ -413,7 +438,7 @@ def _review(path, container, output, members, records, source_signature, db):
         "Insufficient space for expanded data and restore overhead",
     )
     value = {
-        "format": "ArchivistForeignDataRestoreReview/1",
+        "format": "ArchivistForeignDataRestoreReview/2",
         "source": consent["archive"],
         "source_signature": source_signature,
         "container": container,
@@ -433,15 +458,24 @@ def _review(path, container, output, members, records, source_signature, db):
 def review_restore(path, container, output, *, members=(), progress=None):
     """Read-only review of the exact new destination and source selection."""
     members = tuple(members)
-    # A selected listing is validated separately from content hashing.
-    listing = inspect(path, container, progress=progress)
-    available = {r["path"] for r in listing["entries"] if r["kind"] == "file"}
-    check(set(members) <= available, "Selection contains an absent or non-file member")
+    # Plain TAR has no member content checksums. Even when timestamps alias,
+    # an approved restore must deliver precisely the bytes selected at review.
     with contextlib.closing(sqlite3.connect(":memory:")) as db:
         db.execute("PRAGMA temp_store=MEMORY")
-        return _review(
-            path, container, output, members, listing["entries"], listing["source_signature"], db
+        review = {}
+
+        def prepare(records, signature):
+            review.update(_review(path, container, output, members, records, signature, db))
+
+        listing = _inspect(
+            path, container, verify=True, members=members, progress=progress, preflight=prepare
         )
+        content = _listing_hash(listing["entries"])
+        return {
+            **review,
+            "selection_sha256": content,
+            "approval": review["approval"] + "." + content,
+        }
 
 
 class _RestoreTransaction:
@@ -468,14 +502,25 @@ class _RestoreTransaction:
                 "Restore partial directory identity changed",
             )
 
-    def start(self, records, source_signature, progress):
+    def check_content(self, records):
+        check(
+            self.approval == self.review["approval"] + "." + _listing_hash(records),
+            "Restore review changed; selected content differs",
+        )
+
+    def prepare(self, records, source_signature):
         self.review = _review(
             self.path, self.container, self.output, self.members, records, source_signature, self.db
         )
         check(
-            self.approval == self.review["approval"],
+            self.approval.partition(".")[0] == self.review["approval"]
+            and recovery.sha_text(self.approval.partition(".")[2]),
             "Restore review changed; review and approve again",
         )
+
+    def start(self, records, progress, content_ready):
+        if content_ready:
+            self.check_content(records)
         self.guard()
         candidate = self.output.with_name("." + self.output.name + ".partial-" + uuid.uuid4().hex)
         candidate.mkdir(mode=0o700)
@@ -507,9 +552,27 @@ class _RestoreTransaction:
             yield stream
             stream.flush()
             os.fsync(stream.fileno())
-            self.identities[record["path"]] = signature(os.fstat(stream.fileno()))
+            written = os.fstat(stream.fileno())
+        # Windows can finalise the modification time on close. Pin the path
+        # after close, checking it still names the object we just wrote.
+        visible = recovery.no_links(target).lstat()
+        if sys.platform == "win32":
+            check(
+                stat.S_ISREG(visible.st_mode)
+                and visible.st_nlink == 1
+                and (visible.st_dev, visible.st_ino, visible.st_size)
+                == (written.st_dev, written.st_ino, written.st_size),
+                "Restored file identity changed while closing",
+            )
+        else:
+            check(
+                recovery._native_path_matches(visible, written),
+                "Restored file identity changed while closing",
+            )
+        self.identities[record["path"]] = signature(visible)
 
     def publish(self, report, progress):
+        self.check_content(report["entries"])
         for record in report["entries"]:
             if "observed_sha256" not in record:
                 continue
@@ -581,6 +644,7 @@ def restore(path, container, output, *, members=(), approval=None, progress=None
                 verify=True,
                 members=members,
                 progress=progress,
+                preflight=transaction.prepare,
                 transaction=transaction,
             )
             return transaction.publish(result, progress)

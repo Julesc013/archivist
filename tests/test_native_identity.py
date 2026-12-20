@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture
-from archivist import recovery
+from archivist import recovery, foreign_archive
 
 
 class NativeIdentityTests(Fixture):
@@ -67,6 +67,23 @@ class NativeIdentityTests(Fixture):
                     self.assertEqual(observation.st_ctime_ns, opened.st_ctime_ns - 1_000_000_000)
                     self.assertEqual(observation.st_birthtime_ns, opened.st_birthtime_ns)
                     self.assertTrue(recovery._native_path_matches(observation, opened))
+
+    def test_foreign_reader_compares_path_and_handle_with_their_own_clocks(self):
+        import zipfile
+
+        path = self.file("foreign.zip", b"")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("payload", b"content")
+        with self.windows_stat_model(path) as state:
+            result = foreign_archive.inspect(path, "zip", verify=True)
+            self.assertEqual(result["bytes_hashed"], 7)
+
+            def change(phase, *args):
+                if phase == "Inspect archive":
+                    state["ctime"] += 1
+
+            with self.assertRaisesRegex(recovery.RecoveryError, "changed during inspection"):
+                foreign_archive.inspect(path, "zip", progress=change)
 
     def test_native_owner_observation_accepts_distinct_windows_time_semantics(self):
         path = self.file("already-modified.bin", b"ordinary")

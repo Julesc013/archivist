@@ -261,6 +261,30 @@ class ForeignArchiveTests(unittest.TestCase):
                         self.assertEqual(self.path.read_bytes(), before)
                         self.assertEqual(list(self.root.glob("." + output.name + ".partial-*")), [])
 
+    def test_restore_binds_selected_bytes_even_with_indistinguishable_metadata(self):
+        output = self.root / "reviewed"
+        make_tar(self.path, [("file", b"payload")])
+        # Model a filesystem whose change and modification times have coarse resolution.
+        with mock.patch.object(reader, "signature", return_value=(1, 2, 3, 4, 5)):
+            review = reader.review_restore(self.path, "tar", output)
+            make_tar(self.path, [("file", b"changed")])
+            with self.assertRaisesRegex(RecoveryError, "review changed"):
+                reader.restore(self.path, "tar", output, approval=review["approval"])
+        self.assertFalse(output.exists())
+        self.assertFalse(list(self.root.glob(".reviewed.partial-*")))
+
+    def test_large_changed_stream_is_never_published_under_a_stale_review(self):
+        output = self.root / "stale"
+        data = b"x" * reader.recovery.CHUNK
+        make_tar(self.path, [("file", data + b"1")])
+        with mock.patch.object(reader, "signature", return_value=(1, 2, 3, 4, 5)):
+            review = reader.review_restore(self.path, "tar", output)
+            make_tar(self.path, [("file", data + b"2")])
+            with self.assertRaisesRegex(RecoveryError, "review changed") as result:
+                reader.restore(self.path, "tar", output, approval=review["approval"])
+        self.assertFalse(output.exists())
+        self.assertTrue(Path(result.exception.partial_path).is_dir())
+
     def test_missing_stale_approval_and_existing_output_never_create_partial(self):
         make_tar(self.path, [("file", b"payload"), ("other", b"other")])
         output = self.root / "output"
