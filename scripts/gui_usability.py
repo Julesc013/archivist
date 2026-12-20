@@ -163,6 +163,20 @@ def startup(page, pending_workspace):
     return records, original
 
 
+def click_during_archive_refresh(page, selector):
+    """Exercise a real refresh between pointer down and pointer up."""
+    segment = page.locator(selector).first
+    segment.hover()
+    target = segment.element_handle()
+    page.mouse.down()
+    try:
+        page.evaluate("() => archiveView()")
+        assert target.evaluate("node => node.isConnected"), "Refresh detached the pressed segment"
+    finally:
+        page.mouse.up()
+        target.dispose()
+
+
 def first_use(page, base, app):
     from playwright.sync_api import expect
 
@@ -272,7 +286,7 @@ def first_use(page, base, app):
     expect(page.locator("#archive-context")).to_be_hidden()
     expect(page.locator("#stage-title")).to_have_text("Copy from staging")
     row = page.locator("#build-rows tr").filter(has_text=str(staging))
-    page.locator("#stage-space .storage-segment").first.click()
+    click_during_archive_refresh(page, "#stage-space .storage-segment")
     expect(page.locator("#build-rows .storage-focus")).to_have_count(1)
     measured = sum(
         item["actual_bytes"]
@@ -305,7 +319,7 @@ def first_use(page, base, app):
     assert len(replicas) == 1, replicas
     replica = Path(replicas[0]["path"])
     expect(page.locator("#replica-rows")).to_contain_text(str(replica), timeout=30000)
-    page.locator("#copy-space .storage-segment").first.click()
+    click_during_archive_refresh(page, "#copy-space .storage-segment")
     expect(page.locator("#replica-rows .storage-focus")).to_have_count(1)
     control("Recover", page.locator("#replica-rows")).click()
     expect(page.locator("#recover-source")).to_have_value(str(replica))

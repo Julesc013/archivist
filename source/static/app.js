@@ -2539,6 +2539,25 @@ function rowActions(label, entries) {
     for (const entry of entries) body.append(button(entry.label, () => { details.open = false; summary.focus(); return entry.run(); }, entry.danger ? 'danger' : undefined));
     details.append(summary, body); return details;
 }
+function archiveStorageMap(rows, id, basis, items, scope) {
+    // Row identity includes every displayed fact and the workspace binding.
+    // Replacing an unchanged segment between pointer down and up loses the click.
+    const desired = items.map(item => item.row);
+    if (desired.length && desired.length === rows.children.length &&
+        desired.every((row, index) => rows.children[index] === row)) return;
+    const retained = new Set(desired);
+    for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
+    desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
+    storageMap(id, basis, items, scope, item => highlightStorageRow(rows, item.row));
+    // Reconcile a changed or reordered record by key without stealing focus.
+    const key = $(id).dataset.selectedKey;
+    for (const item of items) {
+        const chosen = key === String(item.key);
+        item.row.classList.toggle('storage-focus', chosen);
+        if (chosen) item.row.tabIndex = 0;
+        else item.row.removeAttribute('tabindex');
+    }
+}
 function renderBuilds() {
     const rows = $('build-rows'), desired = [], ids = new Set();
     for (const b of S.builds) {
@@ -2569,12 +2588,9 @@ function renderBuilds() {
         ids.add(b.id); desired.push(rendered.row);
     }
     for (const id of buildRowViews.keys()) if (!ids.has(id)) buildRowViews.delete(id);
-    const retained = new Set(desired);
-    for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
-    desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
-    storageMap('stage-space', 'Recorded archive bytes', S.builds.map((b, i) => ({
+    archiveStorageMap(rows, 'stage-space', 'Recorded archive bytes', S.builds.map((b, i) => ({
         key: b.id, label: b.path, bytes: b.detail && b.detail.archive_bytes, row: desired[i]
-    })), 'Loaded builds · Encoded archives only, excluding receipts and recovery files', item => highlightStorageRow(rows, item.row));
+    })), 'Loaded builds · Encoded archives only, excluding receipts and recovery files');
     $('stage-space').hidden = !S.builds.length;
     if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose Build saved plan to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
@@ -2599,12 +2615,9 @@ function renderReplicas() {
         ids.add(r.id); desired.push(rendered.row);
     }
     for (const id of replicaRowViews.keys()) if (!ids.has(id)) replicaRowViews.delete(id);
-    const retained = new Set(desired);
-    for (const row of Array.from(rows.children)) if (!retained.has(row)) rows.removeChild(row);
-    desired.forEach((row, index) => { if (rows.children[index] !== row) rows.insertBefore(row, rows.children[index] || null); });
-    storageMap('copy-space', 'Readback logical bytes', S.replicas.map((r, i) => ({
+    archiveStorageMap(rows, 'copy-space', 'Readback logical bytes', S.replicas.map((r, i) => ({
         key: r.id, label: r.path, bytes: r.detail && r.detail.verification && r.detail.verification.logical_bytes, row: desired[i]
-    })), 'Loaded copies · Repeated copies count separately', item => highlightStorageRow(rows, item.row));
+    })), 'Loaded copies · Repeated copies count separately');
     $('stored-copies').hidden = !S.replicas.length;
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }

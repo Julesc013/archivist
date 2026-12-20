@@ -359,6 +359,30 @@ async function check(name, fn) {
         h.api.S.builds=[{...b,state:'PARTIAL'}]; h.api.renderBuilds(); assert.notEqual(h.node('build-rows').children[0], original);
         await clickIn(h,'build-evidence','Close build evidence'); assert.equal(h.node('build-rows').children[0].classList.contains('selected'),false);
     });
+    await check('Stage and copy keep segment click targets across unchanged refreshes', async () => {
+        for (const copy of [false, true]) {
+            const h = harness(), records = copy ? 'replicas' : 'builds';
+            const render = copy ? h.api.renderReplicas : h.api.renderBuilds;
+            const bar = h.node(copy ? 'copy-space' : 'stage-space');
+            const rows = h.node(copy ? 'replica-rows' : 'build-rows');
+            const record = (id, bytes) => ({ id, path: '/media/' + id, state: 'COMPLETE', plan_id: plan.id,
+                detail: { archive_bytes: bytes, verification: { logical_bytes: bytes } } });
+            h.api.S[records] = [record('first', 10), record('second', 20)]; render();
+            const before = descendants(bar, 'BUTTON')[1];
+            h.api.S[records] = [record('first', 10), record('second', 20)]; render();
+            assert(descendants(bar, 'BUTTON')[1] === before, 'refresh replaced the active click target');
+            await before.listeners.click[0]();
+            assert(rows.children[1].classList.contains('storage-focus'));
+            h.api.S[records] = [record('second', 30),record('first', 10)]; render();
+            assert(!bar.contains(before));
+            assert(rows.children[0].classList.contains('storage-focus'));
+            assert.equal(descendants(bar, 'BUTTON')[0].getAttribute('aria-pressed'),'true');
+            assert.equal(descendants(bar, 'BUTTON')[1].getAttribute('aria-pressed'),'false');
+            h.api.S[records] = [record('first', 10)]; render();
+            assert.equal(bar.dataset.selectedKey, undefined);
+            assert(!rows.children[0].classList.contains('storage-focus'));
+        }
+    });
     await check('Clearing plan removes stale rows, inspector and enabled actions', async () => {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
         h.node('package-rows').append(new Element('tr')); h.node('member-rows').append(new Element('tr'));
