@@ -8,6 +8,9 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Default to caching suffixes while leaving early hashing and leaf fingerprint caching off. Itemise workspace estimates from measured component and suffix totals where available. Show source passes, evidence timing and extra hash cost in both interfaces.
+- Reject missing promised or malformed supplied scan digests before streaming the affected file. Ignore invalid content evidence for equality claims. Record a matched million-file comparison and transfer trials with source-independent verification.
+
 - Count folder name bytes as each inventory is built. Estimate workspace growth from both file and folder names and report the observed misses in the earlier scenarios.
 
 - Show the changed defaults before writing workspace settings. Bind both saves and resets to the reviewed revision, workspace, values and scope. Declining leaves saved settings unchanged.

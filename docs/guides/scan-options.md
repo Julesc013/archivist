@@ -14,6 +14,14 @@ All eight combinations support planning, staging, copying and independent recove
 
 **Save** shows the workspace and old and new values. Use **Operation details** to inspect the command. **Cancel** keeps the draft. **Confirm settings** writes one revision. Reset shows just the overrides in the chosen scope and their replacements. If the revision changed, reload and compare again. In an interactive CLI session, `settings set` and `settings reset` show the proposed changes before asking for confirmation. Use global `--yes` only for an operation you have already reviewed.
 
+### When can I disconnect the original?
+
+Finish staging and check the completion, coverage and readback result first. A metadata scan leaves no file-content baseline from scan time. The normal build streams the original once and records SHA-256 for every archived file. You can check the staged set, a copied set or restored data against that evidence without opening the original. Keep reliable copies and the recovery kit. A completed archive can still omit explicitly excluded files.
+
+Early SHA-256 adds a full content pass before staging. Choose it when you need to detect changes between the scan and the bytes archived. Even then, a walk of a changing directory is not a single point-in-time view. A new comparison of today's original to a saved copy necessarily reads today's files again. The [measurement harness](../validation/3.0-beta.1-index-bytes.md) demonstrates this separate comparison on disposable fixtures. It is not a released command.
+
+Expand **Estimate space, memory and time** and **Where the space goes**. The pass estimate assumes a direct walk and a complete first build without retries, sampling, native streams or handoff rebinding. An extra pass marked included is already in scan time. Archive verification can read the entire archive while reading zero bytes from the original. A manual forecast uses built-in defaults. Save workspace preferences under `defaults.scan.cache_extensions`, `defaults.scan.cache_fingerprints` and `defaults.scan.hash_files`. Development defaults live in `source/settings.py`.
+
 ### What the minimum keeps
 
 Archivist needs reconstructible names, parent links, entry type, sizes, identity and change evidence, eligibility and errors. It also records planning totals, directory fingerprints and source provenance. Metadata scans read directory entries and filesystem attributes. They do not pre-read every payload. Keeping the change evidence lets staging reject many stale observations. Changes that preserve observable metadata can still evade a metadata-only comparison. A live walk is never an atomic filesystem snapshot.

@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Inventory byte ledger and source-read evidence](3.0-beta.1-index-bytes.md) reconciles every field and index, compares matched million-file acquisitions and separates optional source reads from independent recovery.
+
 - [Independent scan choices, transfer costs and forecasts](3.0-beta.1-index-options.md) includes the same-tree comparisons, one million real files, cold recovery and marked forecast limitations.
 
 - [Deep trees, ordinary recovery, comparison pages and membership trials](3.0-beta.1-boundaries.md) records the follow-up to both scale reviews and the remaining evidence gaps.

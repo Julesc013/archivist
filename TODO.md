@@ -4,7 +4,9 @@
 
 The baseline still identifies as 2.5.0-rc.1. No checklist item below constitutes qualification. Work on dev in small tested commits. Update the affected contract, operator instructions and actual results with each change.
 
-[Index choices and resource measurements](docs/validation/3.0-beta.1-index-options.md) · [Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
+[Field costs and source-read trials](docs/validation/3.0-beta.1-index-bytes.md) · [Index choices and resource measurements](docs/validation/3.0-beta.1-index-options.md) · [Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
+
+Before Beta 1, expose an explicit current-source comparison against a checked staged generation. Reuse the existing source and manifest readers. Include per-source read estimates, coverage, error locations, cancellation and a durable result in both interfaces. Never silently initiate another source pass. Test mixed hashed and unhashed roots, source removal, unstable files, interrupted reads and missing receipts. Compare cold and warm runs on representative physical devices. Keep original-disk uptime distinct from task wall time. Measure compact key and raw digest storage experiments against the current ledger before adopting either.
 
 See [the boundary and storage results](docs/validation/3.0-beta.1-boundaries.md) for the follow-up to the two scale reviews. New workspaces cluster membership by the primary key. Compare parent revisions with cursors, list, check and restore ordinary TAR/ZIP selections in Archive Library and exercise the sampled scan/plan floor in Resources. Keep the exact native and physical gates open.
 
