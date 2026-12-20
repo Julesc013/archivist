@@ -906,7 +906,8 @@ def print_result(value, machine=False):
                 else "RAM unknown",
             )
             for key, label in (("control_bytes", "control"), ("output_bytes", "output")):
-                if step[key] != 0:
+                restore = step["operation"] in ("restore", "archive_restore")
+                if step[key] != 0 or (restore and key == "output_bytes"):
                     print("  " + label, sizes(step[key]) if step[key] is not None else "unmodelled")
             print("  " + step["reads"])
         for note in value["notes"]:

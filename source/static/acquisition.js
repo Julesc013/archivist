@@ -33,7 +33,8 @@ function resourceSummary(report) {
         const what = el('div');
         what.append(el('strong', row.title), el('small', row.reads));
         const disk = row.control_bytes !== null ? byteLabel(row.control_bytes) + ' local'
-            : row.output_bytes === 0 ? 'No new output' : byteLabel(row.output_bytes) + ' output';
+            : row.output_bytes === 0 && !['restore', 'archive_restore'].includes(row.operation)
+                ? 'No new output' : byteLabel(row.output_bytes) + ' output data';
         const ram = row.reference_rss_bytes ? range(row.reference_rss_bytes, byteLabel) : 'Unknown';
         const cost = el('div');
         cost.append(el('span', disk), el('small', 'Reference RAM · ' + ram));

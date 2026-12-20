@@ -22,7 +22,7 @@ NOTES = (
     "Screening estimates from warm Linux fixtures. Values can fall outside these scenarios.",
     "Disk shows additional logical data per step. Shared space, journals, logs, scratch, provider data, compression and actual allocation can change the result.",
     "RAM is a reference process high-water range, excluding the browser. Deep or wide trees, unusually long paths and concurrent work need separate checks.",
-    "Time assumes a direct filesystem scan and plain PAX on mounted storage. No tape, network latency, retries or extra metadata providers are modelled.",
+    "Times exclude tape positioning, network latency, retries and extra metadata providers.",
 )
 
 
@@ -53,12 +53,17 @@ def _workload(store, values, notes):
     )
     if not refs:
         n = _number(values["files"], "files")
+        if values.get("ordinary"):
+            if "directories" not in values:
+                notes.append("Assumed no explicit directory entries in this archive.")
+            values.setdefault("directories", 0)
+            return "ordinary"
         if "directories" not in values:
             notes.append("Folder count assumed at one folder per 1,000 files plus the root.")
         if "name_bytes" not in values:
             notes.append("Assumed a 42-byte average filename component.")
         values.setdefault("directories", (n + 999) // 1000 + 1)
-        return "ordinary" if values.get("ordinary") else "manual"
+        return "manual"
     key = refs[0]
     require(
         store is not None
@@ -146,15 +151,15 @@ def _scenario(values, scope):
     # The raw archive scenario counts three passes explicitly instead.
     rates = {}
 
-    def duration(key, work, amount, slow=50, fast=150):
-        pair = [values["rate"]] * 2 if "rate" in values else [slow * MEGABYTE, fast * MEGABYTE]
+    def duration(key, work, amount, slow=None, fast=None, factors=(0.8, 1.4)):
         if amount is None:
             return None
-        if amount:
-            rates[key] = pair
+        if not amount:
+            return [round(work * factor, 3) for factor in factors]
+        pair = [values["rate"]] * 2 if "rate" in values else [slow * MEGABYTE, fast * MEGABYTE]
+        rates[key] = pair
         return [
-            round(work * factor + amount / rate, 3)
-            for rate, factor in zip(reversed(pair), (0.8, 1.4))
+            round(work * factor + amount / rate, 3) for rate, factor in zip(reversed(pair), factors)
         ]
 
     count = n + d
@@ -191,16 +196,21 @@ def _scenario(values, scope):
             )
         )
     if scope == "ordinary":
+        # The ordinary reader retains the listing and member handles. During
+        # restore it also tracks the output identities and directory index.
+        def reader_ram(low, high):
+            return (28 + count * low // MEGABYTE, 43 + (count * high + MEGABYTE - 1) // MEGABYTE)
+
         # An ordinary archive restore reads the selected data during live
         # review and extraction, then independently reads back the output.
         steps.append(
             _phase(
                 "archive_verify",
                 "Check archive",
-                duration("archive_verify", 0.02 + 0.0002 * count, size),
+                duration("archive_verify", 0.01 + 0.000055 * count, size, 350, 1250, (0.5, 2.0)),
                 None,
                 0,
-                None,
+                reader_ram(900, 2300),
                 "Listing and one content pass",
             )
         )
@@ -209,11 +219,16 @@ def _scenario(values, scope):
                 "archive_restore",
                 "Restore archive",
                 duration(
-                    "archive_restore", 0.08 + 0.0022 * count, 3 * size if size is not None else None
+                    "archive_restore",
+                    0.06 + 0.0027 * count,
+                    3 * size if size is not None else None,
+                    250,
+                    850,
+                    (0.7, 3.0),
                 ),
                 None,
                 size,
-                None,
+                reader_ram(1100, 2800),
                 "Review, extraction and output readback",
             )
         )
@@ -300,9 +315,25 @@ def evaluate(store, arguments):
             "Outside the measured acquisition population. Check a representative smaller tree first."
         )
     if scope == "ordinary":
-        notes.append(
-            "Ordinary archive time is an analogy only. Archive overhead and reader memory have not been calibrated."
+        from .foreign_archive import MAX_ENTRIES, MAX_LOGICAL_BYTES
+
+        entries = values["files"] + values["directories"]
+        require(
+            entries <= MAX_ENTRIES and values.get("logical_bytes", 0) <= MAX_LOGICAL_BYTES,
+            "FORECAST_LIMIT",
+            "This scenario exceeds the ordinary reader's entry or logical byte limit",
+            maximum_entries=MAX_ENTRIES,
+            maximum_logical_bytes=MAX_LOGICAL_BYTES,
         )
+        notes.append(
+            "Whole unwrapped TAR or ZIP. Short-name fixtures only. Review, extraction and readback are included. Each restored file incurs a separate flush. Even empty files require filesystem space."
+        )
+        if entries > 20000:
+            notes.append(
+                "Outside the measured restore population. Reader metadata and path budgets can reject an archive even within the count limit."
+            )
+    else:
+        notes.append("Assumes a direct filesystem walk and plain PAX on mounted storage.")
     steps, unit, closed, rates = _scenario(values, scope)
     report = dict(
         format=FORMAT,

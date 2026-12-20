@@ -175,5 +175,25 @@ class ForecastTests(Fixture):
         self.assertGreaterEqual(verify["seconds"][0], 100)
         self.assertGreaterEqual(restore["seconds"][0], 300)
         self.assertEqual(restore["output_bytes"], 10000)
-        self.assertIsNone(restore["reference_rss_bytes"])
+        self.assertGreater(restore["reference_rss_bytes"][0], 0)
+        self.assertEqual(result["inputs"]["directories"], 0)
         self.assertNotIn("working_allowance_bytes", result)
+
+    def test_ordinary_reference_scales_with_entries_and_respects_the_reader_limits(self):
+        from archivist.foreign_archive import MAX_ENTRIES, MAX_LOGICAL_BYTES
+
+        def scenario(count, **kwargs):
+            return forecast.evaluate(
+                None, {"ordinary": True, "files": count, "logical_bytes": 0, **kwargs}
+            )
+
+        small = scenario(16)
+        many = scenario(20000)
+        for first, second in zip(small["steps"], many["steps"]):
+            self.assertGreater(second["reference_rss_bytes"][0], first["reference_rss_bytes"][0])
+            self.assertGreater(second["seconds"][0], first["seconds"][0])
+        self.assertIn("Outside the measured restore", " ".join(scenario(MAX_ENTRIES)["notes"]))
+        for extra in (dict(directories=1), dict(logical_bytes=MAX_LOGICAL_BYTES + 1)):
+            with self.assertRaises(Problem) as caught:
+                scenario(MAX_ENTRIES, **extra)
+            self.assertEqual(caught.exception.code, "FORECAST_LIMIT")
