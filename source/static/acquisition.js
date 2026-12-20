@@ -38,6 +38,14 @@ function resourceSummary(report) {
             byteLabel(report.free_bytes) + ' free · ' + byteLabel(report.reserve_bytes) + ' reserve';
         panel.append(el('p', space + ' · Source contents read during scan ' +
             byteLabel(report.source_content_bytes), 'field-help'));
+        const reads = report.source_reads;
+        if (reads) {
+            const volume = reads.bytes_through_build === null ? 'Unknown size' : byteLabel(reads.bytes_through_build);
+            panel.append(el('p', 'Source payload passes through staging · ' + reads.payload_passes_through_build +
+                ' · ' + volume + ' · Archive verification needs 0 source bytes', 'field-help'),
+                el('p', 'Extra pass for scan hashing (' + (reads.baseline === 'scan' ? 'included' : 'off') +
+                ') · ' + range(reads.extra_pass_seconds, time) + '. A later source comparison would reread current files.', 'field-help'));
+        }
     }
     if (report.allowance_exceeds_free) panel.append(el('p', report.notes[0], 'error'));
     const phases = el('div', undefined, 'forecast-phases');
@@ -177,9 +185,9 @@ function newScan(snapshot = null, source = null) {
     const mode = el('p', '', 'scan-mode');
     mode.setAttribute('role','status');
     function explainMode() {
-        mode.textContent = hash.input.checked ? 'SHA-256 will read every included file now. Building the archives reads those files again.'
+        mode.textContent = hash.input.checked ? 'SHA-256 reads each included file now. Staging checks the bytes against this scan. Archive verification can run with the source offline.'
             : backend.input.value === 'filesystem' || policy.input.value === 'reconcile'
-                ? 'Fast scan saves names, sizes and change information. File contents stay unread until staging.'
+                ? 'Fast scan saves metadata only. Staging hashes each file while copying. You can verify the archive offline, but cannot prove what the file contained at scan time.'
                 : 'Index coverage can be stale. Hashing and mount traversal require a direct or reconciled scan.';
     }
     hash.input.addEventListener('change', explainMode);

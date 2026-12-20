@@ -52,6 +52,7 @@ class ForecastTests(Fixture):
         for key in (
             "steps",
             "source_content_bytes",
+            "source_reads",
             "working_allowance_bytes",
             "settled_control_bytes",
             "file_row_budget_bytes",
@@ -70,6 +71,10 @@ class ForecastTests(Fixture):
         direct = forecast.evaluate(None, {"files": 10000})
         hashed = forecast.evaluate(None, {"files": 10000, "hash_files": True})
         zero = forecast.evaluate(None, {"files": 10000, "logical_bytes": 0, "hash_files": True})
+        self.assertIsNone(direct["source_reads"]["extra_pass_seconds"])
+        self.assertIsNone(hashed["source_reads"]["bytes_through_build"])
+        self.assertEqual(zero["source_reads"]["bytes_through_build"], 0)
+        self.assertGreater(zero["source_reads"]["extra_pass_seconds"][0], 0)
         self.assertEqual(direct["source_content_bytes"], 0)
         self.assertIsNone(hashed["source_content_bytes"])
         self.assertGreater(direct["steps"][0]["seconds"][0], 0)
@@ -78,6 +83,21 @@ class ForecastTests(Fixture):
         self.assertEqual(zero["steps"][-1]["output_bytes"], 0)
         self.assertIsNone(direct["steps"][2]["output_bytes"])
         self.assertIsNone(direct["steps"][4]["seconds"])
+
+    def test_source_pass_cost_is_counted_once_and_never_charged_to_readback(self):
+        args = dict(files=10000, logical_bytes=10**12, rate=100000000)
+        direct, hashed = [forecast.evaluate(None, dict(args, hash_files=h)) for h in (False, True)]
+        for scenario, passes in ((direct, 1), (hashed, 2)):
+            reads = scenario["source_reads"]
+            self.assertEqual(reads["payload_passes_through_build"], passes)
+            self.assertEqual(reads["bytes_through_build"], passes * 10**12)
+            self.assertEqual(reads["archive_verify_source_bytes"], 0)
+            self.assertEqual(reads["extra_pass_seconds"], [10000.805, 10001.61])
+        self.assertEqual(direct["steps"][1:], hashed["steps"][1:])
+        self.assertEqual(hashed["settled_control_bytes"] - direct["settled_control_bytes"], 680000)
+        self.assertEqual(
+            forecast.evaluate(None, {"files": 0})["source_reads"]["payload_passes_through_build"], 0
+        )
 
     def test_shape_and_cache_cost_and_independent_reserve_warning(self):
         a = dict(files=10000, logical_bytes=0, directories=2, name_bytes=15)

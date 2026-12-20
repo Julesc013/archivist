@@ -900,6 +900,25 @@ def print_result(value, machine=False):
                     print(f"  {row['label']}  {row['bytes']:,} B")
             print("Settled control after one plan", sizes(value["settled_control_bytes"]))
             print("Working allowance", sizes(value["working_allowance_bytes"]))
+            reads = value["source_reads"]
+            amount = reads["bytes_through_build"]
+            print(
+                "Source payload passes through staging",
+                reads["payload_passes_through_build"],
+                sizes(amount) if amount is not None else "unknown bytes",
+            )
+            print(
+                "Content baseline", reads["baseline"], "· archive verification needs 0 source bytes"
+            )
+            extra = reads["extra_pass_seconds"]
+            print(
+                "One extra source pass for scan hashing",
+                f"{extra[0]:,.2f}–{extra[1]:,.2f} s" if extra else "unknown duration",
+                "(included)" if reads["baseline"] == "scan" else "(off)",
+            )
+            print(
+                "A later source comparison would reread current files. It cannot reconstruct earlier contents."
+            )
             if "free_bytes" in value:
                 print(
                     "Available",

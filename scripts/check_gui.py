@@ -633,6 +633,21 @@ def main():
                     )
                     expect(extension_choice).to_be_checked()
                     expect(page.locator(".forecast-result")).to_contain_text("429 B")
+                    expect(page.locator(".forecast-result")).to_contain_text(
+                        "Source payload passes through staging · 2"
+                    )
+                    early = page.get_by_label(
+                        "Read every file now and record SHA-256 (slower)", exact=True
+                    )
+                    early.uncheck()
+                    expect(page.locator(".forecast-result")).to_contain_text(
+                        "Source payload passes through staging · 1"
+                    )
+                    expect(page.locator(".forecast-result")).to_contain_text(
+                        "Archive verification needs 0 source bytes"
+                    )
+                    early.check()
+                    expect(page.locator(".forecast-result")).to_contain_text("429 B")
                     page.get_by_text("Where the space goes", exact=True).click()
                     costs = page.locator(".forecast-result table")
                     expect(costs).to_contain_text("Extension cache")

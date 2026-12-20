@@ -223,12 +223,24 @@ def _scenario(values, scope, totals):
     if archive is None and size is not None:
         archive = size + 1536 * count + 10240 * packages
     retained = None if archive is None else archive + 200000 + 160 * count + 4096 * packages
-    parts, unit = {}, 0
+    parts, unit, reads = {}, 0, None
     if scope in ("manual", "snapshot"):
         parts, unit = _index_budget(values, totals)
         scan = sum(item["bytes"] for item in parts["scan"])
         plan = sum(item["bytes"] for item in parts["plan"])
-        metadata = 0.02 + (n * (55 + max(0, names - 42) * 0.13 + 115 * hashes) + d * 230) / 1e6
+        extra_work = 115 * n / 1e6
+        passes = (1 + int(hashes)) if n else 0
+        reads = dict(
+            payload_passes_through_build=passes,
+            bytes_through_build=None if size is None else passes * size,
+            archive_verify_source_bytes=0,
+            extra_pass_bytes=size,
+            extra_pass_seconds=duration("extra_pass", extra_work, size, 100, 700, (0.7, 1.4)),
+            baseline="scan" if hashes else "build",
+        )
+        metadata = 0.02 + (n * (55 + max(0, names - 42) * 0.13) + d * 230) / 1e6
+        if hashes:
+            metadata += extra_work
         steps.append(
             _phase(
                 "scan",
@@ -336,7 +348,7 @@ def _scenario(values, scope, totals):
                 "Replica, new files and readback",
             )
         )
-    return steps, unit, parts, rates
+    return steps, unit, parts, rates, reads
 
 
 def evaluate(store, arguments):
@@ -408,7 +420,7 @@ def evaluate(store, arguments):
             )
     else:
         notes.append("Assumes a direct filesystem walk and plain PAX on mounted storage.")
-    steps, unit, parts, rates = _scenario(values, scope, totals)
+    steps, unit, parts, rates, reads = _scenario(values, scope, totals)
     report = dict(
         format=FORMAT,
         scope=scope,
@@ -424,6 +436,7 @@ def evaluate(store, arguments):
         closed = sum(item["bytes"] for group in parts.values() for item in group)
         peak = 5 * MEGABYTE + 2 * closed
         report.update(
+            source_reads=reads,
             index_breakdown=parts,
             file_row_budget_bytes=unit,
             settled_control_bytes=closed,
