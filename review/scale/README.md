@@ -132,3 +132,21 @@ python review/scale/chain.py "$scratch" --depth 4112 --width 254 --leaf-bytes 16
 The second command measures a single descent to 65,536 directories. The third
 uses a relative name of exactly 1,048,576 bytes. Neither by itself demonstrates
 full enumeration, representability in PAX, or restoration.
+
+## Paired membership storage trial
+
+Run from the checkout root on disposable storage. The same seeded filesystem
+is used across three alternating pairs of fresh control workspaces.
+
+```bash
+python review/scale/compare_store.py "$scratch" --count 100000 --fanout 1000 --hash --repeat 3
+```
+
+The harness changes only the SQLite membership table's physical primary key
+layout. Each attempt runs real acquisition and planning with the source renamed
+offline before planning. After closing and reopening the workspace, check every
+expected file name, parent, byte count, optional SHA-256 and package assignment,
+plus empty directory coverage, SQLite consistency and foreign keys. Compare the
+digest of the ordered membership stream between runs. RSS is a process high-water
+mark across runs. Sampled control files exclude other scratch. Cache state is
+uncontrolled. This is a storage comparison, with no delivery or restore claim.
