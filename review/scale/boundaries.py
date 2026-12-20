@@ -140,22 +140,34 @@ def run(work, n, size, policies):
                     (plan["id"],),
                 )
             )
-            (data,) = packages
-            check(
-                plan["counts"]["exact_once"] and data[1] == n, "expected exactly one data package"
-            )
+            counts = sorted(row[1] for row in packages)
+            check(plan["counts"]["exact_once"] and sum(counts) == n, "unexpected membership")
+            if n > recovery.MAX_MEMBERS:
+                check(
+                    plan["state"] == "READY" and counts == [10000000, 10000001],
+                    "expected balanced reader-sized packages",
+                )
+                missing = db.execute(
+                    """SELECT 1 FROM nodes n WHERE NOT EXISTS
+                    (SELECT 1 FROM members m WHERE m.plan_id=? AND m.node_id=n.id) LIMIT 1""",
+                    (plan["id"],),
+                ).fetchone()
+                check(missing is None, "node missing from the plan")
+            else:
+                check(counts == [n], "unexpected package split")
             emit(
                 phase="planner",
                 state=plan["state"],
                 maximum=plan["policy"]["maximum"],
                 size=size,
-                files=data[1],
-                data_estimate=data[2],
+                files=n,
+                package_counts=counts,
+                data_estimate=sum(row[2] for row in packages),
                 wall_s=wall,
                 cpu_s=cpu_cost,
                 bytes=space(work),
                 memory=rss(),
-                reader_count_exceeded=data[1] > recovery.MAX_MEMBERS,
+                reader_count_exceeded=max(counts) > recovery.MAX_MEMBERS,
             )
     emit(phase="closed", bytes=space(work), memory=rss())
 

@@ -1,0 +1,99 @@
+"""Scale the independent reader ceiling down without changing archive byte ceilings."""
+
+from pathlib import Path
+from unittest import mock
+from approval_helpers import reviewed_restore
+
+from archivist import handoff, recovery
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem
+from test_core import Fixture
+
+
+class ReaderLimitTests(Fixture):
+    def packages(self, plan, kind="data"):
+        with Store(self.workspace) as store:
+            return store.rows(
+                "SELECT * FROM packages WHERE plan_id=? AND kind=? ORDER BY id", (plan["id"], kind)
+            )
+
+    def test_count_only_split_balances_the_tail_and_round_trips(self):
+        for i in range(5):
+            self.file("entry%d" % i, b"")
+        with mock.patch.object(recovery, "MAX_MEMBERS", 4):
+            plan = self.plan()
+            self.assertEqual([p["file_count"] for p in self.packages(plan)], [3, 2])
+            self.assertTrue(plan["counts"]["exact_once"])
+            build = self.build(plan)
+            self.assertEqual(build["state"], "COMPLETE")
+            self.source.rename(self.base / "offline")
+            out = self.base / "recovered"
+            reviewed_restore(Path(build["path"]), out)
+            self.assertEqual(
+                sorted(p.name for p in out.rglob("*") if p.is_file()),
+                ["entry%d" % i for i in range(5)],
+            )
+
+    def test_metadata_and_nested_whole_subtrees_obey_the_same_limit(self):
+        for i in range(7):
+            self.file("parent/child-%d/file" % i)
+        with mock.patch.object(recovery, "MAX_MEMBERS", 3):
+            plan = self.plan(minimum=50000)
+            self.assertEqual(plan["state"], "READY")
+            self.assertEqual(sorted(p["file_count"] for p in self.packages(plan)), [1, 3, 3])
+            self.assertEqual(
+                [p["dir_count"] for p in self.packages(plan, "directories")], [3, 3, 3]
+            )
+            self.assertEqual(self.plan(self.scan()["snapshot_id"])["counts"]["files"], 7)
+
+    def test_split_by_size_and_member_count_with_auto_codecs(self):
+        for i in range(8):
+            self.file("f%d.txt" % i, b"x" * 100)
+        with mock.patch.object(recovery, "MAX_MEMBERS", 2):
+            rows = self.packages(
+                self.plan(maximum=29000, target=22000, codec="auto", text_minimum=1)
+            )
+            self.assertEqual([p["file_count"] for p in rows], [2, 2, 2, 2])
+            self.assertTrue(all(p["codec"] == "zstd" for p in rows))
+
+    def test_oversized_merge_and_move_refuse_without_changing_the_parent(self):
+        for name in ("one/a", "one/b", "two/a", "two/b"):
+            self.file(name)
+        with mock.patch.object(recovery, "MAX_MEMBERS", 2):
+            plan = self.plan()
+            rows = self.packages(plan)
+            ids = [p["id"] for p in rows]
+            node = self.app.call("members", {"plan_id": plan["id"], "package_id": ids[0]})["rows"][
+                0
+            ]["id"]
+            for change in ({"merge": ids}, {"move": {"node_ids": [node], "target": ids[1]}}):
+                self.assert_problem(
+                    "PACKAGE_MEMBER_LIMIT", "revise", {"plan_id": plan["id"], **change}
+                )
+            self.assertEqual(rows, self.packages(plan))
+            with Store(self.workspace) as store:
+                self.assertEqual(store.db.execute("SELECT count(*) FROM plans").fetchone()[0], 1)
+
+    def test_saved_oversized_group_fails_preflight_even_with_old_ready_status(self):
+        for i in range(3):
+            self.file(str(i))
+        plan = self.plan()
+        with mock.patch.object(recovery, "MAX_MEMBERS", 2):
+            self.assert_problem(
+                "PACKAGE_MEMBER_LIMIT",
+                "preflight_build",
+                {"plan_id": plan["id"], "output": str(self.base / "out")},
+            )
+        self.assertFalse((self.base / "out").exists())
+
+    def test_handoff_bound_counts_header_packages_members_and_issues(self):
+        self.file("item")
+        plan = self.plan()
+        # Header, two packages, root directory and member. The end row is separate.
+        with Store(self.workspace) as store:
+            with mock.patch.object(handoff, "MAX_RECORDS", 5):
+                handoff.review_export(store, plan["id"], Progress())
+            with mock.patch.object(handoff, "MAX_RECORDS", 4), self.assertRaises(Problem) as caught:
+                handoff.review_export(store, plan["id"], Progress())
+            self.assertEqual(caught.exception.code, "HANDOFF_FORMAT")

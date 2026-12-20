@@ -118,3 +118,13 @@ excluded from ordinary allocation because it is a build option, not a stored pla
 property. Requested build preflight budgets it and completed-bundle allocation
 counts measured sidecars. State this boundary before treating an estimated fit
 as a media plan for a parity-enabled archive.
+
+**PACK-04 · 3.0 development.** The matching standalone reader sets the hard
+member ceiling for each payload and directory package. Check this ceiling
+even when a whole subtree fits by bytes. A direct range split on count alone
+balances the tail. Consolidation may not rejoin groups beyond the ceiling.
+An illegal move or merge refuses the revision atomically. Stored and actual
+counts are checked on build preflight. Portable handoff also counts its header,
+all packages, all observations and issue rows before opening an export.
+The terminal record is separate. A buildable local plan may exceed the
+current single-stream portable handoff limits.

@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from . import recovery
 from .util import no_links, require
 
 COPY_SET_ALLOWANCE_BYTES = 4 * 1024 * 1024
@@ -131,9 +132,20 @@ def package_footprint(
     }
 
 
+def require_readable_count(count):
+    require(
+        0 < count <= recovery.MAX_MEMBERS,
+        "PACKAGE_MEMBER_LIMIT",
+        f"Independent recovery accepts at most {recovery.MAX_MEMBERS:,} members per package. Split the group before continuing.",
+        members=count,
+        maximum=recovery.MAX_MEMBERS,
+    )
+
+
 def estimated_footprint(package: dict) -> dict:
     """Conservative planning inputs, with no predicted compression credit."""
     members = _bytes(package["file_count"]) + _bytes(package["dir_count"])
+    require_readable_count(members)
     return package_footprint(
         package["estimated_bytes"],
         members * MANIFEST_ENTRY_ESTIMATE_BYTES,

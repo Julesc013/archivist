@@ -103,3 +103,8 @@ the same predicates. Neither query declares output ordering. Equality on these r
 this SQLite version does not guarantee identical order on another host. Production code
 must explicitly order any order-sensitive operation. The query strings are frozen here
 so a later product change does not alter both sides of the comparison.
+
+After the planner repair the large probe requires two balanced data packages
+and an independent anti-join with no missing node. The minimal over-limit
+receipt still has to fail. For the original pre-fix comparison use the
+research sources at ebc427d against the recorded application tree.

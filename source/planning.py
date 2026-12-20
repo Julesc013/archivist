@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import capacity, packing
+from . import capacity, packing, recovery
 from .progress import Progress
 from .util import canonical, now, require, uid
 
@@ -156,6 +156,49 @@ class Planner:
             (node, self.id, pid),
         )
 
+    def split_by_count(self, node, anchor, remaining):
+        # All bytes already fit. Balance each name range, keeping a one-file
+        # tail out of the limit+1 case. Never materialize the range in Python.
+        cursor = ""
+        while remaining:
+            self.p.check()
+            groups = (remaining + recovery.MAX_MEMBERS - 1) // recovery.MAX_MEMBERS
+            take = (remaining + groups - 1) // groups
+            pid = self.new_package(
+                node["snapshot_id"], "data", anchor, "READER_MEMBER_LIMIT", "none"
+            )
+            amount = text = 0
+            while take:
+                self.p.check()
+                batch = min(take, 8192)
+                row = self.s.one(
+                    """SELECT MAX(name) last, SUM(size) bytes, SUM(text_bytes) text FROM (
+                    SELECT name,size,text_bytes FROM nodes
+                    WHERE parent=? AND kind='file' AND eligible=1 AND name>?
+                    ORDER BY name LIMIT ?
+                )""",
+                    (node["id"], cursor, batch),
+                )
+                inserted = self.s.db.execute(
+                    """INSERT INTO members SELECT ?,id,? FROM nodes WHERE parent=?
+                       AND kind='file' AND eligible=1 AND name>? AND name<=?""",
+                    (self.id, pid, node["id"], cursor, row["last"]),
+                )
+                require(
+                    inserted.rowcount == batch,
+                    "MEMBERSHIP",
+                    "Direct file range changed during planning",
+                )
+                amount += row["bytes"]
+                text += row["text"]
+                cursor = row["last"]
+                remaining -= batch
+                take -= batch
+            self.s.db.execute(
+                "UPDATE packages SET codec=? WHERE plan_id=? AND id=?",
+                (codec_for(self.policy, amount, text), self.id, pid),
+            )
+
     def direct(self, node):
         s = self.s
         policy = self.policy
@@ -176,6 +219,9 @@ class Planner:
             else policy.target
         )
         if row["cost"] + PACKAGE_OVERHEAD <= together_limit:
+            if row["count"] > recovery.MAX_MEMBERS:
+                self.split_by_count(node, anchor, row["count"])
+                return
             pid = self.new_package(
                 node["snapshot_id"],
                 "data",
@@ -200,14 +246,17 @@ class Planner:
             pid = None
             cost = PACKAGE_OVERHEAD
             amount = 0
+            member_count = 0
             text = 0
             for r in s.db.execute(
                 "SELECT id,size,total_cost,text_bytes FROM nodes WHERE parent=? AND kind='file' AND eligible=1 AND class=? ORDER BY name",
                 (node["id"], cls),
             ):
                 self.p.check()
-                if pid is None or (
-                    cost + r["total_cost"] > policy.target and cost > PACKAGE_OVERHEAD
+                if (
+                    pid is None
+                    or member_count >= recovery.MAX_MEMBERS
+                    or (cost + r["total_cost"] > policy.target and cost > PACKAGE_OVERHEAD)
                 ):
                     if pid:
                         c = codec_for(policy, amount, text)
@@ -219,8 +268,10 @@ class Planner:
                         node["snapshot_id"], "data", anchor, "LOOSE_FILES_SPLIT_LOCALLY", "none"
                     )
                     cost = PACKAGE_OVERHEAD
+                    member_count = 0
                     amount = text = 0
                 self.add_node(pid, r["id"])
+                member_count += 1
                 cost += r["total_cost"]
                 amount += r["size"]
                 text += r["text_bytes"]
@@ -250,7 +301,10 @@ class Planner:
                 child = dict(child)
                 if not child["total_files"]:
                     continue
-                if child["total_cost"] + PACKAGE_OVERHEAD > intact:
+                if (
+                    child["total_cost"] + PACKAGE_OVERHEAD > intact
+                    or child["total_files"] > recovery.MAX_MEMBERS
+                ):
                     todo.append(child)
                     continue
                 codec = codec_for(policy, child["total_bytes"], child["text_bytes"])
@@ -263,6 +317,7 @@ class Planner:
         # Store directory objects once, independent of payload groups. Large directory
         # catalogues also respect the package limit; no recursive payload inclusion.
         pid = None
+        member_count = 0
         cost = PACKAGE_OVERHEAD
         for d in s.db.execute(
             "SELECT id FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1 ORDER BY id",
@@ -271,14 +326,34 @@ class Planner:
             from .inventory import tar_cost
 
             entry_cost = tar_cost(0, len(s.path(d["id"]).encode()) + 80)
-            if pid is None or cost + entry_cost > policy.maximum:
+            if (
+                pid is None
+                or member_count >= recovery.MAX_MEMBERS
+                or cost + entry_cost > policy.maximum
+            ):
                 pid = self.new_package(snapshot, "directories", "", "DIRECTORY_METADATA", "none")
                 cost = PACKAGE_OVERHEAD
+                member_count = 0
             self.add_node(pid, d["id"])
+            member_count += 1
             cost += entry_cost
 
     def finish(self, provenance=None):
         return finalize(self.s, self.id, self.policy, self.p, provenance)
+
+
+def _package_pages(store, plan_id):
+    # Close each query before updating or deleting any of its rows.
+    after = ""
+    while True:
+        page = store.rows(
+            "SELECT * FROM packages WHERE plan_id=? AND id>? ORDER BY id LIMIT 256",
+            (plan_id, after),
+        )
+        if not page:
+            return
+        yield from page
+        after = page[-1]["id"]
 
 
 def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *, commit=True):
@@ -303,7 +378,9 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *,
     progress.phase("Check coverage", expected_files + expected_dirs, "members")
     checked_members = 0
     count = logical = assigned_files = assigned_dirs = blocked = small = 0
-    for package in store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,)):
+    for package in _package_pages(store, plan_id):
+        if not persist:
+            capacity.require_readable_count(package["file_count"] + package["dir_count"])
         ph = hashlib.sha256(package["snapshot_id"].encode())
         budget = PACKAGE_OVERHEAD
         size = files = dirs = 0
@@ -341,6 +418,7 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *,
                     "DELETE FROM packages WHERE plan_id=? AND id=?", (plan_id, package["id"])
                 )
             continue
+        capacity.require_readable_count(files + dirs)
         status = (
             "BLOCKED"
             if budget > policy.maximum

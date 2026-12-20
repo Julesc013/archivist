@@ -14,7 +14,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import __version__, inventory, planning, preservation, selections, source_media
+from . import __version__, inventory, planning, preservation, recovery, selections, source_media
 from .intent_files import checked_input
 from .path_cache import PathCache
 from .progress import Progress
@@ -171,6 +171,20 @@ def review_export(
         },
     }
     _header(header)
+    # The format exports every package, even for a partial selection.
+    # The end record is outside the hashed record count.
+    packages, largest = store.db.execute(
+        "SELECT count(*),max(file_count+dir_count) FROM packages WHERE plan_id=?",
+        (plan_id,),
+    ).fetchone()
+    _check(0 < packages <= MAX_PACKAGES, "Package count exceeds limit")
+    _check(largest <= recovery.MAX_MEMBERS, "Package exceeds independent reader member limit")
+    records = (
+        1
+        + packages
+        + sum(s["counts"]["observations"] + s["counts"]["issues"] for s in header["sources"])
+    )
+    _check(records <= MAX_RECORDS, "Control stream exceeds record count limit", records=records)
     return header, selected
 
 
@@ -442,7 +456,7 @@ class Validator:
                     _uint(p[k])
                     for k in ("logical_bytes", "estimated_bytes", "file_count", "dir_count")
                 )
-                and p["file_count"] + p["dir_count"] > 0
+                and 0 < p["file_count"] + p["dir_count"] <= recovery.MAX_MEMBERS
                 and type(p["selected"]) is bool,
                 "Invalid or out-of-order package",
             )

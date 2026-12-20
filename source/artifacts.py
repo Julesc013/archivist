@@ -575,6 +575,7 @@ def build_package(
     maximum_file=None,
 ):
     preservation_profiles.check_profile(preservation)
+    capacity.require_readable_count(package["file_count"] + package["dir_count"])
     parity.check_options(parity_percent)
     if output_guard is not None:
         output_guard()

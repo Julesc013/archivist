@@ -26,8 +26,8 @@ def _candidate(db, item, kind, target, limit, *, siblings=False):
     if room < 0:
         return None
     for local in (True,) if siblings else (True, False):
-        where = "kind=? AND codec=? AND level=?"
-        args = (kind, item["codec"], item["level"])
+        where = "kind=? AND codec=? AND level=? AND members<=?"
+        args = (kind, item["codec"], item["level"], recovery.MAX_MEMBERS - item["members"])
         if local:
             where += " AND parent=?"
             args += (item["parent"],)
@@ -51,10 +51,11 @@ def _absorb(db, host, item, threshold, *, ready="host"):
     # lookup key to the grandparent would strand the next local sibling.
     parent = host["parent"] if host["parent"] == item["parent"] else anchor.rpartition("/")[0]
     db.execute(
-        "UPDATE bins SET size=?,cost=cost+?,kind=?,anchor=?,parent=?,merged=1 WHERE id=?",
+        "UPDATE bins SET size=?,cost=cost+?,members=members+?,kind=?,anchor=?,parent=?,merged=1 WHERE id=?",
         (
             size,
             item["cost"],
+            item["members"],
             ready if size >= threshold else "pool",
             anchor,
             parent,
@@ -82,7 +83,7 @@ def _group(db, threshold, target, limit, progress):
             owner = partner["id"]
         else:
             owner = unit["id"]
-            db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,?,0)", (*unit, kind))
+            db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,?,?,0)", (*unit, kind))
         db.execute("INSERT INTO assignments VALUES (?,?)", (unit["id"], owner))
 
     db.execute("UPDATE bins SET kind='host' WHERE kind='filling'")
@@ -121,7 +122,7 @@ def _group(db, threshold, target, limit, progress):
                 owner = host["id"]
             elif remainder is None:
                 owner = remainder = unit["id"]
-                db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,'pool',0)", tuple(unit))
+                db.execute("INSERT INTO bins VALUES (?,?,?,?,?,?,?,?,'pool',0)", tuple(unit))
             else:
                 owner = remainder
                 _absorb(
@@ -161,9 +162,9 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
     with recovery.temporary_database("archivist-groups-") as db:
         db.row_factory = sqlite3.Row
         db.executescript("""
-            CREATE TABLE units(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER);
+            CREATE TABLE units(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER,members INTEGER);
             CREATE INDEX siblings ON units(parent,cost DESC,anchor,id);
-            CREATE TABLE bins(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER,kind TEXT,merged INTEGER);
+            CREATE TABLE bins(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER,members INTEGER,kind TEXT,merged INTEGER);
             CREATE INDEX local_fit ON bins(kind,codec,level,parent,cost,anchor,id);
             CREATE INDEX source_fit ON bins(kind,codec,level,cost,anchor,id);
             CREATE INDEX pending_order ON bins(kind,cost DESC,anchor,id);
@@ -173,9 +174,9 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
             CREATE TABLE parts(id TEXT PRIMARY KEY);
         """)
         for row in store.db.execute(
-            """SELECT p.id,p.anchor,p.reason,p.codec,p.level,SUM(n.size) size,SUM(n.total_cost) cost
-               FROM packages p JOIN members m ON m.plan_id=p.plan_id AND m.package_id=p.id
-               JOIN nodes n ON n.id=m.node_id
+            """SELECT p.id,p.anchor,p.reason,p.codec,p.level,SUM(n.size) size,SUM(n.total_cost) cost,COUNT(*) members
+               FROM packages p CROSS JOIN members m ON m.plan_id=p.plan_id AND m.package_id=p.id
+               CROSS JOIN nodes n ON n.id=m.node_id
                WHERE p.plan_id=? AND p.snapshot_id=? AND p.kind='data' GROUP BY p.id""",
             (plan, snapshot),
         ):
@@ -183,8 +184,17 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
             anchor = row["anchor"]
             parent = anchor.rpartition("/")[0] if row["reason"] == "WHOLE_DIRECTORY" else anchor
             db.execute(
-                "INSERT INTO units VALUES (?,?,?,?,?,?,?)",
-                (row["id"], anchor, parent, row["codec"], row["level"], row["size"], row["cost"]),
+                "INSERT INTO units VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    row["id"],
+                    anchor,
+                    parent,
+                    row["codec"],
+                    row["level"],
+                    row["size"],
+                    row["cost"],
+                    row["members"],
+                ),
             )
         _group(db, threshold, policy.target - overhead, policy.maximum - overhead, progress)
         # Each owner keeps its own id, so moving a unit never moves an earlier
