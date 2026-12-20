@@ -71,13 +71,13 @@ def check_saved(work, count, fanout, shape, hashed):
         db.close()
 
 
-def run(parent, case):
+def run(parent, case, *, flags=(), baseline=None):
     count, fanout, shape, hashed = case
     with tempfile.TemporaryDirectory(prefix="scale-series-", dir=parent) as tmp:
         work = Path(tmp).resolve() / "fixture"
         command = [
             sys.executable,
-            str(Path(__file__).with_name("fixture.py")),
+            str((baseline or ROOT) / "review/scale/fixture.py"),
             str(work),
             "--count",
             str(count),
@@ -86,6 +86,7 @@ def run(parent, case):
             "--shape",
             shape,
         ]
+        command.extend(flags)
         if hashed:
             command.append("--hash")
         output = subprocess.check_output(command, text=True, timeout=1200)
@@ -101,6 +102,8 @@ def run(parent, case):
                 "settled_bytes": row["footprint"]["logical_bytes"],
                 "sampled_catalogue_bytes": row["sampled_catalogue_bytes"],
             }
+        if "types" in rows:
+            result["types_seconds"] = rows["types"]["wall"]
         return dict(
             count=count,
             fanout=fanout,
@@ -121,6 +124,14 @@ def main():
     )
     parser.add_argument("--repetitions", type=int, choices=range(1, 11), default=3)
     parser.add_argument("--seed", type=int, default=20261220)
+    parser.add_argument(
+        "--index-options", action="store_true", help="Run all eight scan choices at the same count"
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Trusted local reference checkout containing the original fixture",
+    )
     args = parser.parse_args()
     rng = random.Random(args.seed)
 
@@ -138,14 +149,45 @@ def main():
         maximum=args.maximum,
     )
     samples = list(cases(args.maximum))
+    trials = [(case, (), None) for case in samples]
+    if args.index_options:
+        from itertools import product
+
+        trials = [
+            (
+                (args.maximum, 1000, "mixed", hashed),
+                tuple(
+                    flag
+                    for flag, enabled in (("--cache-fingerprints", fp), ("--cache-extensions", ext))
+                    if enabled
+                ),
+                None,
+            )
+            for hashed, fp, ext in product((False, True), repeat=3)
+        ]
+        if args.baseline:
+            trials += [
+                ((args.maximum, 1000, "mixed", hashed), (), args.baseline)
+                for hashed in (False, True)
+            ]
+    elif args.baseline:
+        parser.error("--baseline requires --index-options")
     for repeat in range(1, args.repetitions + 1):
-        rng.shuffle(samples)
-        for case in samples:
-            values = run(args.parent, case)
+        rng.shuffle(trials)
+        for case, flags, baseline in trials:
+            values = run(args.parent, case, flags=flags, baseline=baseline)
+            if args.index_options:
+                values.update(
+                    flags=flags,
+                    reference=bool(baseline),
+                    worker_source=subprocess.check_output(
+                        ["git", "-C", str(baseline or ROOT), "rev-parse", "HEAD:source"], text=True
+                    ).strip(),
+                )
             if source_id() != source:
                 raise RuntimeError("Source revision changed during series")
             emit(phase="verified", repetition=repeat, **values)
-    emit(phase="complete", trials=len(samples) * args.repetitions)
+    emit(phase="complete", trials=len(trials) * args.repetitions)
 
 
 if __name__ == "__main__":

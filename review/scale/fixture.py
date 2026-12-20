@@ -38,7 +38,7 @@ def file_data(index, shape):
     return prefix + "-" + tail + ".dat", digest.digest(1 + index % 256)
 
 
-def fixture(base, count, fanout, shape, hashed):
+def fixture(base, count, fanout, shape, hashed, *, fingerprints=False, extensions=False):
     groups = (count + fanout - 1) // fanout
     if shutil.disk_usage(base).free < 3 * 1024**3 + 8192 * (count + groups):
         raise RuntimeError("Insufficient disposable storage")
@@ -59,6 +59,8 @@ def fixture(base, count, fanout, shape, hashed):
         fanout=fanout,
         shape=shape,
         hashed=hashed,
+        cache_fingerprints=fingerprints,
+        cache_extensions=extensions,
     )
     work = base / "control"
     expected_bytes = 0
@@ -98,7 +100,14 @@ def fixture(base, count, fanout, shape, hashed):
         scan = approved_call(
             app,
             "scan",
-            dict(root=str(source), backend="filesystem", hash_files=hashed, label="scale"),
+            dict(
+                root=str(source),
+                backend="filesystem",
+                hash_files=hashed,
+                label="scale",
+                cache_fingerprints=fingerprints,
+                cache_extensions=extensions,
+            ),
         )
         emit(
             phase="scan",
@@ -143,12 +152,21 @@ def fixture(base, count, fanout, shape, hashed):
             counts=plan["counts"],
             sampled_catalogue_bytes=plan["control_space"]["peak_catalogue_logical_bytes"],
         )
+        start = time.perf_counter()
+        types = app.call("types", {"snapshot_id": scan["snapshot_id"]})
+        if types["total"] != 1 or types["rows"][0]["files"] != count:
+            raise ValueError("Unexpected extension coverage")
+        emit(phase="types", wall=time.perf_counter() - start)
         if not (plan["state"] == "READY" and plan["counts"]["exact_once"]):
             raise ValueError(plan["counts"])
     db = sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)
     try:
         if db.execute("SELECT COUNT(sha256) FROM nodes").fetchone()[0] != int(hashed) * count:
             raise ValueError("Unexpected hash coverage")
+        if db.execute(
+            "SELECT count(digest), sum(extension!='') FROM nodes WHERE kind='file'"
+        ).fetchone() != (int(fingerprints) * count, int(extensions) * count):
+            raise ValueError("Unexpected cache coverage")
         emit(
             phase="btree",
             bytes=dict(
@@ -172,13 +190,23 @@ def main():
         "--shape", choices=("short", "mixed", "long", "spread", "sparse"), default="short"
     )
     parser.add_argument("--hash", action="store_true", help="Hash the generated input on scan")
+    parser.add_argument("--cache-fingerprints", action="store_true")
+    parser.add_argument("--cache-extensions", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.count <= 1000000 or not 1 <= args.fanout <= 1000000:
         parser.error("Use positive counts and fanout up to one million")
     if args.shape == "sparse" and args.hash:
         parser.error("Hashing sparse data changes the purpose of this study")
     args.output.mkdir(mode=0o700)
-    fixture(args.output.resolve(), args.count, args.fanout, args.shape, args.hash)
+    fixture(
+        args.output.resolve(),
+        args.count,
+        args.fanout,
+        args.shape,
+        args.hash,
+        fingerprints=args.cache_fingerprints,
+        extensions=args.cache_extensions,
+    )
 
 
 if __name__ == "__main__":
