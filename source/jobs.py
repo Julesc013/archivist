@@ -74,6 +74,7 @@ PATH_ARGUMENTS = {
     "sealed_copy_manifest": ("bundle", "output"),
     "handoff_bind": ("input",),
     "archive_open": ("input",),
+    "archive_verify": ("input",),
     "handoff_inspect": ("input",),
     "export_diagnostics": ("output",),
     "history_review": ("output",),

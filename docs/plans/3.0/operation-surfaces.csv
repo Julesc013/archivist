@@ -2,6 +2,7 @@ operation,current_registry,current_group,current_review_action,proposed_home,pro
 allocate,read,plan,,Plan / Capacity,Contextual inspection
 archive_open,read,lookup,,Archive library / Open,Contextual inspection
 archive_overview,read,catalogue,,Recover / Catalogue,Contextual inspection
+archive_verify,read,lookup,,Archive library / Open,Explicit content check
 artifact_locations,read,catalogue,,Stage / Storage,Contextual inspection
 batch,read,catalogue,,Copy / Transfer,Contextual inspection
 batch_cancel,write,control,,Copy / Transfer,Explicit contextual action

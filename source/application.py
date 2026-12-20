@@ -41,6 +41,7 @@ from . import (
     transport_reader,
     observation_diff,
     operations,
+    ordinary,
     operation_explanation,
     planning,
     preservation,
@@ -150,6 +151,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_sealed_copy_manifest",
         "preflight_handoff_bind",
         "archive_open",
+        "archive_verify",
         "handoff_inspect",
         "preflight_export_diagnostics",
         "preflight_import",
@@ -233,6 +235,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 HEAVY_READ_ACTIONS = frozenset(
     (
         "archive_open",
+        "archive_verify",
         "handoff_inspect",
         "preflight_handoff_bind",
         "preflight_handoff_export",
@@ -698,6 +701,8 @@ class Application:
     def _read(self, s, action, a, p):
         if action == "archive_open":
             return self.archive_open(a, p)
+        if action == "archive_verify":
+            return ordinary.verify(a, p)
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")

@@ -125,3 +125,24 @@ would be too numerous. Changed choices invalidate an in-flight selection result.
 Small manual package-ID lists remain supported; they cannot be combined with a
 frozen receipt. A receipt is scope evidence and does not replace current write
 approval or source/destination validation.
+
+## Checking ordinary TAR and ZIP files
+
+Use `archive open` first to list exact member names. Run `archive verify` to
+read file data. The following commands need no workspace.
+
+```sh
+python archivist.py archive open old.tar
+python archivist.py archive verify old.tar --member="photos/summer.jpg"
+python archivist.py archive verify old.tar --member="photos/summer.jpg" --expect-sha256 PREVIOUS_SELECTION_DIGEST
+```
+
+Omit `--member` to read all regular files. Repeat it for a specific selection.
+The receipt covers the decoded listing and metadata in archive order and
+the SHA-256 hashes of selected files. The reference is the **selection**
+digest from an earlier receipt for that scope. It is distinct from a raw
+archive hash or a single file hash. The receipt displays at most 100 hashes
+within 64 KiB and counts omitted hashes. Every selected file contributes to
+the digest. Unselected payloads can change without detection. ZIP also checks
+CRC on read. TAR header checks do not establish payload integrity. Without an
+independent trusted reference, a successful read establishes readability only.

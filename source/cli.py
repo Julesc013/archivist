@@ -106,6 +106,21 @@ def parser():
     s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
     s.add_argument("--limit", type=int, default=100, help="Up to 100 entries per page")
     s.add_argument("--cursor", help="Continue the same listing using its next_cursor")
+    s = commands.add_parser(
+        "verify", help="Read ordinary members and report observed SHA-256 hashes"
+    )
+    s.add_argument("input", metavar="FILE")
+    s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
+    s.add_argument(
+        "--member",
+        dest="members",
+        action="append",
+        default=[],
+        help="Exact file path from archive open. Repeat to select several. Omit for all.",
+    )
+    s.add_argument(
+        "--expect-sha256", help="Require this previous listing and selected-content digest to match"
+    )
     hp = sub.add_parser("handoff", help="Export, inspect and reconcile a complete portable plan")
     hs = hp.add_subparsers(dest="handoff_command", required=True)
     s = hs.add_parser("inspect", help="Read complete control evidence without a workspace")
@@ -782,6 +797,15 @@ def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
         return
+    if isinstance(value, dict) and value.get("format") == "ArchivistOrdinaryContent/1":
+        print(f"{value['files_hashed']} files read  {sizes(value['bytes_hashed'])}")
+        print(value["integrity"])
+        for row in value["hashes"]:
+            print(row["observed_sha256"], ascii(row["path"]))
+        if value["hashes_omitted"]:
+            print("Further hashes omitted from this receipt:", value["hashes_omitted"])
+        print("Listing and selected content SHA-256:", value["selection_sha256"])
+        return
     if isinstance(value, dict) and value.get("format") == "ArchivistOrdinaryListing/1":
         print(f"{value['dialect']}  {value['total']} entries  {sizes(value['logical_bytes'])}")
         print(value["integrity"])
@@ -1103,9 +1127,15 @@ def execute(argv, *, session_app=None):
     if command == "archive":
         from .application import Application
 
-        require(args.pop("archive_command") == "open", "ACTION", "Unsupported archive operation")
+        from . import ordinary
+
+        method = args.pop("archive_command")
         with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
-            result = Application.archive_open(args, progress)
+            result = (
+                Application.archive_open(args, progress)
+                if method == "open"
+                else ordinary.verify(args, progress)
+            )
         print_result(result, global_args.json)
         return result
     if command == "handoff":

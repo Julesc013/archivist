@@ -210,14 +210,16 @@ def signature(value):
     return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
 
 
-def inspect(path, container, *, verify=False, members=(), progress=None):
+def inspect(path, container, *, verify=False, members=(), progress=None, allow_auto=False):
     """List structure or hash chosen regular files; never create output.
 
     Selected names refer to the logical mapping in the listing. ZIP verifies
     CRC through its library on content read; TAR has only header checksums.
     Observed hashes are not reference comparisons or authenticity evidence.
     """
-    return _inspect(path, container, verify=verify, members=members, progress=progress)
+    return _inspect(
+        path, container, verify=verify, members=members, progress=progress, allow_auto=allow_auto
+    )
 
 
 def _detect(stream):
@@ -262,7 +264,7 @@ def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
             container,
             report["container"],
             report.pop("source_signature"),
-            _listing_hash(records, progress),
+            listing_hash(records, progress),
         ]
     )
 
@@ -497,7 +499,7 @@ def _restore_paths(db, paths):
     db.commit()
 
 
-def _listing_hash(records, progress=None):
+def listing_hash(records, progress=None):
     digest = hashlib.sha256()
     for index, record in enumerate(records):
         if progress and index % 256 == 0:
@@ -546,7 +548,7 @@ def _review(path, container, output, members, records, source_signature, db):
         "output_review": consent["approval"],
         "parent_identity": consent["parent_identity"],
         "members": sorted(set(members)),
-        "listing_sha256": _listing_hash(records),
+        "listing_sha256": listing_hash(records),
         "files": len(sizes),
         "directories": len(paths) - len(sizes),
         "logical_bytes": total,
@@ -570,7 +572,7 @@ def review_restore(path, container, output, *, members=(), progress=None):
         listing = _inspect(
             path, container, verify=True, members=members, progress=progress, preflight=prepare
         )
-        content = _listing_hash(listing["entries"])
+        content = listing_hash(listing["entries"])
         return {
             **review,
             "selection_sha256": content,
@@ -604,7 +606,7 @@ class _RestoreTransaction:
 
     def check_content(self, records):
         check(
-            self.approval == self.review["approval"] + "." + _listing_hash(records),
+            self.approval == self.review["approval"] + "." + listing_hash(records),
             "Restore review changed; selected content differs",
         )
 
