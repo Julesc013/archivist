@@ -649,6 +649,8 @@ class Application:
                         if isinstance(exc, Problem)
                         else {"code": type(exc).__name__, "message": str(exc)}
                     )
+                    if hasattr(exc, "scan_record_error"):
+                        error["scan_record_error"] = exc.scan_record_error
                     if hasattr(exc, "kit_recovery_error"):
                         error["kit_recovery_error"] = exc.kit_recovery_error
                     error["events"] = list(p.events)[-50:]

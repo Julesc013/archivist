@@ -338,11 +338,20 @@ class InventoryBuilder:
         self.p.event("ERROR" if severity == "error" else "WARN", code, path=path)
 
     def failed(self, exc):
-        self.s.db.execute(
-            "UPDATE snapshots SET state='FAILED',completed=?,counts=? WHERE id=?",
-            (now(), canonical(self.counts).decode(), self.id),
-        )
-        self.s.commit()
+        # The original source or scratch failure is primary even when the
+        # database cannot record it. A failed or interrupted scan is unusable.
+        try:
+            self.s.db.execute(
+                "UPDATE snapshots SET state='FAILED',completed=?,counts=? WHERE id=?",
+                (now(), canonical(self.counts).decode(), self.id),
+            )
+            self.s.commit()
+        except Exception as secondary:
+            description = str(secondary)[:500]
+            if isinstance(exc, Problem):
+                exc.detail["scan_record_error"] = description
+            else:
+                exc.scan_record_error = description
 
     def portable_names(self):
         """Preserve (parent, NFC casefold, name) order with bounded buffers.
