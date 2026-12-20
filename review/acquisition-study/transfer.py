@@ -147,8 +147,13 @@ def main():
                 for row in recovery.manifest_rows(manifest):
                     if row["kind"] != "file":
                         continue
-                    name = row["name"].removeprefix(namespace + "/")
-                    if name not in expected or name in matched:
+                    owner, separator, name = row["name"].partition("/")
+                    if (
+                        not separator
+                        or owner != namespace
+                        or name not in expected
+                        or name in matched
+                    ):
                         raise RuntimeError(row["name"])
                     with open_source(src, name) as (stream, _):
                         digest = hashlib.sha256()
