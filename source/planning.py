@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import capacity, packing, recovery
 from .progress import Progress
-from .util import canonical, now, require, uid
+from .util import canonical, digest, now, require, root_identity, uid
 
 PACKAGE_OVERHEAD = 10240
 
@@ -83,6 +83,92 @@ def namespace(source, snapshot):
     return name + "-" + snapshot[-8:]
 
 
+def _observations(store, snapshots):
+    require(
+        isinstance(snapshots, (list, tuple))
+        and snapshots
+        and all(isinstance(sid, str) and sid for sid in snapshots)
+        and len(set(snapshots)) == len(snapshots),
+        "PLAN_SOURCES",
+        "Select one or more distinct inventories",
+    )
+    for sid in snapshots:
+        scan = store.need("snapshots", sid)
+        require(
+            scan["state"] in ("COMPLETE", "REVIEW"),
+            "SCAN_INCOMPLETE",
+            "Cannot plan from an incomplete scan",
+            snapshot=sid,
+            state=scan["state"],
+        )
+        src = store.need("sources", scan["source_id"])
+        yield {
+            "id": sid,
+            "state": scan["state"],
+            "fingerprint": scan["fingerprint"],
+            "namespace": namespace(src, sid),
+            "source_id": scan["source_id"],
+        }
+
+
+def _check_revert_scope(store, plan_id, target_plan_id):
+    def observations(ident):
+        return {
+            tuple(row)
+            for row in store.db.execute(
+                "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?", (ident,)
+            )
+        }
+
+    require(
+        observations(plan_id) == observations(target_plan_id),
+        "REVERT_SCOPE",
+        "Revert requires identical observations and restore namespaces",
+    )
+
+
+def review_change(store, action, arguments):
+    """Bind a proposed workspace write to immutable evidence without walking members."""
+    fields = {
+        "plan": {"snapshots", "label", "policy", "workspace_reserve"},
+        "revise": {"plan_id", "codec_changes", "merge", "move"},
+        "revert": {"plan_id", "target_plan_id"},
+    }
+    require(
+        action in fields and set(arguments) <= fields[action], "ARGUMENTS", "Unknown plan option"
+    )
+    args = dict(arguments)
+    if action == "plan":
+        args.setdefault("label", "Archive plan")
+        require(isinstance(args["label"], str), "ARGUMENTS", "Plan label must be text")
+        inputs = list(_observations(store, args.get("snapshots")))
+        effect = "Save a new plan from recorded inventories. No source or archive will be opened."
+    else:
+        inputs = []
+        for key in ("plan_id", "target_plan_id") if action == "revert" else ("plan_id",):
+            require(isinstance(args.get(key), str) and args[key], "ARGUMENTS", "Choose a plan")
+            plan = store.need("plans", args[key])
+            require(
+                plan["state"] in ("READY", "REVIEW", "BLOCKED"),
+                "PLAN_CHANGED",
+                "Cannot edit an incomplete plan",
+            )
+            inputs.append({name: plan[name] for name in ("id", "label", "fingerprint", "state")})
+        if action == "revert":
+            _check_revert_scope(store, args["plan_id"], args["target_plan_id"])
+        effect = "Save a new revision in the control workspace. Keep existing plans and archives unchanged."
+    value = {
+        "operation": action,
+        "workspace": str(store.root),
+        "workspace_identity": root_identity(store.root),
+        "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        "inputs": inputs,
+        "arguments": args,
+        "effect": effect,
+    }
+    return {**value, "approval": digest(value)}
+
+
 class Planner:
     def __init__(self, store, policy, progress, label, snapshots, origin=None):
         self.s, self.policy, self.p = store, policy.validate(), progress
@@ -102,23 +188,10 @@ class Planner:
                 "{}",
             ),
         )
-        require(
-            snapshots and len(set(snapshots)) == len(snapshots),
-            "PLAN_SOURCES",
-            "Select one or more distinct inventories",
-        )
-        for sid in snapshots:
-            scan = store.need("snapshots", sid)
-            require(
-                scan["state"] in ("COMPLETE", "REVIEW"),
-                "SCAN_INCOMPLETE",
-                "Cannot plan from an incomplete scan",
-                snapshot=sid,
-                state=scan["state"],
-            )
-            src = store.need("sources", scan["source_id"])
+        for observation in _observations(store, snapshots):
             store.db.execute(
-                "INSERT INTO plan_sources VALUES (?,?,?)", (self.id, sid, namespace(src, sid))
+                "INSERT INTO plan_sources VALUES (?,?,?)",
+                (self.id, observation["id"], observation["namespace"]),
             )
 
     def new_package(self, snapshot, kind, anchor, reason, codec):
@@ -809,19 +882,7 @@ def revert_plan(store, plan_id, target_plan_id, progress):
     store.need("plans", plan_id)
     target = store.need("plans", target_plan_id)
 
-    def observations(ident):
-        return {
-            tuple(row)
-            for row in store.db.execute(
-                "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?", (ident,)
-            )
-        }
-
-    require(
-        observations(plan_id) == observations(target_plan_id),
-        "REVERT_SCOPE",
-        "Revert requires identical observations and restore namespaces",
-    )
+    _check_revert_scope(store, plan_id, target_plan_id)
     try:
         new = _clone_plan(store, target_plan_id, plan_id, progress)
         return finalize(
