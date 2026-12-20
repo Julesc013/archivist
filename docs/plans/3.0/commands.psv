@@ -59,7 +59,7 @@ stage release|Beta 1|write|ID|Release a reservation after checking its owner.|st
 stage allocate|Beta 1|write|--plan REV --pool ID|Reserve capacity for complete groups on a pool.|staging allocate
 stage build-pool|Beta 1|write|--allocation ID|Build into accepted reserved locations.|staging build
 stage retire|Beta 1|write|ID --action quarantine,undo,reclaim|Review retained evidence before a separate retirement operation.|staging-retire
-archive open|Beta 1|read|FILE [--format auto,FMT]|Probe and list an external file. Report uncertain dialect and unsupported features.|
+archive open|Beta 1|read|FILE [--format auto,FMT] [--limit N] [--cursor TOKEN]|Probe and list an external file. Report uncertain dialect and unsupported features.|archive open
 archive import|Beta 1|write|FILE [--profile NAME]|Adopt checked external metadata into the local catalogue.|catalogue adopt;register-artifacts
 archive list|Beta 1|read|[--query TEXT]|Browse offline collections and available generations.|catalogue list
 archive show|Beta 1|read|ID [--generation GEN]|Show membership, available copies, recovery dependencies and lineage.|catalogue show;catalogue packages

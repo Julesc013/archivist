@@ -99,6 +99,13 @@ def parser():
     )
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
+    archive = sub.add_parser("archive", help="Inspect ordinary archives without a workspace")
+    commands = archive.add_subparsers(dest="archive_command", required=True)
+    s = commands.add_parser("open", help="List an ordinary unwrapped TAR or ZIP without extracting")
+    s.add_argument("input", metavar="FILE")
+    s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
+    s.add_argument("--limit", type=int, default=100, help="Up to 100 entries per page")
+    s.add_argument("--cursor", help="Continue the same listing using its next_cursor")
     hp = sub.add_parser("handoff", help="Export, inspect and reconcile a complete portable plan")
     hs = hp.add_subparsers(dest="handoff_command", required=True)
     s = hs.add_parser("inspect", help="Read complete control evidence without a workspace")
@@ -765,6 +772,14 @@ def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
         return
+    if isinstance(value, dict) and value.get("format") == "ArchivistOrdinaryListing/1":
+        print(f"{value['dialect']}  {value['total']} entries  {sizes(value['logical_bytes'])}")
+        print(value["integrity"])
+        for row in value["entries"]:
+            print(f"{row['kind']:10}  {row['bytes']:>16}  {ascii(row['path'])}")
+        if value["next_cursor"]:
+            print("Continue with --cursor " + value["next_cursor"])
+        return
     if isinstance(value, dict) and value.get("format") == "ArchivistEstimates/1":
         for row in value["rows"]:
             print(
@@ -1072,6 +1087,14 @@ def execute(argv, *, session_app=None):
         )
         # A policy mismatch already known here must not create control files.
         _require_intent_policy(frozen_intent, global_args.workspace)
+    if command == "archive":
+        from .application import Application
+
+        require(args.pop("archive_command") == "open", "ACTION", "Unsupported archive operation")
+        with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+            result = Application.archive_open(args, progress)
+        print_result(result, global_args.json)
+        return result
     if command == "handoff":
         from . import handoff, intent_files
 

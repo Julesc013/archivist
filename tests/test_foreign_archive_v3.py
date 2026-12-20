@@ -52,6 +52,85 @@ class ForeignArchiveTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.path = self.root / "foreign"
 
+    def test_auto_probe_replays_bounded_pages_with_no_workspace_or_extension_dependency(self):
+        app = Path(__file__).resolve().parents[1] / "archivist.py"
+        work = self.root / "must-stay-absent"
+        for writer, container in ((make_tar, "tar"), (make_zip, "zip")):
+            with self.subTest(container=container):
+                writer(self.path, [("one", b"1"), ("two", b"22"), ("three", b"333")])
+                command = [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    str(app),
+                    "--json",
+                    "--quiet",
+                    "--workspace",
+                    str(work),
+                    "archive",
+                    "open",
+                    str(self.path),
+                    "--limit",
+                    "2",
+                ]
+                page = json.loads(subprocess.check_output(command, cwd=self.root))
+                self.assertEqual(page, reader.open_page(self.path, limit=2))
+                self.assertEqual(
+                    (page["container"], page["total"], page["files_hashed"]), (container, 3, 0)
+                )
+                final = json.loads(
+                    subprocess.check_output(
+                        command + ["--cursor", page["next_cursor"]], cwd=self.root
+                    )
+                )
+                self.assertEqual(
+                    [r["path"] for r in page["entries"] + final["entries"]], ["one", "two", "three"]
+                )
+                self.assertIsNone(final["next_cursor"])
+                self.assertFalse(work.exists())
+                writer(self.path, [("one", b"1"), ("two", b"22"), ("other", b"333")])
+                with self.assertRaisesRegex(RecoveryError, "changed"):
+                    reader.open_page(self.path, cursor=page["next_cursor"])
+
+    def test_auto_listing_refuses_unknown_ambiguous_changed_and_over_budget_inputs(self):
+        self.path.write_bytes(b"not an archive")
+        with self.assertRaisesRegex(RecoveryError, "Unrecognized archive"):
+            reader.open_page(self.path)
+        for args in (dict(limit=True), dict(limit=101), dict(cursor="bad")):
+            with self.assertRaises(RecoveryError):
+                reader.open_page(self.path, **args)
+        make_tar(self.path, [("file", b"1234")])
+        with zipfile.ZipFile(self.path, "a") as archive:
+            archive.writestr("other", b"data")
+        with self.assertRaisesRegex(RecoveryError, "Ambiguous TAR and ZIP"):
+            reader.open_page(self.path)
+        self.assertEqual(
+            reader.open_page(self.path, container="zip")["entries"][0]["path"], "other"
+        )
+        with mock.patch.object(reader, "MAX_METADATA_READ", 100):
+            with self.assertRaisesRegex(RecoveryError, "budget"):
+                reader.open_page(self.path)
+        make_tar(self.path, [("x" * 245 + "/" + str(i), b"x") for i in range(5)])
+        with self.assertRaisesRegex(RecoveryError, "changed"):
+            reader.open_page(self.path, cursor="1." + "0" * 64)
+
+    def test_listing_pages_also_respect_encoded_byte_budget(self):
+        prefix = ("z" * 223 + "/") * 100
+        entries = [(prefix + "file-%02d" % i, b"x") for i in range(20)]
+        make_tar(self.path, entries)
+        page = reader.open_page(self.path)
+        self.assertLess(len(page["entries"]), len(entries))
+        self.assertLessEqual(
+            sum(len(reader.recovery.canonical(r)) for r in page["entries"]), 512 * 1024
+        )
+        got = []
+        while True:
+            got.extend(r["path"] for r in page["entries"])
+            if not page["next_cursor"]:
+                break
+            page = reader.open_page(self.path, cursor=page["next_cursor"])
+        self.assertEqual(got, [name for name, _ in entries])
+
     def test_pax_listing_and_selected_hash_preserve_decoded_name_and_time(self):
         long_name = "./folder/" + "é" * 80 + "/file.txt"
         make_tar(self.path, [("./folder", None), (long_name, b"first"), ("other", b"second")])

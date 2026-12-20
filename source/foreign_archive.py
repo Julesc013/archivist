@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -219,8 +220,103 @@ def inspect(path, container, *, verify=False, members=(), progress=None):
     return _inspect(path, container, verify=verify, members=members, progress=progress)
 
 
-def _inspect(path, container, *, verify, members, progress, preflight=None, transaction=None):
-    check(container in ("tar", "zip"), "Choose tar or zip explicitly")
+def _detect(stream):
+    """Classify the already opened handle. Never retry a failed decoder as another format."""
+    header = stream.read(512)
+    tar = len(header) == 512 and not any(header)
+    if not tar:
+        try:
+            tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+        except (tarfile.HeaderError, UnicodeError, ValueError):
+            pass
+        else:
+            tar = True
+    stream.seek(0)
+    zipped = zipfile.is_zipfile(stream)
+    stream.seek(0)
+    check(not (zipped and tar), "Ambiguous TAR and ZIP signatures. Choose the format explicitly")
+    check(tar or zipped, "Unrecognized archive. Choose an unwrapped TAR or supported ZIP")
+    return "tar" if tar else "zip"
+
+
+def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
+    """Inspect a bounded ordinary archive. Revalidate its listing on every request."""
+    check(
+        isinstance(path, (str, Path)) and str(path) and "\0" not in str(path),
+        "Choose an archive file",
+    )
+    check(type(limit) is int and 1 <= limit <= 100, "Choose a page size from 1 to 100")
+    start = 0
+    if cursor is not None:
+        check(
+            isinstance(cursor, str) and re.fullmatch(r"[1-9][0-9]{0,5}\.[0-9a-f]{64}", cursor),
+            "Invalid archive listing cursor",
+        )
+        start = int(cursor.split(".")[0])
+    report = _inspect(path, container, verify=False, members=(), progress=progress, allow_auto=True)
+    records = report.pop("entries")
+    binding = recovery.canonical(
+        [
+            "archive-listing/1",
+            str(Path(path).absolute()),
+            container,
+            report["container"],
+            report.pop("source_signature"),
+            _listing_hash(records, progress),
+        ]
+    )
+
+    def page_token(position):
+        return (
+            str(position)
+            + "."
+            + hashlib.sha256(binding + str(position).encode("ascii")).hexdigest()
+        )
+
+    if cursor is not None:
+        check(
+            start < len(records) and cursor == page_token(start),
+            "Archive listing changed. Start again from the first page",
+        )
+    entries = []
+    size = 0
+    for record in records[start : start + limit]:
+        cost = len(recovery.canonical(record))
+        if size + cost > 512 * 1024:
+            check(entries, "One archive record exceeds the page byte budget")
+            break
+        entries.append(record)
+        size += cost
+    end = start + len(entries)
+    return {
+        **report,
+        "format": "ArchivistOrdinaryListing/1",
+        "entries": entries,
+        "offset": start,
+        "total": len(records),
+        "next_cursor": page_token(end) if end < len(records) else None,
+        "dialect": "TAR family, exact dialect undetermined"
+        if report["container"] == "tar"
+        else "ZIP family",
+        "integrity": "Listing only. File contents have not been verified.",
+    }
+
+
+def _inspect(
+    path,
+    container,
+    *,
+    verify,
+    members,
+    progress,
+    preflight=None,
+    transaction=None,
+    allow_auto=False,
+):
+    check(
+        container in ("tar", "zip") or allow_auto and container == "auto",
+        "Choose tar or zip explicitly",
+    )
     requested = set(members)
     check(not requested or verify, "Member selection requires content verification")
     path = Path(path).absolute()
@@ -244,6 +340,8 @@ def _inspect(path, container, *, verify, members, progress, preflight=None, tran
                 "Archive changed while opening",
             )
             stream = MetadataBudget(raw, opened.st_size)
+            if container == "auto":
+                container = _detect(stream)
             if container == "tar":
                 archive = tarfile.open(
                     fileobj=stream,
@@ -399,9 +497,11 @@ def _restore_paths(db, paths):
     db.commit()
 
 
-def _listing_hash(records):
+def _listing_hash(records, progress=None):
     digest = hashlib.sha256()
-    for record in records:
+    for index, record in enumerate(records):
+        if progress and index % 256 == 0:
+            recovery.pulse(progress, "Check listing", index, len(records), "")
         digest.update(recovery.canonical(record) + b"\n")
     return digest.hexdigest()
 

@@ -143,6 +143,29 @@ those reviews and never bypasses identity, overlap or capability checks. Prefer
 interactive review while learning. Use [operation details](operation-details.md)
 for frozen copyable intent and separate redacted review summaries.
 
+## Inspect an ordinary archive on dev
+
+```sh
+python3 archivist.py archive open ./samples/photos.zip
+python3 archivist.py --json archive open ./samples/records.tar --format tar --limit 25
+```
+
+This read does not create a workspace or extract data. Automatic detection
+checks the opened file. Choose `--format tar` or `--format zip` for an ambiguous
+signature. Only ordinary unwrapped TAR and ZIP Store/Deflate are enabled here.
+PAX, USTAR, V7 and GNU ordinary records share the TAR reader. An exact dialect
+may be indeterminate. Unsupported entries, links, encrypted archives and
+ambiguous names can stop the whole listing.
+
+Use `--cursor TOKEN` with the same input and format to continue. Each page
+reopens the file and checks the full listing again. This avoids keeping files
+open between requests and costs another metadata pass. The limit is 100,000
+entries per archive, 128 components per path and 32 MiB each for listing data
+and metadata reads. A page returns at most 100 entries and 512 KiB of encoded
+entry records. Metadata probes can touch adjacent bytes. Matching listings
+cannot establish content integrity. Keep the original archive for independent
+verification and recovery.
+
 ## Independent recovery
 
 Keep the entire sealed archive set, including its original `RESTORE.py`,

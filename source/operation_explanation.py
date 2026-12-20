@@ -51,7 +51,13 @@ GROUPS = {
     "tape": ["tape_inspect", "tape_write", "tape_capture"],
     "device": ["drive_health"],
     "tools": ["doctor", "settings_check", "sample", "replica_finalize"],
-    "lookup": ["recovery_find", "storage_inspect", "diagnostics_report", "handoff_inspect"],
+    "lookup": [
+        "recovery_find",
+        "storage_inspect",
+        "diagnostics_report",
+        "handoff_inspect",
+        "archive_open",
+    ],
     "pure": ["media_profiles", "media_compatibility", "settings_resolve", "operation_explain"],
     "jobs": "jobs job job_events job_lookup job_reconcile job_submit job_pause job_cancel job_resume".split(),
     "protection": ["source_media_update"],
@@ -219,6 +225,7 @@ _arguments(
     parity_percent=0,
     accept_exclusions=False,
 )
+_arguments("archive_open", "input format limit cursor", "input", format="auto", limit=100)
 _arguments("handoff_inspect", "input", "input")
 _arguments("sealed_copy_manifest", "bundle output", "bundle output")
 _arguments(
@@ -1157,11 +1164,11 @@ def _effects(action, arguments):
             result.add("content_read")
         if arguments.get("backend") != "filesystem":
             result.add("subprocess")
-    if base in ("import_efu", "handoff_bind", "handoff_inspect"):
+    if base in ("import_efu", "handoff_bind", "handoff_inspect", "archive_open"):
         result.add("content_read")
     if base == "sealed_copy_manifest":
         result |= {"metadata_read", "content_read", "host_read_effects"}
-    if base == "handoff_inspect":
+    if base in ("handoff_inspect", "archive_open"):
         result |= {"metadata_read", "host_read_effects"}
     if base in (
         "build",

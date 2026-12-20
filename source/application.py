@@ -27,6 +27,7 @@ from . import (
     diagnostics,
     evidence,
     health,
+    foreign_archive,
     handoff,
     history_maintenance,
     inventory,
@@ -147,6 +148,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_handoff_export",
         "preflight_sealed_copy_manifest",
         "preflight_handoff_bind",
+        "archive_open",
         "handoff_inspect",
         "preflight_export_diagnostics",
         "preflight_import",
@@ -229,6 +231,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
 )
 HEAVY_READ_ACTIONS = frozenset(
     (
+        "archive_open",
         "handoff_inspect",
         "preflight_handoff_bind",
         "preflight_handoff_export",
@@ -665,7 +668,26 @@ class Application:
         with Store(self.workspace) as s:
             return configuration.resolve(s, action, arguments)["arguments"]
 
+    @staticmethod
+    def archive_open(args, progress):
+        require(
+            isinstance(args, dict)
+            and "input" in args
+            and not set(args) - {"input", "format", "limit", "cursor"},
+            "ARGUMENTS",
+            "Specify an archive path, format and optional page position",
+        )
+        return foreign_archive.open_page(
+            args["input"],
+            container=args.get("format", "auto"),
+            limit=args.get("limit", 100),
+            cursor=args.get("cursor"),
+            progress=progress.recovery_callback(),
+        )
+
     def _read(self, s, action, a, p):
+        if action == "archive_open":
+            return self.archive_open(a, p)
         limit = int(a.get("limit", 100))
         offset = int(a.get("offset", 0))
         require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")

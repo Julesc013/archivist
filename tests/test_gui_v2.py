@@ -210,6 +210,31 @@ class GuiServiceContractTests(Fixture):
         query = urllib.parse.urlencode({"action": action, "args": json.dumps(arguments)})
         return self.request("/api/read?" + query)
 
+    def test_archive_open_agrees_across_http_application_and_copied_intent(self):
+        import subprocess
+        import zipfile
+
+        path = self.base / "résumé & data.bin"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("example", b"data")
+            archive.writestr("next", b"two")
+        args = {"input": str(path), "limit": 1, "format": "auto"}
+        report = self.app.describe_operation("archive_open", args)
+        self.assertTrue(report["command"]["copyable"], report["blockers"])
+        direct = self.app.call("archive_open", args)
+        self.assertEqual(self.read("archive_open", args), direct)
+        self.assertEqual(direct["entries"][0]["path"], "example")
+        self.assertEqual(direct["files_hashed"], 0)
+        copied = json.loads(
+            subprocess.check_output(
+                report["command"]["argv"] + ["--json", "--quiet", "--yes"], cwd=self.base
+            )
+        )
+        self.assertEqual(copied, direct)
+        page = self.read("archive_open", {**args, "cursor": direct["next_cursor"]})
+        self.assertEqual(page["entries"][0]["path"], "next")
+        self.assertIsNone(page["next_cursor"])
+
     def test_browser_wire_preserves_large_values_without_coercing_names(self):
         from archivist.web import desktop_arguments, desktop_values
 
