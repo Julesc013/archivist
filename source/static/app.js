@@ -2074,8 +2074,61 @@ function renderPlanSelector() {
 $('plan-select').onchange = safe(async () => { selectPlan($('plan-select').value); await packages(); prefs(); });
 $('scan-load-more').onclick = safe(async () => { await loadList('scans', true); renderScans(); });
 $('plan-load-more').onclick = safe(async () => { await loadList('plans', true); renderPlanSelector(); });
+async function compareRevision(plan) {
+    const results = el('div'), status = el('p', '', 'muted'), navigation = el('div', undefined, 'pager');
+    status.setAttribute('role', 'status');
+    const request = { plan_id: plan.parent_plan, target_plan_id: plan.id, limit: PAGE_SIZE };
+    taskPage('Changes from previous revision', [
+        el('p', plan.parent_plan + ' → ' + plan.id, 'path'),
+        el('p', 'Compares saved membership and encoding. Source disks stay offline.', 'muted'),
+        status, navigation, results
+    ]);
+    const opened = dialogVersion;
+    function profile(row, side) {
+        const archive = row[side + '_package'], codec = row[side + '_codec'];
+        if (!archive) return '—';
+        return archive + ' · ' + (codec === 'none' ? 'Uncompressed' : codec + ' ' + row[side + '_level']);
+    }
+    async function page(cursor, exact) {
+        const ticket = beginRead('revision-comparison');
+        const current = () => currentRead('revision-comparison', ticket) && opened === dialogVersion && S.plan === plan.id;
+        const args = Object.assign({}, request, { exact_total: exact });
+        if (cursor) args.cursor = cursor;
+        setDialogOperation('plan_diff', () => args);
+        status.textContent = exact ? 'Counting all changes…' : 'Checking saved entries…';
+        clear(navigation); clear(results);
+        let response;
+        try { response = await read('plan_diff', args); }
+        catch (error) {
+            if (!current()) return;
+            status.textContent = error.message;
+            navigation.append(button('Start again', () => page(null, false)));
+            return;
+        }
+        if (!current()) return;
+        const rows = response.rows, next = response.next_cursor;
+        const labels = { MOVED: 'Moved', ADDED: 'Added', REMOVED: 'Removed', ENCODING_CHANGED: 'Encoding' };
+        if (rows.length) {
+            status.textContent = 'Changes ' + (response.offset + 1) + '–' + (response.offset + rows.length)
+                + (response.total === null ? '' : ' of ' + response.total.toLocaleString());
+            results.append(reportTable(['Original path', 'Change', 'Before', 'After', 'Size'], rows.map(row =>
+                [row.path, labels[row.change] || row.change, profile(row, 'before'), profile(row, 'after'), size(row.size)])));
+        } else {
+            status.textContent = next ? 'No changes in this range. More entries remain to check.'
+                : response.offset ? 'All changes shown.' : 'No membership or encoding changes.';
+        }
+        if (next) navigation.append(button(rows.length ? 'Next changes' : 'Continue checking', () => page(next, false)));
+        if (cursor) navigation.append(button('First page', () => page(null, false)));
+        if (response.total === null) navigation.append(button('Count all changes', () => page(cursor, true)));
+        if (cursor || exact) {
+            status.tabIndex = -1;
+            status.focus();
+        }
+    }
+    return page(null, false);
+}
 async function packages() { if (!S.plan)
-    return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${localDate(r.plan.created)}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, byteLabel(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
+    return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${localDate(r.plan.created)}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Compare changes', () => compareRevision(r.plan), 'link'), button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, byteLabel(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
     summary.append(el('span', text)); const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;

@@ -139,6 +139,29 @@ async function check(name, fn) {
 
 (async () => {
     const explanation = (action = 'verify', overrides = {}) => Object.assign({ format: 'ArchivistOperationExplanation/1', version: 'test', action, title: 'Verify archive contents', status: 'DRAFT', digest: 'f'.repeat(64), scope: { workspace: '/workspace', settings_revision: 0 }, arguments: { bundle: '/archive/private' }, parameters: [{ name: 'bundle', value: '/archive/private', origin: 'explicit', reason: 'Selected archive input.', changed: true }], roles: [{ id: 'archive-1', role: 'archive input', path: '/archive/private', access: 'read', scope: 'selected archive' }], effects: [{ code: 'READ_PAYLOAD', label: 'Read archive payload', detail: 'Read back the selected contents.' }], warnings: [], blockers: [], procedure: [{ id: 'verify', title: 'Verify contents', detail: 'Decode and compare the recorded bytes.' }], command: { shell: 'posix-sh', text: "python3 archivist.py verify '/archive/private'", copyable: true, argv: ['python3', 'archivist.py', 'verify', '/archive/private'] }, native_commands: [{ kind: 'internal', title: 'Performed internally by Archivist', argv: null }], authority: { grants_authority: false }, privacy: { bounded: true }, copy: { command: "python3 archivist.py verify '/archive/private'", summary: '# Verify archive-1\nRead and verify the selected archive. No authority.', structured: '{"archive":"archive-1","redacted":true}' } }, overrides);
+    await check('Plan changes use read-only revision cursors and never treat empty ranges as completion', async () => {
+        const h = harness(), revision = { ...plan, parent_plan: 'plan-prior' };
+        const sample = { path: 'leaf', change: 'MOVED', before_package: 'P1', after_package: 'P2', before_codec: 'none', after_codec: 'gzip', after_level: 4, size: 4 };
+        h.api.S.plan = revision.id;
+        h.respond(url => {
+            if (readAction(url) === 'packages') return { plan: revision, packages: [fullPackage], total: 1 };
+            const a = readArgs(url);
+            assert.equal(readAction(url), 'plan_diff');
+            assert.equal(a.plan_id, 'plan-prior'); assert.equal(a.target_plan_id, revision.id);
+            return a.cursor ? { rows: [sample], offset: 0, total: 1, next_cursor: null }
+                : { rows: [], offset: 0, total: null, next_cursor: 'next.1' };
+        });
+        await h.api.packages();
+        await clickIn(h, 'plan-revision-note', 'Compare changes');
+        assert.match(h.node('dialog-body').textContent, /More entries/);
+        await clickIn(h, 'dialog-body', 'Continue checking');
+        assert.match(h.node('dialog-body').textContent, /Changes 1–1 of 1/);
+        assert.match(h.node('dialog-body').textContent, /leafMovedP1.*P2.*gzip 4/);
+        await clickIn(h, 'dialog-body', 'First page');
+        assert.match(h.node('dialog-body').textContent, /More entries/);
+        assert.equal(posted(h, 'plan_diff').length, 0);
+        h.api.closeDialog();
+    });
     await check('Operation details only use passive describe transport and cannot submit work', async () => {
         const h = harness(); h.respond((url, options) => { assert.equal(url, '/api/describe'); assert.equal(options.method, 'POST'); assert.deepEqual(JSON.parse(options.body), { action: 'verify', arguments: { bundle: '/archive/private' }, draft: {} }); return explanation(); });
         await h.api.showOperationDetails('verify', { bundle: '/archive/private' });

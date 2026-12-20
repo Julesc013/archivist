@@ -210,6 +210,11 @@ See the [operator workflow](operator.md),
 
 ## Compare saved revisions on dev
 
+In Plan, choose a saved child revision and **Compare changes**. Pages show
+the original name, change type and both archive recipes. **Continue checking**
+advances through an unchanged range. **Count all changes** requests a full
+count. Open Operation details to inspect the command for the displayed page.
+
 Use `python3 archivist.py --workspace ./demo/control diff BEFORE AFTER --limit 100`
 with two saved plan IDs in that order. The result compares membership and
 encoding in recorded observations. No source disk is needed. Continue with the
