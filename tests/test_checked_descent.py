@@ -177,15 +177,76 @@ class CheckedDescent(Fixture):
         ]
         verified = subprocess.run(command, capture_output=True, text=True, timeout=30)
         self.assertEqual(verified.returncode, 0, verified.stderr)
-        # The standalone restore writer still has an explicit PATH_MAX
-        # refusal. Do not silently claim a filesystem round trip yet.
         output = self.base / "restore"
-        refused = subprocess.run(
-            command + ["--to", str(output)], capture_output=True, text=True, timeout=30
+        review = self.app.call("preflight_restore", {"bundle": str(sealed), "output": str(output)})
+        self.assertTrue(
+            review["destination_names"]["component_relative"], review["destination_names"]
         )
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("destination total path limit", refused.stderr)
-        self.assertFalse(output.exists())
+        self.workspace.rename(self.base / "offline-control")
+        restored = subprocess.run(
+            command + ["--to", str(output), "--permissions"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        receipt = json.loads(restored.stdout)
+        self.assertTrue(receipt["destination_names"]["component_relative"])
+        self.assertEqual(
+            receipt["destination_readback"],
+            {"state": "DESTINATION_READBACK_VERIFIED", "files": 2, "logical_bytes": 9},
+        )
+        # Validate the published object without calling the reader again.
+        for path, content in observed.items():
+            components = path.split("/")
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            current = os.open(output, flags)
+            try:
+                for component in components[:-1]:
+                    child = os.open(component, flags, dir_fd=current)
+                    os.close(current)
+                    current = child
+                with os.fdopen(
+                    os.open(components[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=current), "rb"
+                ) as check:
+                    self.assertEqual(check.read(), content)
+            finally:
+                os.close(current)
+
+    def test_long_restore_checks_identity_before_member_creation_and_rehashes_output(self):
+        from approval_helpers import reviewed_restore
+        from archivist import recovery
+
+        self.long_tree()
+        archive = Path(self.build()["path"])
+        real_create = recovery.RelativeRestore.create_file
+        real_reopen = recovery.RelativeRestore.reopen
+
+        def swap(writer, name):
+            first = writer.root / name.split("/")[0]
+            first.rename(self.base / "removed")
+            first.mkdir()
+            return real_create(writer, name)
+
+        def damage(writer, name):
+            with real_reopen(writer, name) as stream:
+                stream.write(b"?")
+            return real_reopen(writer, name)
+
+        for method, change, error in (
+            ("create_file", swap, FileNotFoundError),
+            ("reopen", damage, recovery.RecoveryError),
+        ):
+            with self.subTest(method=method), patch.object(
+                recovery.RelativeRestore, method, change
+            ):
+                output = self.base / method
+                with self.assertRaises(error) as failure:
+                    reviewed_restore(archive, output)
+                if method == "reopen":
+                    self.assertIn("checksum mismatch", str(failure.exception))
+                self.assertFalse(output.exists())
+                self.assertEqual(len(list(self.base.glob("." + method + ".partial-*"))), 1)
 
     def test_pax_build_refuses_overlong_directory_that_moves_after_open(self):
         from archivist import traversal

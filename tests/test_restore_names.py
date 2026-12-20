@@ -29,6 +29,15 @@ class RestoreNameTests(Fixture):
         self.assertFalse((self.base / "out").exists())
         self.assertFalse(list(self.base.glob(".out.partial-*")))
 
+    def test_application_review_carries_observed_limits_into_the_reader(self):
+        archive = self.bundle()
+        facts = {**recovery.filesystem_facts(self.base), "name_max": {"value": 1, "unit": "bytes"}}
+        output = self.base / "destination"
+        with mock.patch.object(recovery, "filesystem_facts", return_value=facts):
+            with self.assertRaisesRegex(recovery.RecoveryError, "component limit"):
+                self.app.call("preflight_restore", {"bundle": str(archive), "output": str(output)})
+        self.assertFalse(output.exists())
+
     def paths(self, name):
         db = sqlite3.connect("")
         self.addCleanup(db.close)

@@ -617,7 +617,7 @@ def _paths(state, progress):
                 db.commit()
             state["destination_names"] = recovery.check_destination_paths(
                 db,
-                state["storage"]["filesystem"],
+                storage_capabilities.restore_path_facts(state["storage"]),
                 state["output"],
                 progress.recovery_callback(),
                 portable_native=state["native_metadata"] == "portable"

@@ -172,6 +172,21 @@ baseline archive preserves ordinary bytes and recorded ordinary metadata; more
 metadata requires an explicitly selected [preservation profile](native-metadata.md).
 Checksums establish consistency with the supplied catalogue, not authenticity.
 
+### Very deep restores on the development branch
+
+The Linux single-set reader can restore ordinary logical files whose full paths
+exceed a 4,096-byte pathname call. It uses relative directory handles only when
+the host reports compatible byte limits and supports all required operations.
+Review `destination_names.component_relative` for the selected restore. The
+new output and private working directory themselves must fit. Existing limits
+on member names, individual components and output capacity still apply. Other
+software may be unable to open or remove such trees by full name.
+
+Use the matching sealed reader. Native streams, extended-attribute profiles,
+multi-set recovery and outside archives retain their own checks. Earlier
+helpers can refuse these paths. Keep the original archive through independent
+readback and check that the restored names are usable on the intended host.
+
 ## Next steps
 
 - [Operator workflow](operator.md): source protection, approvals, capacity,

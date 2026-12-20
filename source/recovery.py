@@ -3000,6 +3000,7 @@ def check_destination_paths(
     portable_native=False,
     alternate_outputs=(),
     control_paths=(),
+    member_profiles=(),
 ):
     """Read-only target limits, without guessing an unknown comparison/encoding."""
     limit = filesystem.get("name_max")
@@ -3058,7 +3059,29 @@ def check_destination_paths(
                 "Name cannot be represented safely on the destination filesystem: " + repr(name),
             )
 
-    def full_path(path):
+    # PATH_MAX constrains one pathname syscall. A complete ordinary set
+    # can use the independent descriptor-relative writer when all operations
+    # are available. Keep roots, control names and other profiles strict.
+    allow_relative = (
+        bool(member_profiles)
+        and all(profile == BASE_PROFILE for profile in member_profiles)
+        and sys.platform.startswith("linux")
+        and known_limit
+        and limit["unit"] == "bytes"
+        and known_path_limit
+        and path_limit["unit"] == "bytes"
+        and path_limit["value"] == 4096
+        and all(call in os.supports_dir_fd for call in (os.open, os.mkdir, os.stat))
+        and os.stat in os.supports_follow_symlinks
+        and os.utime in os.supports_fd
+        and hasattr(os, "fchmod")
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+    )
+    relative = False
+
+    def full_path(path, member=False):
+        nonlocal relative
         if known_path_limit:
             size = (
                 len(os.fsencode(path))
@@ -3067,6 +3090,9 @@ def check_destination_paths(
             )
             # POSIX PATH_MAX includes the terminating NUL. Do not invent a
             # Windows 260-character rule when long-path capability is unknown.
+            if member and allow_relative and size >= path_limit["value"]:
+                relative = True
+                return
             check(
                 size < path_limit["value"],
                 "Name exceeds the destination total path limit (%d %s including the terminator): %r"
@@ -3086,7 +3112,7 @@ def check_destination_paths(
         # Each ancestor has its own row, so check each component just once.
         component(path.rsplit("/", 1)[-1])
         for root in roots:
-            full_path(root.joinpath(*parts(path)))
+            full_path(root.joinpath(*parts(path)), member=True)
         count += 1
         if count % 256 == 0:
             pulse(progress, "Check destination names", count, None, path)
@@ -3097,6 +3123,7 @@ def check_destination_paths(
             full_path(root / NATIVE_EXPORT_ROOT / ("0" * 64) / "stream-0063.bin")
     return {
         "paths_checked": count,
+        "component_relative": relative,
         "component_limit": limit,
         "component_limit_checked": bool(known_limit),
         "path_limit": path_limit,
@@ -3108,7 +3135,84 @@ def check_destination_paths(
     }
 
 
-def prepare_destination_directories(output, db, progress=None, *, existing=False, create=True):
+class RelativeRestore:
+    """Linux ordinary-file restore beneath a newly created private directory.
+
+    The scratch database already contains the validated hierarchy. Reopen
+    components without following links and bind each target parent to the
+    identity recorded at creation. Keep at most two directory handles live.
+    """
+
+    def __init__(self, root, identity, db):
+        self.root = root
+        self.identity = identity
+        self.db = db
+        self.flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+    @contextlib.contextmanager
+    def directory(self, name):
+        current = os.open(no_links(self.root), self.flags)
+        try:
+            initial = os.fstat(current)
+            check(
+                str(initial.st_dev) == self.identity["device"]
+                and str(initial.st_ino) == self.identity["inode"],
+                "Restore partial directory changed",
+            )
+            if name:
+                for component in parts(name):
+                    child = os.open(component, self.flags, dir_fd=current)
+                    os.close(current)
+                    current = child
+                expected = self.db.execute(
+                    "SELECT device,inode FROM restored_directories WHERE path=?", (name,)
+                ).fetchone()
+                observed = os.fstat(current)
+                check(
+                    expected is not None
+                    and tuple(expected) == (str(observed.st_dev), str(observed.st_ino)),
+                    "Restore directory identity changed before publication: " + name,
+                )
+            yield current
+        finally:
+            os.close(current)
+
+    def create_directory(self, name):
+        parent, _, leaf = name.rpartition("/")
+        with self.directory(parent) as directory:
+            try:
+                os.mkdir(leaf, 0o700, dir_fd=directory)
+            except FileExistsError as exc:
+                raise RecoveryError(
+                    "Restore directory names collide on this filesystem: " + name
+                ) from exc
+            created = os.stat(leaf, dir_fd=directory, follow_symlinks=False)
+            check(stat.S_ISDIR(created.st_mode), "Restore directory type differs: " + name)
+            return {"device": str(created.st_dev), "inode": str(created.st_ino)}
+
+    def create_file(self, name):
+        parent, _, leaf = name.rpartition("/")
+        with self.directory(parent) as directory:
+            fd = os.open(
+                leaf, os.O_CREAT | os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
+            )
+            return os.fdopen(fd, "wb")
+
+    def file_stat(self, name):
+        parent, _, leaf = name.rpartition("/")
+        with self.directory(parent) as directory:
+            return os.stat(leaf, dir_fd=directory, follow_symlinks=False)
+
+    def reopen(self, name):
+        parent, _, leaf = name.rpartition("/")
+        with self.directory(parent) as directory:
+            fd = os.open(leaf, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            return os.fdopen(fd, "r+b")
+
+
+def prepare_destination_directories(
+    output, db, progress=None, *, existing=False, create=True, relative=None
+):
     """Create/check each planned directory once before decoding any payload.
 
     Native comparison rules can equate names that NFC/casefold distinguishes.
@@ -3124,19 +3228,25 @@ def prepare_destination_directories(output, db, progress=None, *, existing=False
         "SELECT path FROM paths WHERE kind='directory' ORDER BY LENGTH(path),path"
     ):
         pulse(progress, "Prepare restore directories", count, None, path)
-        target = output.joinpath(*parts(path))
-        no_links(target.parent)
-        if not existing or not target.exists():
-            check(create, "Published restore directory is missing; it was not recreated: " + path)
-            try:
-                target.mkdir(mode=0o700)
-            except FileExistsError as exc:
-                raise RecoveryError(
-                    "Restore directory names collide on this filesystem: " + path
-                ) from exc
-        no_links(target)
-        check(target.is_dir(), "Restore directory type differs: " + path)
-        identity = directory_identity(target)
+        if relative:
+            check(create and not existing, "Relative restore requires a fresh private output")
+            identity = relative.create_directory(path)
+        else:
+            target = output.joinpath(*parts(path))
+            no_links(target.parent)
+            if not existing or not target.exists():
+                check(
+                    create, "Published restore directory is missing; it was not recreated: " + path
+                )
+                try:
+                    target.mkdir(mode=0o700)
+                except FileExistsError as exc:
+                    raise RecoveryError(
+                        "Restore directory names collide on this filesystem: " + path
+                    ) from exc
+            no_links(target)
+            check(target.is_dir(), "Restore directory type differs: " + path)
+            identity = directory_identity(target)
         try:
             db.execute(
                 "INSERT INTO restored_directories VALUES (?,?,?)",
@@ -3151,10 +3261,14 @@ def prepare_destination_directories(output, db, progress=None, *, existing=False
     return count
 
 
-def verify_destination_directories(output, db, progress=None):
+def verify_destination_directories(output, db, progress=None, *, relative=None):
     count = 0
     for path, device, inode in db.execute("SELECT path,device,inode FROM restored_directories"):
         pulse(progress, "Check restore directory identities", count, None, path)
+        if relative:
+            with relative.directory(path):
+                count += 1
+            continue
         target = no_links(output.joinpath(*parts(path)))
         identity = directory_identity(target)
         check(
@@ -3177,6 +3291,7 @@ def verify_package(
     _transactional_work=None,
     _defer_directory_xattrs=False,
     _restored_files=None,
+    _relative=None,
     native_metadata="native",
 ):
     if _transactional_work is not None:
@@ -3189,6 +3304,11 @@ def verify_package(
     expected = iter(manifest_rows(manifest))
     count = done = 0
     profile = r.get("preservation", BASE_PROFILE)
+    if _relative:
+        check(
+            profile == BASE_PROFILE and _restored_files is not None and _transactional_work is None,
+            "Relative restore requires an ordinary new set with readback",
+        )
     native_policy_check(native_metadata, (profile,), output=output is not None)
     if output is not None and profile == APPLE_PROFILE and native_metadata == "native":
         native_policy_check(
@@ -3224,7 +3344,11 @@ def verify_package(
                 count += 1
                 dst = output.joinpath(*parts(name)) if output else None
                 if entry.isdir():
-                    if dst:
+                    if _relative:
+                        # Precreated and checked by prepare_destination_directories.
+                        with _relative.directory(name):
+                            pass
+                    elif dst:
                         dst.mkdir(parents=True, exist_ok=True)
                         no_links(dst)
                         if (
@@ -3251,7 +3375,9 @@ def verify_package(
                 sink = None
                 temporary = None
                 try:
-                    if dst:
+                    if _relative:
+                        sink = _relative.create_file(name)
+                    elif dst:
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         no_links(dst.parent)
                         if _transactional_work is not None and dst.exists():
@@ -3408,7 +3534,9 @@ def verify_package(
     return result
 
 
-def readback_restored_files(output, db, total, progress, permissions, metadata_application):
+def readback_restored_files(
+    output, db, total, progress, permissions, metadata_application, *, relative=None
+):
     """Reopen written bytes independently, with bounded handles and identity checks.
 
     The private tree has not received restrictive modes yet. Read each file
@@ -3421,7 +3549,10 @@ def readback_restored_files(output, db, total, progress, permissions, metadata_a
         "SELECT path,device,inode,size,sha256,mtime_ns,mode FROM restored_files ORDER BY path"
     ):
         pulse(progress, "Read back restored files", done, total, name)
-        target = no_links(output.joinpath(*parts(name)))
+        target = None if relative else no_links(output.joinpath(*parts(name)))
+
+        def current_stat():
+            return relative.file_stat(name) if relative else no_links(target).stat()
 
         def matches(value):
             return (
@@ -3432,8 +3563,8 @@ def readback_restored_files(output, db, total, progress, permissions, metadata_a
                 and value.st_size == size
             )
 
-        check(matches(target.stat()), "Restored file identity or length changed: " + name)
-        with target.open("r+b") as stream:
+        check(matches(current_stat()), "Restored file identity or length changed: " + name)
+        with relative.reopen(name) if relative else target.open("r+b") as stream:
             check(matches(os.fstat(stream.fileno())), "Restored file identity changed: " + name)
             before = os.fstat(stream.fileno())
             check(matches(before), "Restored file identity or length changed: " + name)
@@ -3456,14 +3587,19 @@ def readback_restored_files(output, db, total, progress, permissions, metadata_a
                 length == size and h.hexdigest() == expected,
                 "Restored file checksum mismatch: " + name,
             )
-            check(matches(no_links(target).stat()), "Restored file identity changed: " + name)
-            if permissions:
-                os.chmod(target, mode & 0o777)
-            os.utime(target, ns=(mtime, mtime))
+            check(matches(current_stat()), "Restored file identity changed: " + name)
+            if relative:
+                if permissions:
+                    os.fchmod(stream.fileno(), mode & 0o777)
+                os.utime(stream.fileno(), ns=(mtime, mtime))
+            else:
+                if permissions:
+                    os.chmod(target, mode & 0o777)
+                os.utime(target, ns=(mtime, mtime))
             os.fsync(stream.fileno())
             final = os.fstat(stream.fileno())
             check(matches(final), "Restored file identity or length changed: " + name)
-            check(matches(no_links(target).stat()), "Restored file identity changed: " + name)
+            check(matches(current_stat()), "Restored file identity changed: " + name)
             metadata_application.observe(final, name, "file", mtime, mode)
         count += 1
     check(done == total, "Restored output readback totals differ")
@@ -3496,6 +3632,7 @@ def run(
     metadata_application = MetadataApplication(permissions) if output is not None else None
     destination_readback = {"state": "NOT_REQUESTED"}
     destination_names = None
+    relative = None
 
     def destination_identity(path):
         return directory_identity(path)
@@ -3568,6 +3705,7 @@ def run(
                     portable_native=native_metadata == "portable"
                     and native_requirements["members"] > 0,
                     alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
+                    member_profiles=[r.get("preservation", BASE_PROFILE) for r, _, _ in receipts],
                 )
                 check(
                     total + native_requirements["stream_bytes"] <= MAX_BYTES,
@@ -3605,7 +3743,9 @@ def run(
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)
                 partial_identity = destination_identity(partial)
-                prepare_destination_directories(partial, db, progress)
+                if destination_names["component_relative"]:
+                    relative = RelativeRestore(partial, partial_identity, db)
+                prepare_destination_directories(partial, db, progress, relative=relative)
             results = []
             for reference in refs:
                 if output:
@@ -3625,6 +3765,7 @@ def run(
                         native_metadata=native_metadata,
                         _metadata_application=metadata_application,
                         _restored_files=db if output else None,
+                        _relative=relative,
                     )
                 )
             if partial:
@@ -3645,12 +3786,29 @@ def run(
                         progress,
                     )
                 destination_readback = readback_restored_files(
-                    partial, db, total, progress, permissions, metadata_application
+                    partial,
+                    db,
+                    total,
+                    progress,
+                    permissions,
+                    metadata_application,
+                    relative=relative,
                 )
-                verify_destination_directories(partial, db, progress)
+                verify_destination_directories(partial, db, progress, relative=relative)
                 for path, mtime, mode, explicit in db.execute(
                     "SELECT path,mtime_ns,mode,explicit FROM paths WHERE kind='directory' ORDER BY LENGTH(path) DESC"
                 ):
+                    if relative:
+                        with relative.directory(path) as fd:
+                            if explicit:
+                                if permissions:
+                                    os.fchmod(fd, mode & 0o777)
+                                os.utime(fd, ns=(mtime, mtime))
+                                metadata_application.observe(
+                                    os.fstat(fd), path, "directory", mtime, mode
+                                )
+                            os.fsync(fd)
+                        continue
                     dst = partial.joinpath(*parts(path))
                     dst.mkdir(parents=True, exist_ok=True)
                     # Open before applying restrictive directory modes. Sync

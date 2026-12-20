@@ -1585,10 +1585,13 @@ class Application:
             )
             destination_names = recovery.check_destination_paths(
                 paths,
-                storage["filesystem"],
+                storage_capabilities.restore_path_facts(storage),
                 output,
                 callback,
                 alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
+                member_profiles=[
+                    r.get("preservation", recovery.BASE_PROFILE) for r, _, _ in receipts
+                ],
                 portable_native=native_metadata == "portable"
                 and native_requirements["members"] > 0,
             )

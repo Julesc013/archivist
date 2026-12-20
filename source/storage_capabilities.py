@@ -100,6 +100,15 @@ def effective_file_limit(configured, report):
     return min(limits) if limits else None
 
 
+def restore_path_facts(storage):
+    """Preserve observed pathname limits without changing stored volume identity."""
+    return {
+        **storage["filesystem"],
+        "name_max": storage.get("name_max", storage["filesystem"].get("name_max")),
+        "path_max": storage.get("path_max", storage["filesystem"].get("path_max")),
+    }
+
+
 def inspect_path(path, role="source", *, inspect_pool=True):
     """Inspect one named directory without creating files or discovering devices.
 
@@ -226,6 +235,7 @@ def inspect_path(path, role="source", *, inspect_pool=True):
         "total_bytes": usage.total,
         "max_file_bytes": facts["max_file_bytes"],
         "name_max": facts["name_max"],
+        "path_max": facts.get("path_max"),
         "case_sensitive": facts["case_sensitive"],
         "allocation_pool": pool,
         "xattrs": "runtime_api_only"
