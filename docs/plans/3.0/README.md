@@ -6,6 +6,7 @@ Start development with the [portable launch test](Implementation.md#first-change
 
 | Question | Authoritative document |
 | --- | --- |
+| What did the scale trials change? | [Scale-first review and proposed development builds](ScaleReview.md) |
 | What belongs to each beta? | [Roadmap](../../../ROADMAP.md) |
 | What comes first, and what survives the reset? | [Implementation order and reuse](Implementation.md) |
 | Which prototype decisions transfer to production? | [Foundation and compatibility experiments](Foundation.md) |
