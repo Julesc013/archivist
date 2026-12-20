@@ -102,7 +102,7 @@ class IndexTests(Fixture):
         from contextlib import nullcontext
         from itertools import product
         from pathlib import Path
-        from approval_helpers import reviewed_restore
+        from approval_helpers import approved_call, reviewed_restore
 
         self.file("alpha.TXT", b"abc")
         self.file("nested/zero")
@@ -151,7 +151,26 @@ class IndexTests(Fixture):
                 plan = self.plan(sid)
                 build = self.build(plan, output=str(self.base / ("set-%s" % ordinal)))
                 output = self.base / ("out-%s" % ordinal)
-                reviewed_restore(Path(build["path"]), output=output)
+                medium = self.base / ("medium-%s" % ordinal)
+                medium.mkdir()
+                destination = approved_call(
+                    self.app,
+                    "destination",
+                    {"kind": "disk", "label": "Replica", "path": str(medium)},
+                )
+                with mock.patch.object(
+                    inventory,
+                    "regular_source",
+                    side_effect=AssertionError("source read during copy"),
+                ):
+                    copy = approved_call(
+                        self.app,
+                        "copy",
+                        {"bundle": build["path"], "destination": destination["id"]},
+                    )
+                self.assertEqual(copy["state"], "COPY_READBACK")
+                self.assertEqual(copy["verification"]["state"], "CONTENTS_VERIFIED")
+                reviewed_restore(Path(copy["path"]), output=output)
                 (namespace,) = output.iterdir()
                 self.assertEqual((namespace / "alpha.TXT").read_bytes(), b"abc")
                 self.assertEqual((namespace / "nested/zero").read_bytes(), b"hello")
