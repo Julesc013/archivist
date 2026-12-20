@@ -1,0 +1,818 @@
+{
+  "date_aedt": "2026-12-21",
+  "environment": "Linux ext4, Python 3.12.16, SQLite 3.55.0, minimum scan, warm, one run per case. See adjacent index-options.md for units and limits.",
+  "prior_predictions": [
+    {
+      "count": 100000,
+      "fanout": 100000,
+      "shape": "short",
+      "hashed": false,
+      "directories": 2,
+      "logical_bytes": 0,
+      "file_name_bytes": 1600000,
+      "scan": {
+        "wall_seconds": 6.1721808520001105,
+        "cpu_seconds": 5.750822315,
+        "worker_peak_rss_bytes": 42520576,
+        "settled_bytes": 24662018,
+        "sampled_catalogue_bytes": 33074944
+      },
+      "plan": {
+        "wall_seconds": 1.802423224999984,
+        "cpu_seconds": 1.784079792,
+        "worker_peak_rss_bytes": 42520576,
+        "settled_bytes": 33107970,
+        "sampled_catalogue_bytes": 41685648
+      },
+      "types_seconds": 0.12769226699992942,
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "prediction": {
+        "settled": 34260672,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            4.416,
+            7.729
+          ],
+          "control_bytes": 25851520,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.533,
+            2.683
+          ],
+          "control_bytes": 8409152,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 100000,
+      "fanout": 1000,
+      "shape": "long",
+      "hashed": false,
+      "directories": 101,
+      "logical_bytes": 0,
+      "file_name_bytes": 24000000,
+      "scan": {
+        "wall_seconds": 6.07092137599966,
+        "cpu_seconds": 5.860943679,
+        "worker_peak_rss_bytes": 37277696,
+        "settled_bytes": 107339778,
+        "sampled_catalogue_bytes": 112935248
+      },
+      "plan": {
+        "wall_seconds": 1.8402725969999665,
+        "cpu_seconds": 1.8258383449999993,
+        "worker_peak_rss_bytes": 37277696,
+        "settled_bytes": 115961858,
+        "sampled_catalogue_bytes": 124716696
+      },
+      "types_seconds": 0.1471540309999,
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "prediction": {
+        "settled": 123983432,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            6.494,
+            11.364
+          ],
+          "control_bytes": 115526760,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.541,
+            2.697
+          ],
+          "control_bytes": 8456672,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 10000,
+      "fanout": 1,
+      "shape": "short",
+      "hashed": false,
+      "directories": 10001,
+      "logical_bytes": 0,
+      "file_name_bytes": 160000,
+      "scan": {
+        "wall_seconds": 2.2952273380001316,
+        "cpu_seconds": 2.23295268,
+        "worker_peak_rss_bytes": 39342080,
+        "settled_bytes": 6914050,
+        "sampled_catalogue_bytes": 11981488
+      },
+      "plan": {
+        "wall_seconds": 0.9271906109997872,
+        "cpu_seconds": 0.9155439100000002,
+        "worker_peak_rss_bytes": 41029632,
+        "settled_bytes": 10883074,
+        "sampled_catalogue_bytes": 10988568
+      },
+      "types_seconds": 0.029021267000189255,
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "prediction": {
+        "settled": 16239432,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            2.296,
+            4.018
+          ],
+          "control_bytes": 10590760,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.005,
+            1.759
+          ],
+          "control_bytes": 5648672,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 100000,
+      "fanout": 1,
+      "shape": "short",
+      "hashed": false,
+      "directories": 100001,
+      "logical_bytes": 0,
+      "file_name_bytes": 1600000,
+      "scan": {
+        "wall_seconds": 31.04761599199992,
+        "cpu_seconds": 29.549388017,
+        "worker_peak_rss_bytes": 46370816,
+        "settled_bytes": 66383874,
+        "sampled_catalogue_bytes": 89179480
+      },
+      "plan": {
+        "wall_seconds": 10.223870584999986,
+        "cpu_seconds": 10.146186915000001,
+        "worker_peak_rss_bytes": 46370816,
+        "settled_bytes": 107347970,
+        "sampled_catalogue_bytes": 148699864
+      },
+      "types_seconds": 0.16355384999997113,
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "prediction": {
+        "settled": 158259432,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            22.816,
+            39.928
+          ],
+          "control_bytes": 101850760,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            9.933,
+            17.383
+          ],
+          "control_bytes": 56408672,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 1000000,
+      "fanout": 1000,
+      "shape": "spread",
+      "hashed": false,
+      "directories": 1001,
+      "logical_bytes": 128493856,
+      "file_name_bytes": 42290284,
+      "scan": {
+        "wall_seconds": 71.70153513500009,
+        "cpu_seconds": 58.733853664,
+        "worker_peak_rss_bytes": 37740544,
+        "settled_bytes": 345931778,
+        "sampled_catalogue_bytes": 350916816
+      },
+      "plan": {
+        "wall_seconds": 43.96697589300038,
+        "cpu_seconds": 24.523777484999982,
+        "worker_peak_rss_bytes": 37740544,
+        "settled_bytes": 432455682,
+        "sampled_catalogue_bytes": 519732640
+      },
+      "types_seconds": 1.952953704999345,
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "prediction": {
+        "settled": 447699432,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            44.304,
+            77.532
+          ],
+          "control_bytes": 363210760,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            15.297,
+            26.77
+          ],
+          "control_bytes": 84488672,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            46000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    }
+  ],
+  "folder_calibration_shared_process_default_policy": [
+    {
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "files": 20000,
+      "directories": 20001,
+      "directory_bytes": 9,
+      "name_bytes": 16,
+      "minimum": "default",
+      "fanout": 1,
+      "scan": {
+        "seconds": 9.932267793999927,
+        "settled": 13438978,
+        "peak": 18745376,
+        "rss": 44544000
+      },
+      "plan": {
+        "seconds": 3.3962820589995317,
+        "settled": 18223106,
+        "peak": 23117504,
+        "rss": 45027328
+      },
+      "packages": 2
+    },
+    {
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "files": 20000,
+      "directories": 20001,
+      "directory_bytes": 42,
+      "name_bytes": 16,
+      "minimum": "default",
+      "fanout": 1,
+      "scan": {
+        "seconds": 6.127359469000112,
+        "settled": 16302082,
+        "peak": 25040440,
+        "rss": 48119808
+      },
+      "plan": {
+        "seconds": 3.1996376609995423,
+        "settled": 21782530,
+        "peak": 27377328,
+        "rss": 50085888
+      },
+      "packages": 2
+    },
+    {
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "files": 20000,
+      "directories": 20001,
+      "directory_bytes": 180,
+      "name_bytes": 16,
+      "minimum": "default",
+      "fanout": 1,
+      "scan": {
+        "seconds": 7.2443485370004055,
+        "settled": 26075138,
+        "peak": 37994136,
+        "rss": 53501952
+      },
+      "plan": {
+        "seconds": 3.1967825609999636,
+        "settled": 34492418,
+        "peak": 43041256,
+        "rss": 55730176
+      },
+      "packages": 2
+    },
+    {
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "files": 20000,
+      "directories": 5001,
+      "directory_bytes": 42,
+      "name_bytes": 16,
+      "minimum": "default",
+      "fanout": 4,
+      "scan": {
+        "seconds": 2.0359784459997172,
+        "settled": 8458242,
+        "peak": 12134976,
+        "rss": 61235200
+      },
+      "plan": {
+        "seconds": 1.3126029430004564,
+        "settled": 11087874,
+        "peak": 11185520,
+        "rss": 61235200
+      },
+      "packages": 2
+    },
+    {
+      "source": "c84f3bfd0fa4749bb035c1128ce6ea76041979fe",
+      "files": 20000,
+      "directories": 5001,
+      "directory_bytes": 180,
+      "name_bytes": 16,
+      "minimum": "default",
+      "fanout": 4,
+      "scan": {
+        "seconds": 3.266657885999848,
+        "settled": 11595778,
+        "peak": 14493600,
+        "rss": 61235200
+      },
+      "plan": {
+        "seconds": 1.1530937400002585,
+        "settled": 14954498,
+        "peak": 15056416,
+        "rss": 61235200
+      },
+      "packages": 2
+    }
+  ],
+  "fresh_worker_code": "39d71588fb149b70b891d9883d13e6937b40f6b6",
+  "fresh_worker_source_tree": "16f67145f601e03e29adf9c33776d394f7dcffdd",
+  "fresh_predictions_and_observations": [
+    {
+      "count": 20000,
+      "fanout": 2,
+      "folder_bytes": 96,
+      "shape": "short",
+      "hashed": false,
+      "directories": 10001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 3.4059896119997575,
+        "cpu_seconds": 3.2947613550000003,
+        "worker_peak_rss_bytes": 46104576,
+        "settled_bytes": 12767234,
+        "sampled_catalogue_bytes": 19000632
+      },
+      "plan": {
+        "wall_seconds": 1.2669203870000274,
+        "cpu_seconds": 1.2542285349999993,
+        "worker_peak_rss_bytes": 46104576,
+        "settled_bytes": 18563074,
+        "sampled_catalogue_bytes": 24475112
+      },
+      "types_seconds": 0.037269834000653645,
+      "prediction": {
+        "settled": 19018892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            2.394,
+            4.788
+          ],
+          "control_bytes": 13170380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.012,
+            3.471
+          ],
+          "control_bytes": 5848512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 10,
+      "folder_bytes": 16,
+      "shape": "short",
+      "hashed": false,
+      "directories": 2001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 1.7449589959996956,
+        "cpu_seconds": 1.7005487279999998,
+        "worker_peak_rss_bytes": 36048896,
+        "settled_bytes": 7462914,
+        "sampled_catalogue_bytes": 9542976
+      },
+      "plan": {
+        "wall_seconds": 0.5365649759996813,
+        "cpu_seconds": 0.5283920049999997,
+        "worker_peak_rss_bytes": 36048896,
+        "settled_bytes": 9838594,
+        "sampled_catalogue_bytes": 9934752
+      },
+      "types_seconds": 0.028298835999521543,
+      "prediction": {
+        "settled": 8778892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            1.106,
+            2.212
+          ],
+          "control_bytes": 6418380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            0.424,
+            1.455
+          ],
+          "control_bytes": 2360512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 1,
+      "folder_bytes": 9,
+      "shape": "short",
+      "hashed": false,
+      "directories": 20001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 5.925245999999788,
+        "cpu_seconds": 5.740896707,
+        "worker_peak_rss_bytes": 45236224,
+        "settled_bytes": 13438978,
+        "sampled_catalogue_bytes": 18745376
+      },
+      "plan": {
+        "wall_seconds": 1.948212809999859,
+        "cpu_seconds": 1.9272933730000004,
+        "worker_peak_rss_bytes": 45236224,
+        "settled_bytes": 21516290,
+        "sampled_catalogue_bytes": 29723168
+      },
+      "types_seconds": 0.029223927999737498,
+      "prediction": {
+        "settled": 22118892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            4.004,
+            8.008
+          ],
+          "control_bytes": 13850380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.747,
+            5.991
+          ],
+          "control_bytes": 8268512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 1,
+      "folder_bytes": 42,
+      "shape": "short",
+      "hashed": false,
+      "directories": 20001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 5.531056765000358,
+        "cpu_seconds": 5.323654125999999,
+        "worker_peak_rss_bytes": 45469696,
+        "settled_bytes": 16302082,
+        "sampled_catalogue_bytes": 25040440
+      },
+      "plan": {
+        "wall_seconds": 2.129130289999921,
+        "cpu_seconds": 2.1076427200000003,
+        "worker_peak_rss_bytes": 45469696,
+        "settled_bytes": 25235458,
+        "sampled_catalogue_bytes": 34303416
+      },
+      "types_seconds": 0.04111830999954691,
+      "prediction": {
+        "settled": 25418892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            4.004,
+            8.008
+          ],
+          "control_bytes": 16490380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.747,
+            5.991
+          ],
+          "control_bytes": 8928512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 1,
+      "folder_bytes": 180,
+      "shape": "short",
+      "hashed": false,
+      "directories": 20001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 7.569035442999848,
+        "cpu_seconds": 7.2471487109999995,
+        "worker_peak_rss_bytes": 51281920,
+        "settled_bytes": 26075138,
+        "sampled_catalogue_bytes": 37994136
+      },
+      "plan": {
+        "wall_seconds": 2.5231040179996853,
+        "cpu_seconds": 2.487477356000001,
+        "worker_peak_rss_bytes": 51281920,
+        "settled_bytes": 38146050,
+        "sampled_catalogue_bytes": 50369928
+      },
+      "types_seconds": 0.04417932500018651,
+      "prediction": {
+        "settled": 39218892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            4.004,
+            8.008
+          ],
+          "control_bytes": 27530380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            1.747,
+            5.991
+          ],
+          "control_bytes": 11688512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 4,
+      "folder_bytes": 42,
+      "shape": "short",
+      "hashed": false,
+      "directories": 5001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 2.446085659000346,
+        "cpu_seconds": 2.3706776009999997,
+        "worker_peak_rss_bytes": 39190528,
+        "settled_bytes": 8458242,
+        "sampled_catalogue_bytes": 12134976
+      },
+      "plan": {
+        "wall_seconds": 0.736482745000103,
+        "cpu_seconds": 0.7260858739999998,
+        "worker_peak_rss_bytes": 39190528,
+        "settled_bytes": 11948034,
+        "sampled_catalogue_bytes": 12050720
+      },
+      "types_seconds": 0.03650493799977994,
+      "prediction": {
+        "settled": 11768892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            1.589,
+            3.178
+          ],
+          "control_bytes": 8270380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            0.645,
+            2.211
+          ],
+          "control_bytes": 3498512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    },
+    {
+      "count": 20000,
+      "fanout": 4,
+      "folder_bytes": 180,
+      "shape": "short",
+      "hashed": false,
+      "directories": 5001,
+      "logical_bytes": 0,
+      "file_name_bytes": 320000,
+      "scan": {
+        "wall_seconds": 2.798873050000111,
+        "cpu_seconds": 2.7151257430000006,
+        "worker_peak_rss_bytes": 43941888,
+        "settled_bytes": 11595778,
+        "sampled_catalogue_bytes": 14493600
+      },
+      "plan": {
+        "wall_seconds": 0.7654678120006793,
+        "cpu_seconds": 0.7537313830000008,
+        "worker_peak_rss_bytes": 43941888,
+        "settled_bytes": 15863810,
+        "sampled_catalogue_bytes": 20239088
+      },
+      "types_seconds": 0.029813432000082685,
+      "prediction": {
+        "settled": 15218892,
+        "scan": {
+          "operation": "scan",
+          "title": "Scan",
+          "seconds": [
+            1.589,
+            3.178
+          ],
+          "control_bytes": 11030380,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Filesystem metadata only"
+        },
+        "plan": {
+          "operation": "plan",
+          "title": "Plan",
+          "seconds": [
+            0.645,
+            2.211
+          ],
+          "control_bytes": 4188512,
+          "output_bytes": 0,
+          "reference_rss_bytes": [
+            29000000,
+            62000000
+          ],
+          "reads": "Inventory only"
+        }
+      }
+    }
+  ]
+}
