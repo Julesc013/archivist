@@ -21,7 +21,12 @@ class FrontierTests(Fixture):
             with DirectoryFrontier(self.base) as frontier:
                 frontier.bind_root(self.source)
                 frontier.append(self.source)
-                frontier.append(self.source / "abcde" / "12345")
+                with self.assertRaisesRegex(Problem, "selected source"):
+                    frontier.append(self.base / "other" / "tree")
+                with mock.patch.object(
+                    Path, "relative_to", side_effect=AssertionError("prefix walk")
+                ):
+                    frontier.append(self.source / "abcde" / "12345")
                 self.assertEqual(frontier.pop(), self.source / "abcde" / "12345")
                 self.assertEqual(frontier.pop(), self.source)
                 with self.assertRaises(Problem):

@@ -68,7 +68,15 @@ class DirectoryFrontier:
 
     def append(self, path):
         if self.root is not None:
-            path = path.relative_to(self.root)
+            # Some pathlib versions implement relative_to by visiting every
+            # ancestor. We only accept the exact prefix used for discovery.
+            prefix = self.root.parts
+            require(
+                path.parts[: len(prefix)] == prefix,
+                "SCAN_FRONTIER",
+                "Directory does not belong to the selected source",
+            )
+            path = os.sep.join(path.parts[len(prefix) :]) or "."
         encoded = os.fsencode(path)
         require(
             0 < len(encoded) <= MAX_PATH_BYTES,
