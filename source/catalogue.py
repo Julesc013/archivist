@@ -287,30 +287,47 @@ def diff_plans(
     store.need("plans", plan_id)
     store.need("plans", target_plan_id)
     require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+    # Filter equal owner + recipe pairs before touching any members. In
+    # particular, do not materialise two complete plan_members projections for
+    # every page of a single-package change. Both sides of a move are included.
     query = """
-        WITH ids AS (
-            SELECT node_id FROM plan_members WHERE plan_id=?
-            UNION SELECT node_id FROM plan_members WHERE plan_id=?
+        WITH sides(side, plan, other) AS (VALUES(0, ?1, ?2), (1, ?2, ?1)),
+        delta AS (
+            SELECT m.node_id,
+                   max(CASE WHEN side=0 THEN p.id END) AS before_package,
+                   max(CASE WHEN side=1 THEN p.id END) AS after_package,
+                   max(CASE WHEN side=0 THEN p.codec END) AS before_codec,
+                   max(CASE WHEN side=1 THEN p.codec END) AS after_codec,
+                   max(CASE WHEN side=0 THEN p.level END) AS before_level,
+                   max(CASE WHEN side=1 THEN p.level END) AS after_level
+            FROM sides s CROSS JOIN packages p ON p.plan_id=s.plan
+            LEFT JOIN shared_packages r ON r.plan_id=p.plan_id AND r.package_id=p.id
+            LEFT JOIN packages o ON o.plan_id=s.other AND o.id=p.id
+            LEFT JOIN shared_packages t ON t.plan_id=o.plan_id AND t.package_id=o.id
+            CROSS JOIN members m ON m.plan_id=coalesce(r.owner_id,p.plan_id) AND m.package_id=p.id
+            WHERE o.id IS NULL OR coalesce(r.owner_id,p.plan_id)<>coalesce(t.owner_id,o.plan_id)
+               OR p.codec<>o.codec OR p.level<>o.level
+            GROUP BY m.node_id
         )
-        SELECT n.id, n.kind, n.size,
-               old.package_id AS before_package, new.package_id AS after_package,
-               op.codec AS before_codec, np.codec AS after_codec,
-               op.level AS before_level, np.level AS after_level,
-               CASE WHEN old.node_id IS NULL THEN 'ADDED'
-                    WHEN new.node_id IS NULL THEN 'REMOVED'
-                    WHEN old.package_id != new.package_id THEN 'MOVED'
-                    ELSE 'ENCODING_CHANGED' END AS change
-        FROM ids JOIN nodes n ON n.id=ids.node_id
-        LEFT JOIN plan_members old ON old.node_id=n.id AND old.plan_id=?
-        LEFT JOIN plan_members new ON new.node_id=n.id AND new.plan_id=?
-        LEFT JOIN packages op ON op.plan_id=old.plan_id AND op.id=old.package_id
-        LEFT JOIN packages np ON np.plan_id=new.plan_id AND np.id=new.package_id
-        WHERE old.node_id IS NULL OR new.node_id IS NULL
-           OR old.package_id != new.package_id OR op.codec != np.codec OR op.level != np.level
+        SELECT *, CASE WHEN before_package IS NULL THEN 'ADDED'
+                       WHEN after_package IS NULL THEN 'REMOVED'
+                       WHEN before_package<>after_package THEN 'MOVED'
+                       ELSE 'ENCODING_CHANGED' END AS change
+        FROM delta
+        WHERE before_package IS NOT after_package OR before_codec IS NOT after_codec
+           OR before_level IS NOT after_level
     """
-    args = (plan_id, target_plan_id, plan_id, target_plan_id)
+    args = (plan_id, target_plan_id)
     total = store.db.execute("SELECT COUNT(*) FROM (" + query + ")", args).fetchone()[0]
-    rows = store.rows(query + " ORDER BY n.id LIMIT ? OFFSET ?", (*args, limit, offset))
+    rows = []
+    if offset < total:
+        rows = store.rows(
+            "SELECT n.id,n.kind,n.size,d.before_package,d.after_package,d.before_codec,"
+            "d.after_codec,d.before_level,d.after_level,d.change FROM ("
+            + query
+            + " ORDER BY node_id LIMIT ? OFFSET ?) d JOIN nodes n ON n.id=d.node_id ORDER BY d.node_id",
+            (*args, limit, offset),
+        )
     for row in rows:
         row["path"] = store.path(row["id"])
     return {

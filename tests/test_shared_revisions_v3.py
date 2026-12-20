@@ -230,3 +230,55 @@ class SharedRevisionTests(Fixture):
             self.assertEqual(failure.exception.code, "PLAN_CHANGED")
             self.assertEqual(store.one("SELECT count(*) n FROM plans")["n"], 1)
             self.assertEqual(store.one("SELECT count(*) n FROM shared_packages")["n"], 0)
+
+    def test_comparison_ignores_unchanged_members_and_pages_across_moves(self):
+        from archivist import catalogue, planning
+        from archivist.progress import Progress
+
+        base, ids = self.groups()
+        with Store(self.workspace) as store:
+            changed = planning.revise_plan(
+                store, base["id"], Progress(), codec_changes={ids[0]: {"codec": "gzip"}}
+            )
+            moved = planning.revise_plan(store, changed["id"], Progress(), merge=ids[1:])
+            diff = catalogue.diff_plans(store, base["id"], moved["id"], limit=3, offset=4)
+            self.assertEqual(diff["total"], 10)
+            self.assertEqual(len(diff["rows"]), 3)
+            whole = catalogue.diff_plans(store, base["id"], moved["id"])
+            self.assertEqual(diff["rows"], whole["rows"][4:7])
+            self.assertCountEqual(
+                [r["change"] for r in whole["rows"]], ["MOVED"] * 5 + ["ENCODING_CHANGED"] * 5
+            )
+
+            # Duplicating untouched data must not add a per-file pass to an undo diff.
+            def undo_steps(plan, child):
+                restored = planning.revert_plan(store, child["id"], plan["id"], Progress())
+                steps = []
+
+                def count():
+                    steps.append(1)
+                    return 0
+
+                store.db.set_progress_handler(count, 100)
+                try:
+                    self.assertEqual(
+                        catalogue.diff_plans(store, plan["id"], restored["id"])["total"], 0
+                    )
+                finally:
+                    store.db.set_progress_handler(None, 0)
+                return len(steps)
+
+            small_steps = undo_steps(base, moved)
+        for i in range(200):
+            self.file(f"alpha/extra-{i}")
+        large = self.plan()
+        with Store(self.workspace) as store:
+            changed = planning.revise_plan(
+                store, large["id"], Progress(), codec_changes={ids[0]: {"codec": "gzip"}}
+            )
+            self.assertLessEqual(undo_steps(large, changed), small_steps + 2)
+            other = catalogue.diff_plans(store, base["id"], large["id"])
+            self.assertEqual(other["total"], 19 + 219)
+            self.assertCountEqual(
+                [r["change"] for r in other["rows"]], ["REMOVED"] * 19 + ["ADDED"] * 81
+            )
