@@ -38,7 +38,9 @@ def file_data(index, shape):
     return prefix + "-" + tail + ".dat", digest.digest(1 + index % 256)
 
 
-def fixture(base, count, fanout, shape, hashed, *, fingerprints=False, extensions=False):
+def fixture(
+    base, count, fanout, shape, hashed, *, fingerprints=False, extensions=False, folder_bytes=9
+):
     groups = (count + fanout - 1) // fanout
     if shutil.disk_usage(base).free < 3 * 1024**3 + 8192 * (count + groups):
         raise RuntimeError("Insufficient disposable storage")
@@ -57,6 +59,7 @@ def fixture(base, count, fanout, shape, hashed, *, fingerprints=False, extension
         ).strip(),
         count=count,
         fanout=fanout,
+        folder_bytes=folder_bytes,
         shape=shape,
         hashed=hashed,
         cache_fingerprints=fingerprints,
@@ -69,7 +72,7 @@ def fixture(base, count, fanout, shape, hashed, *, fingerprints=False, extension
         source = Path(tmp) / "tree"
         source.mkdir()
         for group in range(groups):
-            directory = source / ("d%08d" % group)
+            directory = source / ("d%08d" % group).ljust(folder_bytes, "x")
             directory.mkdir()
             for i in range(group * fanout, min(count, (group + 1) * fanout)):
                 name, payload = file_data(i, shape)
@@ -136,6 +139,8 @@ def fixture(base, count, fanout, shape, hashed, *, fingerprints=False, extension
             expected_state = "REVIEW"
         if scan["state"] != expected_state or scan["counts"]["eligible_files"] != count:
             raise ValueError(scan["counts"])
+        if scan["counts"]["directory_name_bytes"] != groups * folder_bytes:
+            raise ValueError("Incorrect folder name total")
         if scan["counts"]["eligible_bytes"] != expected_bytes:
             raise ValueError("Payload total changed")
         source.rename(Path(tmp) / "offline")
@@ -185,6 +190,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New private benchmark directory")
     parser.add_argument("--count", type=int, default=1000)
+    parser.add_argument("--folder-bytes", type=int, default=9)
     parser.add_argument("--fanout", type=int, default=1000)
     parser.add_argument(
         "--shape", choices=("short", "mixed", "long", "spread", "sparse"), default="short"
@@ -195,6 +201,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.count <= 1000000 or not 1 <= args.fanout <= 1000000:
         parser.error("Use positive counts and fanout up to one million")
+    if not 9 <= args.folder_bytes <= 240:
+        parser.error("Choose between 9 and 240 bytes per folder component")
     if args.shape == "sparse" and args.hash:
         parser.error("Hashing sparse data changes the purpose of this study")
     args.output.mkdir(mode=0o700)
@@ -206,6 +214,7 @@ def main():
         args.hash,
         fingerprints=args.cache_fingerprints,
         extensions=args.cache_extensions,
+        folder_bytes=args.folder_bytes,
     )
 
 

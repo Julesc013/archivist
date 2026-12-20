@@ -30,7 +30,7 @@ def cases(maximum):
     yield min(10000, maximum), 1, "mixed", False
 
 
-def check_saved(work, count, fanout, shape, hashed):
+def check_saved(work, count, fanout, shape, hashed, folder_bytes=9):
     """Regenerate each expected name, parent and file hash outside timed work."""
     db = sqlite3.connect((work / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
     try:
@@ -52,7 +52,7 @@ def check_saved(work, count, fanout, shape, hashed):
             if i % fanout == 0:
                 group = db.execute(
                     "SELECT id FROM nodes WHERE parent=? AND kind='directory' AND name=?",
-                    (root, "d%08d" % (i // fanout)),
+                    (root, ("d%08d" % (i // fanout)).ljust(folder_bytes, "x")),
                 ).fetchone()[0]
             name, payload = file_data(i, shape)
             observed = db.execute(
@@ -71,7 +71,7 @@ def check_saved(work, count, fanout, shape, hashed):
         db.close()
 
 
-def run(parent, case, *, flags=(), baseline=None):
+def run(parent, case, *, flags=(), baseline=None, folder_bytes=9):
     count, fanout, shape, hashed = case
     with tempfile.TemporaryDirectory(prefix="scale-series-", dir=parent) as tmp:
         work = Path(tmp).resolve() / "fixture"
@@ -86,12 +86,14 @@ def run(parent, case, *, flags=(), baseline=None):
             "--shape",
             shape,
         ]
+        if folder_bytes != 9:
+            command.extend(["--folder-bytes", str(folder_bytes)])
         command.extend(flags)
         if hashed:
             command.append("--hash")
         output = subprocess.check_output(command, text=True, timeout=1200)
         rows = {row["phase"]: row for row in map(json.loads, output.splitlines())}
-        check_saved(work, count, fanout, shape, hashed)
+        check_saved(work, count, fanout, shape, hashed, folder_bytes)
         result = {}
         for phase in ("scan", "plan"):
             row = rows[phase]
@@ -107,6 +109,7 @@ def run(parent, case, *, flags=(), baseline=None):
         return dict(
             count=count,
             fanout=fanout,
+            folder_bytes=folder_bytes,
             shape=shape,
             hashed=hashed,
             directories=rows["plan"]["counts"]["directories"],
