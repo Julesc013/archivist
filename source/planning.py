@@ -347,7 +347,9 @@ def _package_pages(store, plan_id):
     after = ""
     while True:
         page = store.rows(
-            "SELECT * FROM packages WHERE plan_id=? AND id>? ORDER BY id LIMIT 256",
+            """SELECT p.*,r.owner_id AS shared_owner FROM packages p
+            LEFT JOIN shared_packages r ON r.plan_id=p.plan_id AND r.package_id=p.id
+            WHERE p.plan_id=? AND p.id>? ORDER BY p.id LIMIT 256""",
             (plan_id, after),
         )
         if not page:
@@ -356,22 +358,86 @@ def _package_pages(store, plan_id):
         after = page[-1]["id"]
 
 
-def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *, commit=True):
+def _hash_package(h, package, logical_id):
+    h.update(
+        canonical(
+            [
+                package["id"],
+                logical_id,
+                package["codec"],
+                package["level"],
+                package["anchor"],
+                package["reason"],
+            ]
+        )
+    )
+
+
+def _measure_group(store, plan_id, package, progress, checked_members=None):
+    """Stream exactly one group. Also used before replacing inherited membership."""
     from .inventory import tar_cost
 
+    ph = hashlib.sha256(package["snapshot_id"].encode())
+    budget = PACKAGE_OVERHEAD
+    size = files = dirs = 0
+    for row in store.db.execute(
+        "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+        (plan_id, package["id"]),
+    ):
+        r = dict(row)
+        progress.check()
+        require(
+            r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
+            "MEMBERSHIP",
+            "Foreign/excluded member in package",
+        )
+        require(
+            (package["kind"] == "data" and r["kind"] == "file")
+            or (package["kind"] == "directories" and r["kind"] == "directory"),
+            "PACKAGE_KIND",
+            "Mixed payload/directory metadata membership",
+        )
+        path = store.path(r["id"])
+        ph.update(canonical([path, r["digest"].hex()]))
+        budget += r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
+        size += r["size"] if r["kind"] == "file" else 0
+        files += int(r["kind"] == "file")
+        dirs += int(r["kind"] == "directory")
+        if checked_members is not None and (checked_members + files + dirs) % 1024 == 0:
+            progress.update(checked_members + files + dirs, path)
+    lid = ph.hexdigest()
+    return lid, size, budget, files, dirs
+
+
+def finalize(
+    store,
+    plan_id,
+    policy,
+    progress,
+    provenance=None,
+    persist=True,
+    *,
+    commit=True,
+    inherited_dirs=None,
+):
     h = hashlib.sha256(canonical(asdict(policy)))
     sources = store.rows(
         "SELECT ps.*,s.fingerprint,s.counts FROM plan_sources ps JOIN snapshots s ON s.id=ps.snapshot_id WHERE plan_id=? ORDER BY ps.snapshot_id",
         (plan_id,),
     )
-    expected_files = expected_dirs = errors = excluded = 0
+    expected_files = errors = excluded = 0
+    expected_dirs = inherited_dirs or 0
+    require(
+        inherited_dirs is None or persist, "MEMBERSHIP", "Validation must read recorded members"
+    )
     for source in sources:
         counts = json.loads(source["counts"])
         expected_files += counts["eligible_files"] or 0
-        expected_dirs += store.db.execute(
-            "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
-            (source["snapshot_id"],),
-        ).fetchone()[0]
+        if inherited_dirs is None:
+            expected_dirs += store.db.execute(
+                "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
+                (source["snapshot_id"],),
+            ).fetchone()[0]
         errors += counts.get("errors", 0)
         excluded += counts.get("excluded", 0)
         h.update(canonical([source["snapshot_id"], source["fingerprint"], source["namespace"]]))
@@ -381,42 +447,27 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *,
     for package in _package_pages(store, plan_id):
         if not persist:
             capacity.require_readable_count(package["file_count"] + package["dir_count"])
-        ph = hashlib.sha256(package["snapshot_id"].encode())
-        budget = PACKAGE_OVERHEAD
-        size = files = dirs = 0
-        for row in store.db.execute(
-            "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
-            (plan_id, package["id"]),
-        ):
-            r = dict(row)
-            progress.check()
-            require(
-                r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
-                "MEMBERSHIP",
-                "Foreign/excluded member in package",
+        progress.check()
+        shared = inherited_dirs is not None and package["shared_owner"] is not None
+        if shared:
+            # A recipe cannot change membership. Only copy-on-write groups
+            # need their observations rehashed during a local edit.
+            size, files, dirs, budget = (
+                package[key]
+                for key in ("logical_bytes", "file_count", "dir_count", "estimated_bytes")
             )
-            require(
-                (package["kind"] == "data" and r["kind"] == "file")
-                or (package["kind"] == "directories" and r["kind"] == "directory"),
-                "PACKAGE_KIND",
-                "Mixed payload/directory metadata membership",
+            lid = package["logical_id"]
+            checked_members += files + dirs
+        else:
+            lid, size, budget, files, dirs = _measure_group(
+                store, plan_id, package, progress, checked_members
             )
-            path = store.path(r["id"])
-            ph.update(canonical([path, r["digest"].hex()]))
-            budget += (
-                r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
-            )
-            size += r["size"] if r["kind"] == "file" else 0
-            files += int(r["kind"] == "file")
-            dirs += int(r["kind"] == "directory")
-            checked_members += 1
-            if checked_members % 1024 == 0:
-                progress.update(checked_members, path)
+            checked_members += files + dirs
         if not files and not dirs:
-            if persist:
-                store.db.execute(
-                    "DELETE FROM packages WHERE plan_id=? AND id=?", (plan_id, package["id"])
-                )
+            require(persist and not shared, "PLAN_CHANGED", "Recorded package is empty")
+            store.db.execute(
+                "DELETE FROM packages WHERE plan_id=? AND id=?", (plan_id, package["id"])
+            )
             continue
         capacity.require_readable_count(files + dirs)
         status = (
@@ -434,24 +485,30 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *,
         assigned_files += files
         assigned_dirs += dirs
         count += 1
-        lid = ph.hexdigest()
-        if persist:
+        if not persist or shared:
+            require(
+                (lid, size, budget, files, dirs, status)
+                == tuple(
+                    package[key]
+                    for key in (
+                        "logical_id",
+                        "logical_bytes",
+                        "estimated_bytes",
+                        "file_count",
+                        "dir_count",
+                        "status",
+                    )
+                ),
+                "PLAN_CHANGED",
+                "Package summary differs from its recorded membership",
+                package=package["id"],
+            )
+        if persist and not shared:
             store.db.execute(
                 "UPDATE packages SET logical_id=?,logical_bytes=?,estimated_bytes=?,file_count=?,dir_count=?,status=? WHERE plan_id=? AND id=?",
                 (lid, size, budget, files, dirs, status, plan_id, package["id"]),
             )
-        h.update(
-            canonical(
-                [
-                    package["id"],
-                    lid,
-                    package["codec"],
-                    package["level"],
-                    package["anchor"],
-                    package["reason"],
-                ]
-            )
-        )
+        _hash_package(h, package, lid)
     require(
         (assigned_files, assigned_dirs) == (expected_files, expected_dirs),
         "COVERAGE",
@@ -508,9 +565,49 @@ def create_plan(store, snapshots, progress, label="Archive plan", policy=None):
         raise
 
 
-def _clone_plan(store, source_id, parent_id):
-    """Clone frozen decisions inside the caller's transaction."""
+def _clone_plan(store, source_id, parent_id, progress):
+    """Share immutable membership, resolving each reference directly to its owner."""
     new = uid("plan")
+    original = store.need("plans", source_id)
+    require(
+        original["state"] in ("READY", "REVIEW", "BLOCKED"),
+        "PLAN_CHANGED",
+        "Cannot edit an incomplete plan",
+    )
+    # Check the frozen descriptor list without reading any file or member rows.
+    # Execution separately replays every observed member and verifies all costs.
+    h = hashlib.sha256(canonical(json.loads(original["policy"])))
+    for row in store.db.execute(
+        """SELECT ps.snapshot_id,s.fingerprint,ps.namespace FROM plan_sources ps
+       JOIN snapshots s ON s.id=ps.snapshot_id WHERE ps.plan_id=? ORDER BY ps.snapshot_id""",
+        (source_id,),
+    ):
+        h.update(canonical(list(row)))
+    totals = dict.fromkeys(("files", "directories", "packages", "logical_bytes"), 0)
+    for package in _package_pages(store, source_id):
+        progress.check()
+        files, dirs = package["file_count"], package["dir_count"]
+        require(
+            (
+                (package["kind"] == "data" and files > 0 and dirs == 0)
+                or (package["kind"] == "directories" and dirs > 0 and files == 0)
+            )
+            and 0 <= package["logical_bytes"] <= package["estimated_bytes"],
+            "PLAN_CHANGED",
+            "Invalid inherited package summary",
+        )
+        totals["files"] += files
+        totals["directories"] += dirs
+        totals["packages"] += 1
+        totals["logical_bytes"] += package["logical_bytes"]
+        _hash_package(h, package, package["logical_id"])
+    recorded = json.loads(original["counts"])
+    require(
+        h.hexdigest() == original["fingerprint"]
+        and all(recorded.get(key) == value for key, value in totals.items()),
+        "PLAN_CHANGED",
+        "Parent decisions changed before revision",
+    )
     store.db.execute(
         "INSERT INTO plans SELECT ?,label,?,policy,?,?,?,counts,provenance FROM plans WHERE id=?",
         (new, now(), "", parent_id, "DRAFT", source_id),
@@ -524,10 +621,46 @@ def _clone_plan(store, source_id, parent_id):
         (new, source_id),
     )
     store.db.execute(
-        "INSERT INTO members SELECT ?,node_id,package_id FROM members WHERE plan_id=?",
+        """INSERT INTO shared_packages SELECT ?,p.id,COALESCE(r.owner_id,p.plan_id)
+        FROM packages p LEFT JOIN shared_packages r ON r.plan_id=p.plan_id AND r.package_id=p.id
+        WHERE p.plan_id=?""",
         (new, source_id),
     )
     return new
+
+
+def _detach(store, plan_id, pid, progress):
+    """Materialise only an edited group, inside the revision transaction."""
+    owner = store.one(
+        "SELECT owner_id FROM shared_packages WHERE plan_id=? AND package_id=?", (plan_id, pid)
+    )
+    if owner is None:
+        return
+    package = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
+    # A changed group gets a new digest. Check its old digest first so an edit
+    # cannot bless a same-count substitution in the parent.
+    require(
+        _measure_group(store, plan_id, package, progress)
+        == tuple(
+            package[k]
+            for k in ("logical_id", "logical_bytes", "estimated_bytes", "file_count", "dir_count")
+        ),
+        "PLAN_CHANGED",
+        "Membership changed before revision",
+        package=pid,
+    )
+    rows = store.db.execute(
+        """INSERT INTO members SELECT ?,node_id,package_id
+        FROM members WHERE plan_id=? AND package_id=?""",
+        (plan_id, owner["owner_id"], pid),
+    )
+    require(
+        rows.rowcount == package["file_count"] + package["dir_count"],
+        "PLAN_CHANGED",
+        "Inherited membership is incomplete",
+        package=pid,
+    )
+    store.db.execute("DELETE FROM shared_packages WHERE plan_id=? AND package_id=?", (plan_id, pid))
 
 
 def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=None):
@@ -535,7 +668,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
     old = store.need("plans", plan_id)
     policy = Policy(**json.loads(old["policy"]))
     try:
-        new = _clone_plan(store, plan_id, plan_id)
+        new = _clone_plan(store, plan_id, plan_id, progress)
         for pid, setting in (codec_changes or {}).items():
             require(isinstance(setting, dict), "EDIT_CODEC", "Codec setting must be an object")
             codec = setting.get("codec")
@@ -579,6 +712,9 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "MERGE_SCOPE",
                 "Merge requires payload packages from one scan with the same codec settings",
             )
+            capacity.require_readable_count(sum(r["file_count"] for r in rows))
+            for pid in merge:
+                _detach(store, new, pid, progress)
             for r in rows[1:]:
                 store.db.execute(
                     "UPDATE members SET package_id=? WHERE plan_id=? AND package_id=?",
@@ -614,13 +750,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             )
             if not target:
                 target = "P" + str(
-                    max(
-                        [
-                            int(r["id"][1:])
-                            for r in store.rows("SELECT id FROM packages WHERE plan_id=?", (new,))
-                        ]
-                    )
-                    + 1
+                    max(int(r["id"][1:]) for r in _package_pages(store, new)) + 1
                 ).zfill(6)
                 store.db.execute(
                     "INSERT INTO packages VALUES (?,?,?,?,?,'','MANUAL_MOVE','none',3,0,0,0,0,'DRAFT')",
@@ -632,6 +762,8 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "MOVE_SCOPE",
                 "Target must be a payload package from the same scan",
             )
+            for pid in sorted({target, *(r["package_id"] for r in rows)}):
+                _detach(store, new, pid, progress)
             store.db.executemany(
                 "UPDATE members SET package_id=? WHERE plan_id=? AND node_id=?",
                 [(target, new, r["id"]) for r in rows],
@@ -645,6 +777,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             policy,
             progress,
             {"revision_of": plan_id, "manual_edit": True, "codec_changes": codec_changes or {}},
+            inherited_dirs=json.loads(old["counts"])["directories"],
         )
     except BaseException:
         store.db.rollback()
@@ -670,7 +803,7 @@ def revert_plan(store, plan_id, target_plan_id, progress):
         "Revert requires identical observations and restore namespaces",
     )
     try:
-        new = _clone_plan(store, target_plan_id, plan_id)
+        new = _clone_plan(store, target_plan_id, plan_id, progress)
         return finalize(
             store,
             new,
@@ -681,6 +814,7 @@ def revert_plan(store, plan_id, target_plan_id, progress):
                 "reverted_to": target_plan_id,
                 "manual_edit": True,
             },
+            inherited_dirs=json.loads(target["counts"])["directories"],
         )
     except BaseException:
         store.db.rollback()
