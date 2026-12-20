@@ -130,7 +130,9 @@ def fixture(base, count, fanout, shape, hashed):
             raise ValueError("Payload total changed")
         source.rename(Path(tmp) / "offline")
         start, cpu = time.perf_counter(), time.process_time()
-        plan = app.call("plan", dict(snapshots=[scan["snapshot_id"]], policy={"minimum": 0}))
+        plan = approved_call(
+            app, "plan", dict(snapshots=[scan["snapshot_id"]], policy={"minimum": 0})
+        )
         emit(
             phase="plan",
             wall=time.perf_counter() - start,

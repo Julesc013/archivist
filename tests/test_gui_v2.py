@@ -12,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 from test_core import Fixture
-from approval_helpers import approved_arguments, reviewed_app
+from approval_helpers import approved_call, approved_arguments, reviewed_app
 from archivist.progress import Progress
 from archivist.web import Tasks, make_server
 from archivist.util import Problem
@@ -235,6 +235,30 @@ class GuiServiceContractTests(Fixture):
         self.assertEqual(page["entries"][0]["path"], "next")
         self.assertIsNone(page["next_cursor"])
 
+    def test_plan_from_http_review_and_pasted_command_have_identical_decisions(self):
+        import subprocess
+
+        self.file("plan input & résumé")
+        args = {"snapshots": [self.scan()["snapshot_id"]], "policy": {"codec": "gzip"}}
+        self.source.rename(self.base / "offline")
+        review = self.read("preflight_plan", args)
+        self.assertEqual(review, self.app.call("preflight_plan", args))
+        self.assertEqual(review["write_targets"], [])
+        report = self.app.describe_operation("plan", review["arguments"])
+        self.assertTrue(report["command"]["copyable"], report["blockers"])
+        self.assertEqual(report["authority"]["preflight_action"], "preflight_plan")
+        self.assertNotIn(review["approval"], json.dumps(report["command"]))
+        self.assertEqual(self.app.call("plans"), [])
+        direct = self.app.call("plan", {**review["arguments"], "approval": review["approval"]})
+        copied = json.loads(
+            subprocess.check_output(
+                report["command"]["argv"] + ["--json", "--quiet", "--yes"], cwd=self.base
+            )
+        )
+        self.assertEqual(copied["fingerprint"], direct["fingerprint"])
+        self.assertEqual(copied["counts"], direct["counts"])
+        self.assertNotEqual(copied["id"], direct["id"])
+
     def test_browser_wire_preserves_large_values_without_coercing_names(self):
         from archivist.web import desktop_arguments, desktop_values
 
@@ -256,6 +280,7 @@ class GuiServiceContractTests(Fixture):
         name = str(2**53 + 1)
         args = {"move": {"node_ids": [1, 2**53 + 1, 2**63 - 1], "target": name}}
         self.assertEqual(desktop_arguments("revise", desktop_values(args)), args)
+        self.assertEqual(desktop_arguments("preflight_revise", desktop_values(args)), args)
         for bad in ("00", " 1", "1.5", "３", True, 2**53, str(2**63)):
             with self.assertRaises(Problem):
                 desktop_arguments("browse", {"node_id": bad})
@@ -287,7 +312,8 @@ class GuiServiceContractTests(Fixture):
         plan = self.plan()
         packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
         first = next(package for package in packages if package["kind"] == "data")
-        revised = self.app.call(
+        revised = approved_call(
+            self.app,
             "revise",
             {
                 "plan_id": plan["id"],

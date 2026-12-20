@@ -259,7 +259,8 @@ def write_source(root, name):
 
 
 def build(app, snapshots, output, codec):
-    plan = app.call(
+    plan = approved_call(
+        app,
         "plan",
         {
             "snapshots": snapshots,
@@ -515,7 +516,8 @@ def fat_limit_check(app, work, mounted, record):
         scan = approved_call(
             app, "scan", {"root": str(source), "backend": "filesystem", "hash_files": False}
         )
-        plan = app.call(
+        plan = approved_call(
+            app,
             "plan",
             {
                 "snapshots": [scan["snapshot_id"]],

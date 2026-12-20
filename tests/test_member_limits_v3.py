@@ -68,7 +68,7 @@ class ReaderLimitTests(Fixture):
                 0
             ]["id"]
             for change in ({"merge": ids}, {"move": {"node_ids": [node], "target": ids[1]}}):
-                self.assert_problem(
+                self.assert_approved_problem(
                     "PACKAGE_MEMBER_LIMIT", "revise", {"plan_id": plan["id"], **change}
                 )
             self.assertEqual(rows, self.packages(plan))

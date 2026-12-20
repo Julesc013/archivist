@@ -106,7 +106,8 @@ def measure(work, source, args, compact, attempt):
         source.rename(offline)
         try:
             start = time.monotonic()
-            plan = app.call(
+            plan = approved_call(
+                app,
                 "plan",
                 dict(snapshots=[scan["snapshot_id"]], policy={"minimum": 0, "codec": "none"}),
             )

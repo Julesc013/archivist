@@ -385,8 +385,8 @@ def application_worker(spec):
     memory["after_acquisition"] = rss()
     scan_footprint = workspace_footprint(workspace)
     plan_started = time.perf_counter()
-    plan = app.call(
-        "plan", {"snapshots": [observation["snapshot_id"]], "policy": spec["policy"]}, progress
+    plan = approved_call(
+        app, "plan", {"snapshots": [observation["snapshot_id"]], "policy": spec["policy"]}, progress
     )
     planned = time.perf_counter()
     memory["after_plan"] = rss()

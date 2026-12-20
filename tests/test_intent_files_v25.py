@@ -22,7 +22,7 @@ class IntentFilesTests(Fixture):
     def test_file_invokes_same_typed_operation_and_needs_fresh_current_review(self):
         self.file("manual.txt", b"preserved")
         scan = self.scan()
-        plan = self.app.call("plan", {"snapshots": [scan["snapshot_id"]]})
+        plan = approved_call(self.app, "plan", {"snapshots": [scan["snapshot_id"]]})
         bundle = self.base / "staged"
         value = self.make_intent("build", {"plan_id": plan["id"], "output": str(bundle)})
         target = self.base / "build.intent.json"

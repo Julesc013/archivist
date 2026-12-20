@@ -50,7 +50,8 @@ class PracticalWorkflowTests(Fixture):
             for root in source_roots
         ]
         chosen = [row["snapshot_id"] for row in snapshots[:2]]
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [row["snapshot_id"] for row in snapshots],

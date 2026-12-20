@@ -84,7 +84,8 @@ class ApplicationV2Tests(Fixture):
             for p in self.app.call("packages", {"plan_id": before["id"]})["packages"]
             if p["kind"] == "data"
         )
-        after = self.app.call(
+        after = approved_call(
+            self.app,
             "revise",
             {
                 "plan_id": before["id"],
@@ -96,7 +97,9 @@ class ApplicationV2Tests(Fixture):
         )
         self.assertGreater(result["total"], 0)
         self.assertTrue(all(row["change"] == "ENCODING_CHANGED" for row in result["rows"]))
-        reverted = self.app.call("revert", {"plan_id": after["id"], "target_plan_id": before["id"]})
+        reverted = approved_call(
+            self.app, "revert", {"plan_id": after["id"], "target_plan_id": before["id"]}
+        )
         self.assertNotEqual(reverted["id"], before["id"])
         self.assertEqual(reverted["parent_plan"], after["id"])
         unchanged = self.app.call(

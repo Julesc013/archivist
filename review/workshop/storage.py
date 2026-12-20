@@ -44,7 +44,7 @@ def trial(root, mode):
     assert scan["counts"]["eligible_files"] == 10000 and not scan["counts"]["errors"]
     after_scan = sizes(work)
     sid = scan["snapshot_id"]
-    plan = app.call("plan", {"snapshots": [sid], "policy": {"codec": "none"}})
+    plan = approved_call(app, "plan", {"snapshots": [sid], "policy": {"codec": "none"}})
     assert plan["counts"]["logical_bytes"] == logical and plan["counts"]["exact_once"]
     planned = sizes(work)
     files = {}

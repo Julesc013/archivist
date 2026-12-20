@@ -16,6 +16,7 @@ import tempfile
 
 ROOT = Path.cwd()
 sys.path.insert(0, str(ROOT))
+from scripts.qualified_operations import approved_call  # noqa: E402
 from archivist.application import Application  # noqa: E402
 from archivist.store import Store  # noqa: E402
 
@@ -34,9 +35,9 @@ def run(home):
     scan = app.call("import_efu", {"input": str(efu), "root": "D:\\", "label": "Test"})
     assert not scan["counts"]["errors"] and scan["counts"]["directories"] == 10001
     options = {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}}
-    first = app.call("plan", options)
+    first = approved_call(app, "plan", options)
     assert first["state"] == "READY" and first["counts"]["logical_bytes"] == 10**13
-    assert app.call("plan", options)["fingerprint"] == first["fingerprint"]
+    assert approved_call(app, "plan", options)["fingerprint"] == first["fingerprint"]
     counts = Counter()
     with Store(work) as store:
         groups = store.rows("SELECT * FROM packages WHERE plan_id=?", (first["id"],))

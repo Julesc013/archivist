@@ -324,7 +324,8 @@ class JobTests(Fixture):
             coordinator = Coordinator(app)
             try:
                 scan = self.wait(app, scan_job["id"])["result"]
-                plan = app.call(
+                plan = approved_call(
+                    app,
                     "plan",
                     {
                         "snapshots": [scan["snapshot_id"]],

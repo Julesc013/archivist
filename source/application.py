@@ -89,6 +89,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_source_media_update",
         "sources",
         "preflight_scan",
+        *(operations.approval_action(name) for name in operations.PLAN_CHANGES),
         "scans",
         "scan_diff",
         "browse",
@@ -710,6 +711,8 @@ class Application:
             return handoff.inspect(a["input"], p)
         if action == "preflight_handoff_bind":
             return handoff.review_bind(s, progress=p, **a)
+        if action.startswith("preflight_") and action[10:] in operations.PLAN_CHANGES:
+            return planning.review_change(s, action[10:], a)
         if action == "preflight_scan":
             return self._scan_review(s, a, p)
         if action == "preflight_destination":

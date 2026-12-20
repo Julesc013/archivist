@@ -201,7 +201,9 @@ class SourceMediaPolicyTests(unittest.TestCase):
             self.control, workspace_approval=review["approval"], protected_sources=roots
         )
         scan = approved_call(app, "scan", {"root": str(self.source), "backend": "filesystem"})
-        plan = app.call("plan", {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}})
+        plan = approved_call(
+            app, "plan", {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}}
+        )
         stage = approved_call(
             app, "build", {"plan_id": plan["id"], "output": str(self.output / "stage")}
         )

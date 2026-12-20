@@ -1334,6 +1334,8 @@ def main():
                     expect(page.locator("#member-rows")).to_be_visible()
                     page.locator("#encoding-editor select").select_option("gzip")
                     page.get_by_role("button", name="Save revision", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("gzip level")
+                    page.get_by_role("button", name="Confirm revision", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "Saved a new plan revision", timeout=15000
                     )

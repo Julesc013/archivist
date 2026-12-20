@@ -65,8 +65,8 @@ def observe(home, depth, width):
             0
         ]
         db.close()
-        proposal = app.call(
-            "plan", {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}}
+        proposal = approved_call(
+            app, "plan", {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}}
         )
         print(
             json.dumps(

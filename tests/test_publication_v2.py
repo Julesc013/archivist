@@ -221,7 +221,8 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
         other.mkdir()
         (other / "y").write_bytes(b"B")
         second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [first["snapshot_id"], second["snapshot_id"]],

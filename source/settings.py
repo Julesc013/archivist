@@ -23,6 +23,7 @@ CONFIGURABLE_ACTIONS = frozenset(
     (
         "scan",
         "preflight_scan",
+        "preflight_plan",
         "plan",
         "build",
         "preflight_build",
@@ -414,19 +415,22 @@ def resolve_document(settings, action, arguments):
             origins[setting] = settings["origins"][setting]
         BY_KEY[setting].validate(target[key])
 
-    if action in ("scan", "preflight_scan", "plan"):
+    if action in ("scan", "preflight_scan", "plan", "preflight_plan"):
         option(result, "workspace_reserve", "resources.workspace_reserve")
     if action in ("scan", "preflight_scan"):
         for key in ("backend", "hash_files", "cross_mounts", "timeout", "index_policy"):
             option(result, key, "defaults.scan." + key)
         option(result, "es", "tools.everything.executable")
         option(result, "instance", "tools.everything.instance")
-    elif action == "plan":
+    elif action in ("plan", "preflight_plan"):
         policy = result.setdefault("policy", {})
         require(isinstance(policy, dict), "POLICY", "Plan policy must be an object")
         for setting in BY_KEY:
             if setting.startswith("defaults.plan."):
                 option(policy, setting.rsplit(".", 1)[1], setting)
+        require(
+            set(policy) <= set(Policy.__dataclass_fields__), "POLICY", "Unknown plan policy field"
+        )
         Policy(**policy).validate()
     elif action in (
         "build",

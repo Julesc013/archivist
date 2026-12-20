@@ -460,8 +460,8 @@ class ReviewAndSearchTests(Fixture):
     def test_review_html_escapes_labels_and_folders_and_embeds_no_script(self):
         self.file("Project/file.txt")
         snapshot = self.scan()["snapshot_id"]
-        plan = self.app.call(
-            "plan", {"snapshots": [snapshot], "label": "<script>alert(1)</script>"}
+        plan = approved_call(
+            self.app, "plan", {"snapshots": [snapshot], "label": "<script>alert(1)</script>"}
         )
         with Store(self.workspace) as store:
             document = review.render_html(review.plan_review(store, plan["id"]))

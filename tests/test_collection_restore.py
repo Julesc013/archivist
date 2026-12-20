@@ -135,7 +135,8 @@ class CollectionRestoreTests(Fixture):
         second_scan = approved_call(
             self.app, "scan", {"root": str(self.second), "backend": "filesystem"}
         )
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [first_scan["snapshot_id"], second_scan["snapshot_id"]],

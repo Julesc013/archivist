@@ -1153,7 +1153,7 @@ def _effects(action, arguments):
         base
         in ("staging_allocate", "collection_allocate", "storage_inspect", "source_media_update")
         or (base == "freeze_allocation" and arguments.get("collection"))
-        or action.startswith("preflight_")
+        or (action.startswith("preflight_") and base not in operations.PLAN_CHANGES)
     ):
         result.add("native_observation")
     if action == "preflight_scan":

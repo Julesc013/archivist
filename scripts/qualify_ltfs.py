@@ -369,7 +369,8 @@ def qualify(prefix, parent, logs, evidence=None, build_evidence=None):
             observation = approved_call(
                 app, "scan", {"root": str(source), "backend": "filesystem", "hash_files": True}
             )
-            plan = app.call(
+            plan = approved_call(
+                app,
                 "plan",
                 {
                     "snapshots": [observation["snapshot_id"]],

@@ -67,7 +67,7 @@ def desktop_arguments(action, args):
         return args
     if action == "browse" and "node_id" in args:
         return {**args, "node_id": _node_id(args["node_id"])}
-    if action == "revise" and isinstance(args.get("move"), dict):
+    if action in ("revise", "preflight_revise") and isinstance(args.get("move"), dict):
         move = args["move"]
         if isinstance(move.get("node_ids"), list):
             return {**args, "move": {**move, "node_ids": [_node_id(n) for n in move["node_ids"]]}}

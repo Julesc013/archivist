@@ -33,3 +33,60 @@ class PlanReviewTests(Fixture):
             for query in queries:
                 self.assertTrue(query.startswith("SELECT"), query)
                 self.assertNotRegex(query.lower(), r"\b(nodes|plan_members|members|packages)\b")
+
+    def test_preflight_and_execution_resolve_the_same_policy_and_reserve(self):
+        self.file("example")
+        request = {"snapshots": [self.scan()["snapshot_id"]]}
+        self.source.rename(self.base / "offline")
+        review = self.app.call("preflight_plan", request)
+        self.assertEqual(review["write_targets"], [])
+        self.assertEqual(review["arguments"]["workspace_reserve"], 0)
+        self.assertEqual(review["arguments"]["policy"]["codec"], "none")
+        self.assertEqual(self.app.call("plans"), [])
+        self.assertEqual(self.app.call("jobs"), [])
+        for change in (
+            {"label": "renamed"},
+            {"policy": {"codec": "gzip"}},
+            {"workspace_reserve": 9},
+        ):
+            self.assert_problem(
+                "APPROVAL", "plan", {**request, **change, "approval": review["approval"]}
+            )
+        self.assert_problem("POLICY", "preflight_plan", {**request, "policy": {"imaginary": 1}})
+        self.assert_problem("PLAN_SOURCES", "preflight_plan", {"snapshots": []})
+        self.assert_problem("ARGUMENTS", "preflight_plan", {**request, "output": "unknown"})
+        self.assertEqual(self.app.call("plans"), [])
+        saved = self.app.call("plan", {**review["arguments"], "approval": review["approval"]})
+        self.assertEqual(saved["state"], "READY")
+
+    def test_only_the_reviewed_revision_and_revert_direction_can_be_saved(self):
+        self.file("example")
+        plan = self.plan()
+        owner = next(
+            row
+            for row in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            if row["kind"] == "data"
+        )["id"]
+        revision = {"plan_id": plan["id"], "codec_changes": {owner: {"codec": "gzip"}}}
+        review = self.app.call("preflight_revise", revision)
+        self.assertEqual(review["write_targets"], [])
+        self.assert_problem(
+            "APPROVAL",
+            "revise",
+            {
+                **revision,
+                "codec_changes": {owner: {"codec": "none"}},
+                "approval": review["approval"],
+            },
+        )
+        child = self.app.call("revise", {**revision, "approval": review["approval"]})
+        revert = {"plan_id": child["id"], "target_plan_id": plan["id"]}
+        consent = self.app.call("preflight_revert", revert)
+        self.assert_problem(
+            "APPROVAL",
+            "revert",
+            {"plan_id": plan["id"], "target_plan_id": child["id"], "approval": consent["approval"]},
+        )
+        restored = self.app.call("revert", {**revert, "approval": consent["approval"]})
+        self.assertEqual(restored["fingerprint"], plan["fingerprint"])
+        self.assertEqual(len(self.app.call("plans")), 3)

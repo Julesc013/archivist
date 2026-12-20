@@ -65,7 +65,7 @@ operations,read,catalogue,,Context / Show commands,Context or supporting service
 package,read,catalogue,,Plan / Layout,Contextual inspection
 package_selection,read,plan,,Plan / Capacity,Contextual inspection
 packages,read,catalogue,,Plan / Layout,Contextual inspection
-plan,write,plan,,Plan / Layout,Primary when eligible
+plan,write,plan,preflight_plan,Plan / Layout,Primary when eligible
 plan_diff,read,catalogue,,Plan / Layout,Contextual inspection
 plan_review,read,plan,,Plan / Layout,Contextual inspection
 plans,read,catalogue,,Plan / Layout,Contextual inspection
@@ -85,11 +85,14 @@ preflight_handoff_bind,read,acquire,,Workspace / File,Current review for handoff
 preflight_handoff_export,read,export,,Workspace / File,Current review for handoff_export
 preflight_history_compact,read,history,,Jobs / Diagnostics,Current review for history_compact
 preflight_import,read,import,,Workspace / Setup,Current review for import
+preflight_plan,read,plan,,Plan / Layout,Current review for plan
 preflight_rebase_rebind,read,rebind,,Stage / Build,Current review for rebase_rebind
 preflight_rebind_build,read,rebind,,Stage / Build,Current review for rebind_build
 preflight_replica_finalize,read,tools,,Copy / Finalize,Current review for replica_finalize
 preflight_replica_verify,read,readback,,Recover / Verify,Current review for replica_verify
 preflight_restore,read,restore,,Recover / Restore,Current review for restore
+preflight_revert,read,plan,,Plan / Layout,Current review for revert
+preflight_revise,read,plan,,Plan / Layout,Current review for revise
 preflight_scan,read,acquire,,Source / Inventory,Current review for scan
 preflight_sealed_copy_manifest,read,export,,Copy / Destination,Current review for sealed_copy_manifest
 preflight_snapshot_create,read,snapshot,,Source / Snapshots,Current review for snapshot_create
@@ -111,8 +114,8 @@ replica_history,read,catalogue,,Recover / Verify,Contextual inspection
 replica_verify,write,readback,preflight_replica_verify,Recover / Verify,Primary when eligible
 replicas,read,catalogue,,Recover / Verify,Contextual inspection
 restore,write,restore,preflight_restore,Recover / Restore,Primary when eligible
-revert,write,plan,,Plan / Layout,Explicit contextual action
-revise,write,plan,,Plan / Layout,Explicit contextual action
+revert,write,plan,preflight_revert,Plan / Layout,Explicit contextual action
+revise,write,plan,preflight_revise,Plan / Layout,Explicit contextual action
 sample,write,tools,,Plan / Layout,Explicit contextual action
 scan,write,acquire,preflight_scan,Source / Inventory,Primary when eligible
 scan_diff,read,catalogue,,Source / Inventory,Contextual inspection

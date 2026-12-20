@@ -26,6 +26,28 @@ use approved scratch for temporary indexes. Device observations can have
 physical effects, including changed counters or tape position. The effects list
 describes those consequences separately from payload writes.
 
+### Saving a plan or changing a revision
+
+Select inventories and review the resolved sizes, codec, workspace and
+free-space margin before **Confirm plan**. Recorded inventories suffice even
+if the original source disk has been disconnected. A plan review examines the
+catalogue and creates no plan or job. Saving a plan writes to the workspace.
+
+For an encoding change, merge or file move, review the change and choose
+**Confirm revision**. To reuse a parent, choose **Compare changes** →
+**Revert to previous revision…** → **Confirm revert**. Both actions create a
+new child. Previous revisions and existing archive bytes stay unchanged.
+The planner checks the resulting membership and limits when it saves the
+revision. An approved change can still fail validation or produce a blocked plan.
+
+The equivalent CLI actions are `plan`, `edit` and `revert`. A copied command
+contains the resolved choices and requests fresh approval when run. Use
+`--yes` only for a previously inspected workspace and operation. Direct and
+queued clients must supply the matching `preflight_plan`, `preflight_revise`
+or `preflight_revert` approval. The worker rechecks the reviewed evidence.
+
+### Inspecting an operation
+
 Opening or copying **Operation details** does not enqueue a job, run preflight,
 inspect storage, launch a helper or grant approval. The already approved service
 can continue polling, saving presentation preferences or running an existing job

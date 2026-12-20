@@ -23,7 +23,8 @@ class SelectionReceiptTests(Fixture):
         other.mkdir()
         (other / "three").write_bytes(b"source two")
         second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [first["snapshot_id"], second["snapshot_id"]],
@@ -336,7 +337,9 @@ class SelectionExecutionTests(Fixture):
 
     def test_copy_receipt_does_not_weaken_source_catalogue_plan_binding(self):
         plan, receipt, _ = self.source_selection()
-        revised = self.app.call("revert", {"plan_id": plan["id"], "target_plan_id": plan["id"]})
+        revised = approved_call(
+            self.app, "revert", {"plan_id": plan["id"], "target_plan_id": plan["id"]}
+        )
         built = self.build(revised, output=str(self.base / "other-plan-build"))
         destination = approved_call(
             self.app, "destination", {"path": str(self.base / "copy-disk"), "label": "Copy"}

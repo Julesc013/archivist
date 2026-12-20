@@ -83,7 +83,8 @@ def produce(output, local=False, dirty=False):
                 {"root": str(root), "label": label, "backend": "filesystem", "hash_files": True},
             )
             scans.append(scan["snapshot_id"])
-        plan = app.call(
+        plan = approved_call(
+            app,
             "plan",
             {
                 "snapshots": scans,

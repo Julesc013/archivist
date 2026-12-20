@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import handoff, intent_files, sealed_copy, source_media, write_access
+from .operations import PLAN_CHANGES
 from .recovery import path_is_within
 from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
     (
         "scan",
+        *PLAN_CHANGES,
         "destination",
         "export",
         "export_inventory",
@@ -72,7 +74,11 @@ def protected_paths(store, action, arguments, raw=None):
 
 
 def output_review(store, action, arguments, progress):
-    require(action in NEW_APPROVALS - {"scan", "destination"}, "ACTION", "Unknown output review")
+    require(
+        action in NEW_APPROVALS - {"scan", "destination", *PLAN_CHANGES},
+        "ACTION",
+        "Unknown output review",
+    )
     if action == "export":
         source_media.require_transfer_supported(store.root)
     require(
@@ -238,6 +244,7 @@ def access_review(store, action, arguments, raw):
         file(arguments["output"], create=action in ("export", "export_inventory"))
     elif action not in (
         "scan",
+        *PLAN_CHANGES,
         "replica_verify",
         "destination_repair",
         "source_media_update",

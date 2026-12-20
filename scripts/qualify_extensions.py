@@ -299,7 +299,8 @@ def qualify(mount):
                     "hash_files": True,
                 },
             )
-            plan = app.call(
+            plan = approved_call(
+                app,
                 "plan",
                 {
                     "snapshots": [scan["snapshot_id"]],

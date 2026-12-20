@@ -111,7 +111,8 @@ class BuildRebindTests(Fixture):
         second = approved_call(
             self.app, "scan", {"root": str(second_root), "backend": "filesystem"}
         )
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [first["snapshot_id"], second["snapshot_id"]],

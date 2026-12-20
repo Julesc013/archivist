@@ -21,7 +21,7 @@ class PlanningV2Tests(Fixture):
         (self.source / "Empty").mkdir()
         snapshot = self.scan()["snapshot_id"]
         progress = Progress()
-        plan = self.app.call("plan", {"snapshots": [snapshot]}, progress)
+        plan = approved_call(self.app, "plan", {"snapshots": [snapshot]}, progress)
         expected = plan["counts"]["files"] + plan["counts"]["directories"]
         state = progress.state()
         self.assertGreater(expected, 0)
@@ -62,7 +62,9 @@ class PlanningV2Tests(Fixture):
         plan = self.plan()
         package = next(row for row in self.package_rows(plan) if row["kind"] == "data")
         change = {package["id"]: {"codec": "gzip", "level": 6}}
-        revised = self.app.call("revise", {"plan_id": plan["id"], "codec_changes": change})
+        revised = approved_call(
+            self.app, "revise", {"plan_id": plan["id"], "codec_changes": change}
+        )
         current = next(row for row in self.package_rows(revised) if row["id"] == package["id"])
         self.assertEqual(current["reason"], package["reason"])
         self.assertEqual(current["logical_id"], package["logical_id"])
@@ -81,8 +83,8 @@ class PlanningV2Tests(Fixture):
         member = self.app.call("members", {"plan_id": target["id"], "package_id": package["id"]})[
             "rows"
         ][0]
-        current = self.app.call(
-            "revise", {"plan_id": target["id"], "move": {"node_ids": [member["id"]]}}
+        current = approved_call(
+            self.app, "revise", {"plan_id": target["id"], "move": {"node_ids": [member["id"]]}}
         )
         original_rows, current_rows = self.package_rows(target), self.package_rows(current)
         with Store(self.workspace) as store:
@@ -306,7 +308,8 @@ class PlanningV2Tests(Fixture):
         second = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})[
             "snapshot_id"
         ]
-        plan = self.app.call(
+        plan = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [first, second],

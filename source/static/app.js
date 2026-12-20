@@ -218,15 +218,19 @@ function contextTask(id, title, fields, submitText, action, argumentsNow, comple
         if (submit.disabled || !current()) return;
         let args;
         try { args = argumentsNow(); } catch (error) { status.textContent = error.message; return; }
-        submit.disabled = true; status.className = 'review-note'; status.textContent = 'Running the explicitly requested operation…';
+        submit.disabled = true; status.className = 'review-note'; status.textContent = action === 'revise' ? 'Checking this revision…' : 'Running the explicitly requested operation…';
         const inputs = Array.from(panel.content.querySelectorAll('input,select,textarea')).map(node => [node, node.disabled]);
         for (const [node] of inputs) node.disabled = true;
         try {
-            await work(action, args, async value => {
+            const finish = async value => {
                 if (!current()) return;
                 status.textContent = 'Recorded result for the submitted inputs. See Jobs for the durable attempt.';
                 await completed(value, result, args);
-            });
+            };
+            if (action === 'revise') {
+                await reviewAndRun(action, args, finish, () => current() && explanationKey(args) === explanationKey(argumentsNow()));
+                if (current()) status.textContent = '';
+            } else await work(action, args, finish);
         } catch (error) {
             if (current()) { status.textContent = error.message; status.className = 'error'; }
             notice(error.message, true);
@@ -1742,23 +1746,26 @@ async function reviewRecord(action, args, description, completed) {
         return workspace === workspaceVersion && revision === explanationSettingsRevision() &&
             formKey(saved.nodes) === saved.key && (!saved.context || saved.context.revision === saved.revision);
     }
-    const live = action === 'scan' ? await read('preflight_scan', input.arguments) : null;
+    const live = await read('preflight_' + action, input.arguments);
     if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
     if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
-    if (action === 'scan' && (!live || live.operation !== 'scan' || typeof live.approval !== 'string' || !live.approval ||
+    if (!live || live.operation !== action || typeof live.approval !== 'string' || !live.approval ||
         !Array.isArray(live.write_targets) || live.write_targets.length || !live.arguments || Array.isArray(live.arguments) ||
-        typeof live.arguments !== 'object' || Object.prototype.hasOwnProperty.call(live.arguments, 'approval'))) throw new Error('The service did not return a complete scan review. No scan was submitted.');
+        typeof live.arguments !== 'object' || Object.prototype.hasOwnProperty.call(live.arguments, 'approval')) throw new Error('The service did not return a complete ' + action + ' review. No work was submitted.');
     // Describe the exact service-resolved arguments, not the preflight draft.
     // In particular, resolved tool paths and defaults can differ from the form.
-    const reviewedInput = live ? explanationInput(action, live.arguments) : input;
+    const reviewedInput = explanationInput(action, live.arguments);
     const report = await describeOperation(reviewedInput);
     if (workspace !== workspaceVersion || opened !== dialogVersion || !dialogOpen()) return;
     if (!unchanged()) throw new Error('Your inputs changed. Review them again.');
     const panel = operationExplanation(report, { current: true });
     const target = el('section', undefined, 'record-review');
     target.append(el('h3', 'Save to the control workspace'), el('p', submissionWorkspace(), 'path'), el('p', description));
-    if (live) { const facts = Object.assign({}, live); delete facts.approval; target.append(el('p', 'Read from ' + live.source, 'path'), exactRecord(facts, 'Current source and scan options')); }
-    else if (args.root) target.append(el('p', 'Read from ' + args.root, 'path'));
+    const facts = Object.assign({}, live); delete facts.approval;
+    if (action === 'scan') target.append(el('p', 'Read from ' + live.source, 'path'));
+    else target.append(el('p', 'Recorded inputs only. Source disks can stay offline.', 'muted'));
+    if (live.arguments.workspace_reserve) target.append(el('p', 'Stop at ' + size(live.arguments.workspace_reserve) + ' free in the workspace. Free space is sampled during work.', 'review-note'));
+    target.append(exactRecord(facts, action === 'scan' ? 'Current source and scan options' : 'Inventories and resolved plan settings'));
     if (report.blockers && report.blockers.length) {
         for (const blocker of report.blockers) target.append(el('p', explanationMessage(blocker), 'error'));
     }
@@ -1769,7 +1776,7 @@ async function reviewRecord(action, args, description, completed) {
             clearObservation({ saved, failed: false });
             $('scan-summary').textContent = 'Waiting for this scan to finish…';
         }
-        try { await work(action, live ? Object.assign({}, reviewedInput.arguments, { approval: live.approval }) : reviewedInput.arguments, completed); }
+        try { await work(action, Object.assign({}, reviewedInput.arguments, { approval: live.approval }), completed); }
         catch (error) {
             if (action === 'scan' && workspace === workspaceVersion) {
                 if (scanAttempt && scanAttempt.saved === saved) {
@@ -1788,12 +1795,13 @@ async function reviewRecord(action, args, description, completed) {
     operationDetailsState = { panel, workspace, generation: workspaceGeneration, settings: revision, key: explanationKey(reviewedInput), input: () => reviewedInput, current: unchanged };
     $('dialog-close').focus();
 }
-async function reviewAndRun(action, args, completed) {
+async function reviewAndRun(action, args, completed, current = () => true) {
+    const editing = action === 'revise' || action === 'revert';
     const workspace = workspaceVersion, saved = dialogOpen() ? captureForm() : null;
     const opened = dialogVersion, ticket = beginRead('operation-review');
     if (saved) { $('dialog-error').textContent = ''; $('dialog-status').textContent = 'Checking current conditions… Your inputs remain in this task.'; }
     let r;
-    try { r = await work('preflight_' + action, args); }
+    try { r = editing ? await read('preflight_' + action, args) : await work('preflight_' + action, args); }
     catch (error) {
         if (saved && workspace === workspaceVersion && opened === dialogVersion && currentRead('operation-review', ticket) && dialogOpen()) {
             const problem = $('dialog-error'); problem.textContent = error.message;
@@ -1807,18 +1815,29 @@ async function reviewAndRun(action, args, completed) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     if (!Array.isArray(r.write_targets) || !r.approval) throw new Error('The service did not return a complete write-target review. No operation was approved.');
+    if (editing && (!current() || r.operation !== action || r.write_targets.length || explanationKey(r.arguments) !== explanationKey(args))) throw new Error('This revision changed. Return to the plan and review it again.');
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
-    taskPage(`Review ${label}`, [writeTargetsReview(r), commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
+    const target = writeTargetsReview(r);
+    if (editing) {
+        if (!current()) throw new Error('Plan selection changed. Start a new review.');
+        const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id :
+            args.move ? 'Move ' + args.move.node_ids.length + ' files to ' + (args.move.target || 'a new package') :
+            args.merge ? 'Merge ' + args.merge.join(', ') :
+            Object.entries(args.codec_changes).map(([id, options]) => id + ' · ' + (options.codec === 'none' ? 'Uncompressed' : options.codec + ' level ' + options.level)).join(', ');
+        clear(target).append(el('h3', 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.workspace, 'path'), el('p', r.effect, 'muted'));
+    }
+    taskPage(`Review ${label}`, [target, commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
+        if (editing && (!current() || !operationDetailsCurrent())) throw new Error('Revision review expired. Reopen the editor.');
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         const closedVersion = dialogVersion;
@@ -1845,7 +1864,7 @@ async function reviewAndRun(action, args, completed) {
     }
     $('dialog').classList.add('operation-dialog');
     const input = () => explanationInput(action, args);
-    operationDetailsState = { panel: explanationPanel, workspace, generation: workspaceGeneration, settings: explanationSettingsRevision(), key: explanationKey(input()), input };
+    operationDetailsState = { panel: explanationPanel, workspace, generation: workspaceGeneration, settings: explanationSettingsRevision(), key: explanationKey(input()), input, current };
     $('dialog-close').focus(); resetDialogScroll();
 }
 function renderScans() { workflowGuidance(); const box = clear($('scan-list')); if (!S.scans.length) {
@@ -2100,7 +2119,8 @@ async function compareRevision(plan) {
     taskPage('Changes from previous revision', [
         el('p', plan.parent_plan + ' → ' + plan.id, 'path'),
         el('p', 'Compares saved membership and encoding. Source disks stay offline.', 'muted'),
-        status, navigation, results
+        status, navigation, results,
+        button('Revert to previous revision…', () => reviewAndRun('revert', { plan_id: plan.id, target_plan_id: plan.parent_plan }, edited, () => S.plan === plan.id))
     ]);
     const opened = dialogVersion;
     function profile(row, side) {
@@ -2227,7 +2247,7 @@ $('edit-codec').onclick = safe(async () => {
     ], 'Save revision', 'revise', args, edited, $('edit-codec'), () => workspace === workspaceVersion && S.plan === planId && S.package === packageId);
 });
 $('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
-    throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { closeDialog(); await work('revise', args, edited); }); setDialogOperation('revise', args); });
+    throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id); }); setDialogOperation('revise', args); });
 $('move-members').onclick = safe(async () => {
     if (!S.members.size) throw new Error('Select one or more file members.');
     const source = await packageDetail(), planId = S.plan, nodeIds = [...S.members];
@@ -2251,7 +2271,7 @@ $('move-members').onclick = safe(async () => {
     search.input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => loadTargets())(); } });
     taskPage('Move selected files', [search.label, button('Search targets', () => loadTargets()), target.label, hint, pages, el('p', 'Manual movement can reduce restore locality. Coverage is checked again; the old plan is not edited.', 'muted')], 'Save revision', async () => {
         const args = { plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } };
-        closeDialog(); await work('revise', args, edited);
+        await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id);
     });
     setDialogOperation('revise', () => ({ plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } }));
     await loadTargets();

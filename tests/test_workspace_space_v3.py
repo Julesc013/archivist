@@ -84,9 +84,9 @@ class WorkspaceSpaceTests(Fixture):
         self.assertGreater(scan["control_space"]["peak_catalogue_logical_bytes"], 0)
         request = {"snapshots": [scan["snapshot_id"]], "workspace_reserve": 100}
         with patch("archivist.workspace_budget.available", side_effect=[101, 99]):
-            self.assert_problem("WORKSPACE_SPACE", "plan", request)
+            self.assert_approved_problem("WORKSPACE_SPACE", "plan", request)
         self.assertEqual(self.app.call("plans"), [])
-        self.assertEqual(self.app.call("plan", request)["state"], "READY")
+        self.assertEqual(approved_call(self.app, "plan", request)["state"], "READY")
 
     def test_space_change_after_commit_is_a_warning_and_not_a_replayed_scan(self):
         with patch("archivist.workspace_budget.available", side_effect=[100, 100, 1]):

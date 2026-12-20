@@ -23,13 +23,15 @@ def worker(version, installation, root, export):
     sys.path.insert(0, str(installation if version == "20" else installation / "src"))
     started = time.perf_counter()
     if version == "20":
+        from scripts.qualified_operations import approved_call
         from archivist.application import Application
         from archivist.store import Store
 
         app = Application(root, workspace_approval=Application.review_workspace(root)["approval"])
         result = app.call("import_efu", {"input": str(export), "root": "D:\\", "label": "BENCH"})
         scan_end = time.perf_counter()
-        plan = app.call(
+        plan = approved_call(
+            app,
             "plan",
             {
                 "snapshots": [result["snapshot_id"]],

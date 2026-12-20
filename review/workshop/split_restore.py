@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as tmp:
     expected = fingerprints(source)
     app = reviewed_app(base / "work")
     sid = scan(app, source)["snapshot_id"]
-    plan = app.call(
+    plan = approved_call(
+        app,
         "plan",
         {"snapshots": [sid], "policy": {"minimum": 1000000, "target": 2000000, "maximum": 4000000}},
     )

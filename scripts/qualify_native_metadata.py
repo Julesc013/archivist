@@ -263,7 +263,8 @@ def exercise_metadata(mounted, work, row, *, native_supported):
         "FIXTURE_SCAN",
         "Native metadata source scan differs",
     )
-    plan = app.call(
+    plan = approved_call(
+        app,
         "plan",
         {
             "snapshots": [snapshot["snapshot_id"]],

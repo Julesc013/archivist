@@ -99,6 +99,10 @@ function harness(options = {}) {
                 setImmediate(() => api.polling());
             } else if (url === '/api/tasks' && queuedTasks.size) value = [...queuedTasks.values()];
             else if (url.startsWith('/api/task/') && queuedTasks.has(url.split('/').pop())) value = queuedTasks.get(url.split('/').pop());
+            else if (["preflight_plan", "preflight_revise", "preflight_revert"].includes(readAction(url))) {
+                const action = readAction(url).slice(10);
+                value = { operation: action, workspace: '/workspace', effect: 'Save a revision', arguments: readArgs(url), approval: 'fixture-' + action + '-approval', write_targets: [] };
+            }
             else if (readAction(url) === "preflight_scan") { const args = readArgs(url); value = { operation: "scan", source: args.root || "/snapshot", arguments: args, approval: "fixture-scan-approval", write_targets: [] }; }
             else value = await respond(url, options);
             return { ok: true, status: 200, json: async () => value };
@@ -374,6 +378,41 @@ async function check(name, fn) {
         assert.equal(h.node('dialog').open, false);
         assert.equal(h.requests.length, 1);
     });
+    await check('Encoding review leaves no job on cancellation and refuses an edited draft', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(baseRead); h.respondWork(() => { throw new Error('No task should run.'); });
+        await h.node('edit-codec').onclick();
+        await clickIn(h, 'encoding-editor', 'Save revision');
+        assert.equal(h.node('dialog-title').textContent, 'Review revision');
+        assert.match(h.node('dialog-body').textContent, /gzip level 5/);
+        h.api.closeDialog();
+        assert.equal(posted(h, 'revise').length, 0);
+        await clickIn(h, 'encoding-editor', 'Save revision');
+        descendants(h.node('encoding-editor'), 'INPUT')[0].value = '6';
+        await submit(h);
+        assert.match(h.node('dialog-error').textContent, /expired/);
+        assert.equal(h.requests.filter(r => r.url === '/api/task').length, 0);
+    });
+    await check('Reverting copies the parent decisions into a new child only after review', async () => {
+        const h = harness(), revision = { ...plan, parent_plan: 'plan-prior' };
+        h.api.S.plan = revision.id;
+        h.respond(url => {
+            if (readAction(url) === 'packages') return { plan: revision, packages: [fullPackage], total: 1 };
+            if (readAction(url) === 'plan_diff') return { rows: [], total: 0 };
+            return baseRead(url);
+        });
+        h.respondWork(action => { assert.equal(action, 'revert'); return { id: 'copy-of-parent', state: 'READY' }; });
+        await h.api.packages();
+        await clickIn(h, 'plan-revision-note', 'Compare changes');
+        await clickIn(h, 'dialog-body', 'Revert to previous revision…');
+        assert.equal(h.node('dialog-title').textContent, 'Review revert');
+        assert.equal(posted(h, 'revert').length, 0);
+        await submit(h);
+        assert.deepEqual(posted(h, 'revert').map(item => item.args), [
+            { plan_id: revision.id, target_plan_id: 'plan-prior', approval: 'fixture-revert-approval' }
+        ]);
+    });
     await check('A retained package editor cannot revise a different selected package', async () => {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
         h.respond(baseRead); await h.node('edit-codec').onclick(); const save = descendants(h.node('encoding-editor'), 'BUTTON').find(node => node.textContent==='Save revision');
@@ -483,7 +522,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
         const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
         input(h,'Outer directory depth').value='0'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
-        await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); const policy = posted(h,'plan')[0].args.policy;
+        await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); assert.equal(posted(h,'plan')[0].args.approval, 'fixture-plan-approval'); const policy = posted(h,'plan')[0].args.policy;
         assert.equal(policy.outer_depth,0); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {

@@ -57,7 +57,7 @@ class Fixture(unittest.TestCase):
         sid = sid or self.scan()["snapshot_id"]
         opts = {"minimum": 0, "target": 2_000_000, "maximum": 4_000_000, "codec": "none"}
         opts.update(policy)
-        return self.app.call("plan", {"snapshots": [sid], "policy": opts})
+        return approved_call(self.app, "plan", {"snapshots": [sid], "policy": opts})
 
     def build(self, plan=None, **kw):
         plan = plan or self.plan()
@@ -361,7 +361,8 @@ class PlanningTests(Fixture):
             for r in self.app.call("packages", {"plan_id": p["id"]})["packages"]
             if r["kind"] == "data"
         )
-        q = self.app.call(
+        q = approved_call(
+            self.app,
             "revise",
             {"plan_id": p["id"], "codec_changes": {data["id"]: {"codec": "gzip", "level": 6}}},
         )
@@ -382,7 +383,9 @@ class PlanningTests(Fixture):
         member = self.app.call("members", {"plan_id": p["id"], "package_id": package["id"]})[
             "rows"
         ][0]
-        q = self.app.call("revise", {"plan_id": p["id"], "move": {"node_ids": [member["id"]]}})
+        q = approved_call(
+            self.app, "revise", {"plan_id": p["id"], "move": {"node_ids": [member["id"]]}}
+        )
         self.assertEqual(q["counts"]["files"], 2)
         self.assertTrue(q["counts"]["exact_once"])
         self.assertEqual(q["counts"]["packages"], p["counts"]["packages"] + 1)
@@ -390,7 +393,7 @@ class PlanningTests(Fixture):
     def test_duplicate_merge_ids_rejected(self):
         self.file("a", b"x")
         p = self.plan()
-        self.assert_problem(
+        self.assert_approved_problem(
             "MERGE", "revise", {"plan_id": p["id"], "merge": ["P000001", "P000001"]}
         )
 
@@ -403,7 +406,8 @@ class PlanningTests(Fixture):
         b = approved_call(self.app, "scan", {"root": str(other), "backend": "filesystem"})[
             "snapshot_id"
         ]
-        p = self.app.call(
+        p = approved_call(
+            self.app,
             "plan",
             {
                 "snapshots": [a, b],

@@ -134,7 +134,8 @@ def qualify(everything, es):
                 }
             assert observed == {name: len(data) for name, data in contents.items()}, observed
             checks.append("ES EFU export exact paths, Unicode, zero lengths and counts")
-            plan = app.call(
+            plan = approved_call(
+                app,
                 "plan",
                 {
                     "snapshots": [scan["snapshot_id"]],

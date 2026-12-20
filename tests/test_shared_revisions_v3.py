@@ -3,7 +3,7 @@
 import sqlite3
 from contextlib import closing
 
-from approval_helpers import reviewed_app
+from approval_helpers import approved_call, reviewed_app
 from archivist import schema
 from archivist.store import Store
 from test_core import Fixture
@@ -130,17 +130,21 @@ class SharedRevisionTests(Fixture):
         self.assertTrue(all(r["change"] == "ENCODING_CHANGED" for r in diff["rows"]))
 
     def test_move_shares_untouched_packages_and_survives_handoff_export_and_restore(self):
-        from approval_helpers import approved_call, reviewed_restore
+        from approval_helpers import reviewed_restore
         from archivist import handoff
         from archivist.progress import Progress
 
         base, ids = self.groups()
         first = self.app.call("members", {"plan_id": base["id"], "package_id": ids[0]})["rows"][0]
-        child = self.app.call(
-            "revise", {"plan_id": base["id"], "move": {"node_ids": [first["id"]], "target": ids[1]}}
+        child = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": base["id"], "move": {"node_ids": [first["id"]], "target": ids[1]}},
         )
-        changed = self.app.call(
-            "revise", {"plan_id": child["id"], "codec_changes": {ids[1]: {"codec": "gzip"}}}
+        changed = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": child["id"], "codec_changes": {ids[1]: {"codec": "gzip"}}},
         )
         with Store(self.workspace) as store:
             self.assertEqual(
@@ -183,8 +187,10 @@ class SharedRevisionTests(Fixture):
 
     def test_build_rechecks_the_physical_owner(self):
         base, ids = self.groups()
-        child = self.app.call(
-            "revise", {"plan_id": base["id"], "codec_changes": {ids[0]: {"codec": "gzip"}}}
+        child = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": base["id"], "codec_changes": {ids[0]: {"codec": "gzip"}}},
         )
         with Store(self.workspace) as store:
             store.db.execute(
@@ -312,11 +318,11 @@ class SharedRevisionTests(Fixture):
         a, b = ids[:2]
         original = self.app.call("members", {"plan_id": base["id"], "package_id": a})["rows"]
         move = original[2]["id"]
-        child = self.app.call(
-            "revise", {"plan_id": base["id"], "move": {"node_ids": [move], "target": b}}
+        child = approved_call(
+            self.app, "revise", {"plan_id": base["id"], "move": {"node_ids": [move], "target": b}}
         )
-        final = self.app.call(
-            "revise", {"plan_id": child["id"], "codec_changes": {a: {"codec": "gzip"}}}
+        final = approved_call(
+            self.app, "revise", {"plan_id": child["id"], "codec_changes": {a: {"codec": "gzip"}}}
         )
         args = {"plan_id": base["id"], "target_plan_id": final["id"], "limit": 2}
         one = self.app.call("plan_diff", args)

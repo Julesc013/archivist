@@ -433,7 +433,8 @@ def _build(area, fixture_root, profile, fixture, name):
     observed = approved_call(
         app, "scan", {"root": str(fixture_root), "backend": "filesystem", "hash_files": True}
     )
-    plan = app.call(
+    plan = approved_call(
+        app,
         "plan",
         {
             "snapshots": [observed["snapshot_id"]],

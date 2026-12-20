@@ -1,5 +1,6 @@
 """Operator examples using decimal sizes and independent membership checks."""
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist.store import Store
 
@@ -44,8 +45,8 @@ class AutomaticPacking(Fixture):
             return [row["codec"] for row in rows if row["kind"] == "data"]
 
         def make(**options):
-            return self.app.call(
-                "plan", {"snapshots": [sid], "policy": {"text_minimum": 1, **options}}
+            return approved_call(
+                self.app, "plan", {"snapshots": [sid], "policy": {"text_minimum": 1, **options}}
             )
 
         previous = make(codec="auto")

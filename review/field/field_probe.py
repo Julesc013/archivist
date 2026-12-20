@@ -124,7 +124,8 @@ def fixture(base):
                 f.truncate(size)
     app = reviewed_app(base / "work")
     result = scan(app, directory)
-    plan = app.call(
+    plan = approved_call(
+        app,
         "plan",
         {
             "snapshots": [result["snapshot_id"]],
@@ -266,8 +267,8 @@ def main():
         app, plan = fixture(base)
         rows = packages(app, plan)
         if [r["status"] for r in rows] == ["SMALL", "READY", "SMALL", "READY", "METADATA"]:
-            plan = app.call(
-                "revise", {"plan_id": plan["id"], "merge": [rows[i]["id"] for i in (3, 0, 2)]}
+            plan = approved_call(
+                app, "revise", {"plan_id": plan["id"], "merge": [rows[i]["id"] for i in (3, 0, 2)]}
             )
             report("manual_merge")
             rows = packages(app, plan)
