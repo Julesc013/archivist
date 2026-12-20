@@ -290,7 +290,11 @@ def parser():
         help="Mean folder component length in UTF-8 bytes, excluding the root",
     )
     s.add_argument("--name-bytes", type=int, help="Mean filename component length in UTF-8 bytes")
-    s.add_argument("--extension-bytes", type=int, help="Mean extension bytes when caching suffixes")
+    s.add_argument(
+        "--extension-bytes",
+        type=int,
+        help="Mean lowercase suffix bytes across all files, counting missing suffixes as zero",
+    )
     s.add_argument("--logical-bytes", type=bytes_value, help="Total file data, e.g. 10TB")
     s.add_argument(
         "--archive-bytes", type=bytes_value, help="Known or projected encoded package bytes"
@@ -890,6 +894,10 @@ def print_result(value, machine=False):
             print(
                 f"Estimated scan cost per file {value['file_row_budget_bytes']:,} B plus folders and fixed costs"
             )
+            for phase, parts in value["index_breakdown"].items():
+                print(phase.capitalize() + " estimate")
+                for row in parts:
+                    print(f"  {row['label']}  {row['bytes']:,} B")
             print("Settled control after one plan", sizes(value["settled_control_bytes"]))
             print("Working allowance", sizes(value["working_allowance_bytes"]))
             if "free_bytes" in value:

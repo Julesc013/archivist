@@ -119,6 +119,52 @@ class ForecastTests(Fixture):
             self.assertNotIn("free_bytes", unknown)
             self.assertFalse(unknown["inputs"]["cache_extensions"])
 
+    def test_breakdown_reconciles_every_combination_including_large_counts(self):
+        n = 2**53 + 1
+        for mask in range(8):
+            opts = dict(
+                files=n,
+                directories=3,
+                name_bytes=7,
+                extension_bytes=0,
+                hash_files=bool(mask & 4),
+                cache_fingerprints=bool(mask & 2),
+                cache_extensions=bool(mask & 1),
+            )
+            result = forecast.evaluate(None, opts)
+            parts = result["index_breakdown"]
+            self.assertEqual(
+                result["file_row_budget_bytes"], 218 + 68 * bool(mask & 4) + 34 * bool(mask & 2)
+            )
+            for phase in result["steps"][:2]:
+                self.assertEqual(
+                    sum(x["bytes"] for x in parts[phase["operation"]]), phase["control_bytes"]
+                )
+            self.assertEqual(
+                sum(p["control_bytes"] for p in result["steps"][:2]),
+                result["settled_control_bytes"],
+            )
+            self.assertEqual(
+                web.desktop_values(result)["index_breakdown"]["scan"][0]["bytes"], str(190 * n)
+            )
+
+    def test_recorded_bytes_prevent_rounding_up_every_name_and_suffix(self):
+        self.file("a", b"")
+        self.file("xy.md", b"")
+        self.file("abc.x", b"")
+        self.file("folder/no_ext", b"")
+        saved = self.scan(cache_extensions=False)
+        self.source.rename(self.base / "offline")
+        args = dict(snapshot_id=saved["snapshot_id"])
+        off = self.app.call("forecast", dict(args, cache_extensions=False))
+        on = self.app.call("forecast", dict(args, cache_extensions=True))
+        self.assertEqual(on["settled_control_bytes"] - off["settled_control_bytes"], 3)
+        self.assertEqual(
+            on["steps"][0]["control_bytes"], 450000 + 190 * 4 + 4 * 17 + 3 + 2 * 380 + 4 * 6
+        )
+        self.assertEqual(on["steps"][1]["control_bytes"], 4 * 84 + 2 * 320 + 6 + 8192)
+        self.assertNotIn("index_breakdown", forecast.evaluate(None, {"files": 1, "ordinary": True}))
+
     def test_listing_counts_each_inferred_parent_only_once(self):
         stamp = "133000000000000000"
         saved = self.import_rows(

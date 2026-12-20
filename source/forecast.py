@@ -54,7 +54,7 @@ def _mean(counts, key, fallback):
     return fallback
 
 
-def _workload(store, values, notes):
+def _workload(store, values, notes, totals):
     refs = [key for key in SELECTORS if key in values]
     require(
         len(refs) + int("files" in values) == 1,
@@ -92,6 +92,11 @@ def _workload(store, values, notes):
             "Choose a completed observation",
         )
         c = json.loads(record["counts"])
+        # The summary has exact byte totals. Multiplying rounded means by
+        # millions of entries would otherwise overcharge short suffixes.
+        for field in ("file_name_bytes", "directory_name_bytes", "extension_bytes"):
+            if field in c:
+                totals[field] = _number(c[field], field)
         values.update(
             files=c["files"],
             directories=c["directories"],
@@ -153,15 +158,49 @@ def _phase(key, title, seconds, control, output, ram, reads):
     )
 
 
-def _scenario(values, scope):
+def _index_budget(values, totals):
+    """Planning coefficients are calibrated allowances, not SQLite field widths."""
+    n, d = values["files"], values["directories"]
+    names = _number(values["name_bytes"], "name_bytes", 1, 1048576)
+    folders = _number(values["directory_name_bytes"], "directory_name_bytes", 1, 1048576)
+    suffix = _number(values["extension_bytes"], "extension_bytes", 0, 4194304)
+    file_bytes = totals.get("file_name_bytes", n * names)
+    folder_bytes = totals.get("directory_name_bytes", max(0, d - 1) * folders)
+    suffix_bytes = totals.get("extension_bytes", n * suffix)
+
+    def choice(key, title, amount):
+        return dict(
+            label=title, option=key, bytes=amount if values[key] else 0, enabled_bytes=amount
+        )
+
+    files = [
+        dict(label="File records and index overhead", bytes=190 * n),
+        dict(label="File names and lookup keys", bytes=4 * file_bytes),
+        choice("cache_extensions", "Extension cache", suffix_bytes),
+        choice("cache_fingerprints", "Metadata fingerprints", 34 * n),
+        choice("hash_files", "SHA-256 evidence", 68 * n),
+    ]
+    file_cost = sum(row["bytes"] for row in files)
+    parts = {
+        "scan": files
+        + [
+            dict(label="Folder records and names", bytes=380 * d + 4 * folder_bytes),
+            dict(label="Workspace setup", bytes=450000),
+        ],
+        "plan": [
+            dict(label="File membership", bytes=84 * n),
+            dict(label="Folder membership and names", bytes=320 * d + folder_bytes),
+            dict(label="Package allowance", bytes=4096 * values.get("packages", 2)),
+        ],
+    }
+    return parts, (file_cost + n - 1) // n if n else 0
+
+
+def _scenario(values, scope, totals):
     n, d = values["files"], values["directories"]
     size = values.get("logical_bytes")
     names = _number(values.get("name_bytes", 42), "name_bytes", 1, 1048576)
-    folder_names = _number(
-        values.get("directory_name_bytes", 24), "directory_name_bytes", 1, 1048576
-    )
-    suffix = _number(values.get("extension_bytes", min(3, names)), "extension_bytes", 0, 4194304)
-    hashes, fp, ext = (values[key] for key in settings.INDEX_OPTIONS)
+    hashes, fp = values["hash_files"], values["cache_fingerprints"]
     steps = []
     # Effective throughput per whole step, including any mandatory readback.
     # The raw archive scenario counts three passes explicitly instead.
@@ -184,11 +223,11 @@ def _scenario(values, scope):
     if archive is None and size is not None:
         archive = size + 1536 * count + 10240 * packages
     retained = None if archive is None else archive + 200000 + 160 * count + 4096 * packages
-    unit = 190 + 4 * names + 68 * hashes + 34 * fp + (suffix if ext else 0)
-    folder_bytes = max(0, d - 1) * folder_names
-    scan = 450000 + n * unit + 380 * d + 4 * folder_bytes
-    plan = 84 * n + 320 * d + folder_bytes + 4096 * packages
+    parts, unit = {}, 0
     if scope in ("manual", "snapshot"):
+        parts, unit = _index_budget(values, totals)
+        scan = sum(item["bytes"] for item in parts["scan"])
+        plan = sum(item["bytes"] for item in parts["plan"])
         metadata = 0.02 + (n * (55 + max(0, names - 42) * 0.13 + 115 * hashes) + d * 230) / 1e6
         steps.append(
             _phase(
@@ -297,7 +336,7 @@ def _scenario(values, scope):
                 "Replica, new files and readback",
             )
         )
-    return steps, unit, scan + plan, rates
+    return steps, unit, parts, rates
 
 
 def evaluate(store, arguments):
@@ -313,7 +352,8 @@ def evaluate(store, arguments):
         values.setdefault(key, settings.BY_KEY["defaults.scan." + key].default)
         require(type(values[key]) is bool, "FORECAST_INPUT", "Use true or false", option=key)
     require(type(values.get("ordinary", False)) is bool, "FORECAST_INPUT", "Invalid archive choice")
-    scope = _workload(store, values, notes)
+    totals = {}
+    scope = _workload(store, values, notes, totals)
     for key in NUMBERS:
         if key in values:
             _number(values[key], key, 1 if key == "rate" else 0)
@@ -326,6 +366,17 @@ def evaluate(store, arguments):
         values.setdefault("directory_name_bytes", 24)
         values.setdefault("name_bytes", 42)
         values.setdefault("extension_bytes", min(3, values["name_bytes"]))
+        if values["cache_extensions"] and "extension_bytes" not in totals:
+            notes.append(
+                f"Using {values['extension_bytes']} suffix bytes per file on average, including files with no suffix."
+            )
+        if totals:
+            notes.append(
+                "Using recorded name and suffix totals where available. Means are rounded up for display."
+            )
+        notes.append(
+            "The breakdown estimates a new workspace and one plan with two packages. Actual page allocation varies."
+        )
     if "logical_bytes" not in values:
         notes.append("Add logical bytes for content times, staging and restore space.")
     if (
@@ -357,7 +408,7 @@ def evaluate(store, arguments):
             )
     else:
         notes.append("Assumes a direct filesystem walk and plain PAX on mounted storage.")
-    steps, unit, closed, rates = _scenario(values, scope)
+    steps, unit, parts, rates = _scenario(values, scope, totals)
     report = dict(
         format=FORMAT,
         scope=scope,
@@ -370,8 +421,10 @@ def evaluate(store, arguments):
     if scope in ("manual", "snapshot"):
         # WAL space is workload-sensitive. Display headroom separately from
         # settled forecasts. This allowance cannot replace free-space checks.
+        closed = sum(item["bytes"] for group in parts.values() for item in group)
         peak = 5 * MEGABYTE + 2 * closed
         report.update(
+            index_breakdown=parts,
             file_row_budget_bytes=unit,
             settled_control_bytes=closed,
             working_allowance_bytes=peak,

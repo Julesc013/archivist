@@ -21,6 +21,19 @@ function resourceSummary(report) {
             totals.append(metric);
         }
         panel.append(totals);
+        if (report.index_breakdown) {
+            const detail = el('details'), rows = [];
+            for (const phase of ['scan', 'plan']) {
+                for (const row of report.index_breakdown[phase]) {
+                    const amount = row.bytes.toLocaleString() + ' B';
+                    const hint = row.option && !report.inputs[row.option] ? ' (off, ' + byteLabel(row.enabled_bytes) + ' if enabled)' : '';
+                    rows.push([phase === 'scan' ? 'Scan' : 'Plan', row.label + hint, amount]);
+                }
+            }
+            detail.append(el('summary', 'Where the space goes'), reportTable(['Step', 'Estimated cost', 'Bytes'], rows),
+                el('p', 'Includes the file records, folders and one plan. Working allowance adds temporary headroom.', 'field-help'));
+            panel.append(detail);
+        }
         const space = report.free_bytes === undefined ? 'Available space unknown' :
             byteLabel(report.free_bytes) + ' free · ' + byteLabel(report.reserve_bytes) + ' reserve';
         panel.append(el('p', space + ' · Source contents read during scan ' +
@@ -100,6 +113,7 @@ function scanForecast(source, choices, changes) {
         ['directories', 'Folders including root', 'Optional'],
         ['name_bytes', 'Average filename bytes', '42'],
         ['directory_name_bytes', 'Average folder name bytes', '24'],
+        ['extension_bytes', 'Average suffix bytes per file', '3 · count missing as 0'],
         ['rate', 'Effective rate per second', 'Optional, e.g. 100MB']
     ].map(([key, title, placeholder]) => {
         const item = field(title);
@@ -115,7 +129,7 @@ function scanForecast(source, choices, changes) {
         const args = choices();
         for (const [key, input] of counts) if (input.value.trim()) args[key] = input.value.trim();
         if (args.files === undefined) {
-            if (!previous || args.logical_bytes || args.name_bytes || args.directory_name_bytes || args.directories) return null;
+            if (!previous || args.logical_bytes || args.name_bytes || args.directory_name_bytes || args.extension_bytes || args.directories) return null;
             args.snapshot_id = previous.id;
         }
         return args;
