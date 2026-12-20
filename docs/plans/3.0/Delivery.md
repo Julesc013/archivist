@@ -27,6 +27,15 @@ A gate identifies an outcome, not a branch or a serial waterfall. Prove one smal
 | G6 · Limits and devices | Run bounded scan, space, equivalence and sustained transfer experiments on representative hosts. Qualify physical media separately. | The agreed baseline meets the matrix below. Every hardware claim has observed identity, model and reload evidence. Unavailable combinations remain disabled or the candidate stays blocked if required. |
 | G7 · Candidate | Clean source, package, operator guide, migration notices, dependencies, restore kit, full release and handoff workflow. | Exact commit and asset digests, all mandatory jobs and consumer checks, fresh release rehearsal, explicit publication decision. No promotion from a documentation push or another build. |
 
+### Recovery limits belong in planning
+
+Run the [catalogue and revision checks](ScaleArchitecture.md) alongside G1–G6.
+The [20,000,001-member case](../../validation/3.0-beta.1-catalogue.md) must either
+split into independently legal groups or explain the blocker before a source
+payload is opened. Retain the existing independent reader ceilings. Repeat at,
+below and above each count and byte boundary for all editing and import routes.
+Keep the dense devices, handoffs and physical gates unchanged.
+
 ## First development sequence
 
 1. Refresh dev, the workflow and branch rules. Pin exact source and tool versions. Reproduce the unresolved path failure and repeated-plan cost on disposable data. Keep controls for the wide-time case and exact group membership. A setup exception or missing program cannot satisfy a negative test.

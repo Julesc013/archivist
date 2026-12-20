@@ -6,6 +6,7 @@ Start development with the [portable launch test](Implementation.md#first-change
 
 | Question | Authoritative document |
 | --- | --- |
+| How should scans, revisions and large archives scale? | [Catalogue design, algorithm choices and limits](ScaleArchitecture.md) |
 | What did the scale trials change? | [Scale-first review and proposed development builds](ScaleReview.md) |
 | What belongs to each beta? | [Roadmap](../../../ROADMAP.md) |
 | What comes first, and what survives the reset? | [Implementation order and reuse](Implementation.md) |

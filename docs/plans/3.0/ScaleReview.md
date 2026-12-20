@@ -7,6 +7,11 @@ published version, support claim or acceptance threshold. Keep the
 unnumbered development builds for early feedback. A smaller numbered
 Beta 1 needs an explicit scope decision.
 
+The [catalogue follow-up](ScaleArchitecture.md) records the proposed algorithms,
+the limits shared by writers and readers and the order of changes. Its
+[measurements](../../validation/3.0-beta.1-catalogue.md) include the subsequent
+20,000,001-entry planner and receipt disagreement.
+
 ## Keep and replace
 
 Retain the operation service, parent-ID inventory, bounded spill, immutable
