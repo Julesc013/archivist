@@ -17,7 +17,7 @@ project protect|Beta 1|write|--root PATH [--root PATH]...|Set source protection 
 project protection|Beta 1|read||Show path and backing protection independently.|source-media show
 source list|Beta 1|read|[--offline]|Show recorded source identities, paths and availability.|
 source bind|Beta 1|write|SOURCE PATH|Reconcile a moved source using current evidence.|bind
-scan|Beta 1|write|ROOT [--mode quick,detailed,hash] [--provider filesystem,everything,auto] [--label TEXT] [--coverage report,reconcile,require-complete]|Save one bounded observation. Quick uses metadata. Hash reads the entire selected content.|scan
+scan|Beta 1|write|ROOT [--mode quick,detailed,hash] [--provider filesystem,everything,auto] [--label TEXT] [--coverage report,reconcile,require-complete] [--workspace-reserve SIZE]|Save one bounded observation. Quick uses metadata. Hash reads the entire selected content.|scan
 source import|Beta 1|write|FILE --root ROOT|Read an EFU listing and record its unproven coverage.|import-efu
 source export|Beta 1|write|OBS --out FILE|Export a closed observation for offline use.|export-inventory
 source browse|Beta 1|read|OBS [--path NAME] [--limit N] [--cursor TOKEN]|Read a bounded directory page from the catalogue.|browse
@@ -27,7 +27,7 @@ source diff|Beta 1|read|OBS OBS|Compare observations, including unavailable scop
 source snapshot|Profile|write|ROOT --out PATH|Create a managed filesystem snapshot on a qualified provider.|snapshot-create
 source snapshots|Profile|read||Show managed snapshots, independently of scans.|snapshot-list
 source remove-snapshot|Profile|write|ID|Review removal of an identified owned snapshot.|snapshot-remove
-plan create|Beta 1|write|OBS [OBS ...] [--format FMT] [--compression METHOD] [--min SIZE] [--target SIZE] [--max SIZE] [--outer-depth N]|Freeze a first layout from selected observations.|plan
+plan create|Beta 1|write|OBS [OBS ...] [--format FMT] [--compression METHOD] [--min SIZE] [--target SIZE] [--max SIZE] [--outer-depth N] [--workspace-reserve SIZE]|Freeze a first layout from selected observations.|plan
 plan list|Beta 1|read||Show versions with coverage and stage status.|list
 plan show|Beta 1|read|REV [--archive ID] [--cursor TOKEN] [--limit N]|Inspect grouping, exceptions, estimates and exact scope.|packages
 plan members|Beta 1|read|REV --archive ID [--cursor TOKEN] [--limit N]|Inspect original entry paths and membership.|members

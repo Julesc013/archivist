@@ -34,6 +34,7 @@ class Progress:
         self.package = None
         self.execution_trace = None
         self.inventory = None
+        self.workspace_budget = None
 
     def start_inventory(self):
         with self.lock:
@@ -52,6 +53,23 @@ class Progress:
             self.inventory["files"] += 1
             self.inventory["logical_bytes"] += size
             self.inventory[category] += size
+
+    @contextlib.contextmanager
+    def monitor_workspace(self, root, reserve):
+        from .workspace_budget import WorkspaceBudget
+
+        previous = self.workspace_budget
+        budget = WorkspaceBudget(root, reserve)
+        self.workspace_budget = budget
+        try:
+            budget.check(force=True)
+            yield budget
+        finally:
+            self.workspace_budget = previous
+
+    def check_space(self):
+        if self.workspace_budget is not None:
+            self.workspace_budget.check(force=True)
 
     def check(self):
         with self.lock:
@@ -73,6 +91,9 @@ class Progress:
                 "Operation paused at a cooperative boundary; retained completed packages will "
                 "be checked on explicit retry and partial streams restart",
             )
+
+        if self.workspace_budget is not None:
+            self.workspace_budget.check()
 
     def finish(self):
         """Freeze timing once work terminates; later polling must not extend a job."""
@@ -225,6 +246,8 @@ class Progress:
                     "worker_finished": self.finished is not None,
                 },
             }
+            if self.workspace_budget is not None:
+                state["control_space"] = dict(self.workspace_budget.summary)
             if self.inventory is not None:
                 state["inventory"] = dict(self.inventory)
             if self.execution_trace is not None:

@@ -143,6 +143,28 @@ those reviews and never bypasses identity, overlap or capability checks. Prefer
 interactive review while learning. Use [operation details](operation-details.md)
 for frozen copyable intent and separate redacted review summaries.
 
+### Control space during scans and initial plans on dev
+
+Choose **Settings → Resources → Free space to keep for other work** in bytes,
+or pass `--workspace-reserve 25GB` to `scan` or `plan` for one attempt.
+25 GB is an example. Zero adds no margin. Scans and new plans freeze this
+choice. Ensure that the control volume also has room for journals and scratch.
+
+Archivist checks available space at admission, during cooperative progress
+checks including long SQL operations, and before finalising the observation or
+plan. These checks sample the host's free-space report. Other writers, a
+transaction or a blocking external tool can consume space between checks.
+A threshold cannot guarantee unused capacity. The JSON field `control_space`
+reports sample count, minimum free bytes and sampled catalogue peaks
+(database, WAL, SHM and rollback journal). Allocation is unknown where the host
+cannot report it. These figures exclude separate scratch and other workspace
+files. Do not use them as a complete bound.
+
+If the threshold is reached, free space on the selected control volume, check
+Jobs for the outcome and start a fresh reviewed attempt. Interrupted enumeration
+does not resume from a path. Do not delete SQLite sidecars or trust a failed or
+interrupted scan. Earlier complete observations and revisions remain available.
+
 ## Inspect an ordinary archive on dev
 
 In the Archive library choose **Open TAR or ZIP…**. Pick a local file or

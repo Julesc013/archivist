@@ -1584,7 +1584,9 @@ function durabilityEvidence(record, reviewing = false) {
 }
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
-    if (action === 'destination') {
+    if (action === 'scan' && review.arguments && review.arguments.workspace_reserve) {
+        panels.append(el('p', 'Stop scanning at ' + size(review.arguments.workspace_reserve) + ' free on the control volume. Free space is sampled during work.', 'review-note'));
+    } else if (action === 'destination') {
         panels.append(spaceReview('Destination registration', review.path, null, null, 'Creates only the selected directory and its identity marker. Registration does not grant permission for later archive writes.'));
     } else if (['export_review', 'export_diagnostics', 'export_inventory', 'export', 'import'].includes(action)) {
         panels.append(spaceReview(action === 'import' ? 'Imported control workspace' : 'Export output', review.output || review.path, null, null, action === 'import' ? 'Creates a new unbound control workspace from the selected evidence. Imported records grant no media write permission.' : 'Writes the reviewed additional output. Source payloads are not changed.'));

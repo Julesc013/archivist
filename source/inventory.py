@@ -329,6 +329,7 @@ class InventoryBuilder:
             )
         self.pending += 1
         if self.pending >= 2000:
+            self.p.check_space()
             self.s.commit()
             self.pending = 0
         return ident
@@ -497,6 +498,7 @@ class InventoryBuilder:
         ).fetchone()[0]
         root = self.s.one("SELECT * FROM nodes WHERE snapshot_id=? AND parent IS NULL", (self.id,))
         fingerprint = root["digest"].hex()
+        self.p.check_space()
         state = "REVIEW" if counts["issues"] else "COMPLETE"
         self.s.db.execute(
             "UPDATE snapshots SET state=?,completed=?,fingerprint=?,counts=? WHERE id=?",
@@ -756,6 +758,8 @@ def scan_filesystem(
                                     "WRITE_ACCESS_REQUIRED",
                                     "WORKSPACE_APPROVAL_REQUIRED",
                                     "SCAN_FRONTIER",
+                                    "WORKSPACE_SPACE",
+                                    "PAUSED",
                                     "CANCELLED",
                                 ):
                                     # A broken control workspace/frontier is an
@@ -882,6 +886,12 @@ def import_efu(store, source, root, label, progress, source_id=None, provenance=
                                 ident,
                             )
                     except (KeyError, ValueError, Problem, UnicodeError) as exc:
+                        if isinstance(exc, Problem) and exc.code in (
+                            "WORKSPACE_SPACE",
+                            "CANCELLED",
+                            "PAUSED",
+                        ):
+                            raise
                         b.counts["invalid_rows"] += 1
                         b.issue("row:" + str(line), "INVALID_EXPORT_ROW", str(exc), "error")
                     progress.update(b.counts["input_rows"])

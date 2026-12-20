@@ -205,6 +205,11 @@ def parser():
     s.add_argument("--es")
     s.add_argument("--instance")
     s.add_argument("--timeout", type=int)
+    s.add_argument(
+        "--workspace-reserve",
+        type=bytes_value,
+        help="Stop at this much free control space, e.g. 25GB",
+    )
     s.add_argument("--index-policy", choices=["report", "require-complete", "reconcile"])
     hashing = s.add_mutually_exclusive_group()
     hashing.add_argument("--hash-files", dest="hash_files", action="store_true", default=None)
@@ -251,6 +256,11 @@ def parser():
     s = sub.add_parser("plan", help="Create an immutable directory-first proposal")
     s.add_argument("snapshots", nargs="+")
     s.add_argument("--label", default="Archive plan")
+    s.add_argument(
+        "--workspace-reserve",
+        type=bytes_value,
+        help="Stop at this much free control space, e.g. 25GB",
+    )
     s.add_argument("--minimum", type=bytes_value)
     s.add_argument("--target", type=bytes_value)
     s.add_argument("--maximum", type=bytes_value)

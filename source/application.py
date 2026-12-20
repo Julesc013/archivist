@@ -634,7 +634,14 @@ class Application:
                             protected=protected,
                         ):
                             execution_evidence.stage("scoped_write_authority_entered")
-                            result = self._write(s, action, execution, p)
+                            if action in ("scan", "plan"):
+                                with p.monitor_workspace(
+                                    s.root, execution["workspace_reserve"]
+                                ) as budget:
+                                    result = self._write(s, action, execution, p)
+                                    result = {**result, "control_space": dict(budget.summary)}
+                            else:
+                                result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)
                     s.finish(op, result=result)
                     return result
@@ -1162,6 +1169,7 @@ class Application:
                 "timeout",
                 "hash_files",
                 "cross_mounts",
+                "workspace_reserve",
             },
             "ARGUMENTS",
             "Unknown scan option",
@@ -1259,7 +1267,10 @@ class Application:
                         source_id=source_id,
                     )
                 except (OSError, Problem) as exc:
-                    if backend != "auto":
+                    if backend != "auto" or (
+                        isinstance(exc, Problem)
+                        and exc.code in ("WORKSPACE_SPACE", "CANCELLED", "PAUSED", "SCAN_FRONTIER")
+                    ):
                         raise
                     p.event("WARN", "EVERYTHING_FALLBACK", reason=str(exc))
                     result = inventory.scan_filesystem(

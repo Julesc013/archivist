@@ -560,6 +560,7 @@ def finalize(
             ),
         )
     if persist and commit:
+        progress.check_space()
         store.commit()
     return {
         **store.need("plans", plan_id),

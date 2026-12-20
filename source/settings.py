@@ -117,6 +117,17 @@ FIELDS = (
         "The named running Everything instance; empty selects the unnamed instance.",
     ),
     Field(
+        "resources.workspace_reserve",
+        "Free space to keep for other work",
+        "integer",
+        0,
+        "Resources",
+        "Stop scanning or planning when observed free space reaches this threshold. Zero disables the extra margin. Other writers or a transaction may consume space between checks.",
+        minimum=0,
+        maximum=2**53 - 1,
+        unit="bytes",
+    ),
+    Field(
         "defaults.scan.timeout",
         "Everything export timeout",
         "integer",
@@ -403,6 +414,8 @@ def resolve_document(settings, action, arguments):
             origins[setting] = settings["origins"][setting]
         BY_KEY[setting].validate(target[key])
 
+    if action in ("scan", "preflight_scan", "plan"):
+        option(result, "workspace_reserve", "resources.workspace_reserve")
     if action in ("scan", "preflight_scan"):
         for key in ("backend", "hash_files", "cross_mounts", "timeout", "index_policy"):
             option(result, key, "defaults.scan." + key)
