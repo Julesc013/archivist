@@ -377,6 +377,12 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
     """Stream exactly one group. Also used before replacing inherited membership."""
     from .inventory import tar_cost
 
+    source = store.one(
+        "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+        (plan_id, package["snapshot_id"]),
+    )
+    require(source is not None, "MEMBERSHIP", "Package source is not part of this plan")
+    prefix_size = len(source["namespace"].encode("utf-8"))
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
     size = files = dirs = 0
@@ -398,6 +404,19 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
             "Mixed payload/directory metadata membership",
         )
         path = store.path(r["id"])
+        # Up to four UTF-8 bytes per code point. Account for the final
+        # namespaced path even if the source-relative name itself fits.
+        if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:
+            total = prefix_size + (1 + len(path.encode("utf-8")) if path else 0)
+            require(
+                total <= recovery.MAX_MEMBER_PATH_BYTES,
+                "MEMBER_PATH_LIMIT",
+                "The recorded path including its source namespace exceeds the archive reader limit. "
+                "The inventory is retained. Select a shallower source or a different scope.",
+                node_id=r["id"],
+                encoded_bytes=total,
+                maximum=recovery.MAX_MEMBER_PATH_BYTES,
+            )
         ph.update(canonical([path, r["digest"].hex()]))
         budget += r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
         size += r["size"] if r["kind"] == "file" else 0

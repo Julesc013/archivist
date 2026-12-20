@@ -13,7 +13,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Iterator
-from .recovery import normalize_system_path, paths_disjoint
+from .recovery import MAX_MEMBER_PATH_BYTES, normalize_system_path, paths_disjoint
 
 CHUNK = 1024 * 1024
 APP_ID = 0x41503230
@@ -147,12 +147,12 @@ def sizes(n: int) -> str:
     )
 
 
-def rel_parts(value: str, root_ok: bool = False) -> list[str]:
+def rel_parts(value: str, root_ok: bool = False, *, max_bytes=MAX_MEMBER_PATH_BYTES) -> list[str]:
     require(isinstance(value, str), "PATH_TYPE", "Path must be a string")
     if value == "" and root_ok:
         return []
     require(
-        value and len(value.encode("utf-8", "strict")) <= 32768,
+        value and len(value.encode("utf-8", "strict")) <= max_bytes,
         "PATH_LENGTH",
         "Empty or excessively long member path",
     )
@@ -363,13 +363,13 @@ def locked(path: Path) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def regular_source(root: Path, relative: str):
+def regular_source(root: Path, relative: str, *, max_bytes=MAX_MEMBER_PATH_BYTES):
     """No-follow descriptor traversal on POSIX; checked path traversal on Windows.
 
     Windows path validation is best effort against concurrent hostile replacement;
     this is not a sandbox for an attacker controlling the source directory.
     """
-    parts = rel_parts(relative)
+    parts = rel_parts(relative, max_bytes=max_bytes)
     root = no_links(root)
     directory_fd = None
     try:

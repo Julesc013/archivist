@@ -9,6 +9,7 @@ from pathlib import Path
 from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
+from .traversal import MAX_PATH_BYTES
 from . import workspace_access
 from .schema import (
     EXTRA_SCHEMA,
@@ -257,29 +258,48 @@ class Store:
             return ""
         if node_id in self._paths:
             return self._paths[node_id]
-        chain = []
+        # Resolve a cold deep path in one join. Constructing and caching
+        # every prefix copies quadratic bytes and conflates depth with cycles.
+        components = []
         cursor = node_id
         visited = set()
+        characters = 0
+        directory = None
         while cursor is not None and cursor not in self._paths:
-            require(
-                cursor not in visited and len(visited) < 32768,
-                "PARENT_CYCLE",
-                "Cyclic or excessive inventory ancestry",
-            )
+            require(cursor not in visited, "PARENT_CYCLE", "Cyclic inventory ancestry")
             visited.add(cursor)
             r = self.db.execute(
                 "SELECT parent,name,kind FROM nodes WHERE id=?", (cursor,)
             ).fetchone()
             require(r is not None, "NODE_MISSING", "Inventory parent is missing", node=cursor)
-            chain.append((cursor, r["name"], r["kind"]))
+            if not components:
+                directory = cursor if r["kind"] == "directory" else r["parent"]
+            name = r["name"]
+            # Count separators during descent, even for malformed empty nodes.
+            characters += len(name) + 1
+            require(
+                characters <= MAX_PATH_BYTES + 2,
+                "PATH_LENGTH",
+                "Inventory path exceeds the traversal limit",
+            )
+            if name:
+                components.append(name)
             cursor = r["parent"]
-        base = self._paths.get(cursor, "")
-        for ident, name, kind in reversed(chain):
-            base = (base + "/" + name).strip("/")
-            # Cache directories only; never retain every complete filename in memory.
-            if kind == "directory":
-                self._paths[ident] = base
-        return base
+        prefix = self._paths.get(cursor, "")
+        if prefix:
+            components.append(prefix)
+        path = "/".join(reversed(components))
+        if len(path) > MAX_PATH_BYTES // 4:
+            require(
+                len(path.encode("utf-8")) <= MAX_PATH_BYTES,
+                "PATH_LENGTH",
+                "Inventory path exceeds the traversal limit",
+            )
+        if directory == node_id:
+            self._paths[directory] = path
+        elif directory is not None and directory != cursor:
+            self._paths[directory] = path.rpartition("/")[0]
+        return path
 
     def settings(self):
         return {r[0]: json.loads(r[1]) for r in self.db.execute("SELECT key,value FROM settings")}

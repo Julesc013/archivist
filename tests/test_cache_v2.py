@@ -141,3 +141,18 @@ class PathCacheBehaviorTests(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ColdAncestryTests(Fixture):
+    def test_cold_65000_parent_chain_is_not_a_cycle(self):
+        with Store(self.workspace) as store:
+            builder = InventoryBuilder(store, str(self.source), "Deep", "fixture", {}, Progress())
+            root = builder.ensure_dir("")
+            count = 65000
+            store.db.executemany(
+                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible,inferred) VALUES(?,?,?,'d','directory',1,1)",
+                ((root + i, builder.id, root + i - 1) for i in range(1, count + 1)),
+            )
+            self.assertEqual(store.path(root + count), "d/" * (count - 1) + "d")
+            self.assertLessEqual(len(store._paths), 2)
+            self.assertEqual(store.path(root + count), "d/" * (count - 1) + "d")

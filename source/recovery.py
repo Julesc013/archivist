@@ -40,6 +40,7 @@ CHUNK = 1024 * 1024
 MAX_JSON = 16 * 1024 * 1024
 MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
+MAX_MEMBER_PATH_BYTES = 32_768
 MAX_BYTES = 256 * 1024**4
 BASE_PROFILE = "logical-files-v1"
 XATTR_PROFILE = "posix-user-xattrs-v1"
@@ -1528,7 +1529,8 @@ class MetadataApplication:
 
 def parts(path):
     check(
-        isinstance(path, str) and path and len(path.encode("utf-8")) <= 32768, "Invalid member path"
+        isinstance(path, str) and path and len(path.encode("utf-8")) <= MAX_MEMBER_PATH_BYTES,
+        "Invalid member path",
     )
     check(
         not path.startswith(("/", "\\"))

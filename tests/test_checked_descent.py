@@ -231,3 +231,43 @@ with regular_source(Path(sys.argv[1]), sys.argv[2]) as (stream, info):
             timeout=15,
         )
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+
+    def test_inventory_retains_a_65000_byte_relative_name_beyond_the_archive_limit(self):
+        from archivist.util import Problem
+
+        self.file("sibling")
+        name = "d" * 199
+        flags = os.O_RDONLY | os.O_DIRECTORY
+        fd = os.open(self.source, flags)
+        try:
+            for _ in range(324):
+                os.mkdir(name, dir_fd=fd)
+                child = os.open(name, flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            leaf = "f" * 200
+            with os.fdopen(
+                os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd), "wb"
+            ) as stream:
+                stream.write(b"retained")
+        finally:
+            os.close(fd)
+        relative = (name + "/") * 324 + leaf
+        self.assertEqual(len(os.fsencode(relative)), 65000)
+        for hashed in (False, True):
+            scan = self.scan(hash_files=hashed)
+            self.assertEqual(scan["counts"]["errors"], 0)
+            self.assertEqual(scan["counts"]["eligible_files"], 2)
+            with Store(self.workspace) as store:
+                node = store.one(
+                    "SELECT id,sha256 FROM nodes WHERE snapshot_id=? AND name=?",
+                    (scan["snapshot_id"], leaf),
+                )
+                self.assertEqual(
+                    node["sha256"], hashlib.sha256(b"retained").hexdigest() if hashed else None
+                )
+                self.assertEqual(store.path(node["id"]), relative)
+            with self.assertRaises(Problem) as refusal:
+                self.plan(scan["snapshot_id"])
+            self.assertEqual(refusal.exception.code, "MEMBER_PATH_LIMIT")
+            self.assertEqual(self.app.call("plans"), [])

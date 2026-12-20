@@ -97,3 +97,29 @@ class ReaderLimitTests(Fixture):
             with mock.patch.object(handoff, "MAX_RECORDS", 4), self.assertRaises(Problem) as caught:
                 handoff.review_export(store, plan["id"], Progress())
             self.assertEqual(caught.exception.code, "HANDOFF_FORMAT")
+
+    def test_namespaced_length_uses_utf8_bytes_and_the_reader_boundary(self):
+        name = "資料.txt"
+        self.file(name)
+        scan = self.scan()
+        # Observe the actual namespaced entry spelling, including any volume
+        # normalization on the current host, rather than assuming a key length.
+        control = self.plan(scan["snapshot_id"])
+        with Store(self.workspace) as store:
+            namespace = store.one(
+                "SELECT namespace FROM plan_sources WHERE plan_id=?", (control["id"],)
+            )["namespace"]
+            stored = store.one(
+                "SELECT name FROM nodes WHERE snapshot_id=? AND kind='file'", (scan["snapshot_id"],)
+            )["name"]
+        size = len((namespace + "/" + stored).encode("utf-8"))
+        with mock.patch.object(recovery, "MAX_MEMBER_PATH_BYTES", size):
+            self.assertEqual(self.plan(scan["snapshot_id"])["state"], "READY")
+            self.assertEqual(recovery.parts(namespace + "/" + stored), [namespace, stored])
+        with mock.patch.object(recovery, "MAX_MEMBER_PATH_BYTES", size - 1):
+            with self.assertRaises(Problem) as caught:
+                self.plan(scan["snapshot_id"])
+            self.assertEqual(caught.exception.code, "MEMBER_PATH_LIMIT")
+            self.assertEqual(caught.exception.detail["encoded_bytes"], size)
+            with self.assertRaises(recovery.RecoveryError):
+                recovery.parts(namespace + "/" + stored)

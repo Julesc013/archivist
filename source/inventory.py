@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 from .path_cache import PathCache
-from .traversal import DirectoryCursor, DirectoryFrontier
+from .traversal import MAX_PATH_BYTES, DirectoryCursor, DirectoryFrontier
 from .util import (
     Problem,
     canonical,
@@ -139,6 +139,11 @@ FOLD_BATCH = 4096
 class InventoryBuilder:
     def __init__(self, store, root, label, backend, provenance, progress, source_id=None):
         self.s, self.p = store, progress
+        # Discovery must retain a reachable leaf even when the current archive
+        # profile cannot publish it. Input formats keep their own smaller limit.
+        self.path_limit = (
+            MAX_PATH_BYTES if backend == "filesystem" else recovery.MAX_MEMBER_PATH_BYTES
+        )
         self.sid = source_id or uid("source")
         if source_id:
             existing = store.need("sources", source_id)
@@ -186,7 +191,7 @@ class InventoryBuilder:
     def ensure_dir(self, path):
         if path in self.dirs:
             return self.dirs[path]
-        parts = rel_parts(path, True)
+        parts = rel_parts(path, True, max_bytes=self.path_limit)
         current = ""
         parent = None
         for name in [""] + parts:
@@ -230,7 +235,7 @@ class InventoryBuilder:
         sha256=None,
         inferred=False,
     ):
-        parts = rel_parts(path, kind == "directory")
+        parts = rel_parts(path, kind == "directory", max_bytes=self.path_limit)
         name = parts[-1] if parts else ""
         parent = self.ensure_dir("/".join(parts[:-1])) if parts else None
         prior = self.s.one(
@@ -620,7 +625,12 @@ def scan_filesystem(
                                         )
                                         progress.update(0, rel)
                                         h = hashlib.sha256()
-                                        with regular_source(root, rel) as (stream, opened):
+                                        stream_context = (
+                                            regular_source(root, rel, max_bytes=b.path_limit)
+                                            if len(rel) > recovery.MAX_MEMBER_PATH_BYTES // 4
+                                            else regular_source(root, rel)
+                                        )
+                                        with stream_context as (stream, opened):
                                             require(
                                                 (
                                                     opened.st_dev,
