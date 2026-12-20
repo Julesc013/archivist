@@ -25,6 +25,55 @@ ASSETS = {
 }
 
 
+MAX_BROWSER_INTEGER = (1 << 53) - 1
+
+
+def desktop_values(value):
+    """Keep exact integers in browser JSON without changing signed evidence."""
+    if isinstance(value, dict):
+        return {k: desktop_values(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [desktop_values(v) for v in value]
+    if type(value) is int and abs(value) > MAX_BROWSER_INTEGER:
+        return str(value)
+    return value
+
+
+def _node_id(value):
+    if value is None:
+        return None
+    if (
+        isinstance(value, str)
+        and 1 <= len(value) <= 19
+        and value.isascii()
+        and value.isdecimal()
+        and not value.startswith("0")
+    ):
+        value = int(value)
+        require(value < 2**63, "NODE", "Node ID exceeds the catalogue range")
+        return value
+    require(
+        type(value) is int and 0 < value <= MAX_BROWSER_INTEGER,
+        "NODE",
+        "Use decimal text for node IDs beyond the browser integer range",
+    )
+    return value
+
+
+def desktop_arguments(action, args):
+    # Decode only typed selection fields. Numeric-looking paths, member
+    # names, digests and unrelated options must retain their original types.
+    if not isinstance(args, dict):
+        return args
+    if action == "browse" and "node_id" in args:
+        return {**args, "node_id": _node_id(args["node_id"])}
+    if action == "revise" and isinstance(args.get("move"), dict):
+        move = args["move"]
+        if isinstance(move.get("node_ids"), list):
+            return {**args, "move": {**move, "node_ids": [_node_id(n) for n in move["node_ids"]]}}
+    return args
+
+
 # Kept as the transport-facing name for the established internal API.
 Tasks = Coordinator
 
@@ -117,7 +166,7 @@ def make_server(
             )
 
         def reply(self, value, status=200):
-            raw = canonical(value)
+            raw = canonical(desktop_values(value))
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.finish_reply(raw)
@@ -256,7 +305,11 @@ def make_server(
                     require(action in READ_ACTIONS, "ACTION", "Unsupported read action")
                     raw = q.get("args", ["{}"])[0]
                     require(len(raw) <= 65536, "REQUEST_SIZE", "Read query is too large")
-                    return self.reply(tasks.bound_app(generation).call(action, json.loads(raw)))
+                    return self.reply(
+                        tasks.bound_app(generation).call(
+                            action, desktop_arguments(action, json.loads(raw))
+                        )
+                    )
                 return self.reply(
                     {"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404
                 )
@@ -315,14 +368,14 @@ def make_server(
                         if tasks.app is None:
                             result = Application.describe_unopened(
                                 body.get("action"),
-                                body.get("arguments", {}),
+                                desktop_arguments(body.get("action"), body.get("arguments", {})),
                                 workspace=str(tasks.workspace),
                                 **options,
                             )
                         else:
                             result = tasks.app.describe_operation(
                                 body.get("action"),
-                                body.get("arguments", {}),
+                                desktop_arguments(body.get("action"), body.get("arguments", {})),
                                 **options,
                             )
                         return self.reply(result)
@@ -336,7 +389,7 @@ def make_server(
                         {
                             "task_id": tasks.submit(
                                 body["action"],
-                                body.get("args", {}),
+                                desktop_arguments(body["action"], body.get("args", {})),
                                 generation,
                                 **extra,
                             )

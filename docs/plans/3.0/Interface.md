@@ -69,3 +69,13 @@ Use [commands.psv](commands.psv) for the proposed synopsis. Each row records a r
 Proposed global options are `--project PATH`, repeated `--protect-source ROOT`, `--json`, `--progress-jsonl`, `--quiet` and help. The current separate `--yes` is absent from proposed previews. For unattended use, bind one approved effect manifest to a particular job attempt. Imported files cannot grant consent. Require an interactive review or an independently authorised local intent. Separate machine results on stdout, event JSONL on stderr, stable reason codes and operator messages. Proposed statuses are 0 complete in declared scope, 2 invalid input, 3 blocked, 4 partial, 5 mismatch, 6 I/O or worker failure, 7 unknown outcome requiring reconciliation and 130 acknowledged cancellation. Document progress and output versions independently.
 
 The CLI review browses both grammars, including the actual current parser help. Its proposed pages and the Workbench are interactive specifications. They never start the product. No implementation claim follows from matching strings. The first client integration test compares normalised requests, approval scope, native argv when applicable, results, durable receipts and recovered outputs from an actual copy-paste invocation.
+
+## Exact integers on the development desktop
+
+The loopback response serialises integers outside ±9,007,199,254,740,991 as
+decimal strings. Preserve those strings in exact evidence, storage labels and
+node selections. The adapter decodes typed node IDs for browsing and moves,
+including their operation descriptions. Names and paths remain strings. Use
+decimal addition for large storage totals. Segment width is approximate.
+The CLI, sealed JSON and approval fingerprints keep their original types.
+Capacity inputs with no lossless conversion still refuse unsafe values.

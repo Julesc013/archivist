@@ -210,6 +210,52 @@ class GuiServiceContractTests(Fixture):
         query = urllib.parse.urlencode({"action": action, "args": json.dumps(arguments)})
         return self.request("/api/read?" + query)
 
+    def test_browser_wire_preserves_large_values_without_coercing_names(self):
+        from archivist.web import desktop_arguments, desktop_values
+
+        values = [
+            sign * ((1 << power) + delta)
+            for sign in (-1, 1)
+            for power in (8, 15, 16, 31, 32, 53, 63, 64, 127)
+            for delta in range(-2, 3)
+        ]
+        payload = {"items": [{"value": n} for n in values], "missing": None, "valid": True}
+        with mock.patch.object(self.app, "call", return_value=payload):
+            result = self.read("plans", {})
+        self.assertEqual(
+            [r["value"] for r in result["items"]], [n if abs(n) < 2**53 else str(n) for n in values]
+        )
+        self.assertIs(result["valid"], True)
+        self.assertIsNone(result["missing"])
+        self.assertEqual(payload["items"][-1]["value"], values[-1])
+        name = str(2**53 + 1)
+        args = {"move": {"node_ids": [1, 2**53 + 1, 2**63 - 1], "target": name}}
+        self.assertEqual(desktop_arguments("revise", desktop_values(args)), args)
+        for bad in ("00", " 1", "1.5", "３", True, 2**53, str(2**63)):
+            with self.assertRaises(Problem):
+                desktop_arguments("browse", {"node_id": bad})
+
+    def test_browse_large_node_round_trip_against_real_database(self):
+        from archivist.store import Store
+
+        self.file("first")
+        sid = self.scan()["snapshot_id"]
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible) SELECT ?,snapshot_id,id,'gap','file',0 FROM nodes WHERE snapshot_id=? AND parent IS NULL",
+                (2**53 + 10, sid),
+            )
+            store.commit()
+        self.file("folder/child")
+        sid = self.scan()["snapshot_id"]
+        root = self.read("browse", {"snapshot_id": sid})
+        child = next(n for n in root["rows"] if n["name"] == "folder")
+        self.assertIsInstance(child["id"], str)
+        result = self.read("browse", {"snapshot_id": sid, "node_id": child["id"]})
+        self.assertEqual(result["directory"]["id"], child["id"])
+        self.assertEqual(result["rows"][0]["name"], "child")
+        self.assertIsInstance(result["rows"][0]["mtime_ns"], str)
+
     def test_off_page_package_detail_and_move_search_use_real_catalogue(self):
         for number in range(105):
             self.file(f"Project-{number:03d}/notes.txt", b"notes")

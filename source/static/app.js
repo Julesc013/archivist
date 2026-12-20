@@ -30,7 +30,24 @@ function el(tag, text, cls) { const e = document.createElement(tag); if (text !=
     e.textContent = String(text); if (cls)
     e.className = cls; return e; }
 function clear(e) { e.textContent = ''; return e; }
-function size(n) { if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return 'Unknown'; n = Number(n); function fmt(b, u) { let x = n, i = 0; while (x >= b && i < u.length - 1) {
+// HTTP uses decimal strings above the safe integer boundary. Keep the
+// exact label and total, and round only the width of a rendered segment.
+function byteAmount(n) {
+    return Number.isSafeInteger(n) && n >= 0 || typeof n === 'string' && /^(0|[1-9][0-9]{0,38})$/.test(n);
+}
+function addBytes(left, right) {
+    if (typeof left === 'number' && typeof right === 'number' && Number.isSafeInteger(left + right)) return left + right;
+    const a = String(left), b = String(right);
+    let sum = '', carry = 0;
+    for (let i = a.length - 1, j = b.length - 1; i >= 0 || j >= 0 || carry; i--, j--) {
+        const digit = (i >= 0 ? Number(a[i]) : 0) + (j >= 0 ? Number(b[j]) : 0) + carry;
+        sum = String(digit % 10) + sum;
+        carry = Math.floor(digit / 10);
+    }
+    return sum;
+}
+function size(n) { if (typeof n === 'string' && /^[0-9]+$/.test(n) && !Number.isSafeInteger(Number(n))) return n + ' B';
+    if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return 'Unknown'; n = Number(n); function fmt(b, u) { let x = n, i = 0; while (x >= b && i < u.length - 1) {
     x /= b;
     i++;
 } return `${x.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${u[i]}`; } return `${fmt(1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])} / ${fmt(1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'])}`; }
@@ -45,15 +62,15 @@ function storageMap(id, basis, items, scope, activate) {
     const previous = box.dataset.selectedKey;
     clear(box); box.hidden = !items.length;
     if (!items.length) { delete box.dataset.selectedKey; return; }
-    const measured = items.filter(item => Number.isSafeInteger(item.bytes) && item.bytes >= 0);
-    const total = measured.reduce((value, item) => value + item.bytes, 0);
+    const measured = items.filter(item => byteAmount(item.bytes));
+    const total = measured.reduce((value, item) => addBytes(value, item.bytes), 0);
     const summary = el('div', undefined, 'storage-summary'), track = el('div', undefined, 'storage-track');
     const picker = el('select'), detail = el('div', undefined, 'storage-detail');
     const buttons = new Map();
     picker.setAttribute('aria-label', 'Locate an entry · ' + basis);
     picker.dataset.storageKey = 'picker';
     track.setAttribute('role', 'group'); track.setAttribute('aria-label', basis);
-    const label = item => item.label + ' · ' + (Number.isSafeInteger(item.bytes) && item.bytes >= 0 ? byteLabel(item.bytes) : 'Size unknown');
+    const label = item => item.label + ' · ' + (byteAmount(item.bytes) ? byteLabel(item.bytes) : 'Size unknown');
     const entry = key => items.find(item => String(item.key) === key);
     const selected = () => entry(box.dataset.selectedKey);
     const caption = () => selected() ? label(selected()) : scope + (items.length > measured.length ? ' · ' + (items.length - measured.length) + ' unknown sizes omitted' : '');
@@ -68,7 +85,7 @@ function storageMap(id, basis, items, scope, activate) {
         const option = el('option', label(item)); option.value = String(item.key); picker.append(option);
     }
     for (const item of measured) {
-        if (!item.bytes || !total) continue;
+        if (!Number(item.bytes) || !Number(total)) continue;
         const key = String(item.key), segment = button('', () => choose(item), 'storage-segment');
         segment.dataset.storageKey = key;
         segment.style.flexGrow = String(item.bytes / total * 10000);
@@ -86,7 +103,7 @@ function storageMap(id, basis, items, scope, activate) {
     detail.textContent = caption();
     const title = basis + ' · ' + (measured.length ? byteLabel(total) : 'Size unknown');
     summary.append(el('strong', title), picker); box.append(summary);
-    if (total) box.append(track);
+    if (Number(total)) box.append(track);
     box.append(detail);
     if (focus === 'picker') picker.focus();
     else if (buttons.has(focus)) buttons.get(focus).focus();
