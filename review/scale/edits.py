@@ -158,11 +158,22 @@ def trial(base, kind, rep):
             )
             # Compare every assignment and package column. The fixture has one contiguous ID space.
             diff = 0
+            logical = 0
+            expected_count = actual["counts"]["files"] + actual["counts"]["directories"]
+            # The disposable fixture has one plan with physical, consecutive IDs.
+            # Check the projection once, including missing, extra and repeated IDs.
+            seen = bytearray(expected_count + 1)
             for pair in db.execute(
-                """SELECT m.node_id,m.package_id,r.package_id FROM members m
-                LEFT JOIN members r ON m.node_id=r.node_id AND r.plan_id=? WHERE m.plan_id=?""",
-                (actual["id"], pid),
+                """SELECT r.node_id,m.package_id,r.package_id FROM plan_members r
+                LEFT JOIN members m ON m.node_id=r.node_id AND m.plan_id=? WHERE r.plan_id=?""",
+                (pid, actual["id"]),
             ):
+                check(
+                    0 < pair[0] <= expected_count and not seen[pair[0]] and pair[1] is not None,
+                    "invalid logical assignment",
+                )
+                seen[pair[0]] = 1
+                logical += 1
                 expected = b if kind == "move" and pair[0] == node else pair[1]
                 check(expected == pair[2], "owner mismatch")
                 diff += int(pair[1] != pair[2])
@@ -170,7 +181,8 @@ def trial(base, kind, rep):
                 "SELECT count(*) FROM members WHERE plan_id=?", (actual["id"],)
             ).fetchone()[0]
             check(
-                copied == actual["counts"]["files"] + actual["counts"]["directories"]
+                logical == expected_count
+                and copied == (0 if kind == "codec" else touched)
                 and diff == int(kind == "move"),
                 "unexpected membership count",
             )
@@ -192,7 +204,8 @@ def trial(base, kind, rep):
             full_s=full_time,
             full_cpu_s=full_cpu,
             full_growth=target.stat().st_size - before,
-            full_members=copied,
+            full_members=logical,
+            new_physical_members=copied,
             candidate_s=duration,
             candidate_cpu_s=cost,
             candidate_db=delta.stat().st_size,
