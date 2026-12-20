@@ -20,7 +20,7 @@ The planner now enforces per-package reader counts and splits the 20,000,001-ent
 
 ## Scale integration
 
-Compare the compact default with the same reference trees after each structural change. Keep the eight-choice restore test, measure ordinary reader memory and forecast errors, and report temporary peaks separately from closed bytes. Do not equate a metadata fingerprint with content evidence.
+Compare the compact default with the same reference trees after each structural change. Keep the eight-choice restore test, repeat ordinary reader calibration with nested names and independent forecast holdouts, and report temporary peaks separately from closed bytes. Do not equate a metadata fingerprint with content evidence.
 
 Follow [the two reviews and integration sequence](docs/plans/3.0/ScaleQualification.md). Extend the seeded comparison and boundary harnesses to more shapes. Keep testing desktop precision and revision cursors. Measure ancestor work, workspace peaks and irreversible publication boundaries. Compare compact layouts under full workloads. Continue the reader-first and desktop work alongside those checks.
 

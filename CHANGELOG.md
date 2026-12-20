@@ -8,6 +8,8 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Estimate ordinary TAR and ZIP checking and data-only recovery from [entry and payload trials](docs/validation/3.0-beta.1-index-options.md#ordinary-tar-and-zip). Include review and readback, apply reader ceilings and account for listing memory.
+
 - Review a source relocation or Everything listing import before saving it. Reject stale source identities and changed listing metadata. Hash the frozen export during its one input pass.
 
 - [Choose scan evidence](docs/guides/scan-options.md) independently. Skip duplicate metadata by default, estimate resource use without a preliminary walk and compare elapsed time and catalogue growth after running. Keep acquisition issues visible during slow or failed file-type reports.

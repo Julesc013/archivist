@@ -33,9 +33,11 @@ Expand **Estimate space, memory and time**. Give a file count or use **Rescan so
 - **Local after planning** estimates the incremental settled catalogue. **Working allowance** adds temporary headroom. The free-space warning also accounts for the workspace reserve. Neither predicts an exact peak or grants approval.
 - **Output** is additional logical space on the relevant medium. Stage and destination each need space when both sets are retained. Simultaneous use on one filesystem adds up. Restore needs separate free output space. Unknown control overhead is not zero.
 - **Time** is a range for warm local fixtures. A rate is bytes per second for the full step. Slow seeks, failing media, compression, tape positioning and a different file mix can dominate. The RAM range is a process reference and excludes the browser.
-- Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary archive, review checking and recovery separately. Partial selections and unsupported workloads must be measured independently. See [calibration and raw samples](../validation/3.0-beta.1-index-options.md).
+- Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary TAR or ZIP, review checking and recovery separately. The ordinary reader retains records in RAM. The estimate grows with entry count. Even empty files have a per-file flush cost and can use space on disk. Partial selections and unsupported workloads must be measured independently. See [calibration and raw samples](../validation/3.0-beta.1-index-options.md).
 
 ### CLI equivalents
+
+For ordinary archives, count only explicit directory entries and give the decoded file byte total. The reader can reject metadata or path limits within the entry ceiling. A name or count alone cannot prove readability.
 
 The first three examples use no workspace and do not open a source. Combine switches freely. A corresponding `--no-…` switch overrides a saved choice. `--rate 100MB` means 100,000,000 bytes per second. Use global `--json` for integer counts and per-step values.
 

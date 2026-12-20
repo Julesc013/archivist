@@ -1,0 +1,626 @@
+[
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "pax",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 134236160,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.138525,
+        "cpu_seconds": 0.138515,
+        "worker_peak_rss_bytes": 31600640,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.142146,
+        "cpu_seconds": 0.142144,
+        "worker_peak_rss_bytes": 31809536,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.690549,
+        "cpu_seconds": 0.623112,
+        "worker_peak_rss_bytes": 31809536,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "stored",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 134219478,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.128672,
+        "cpu_seconds": 0.128672,
+        "worker_peak_rss_bytes": 38797312,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.131367,
+        "cpu_seconds": 0.131346,
+        "worker_peak_rss_bytes": 38797312,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.466238,
+        "cpu_seconds": 0.412732,
+        "worker_peak_rss_bytes": 38797312,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "deflate",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 67210857,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.278107,
+        "cpu_seconds": 0.278096,
+        "worker_peak_rss_bytes": 38801408,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.398474,
+        "cpu_seconds": 0.398465,
+        "worker_peak_rss_bytes": 38801408,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.728509,
+        "cpu_seconds": 0.670858,
+        "worker_peak_rss_bytes": 38801408,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "pax",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 134236160,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.170897,
+        "cpu_seconds": 0.17089,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.152125,
+        "cpu_seconds": 0.152106,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.582672,
+        "cpu_seconds": 0.524882,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "stored",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 134219478,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.167882,
+        "cpu_seconds": 0.165805,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.29999,
+        "cpu_seconds": 0.292307,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.550617,
+        "cpu_seconds": 0.479551,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "deflate",
+    "files": 16,
+    "bytes_per_file": 8388608,
+    "archive_bytes": 67210857,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.303737,
+        "cpu_seconds": 0.303645,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.312041,
+        "cpu_seconds": 0.312025,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 0.777401,
+        "cpu_seconds": 0.699717,
+        "worker_peak_rss_bytes": 38805504,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "pax",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 2058240,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.103551,
+        "cpu_seconds": 0.103604,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.136533,
+        "cpu_seconds": 0.13653,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 6.556392,
+        "cpu_seconds": 4.486108,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "stored",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 1240022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.079496,
+        "cpu_seconds": 0.079498,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.254304,
+        "cpu_seconds": 0.245262,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 6.202436,
+        "cpu_seconds": 4.154949,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "deflate",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 765971,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.081219,
+        "cpu_seconds": 0.081206,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.130181,
+        "cpu_seconds": 0.130179,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 5.910097,
+        "cpu_seconds": 4.097441,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "pax",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 2058240,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.133511,
+        "cpu_seconds": 0.133513,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.232287,
+        "cpu_seconds": 0.232273,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 15.325672,
+        "cpu_seconds": 5.330811,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "stored",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 1240022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.170368,
+        "cpu_seconds": 0.168188,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.162728,
+        "cpu_seconds": 0.162734,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 6.317484,
+        "cpu_seconds": 4.539424,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "deflate",
+    "files": 2000,
+    "bytes_per_file": 512,
+    "archive_bytes": 765971,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.12022,
+        "cpu_seconds": 0.120218,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 0.12213,
+        "cpu_seconds": 0.122127,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 5.948251,
+        "cpu_seconds": 4.163397,
+        "worker_peak_rss_bytes": 38809600,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "pax",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 10250240,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.926562,
+        "cpu_seconds": 0.926512,
+        "worker_peak_rss_bytes": 58441728,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.528456,
+        "cpu_seconds": 1.52833,
+        "worker_peak_rss_bytes": 60682240,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 49.890709,
+        "cpu_seconds": 36.622364,
+        "worker_peak_rss_bytes": 65937408,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "stored",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 2160022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.87663,
+        "cpu_seconds": 0.876372,
+        "worker_peak_rss_bytes": 60002304,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.221378,
+        "cpu_seconds": 1.221081,
+        "worker_peak_rss_bytes": 62816256,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 53.044646,
+        "cpu_seconds": 38.577503,
+        "worker_peak_rss_bytes": 68218880,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "deflate",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 2200022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.644007,
+        "cpu_seconds": 0.643502,
+        "worker_peak_rss_bytes": 59998208,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.184351,
+        "cpu_seconds": 1.184095,
+        "worker_peak_rss_bytes": 62824448,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 46.069271,
+        "cpu_seconds": 34.574813,
+        "worker_peak_rss_bytes": 67948544,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "pax",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 10250240,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.953492,
+        "cpu_seconds": 0.953362,
+        "worker_peak_rss_bytes": 58466304,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.258886,
+        "cpu_seconds": 1.258841,
+        "worker_peak_rss_bytes": 60583936,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 61.931213,
+        "cpu_seconds": 39.288078,
+        "worker_peak_rss_bytes": 65871872,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "stored",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 2160022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.712068,
+        "cpu_seconds": 0.712004,
+        "worker_peak_rss_bytes": 59998208,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.000634,
+        "cpu_seconds": 1.000582,
+        "worker_peak_rss_bytes": 62840832,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 50.94071,
+        "cpu_seconds": 37.26547,
+        "worker_peak_rss_bytes": 67964928,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "deflate",
+    "files": 20000,
+    "bytes_per_file": 0,
+    "archive_bytes": 2200022,
+    "verify_only": false,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 0.738565,
+        "cpu_seconds": 0.738536,
+        "worker_peak_rss_bytes": 60129280,
+        "control_bytes": 450562
+      },
+      "preflight_archive_restore": {
+        "seconds": 1.150827,
+        "cpu_seconds": 1.150507,
+        "worker_peak_rss_bytes": 62799872,
+        "control_bytes": 450562
+      },
+      "archive_restore": {
+        "seconds": 50.016277,
+        "cpu_seconds": 36.173982,
+        "worker_peak_rss_bytes": 68202496,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "pax",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 25610240,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 2.499364,
+        "cpu_seconds": 2.495746,
+        "worker_peak_rss_bytes": 103698432,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "stored",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 5400022,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 1.921784,
+        "cpu_seconds": 1.921706,
+        "worker_peak_rss_bytes": 111157248,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 1,
+    "kind": "deflate",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 5500022,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 1.894186,
+        "cpu_seconds": 1.872053,
+        "worker_peak_rss_bytes": 111144960,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "pax",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 25610240,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 2.280924,
+        "cpu_seconds": 2.280848,
+        "worker_peak_rss_bytes": 103698432,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "stored",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 5400022,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 1.807808,
+        "cpu_seconds": 1.80725,
+        "worker_peak_rss_bytes": 111284224,
+        "control_bytes": 450562
+      }
+    }
+  },
+  {
+    "source_tree": "ade4c5529cf194f9778010bcabf4598b5c47dff5",
+    "trial": 2,
+    "kind": "deflate",
+    "files": 50000,
+    "bytes_per_file": 0,
+    "archive_bytes": 5500022,
+    "verify_only": true,
+    "measurements": {
+      "archive_verify": {
+        "seconds": 2.268257,
+        "cpu_seconds": 2.03343,
+        "worker_peak_rss_bytes": 111284224,
+        "control_bytes": 450562
+      }
+    }
+  }
+]
