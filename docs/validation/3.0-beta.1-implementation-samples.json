@@ -3285,5 +3285,611 @@
       "volume_id": "0:39"
     },
     "state": "PASS"
+  },
+  "followup": {
+    "product_code_at": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+    "source_tree": "c8aa540779695af96acf1384d07a6b0ec503b919",
+    "rehearsal_script_revision": "00d1a6676af4baa8bee1287b9202794e05dabf63",
+    "mixed_fixture": [
+      {
+        "baseline": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+        "count": 1000000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "hashed": true,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "mixed",
+        "sqlite": "3.55.0"
+      },
+      {
+        "counts": {
+          "accepted_rows": 1001000,
+          "directories": 1001,
+          "eligible_bytes": 128493856,
+          "eligible_files": 1000000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "files": 1000000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 77000,
+          "frontier_peak_entries": 1000,
+          "frontier_spilled": 0,
+          "input_rows": 1001000,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 1001001,
+          "observed_bytes": 128493856,
+          "outside_root_rows": 0
+        },
+        "cpu": 159.700738167,
+        "file_name_bytes": 42290284,
+        "footprint": {
+          "allocated_bytes": 527671296,
+          "logical_bytes": 527659010
+        },
+        "memory": {
+          "current_rss_bytes": 41873408,
+          "peak_rss_bytes": 42201088
+        },
+        "phase": "scan",
+        "wall": 166.5154578239999
+      },
+      {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 1001,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 1000000,
+          "logical_bytes": 128493856,
+          "packages": 1001,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 13.97554754699999,
+        "footprint": {
+          "allocated_bytes": 655413248,
+          "logical_bytes": 655400962
+        },
+        "memory": {
+          "current_rss_bytes": 41943040,
+          "peak_rss_bytes": 42201088
+        },
+        "phase": "plan",
+        "wall": 14.067449222002324
+      },
+      {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 41463808,
+          "node_children": 69607424,
+          "node_root": 4096,
+          "node_scan": 41431040,
+          "nodes": 324435968,
+          "package_members": 46854144,
+          "packages": 204800,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_members_1": 39194624,
+          "sqlite_autoindex_nodes_1": 91746304,
+          "sqlite_autoindex_packages_1": 45056,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    ],
+    "mixed_edits": [
+      {
+        "candidate_bytes": 572,
+        "candidate_cpu_s": 0.007616738999999928,
+        "candidate_db": 8192,
+        "candidate_members_walked": 0,
+        "candidate_s": 0.011727160002919845,
+        "changed_owners": 0,
+        "full_cpu_s": 0.020333132000000198,
+        "full_growth": 356352,
+        "full_members": 1001001,
+        "full_s": 0.02242648099854705,
+        "kind": "codec",
+        "memory": {
+          "current_rss_bytes": 29839360,
+          "peak_rss_bytes": 34996224
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 0,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 0
+      },
+      {
+        "candidate_bytes": 933,
+        "candidate_cpu_s": 0.027600910999999506,
+        "candidate_db": 8192,
+        "candidate_members_walked": 2000,
+        "candidate_s": 0.030789915999775985,
+        "changed_owners": 1,
+        "full_cpu_s": 0.07086873100000002,
+        "full_growth": 622592,
+        "full_members": 1001001,
+        "full_s": 0.07294897099927766,
+        "kind": "move",
+        "memory": {
+          "current_rss_bytes": 33886208,
+          "peak_rss_bytes": 35360768
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 2000,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 0
+      },
+      {
+        "candidate_bytes": 572,
+        "candidate_cpu_s": 0.0063164410000000615,
+        "candidate_db": 8192,
+        "candidate_members_walked": 0,
+        "candidate_s": 0.01004948799891281,
+        "changed_owners": 0,
+        "full_cpu_s": 0.020221516000000328,
+        "full_growth": 356352,
+        "full_members": 1001001,
+        "full_s": 0.02191190699886647,
+        "kind": "codec",
+        "memory": {
+          "current_rss_bytes": 32653312,
+          "peak_rss_bytes": 35360768
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 0,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 1
+      },
+      {
+        "candidate_bytes": 933,
+        "candidate_cpu_s": 0.0242179500000006,
+        "candidate_db": 8192,
+        "candidate_members_walked": 2000,
+        "candidate_s": 0.027351118998922175,
+        "changed_owners": 1,
+        "full_cpu_s": 0.06305567300000092,
+        "full_growth": 610304,
+        "full_members": 1001001,
+        "full_s": 0.06505654899956426,
+        "kind": "move",
+        "memory": {
+          "current_rss_bytes": 33697792,
+          "peak_rss_bytes": 35360768
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 2000,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 1
+      },
+      {
+        "candidate_bytes": 572,
+        "candidate_cpu_s": 0.027082475000000272,
+        "candidate_db": 8192,
+        "candidate_members_walked": 0,
+        "candidate_s": 0.0361925910001446,
+        "changed_owners": 0,
+        "full_cpu_s": 0.0382647260000013,
+        "full_growth": 356352,
+        "full_members": 1001001,
+        "full_s": 0.04020272399793612,
+        "kind": "codec",
+        "memory": {
+          "current_rss_bytes": 32669696,
+          "peak_rss_bytes": 35360768
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 0,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 2
+      },
+      {
+        "candidate_bytes": 933,
+        "candidate_cpu_s": 0.025722106999999994,
+        "candidate_db": 8192,
+        "candidate_members_walked": 2000,
+        "candidate_s": 0.030327489999763202,
+        "changed_owners": 1,
+        "full_cpu_s": 0.05920681999999999,
+        "full_growth": 610304,
+        "full_members": 1001001,
+        "full_s": 0.061333444999036146,
+        "kind": "move",
+        "memory": {
+          "current_rss_bytes": 33714176,
+          "peak_rss_bytes": 35360768
+        },
+        "metadata_and_fingerprint_match": true,
+        "new_physical_members": 2000,
+        "packages": 1001,
+        "phase": "edit",
+        "rep": 2
+      }
+    ],
+    "transfers": [
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "none",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 134423456,
+        "seconds": {
+          "additional_verify": 0.197055,
+          "build": 0.938186,
+          "build_review": 0.007927,
+          "copy": 0.996815,
+          "copy_review": 0.008292,
+          "destination": 0.017195,
+          "destination_review": 0.00509,
+          "extra_hash_scan": 0.104307,
+          "plan": 0.012974,
+          "restore": 0.613649,
+          "scan": 0.021186
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "zstd",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67309735,
+        "seconds": {
+          "additional_verify": 0.240614,
+          "build": 2.009882,
+          "build_review": 0.006781,
+          "copy": 0.496646,
+          "copy_review": 0.008,
+          "destination": 0.014301,
+          "destination_review": 0.005021,
+          "extra_hash_scan": 0.106644,
+          "plan": 0.010294,
+          "restore": 1.963634,
+          "scan": 0.021861
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "gzip",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67627595,
+        "seconds": {
+          "additional_verify": 0.47163,
+          "build": 2.757657,
+          "build_review": 0.006386,
+          "copy": 0.657886,
+          "copy_review": 0.007651,
+          "destination": 0.014022,
+          "destination_review": 0.004934,
+          "extra_hash_scan": 0.109883,
+          "plan": 0.010495,
+          "restore": 0.684559,
+          "scan": 0.018664
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "gzip",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67627612,
+        "seconds": {
+          "additional_verify": 0.248561,
+          "build": 2.649762,
+          "build_review": 0.006021,
+          "copy": 0.955471,
+          "copy_review": 0.008614,
+          "destination": 0.014823,
+          "destination_review": 0.005309,
+          "extra_hash_scan": 0.108674,
+          "plan": 0.011772,
+          "restore": 0.691874,
+          "scan": 0.018941
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "none",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 134423456,
+        "seconds": {
+          "additional_verify": 0.206965,
+          "build": 0.853197,
+          "build_review": 0.006848,
+          "copy": 0.45893,
+          "copy_review": 0.008321,
+          "destination": 0.014005,
+          "destination_review": 0.004631,
+          "extra_hash_scan": 0.124197,
+          "plan": 0.009964,
+          "restore": 0.797668,
+          "scan": 0.01866
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "zstd",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67309737,
+        "seconds": {
+          "additional_verify": 0.236073,
+          "build": 1.157975,
+          "build_review": 0.006008,
+          "copy": 0.66722,
+          "copy_review": 0.010041,
+          "destination": 0.016158,
+          "destination_review": 0.009033,
+          "extra_hash_scan": 0.107418,
+          "plan": 0.009714,
+          "restore": 0.94728,
+          "scan": 0.018802
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "zstd",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67309737,
+        "seconds": {
+          "additional_verify": 0.426004,
+          "build": 0.749926,
+          "build_review": 0.006341,
+          "copy": 0.412025,
+          "copy_review": 0.009046,
+          "destination": 0.013306,
+          "destination_review": 0.00467,
+          "extra_hash_scan": 0.103976,
+          "plan": 0.010982,
+          "restore": 0.849153,
+          "scan": 0.018681
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "gzip",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 67627593,
+        "seconds": {
+          "additional_verify": 0.234372,
+          "build": 2.76237,
+          "build_review": 0.026721,
+          "copy": 0.574482,
+          "copy_review": 0.011006,
+          "destination": 0.015303,
+          "destination_review": 0.006338,
+          "extra_hash_scan": 0.114724,
+          "plan": 0.018921,
+          "restore": 0.639295,
+          "scan": 0.017912
+        }
+      },
+      {
+        "build_stream_bytes": 134217728,
+        "codec": "none",
+        "copy": "COPY_READBACK",
+        "format": "AP20Archive/1",
+        "matched": 16,
+        "retained_stage_bytes": 134423456,
+        "seconds": {
+          "additional_verify": 0.262512,
+          "build": 0.849132,
+          "build_review": 0.006176,
+          "copy": 0.443074,
+          "copy_review": 0.007721,
+          "destination": 0.014432,
+          "destination_review": 0.004942,
+          "extra_hash_scan": 0.103226,
+          "plan": 0.010815,
+          "restore": 0.700685,
+          "scan": 0.017582
+        }
+      }
+    ],
+    "long_path": {
+      "depth": 22,
+      "elapsed_seconds": 0.037651,
+      "eligible": 2,
+      "errors": 1,
+      "issues": {
+        "ENUMERATION_ERROR": 1,
+        "LINK_EXCLUDED": 1
+      },
+      "leaf": 1,
+      "lstat_calls": 750,
+      "path_bytes": 4475,
+      "plan": "BLOCKED",
+      "width": 200
+    },
+    "repeated_plan": [
+      {
+        "directories": 101,
+        "efu_bytes": 0,
+        "errors": 0,
+        "extra": {
+          "cpu_seconds": 0.171322,
+          "phases": {
+            "Check coverage": 0.089323,
+            "Plan directories": 0.00746
+          },
+          "rss_high_bytes": 31051776,
+          "seconds": 0.192637,
+          "sqlite_bytes": 7323648,
+          "work_bytes": 7331840
+        },
+        "files": 10000,
+        "issues": 0,
+        "logical": 8208216,
+        "mode": "small",
+        "packages": 2,
+        "plan": {
+          "cpu_seconds": 0.167794,
+          "phases": {
+            "Check coverage": 0.092329,
+            "Plan directories": 0.008594
+          },
+          "rss_high_bytes": 31051776,
+          "seconds": 0.194254,
+          "sqlite_bytes": 5996544,
+          "work_bytes": 6004736
+        },
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "sampled_peak_bytes": 7331840,
+        "scan": {
+          "cpu_seconds": 0.67507,
+          "phases": {
+            "Aggregate": 0.487955,
+            "Reconcile": 0.379929,
+            "Scan": 0.014488
+          },
+          "rss_high_bytes": 31051776,
+          "seconds": 0.694285,
+          "sqlite_bytes": 4689920,
+          "work_bytes": 4698112
+        },
+        "source": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+        "sqlite": "3.55.0"
+      },
+      {
+        "directories": 101,
+        "efu_bytes": 637257,
+        "errors": 0,
+        "extra": {
+          "cpu_seconds": 0.302711,
+          "phases": {
+            "Check coverage": 0.250333,
+            "Plan directories": 0.012007
+          },
+          "rss_high_bytes": 29990912,
+          "seconds": 0.37463,
+          "sqlite_bytes": 6426624,
+          "work_bytes": 6434816
+        },
+        "files": 10000,
+        "issues": 0,
+        "logical": 8208216,
+        "mode": "efu-small",
+        "packages": 2,
+        "plan": {
+          "cpu_seconds": 0.151088,
+          "phases": {
+            "Check coverage": 0.070282,
+            "Plan directories": 0.007691
+          },
+          "rss_high_bytes": 29990912,
+          "seconds": 0.175967,
+          "sqlite_bytes": 5136384,
+          "work_bytes": 5144576
+        },
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "sampled_peak_bytes": 6578176,
+        "scan": {
+          "cpu_seconds": 0.610614,
+          "phases": {
+            "Aggregate": 0.392987,
+            "Import index": 0.009937,
+            "Reconcile": 0.291738
+          },
+          "rss_high_bytes": 29466624,
+          "seconds": 0.630058,
+          "sqlite_bytes": 3850240,
+          "work_bytes": 3858432
+        },
+        "source": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+        "sqlite": "3.55.0"
+      }
+    ],
+    "handoff": {
+      "actual_client": "NOT_PERFORMED",
+      "actual_content_digest": "4165a9f40a4a58c45dfe935cce6b5c2b8bff36cfbc77276b1b0fceddd724a777",
+      "build_and_copy_intent_files": "PASS",
+      "cleanup": "PASS",
+      "counts": {
+        "directories": 124,
+        "excluded": 0,
+        "files": 120,
+        "issues": 0,
+        "packages": 134,
+        "selected_bytes": 2400000,
+        "selected_members": 244,
+        "selected_packages": 134
+      },
+      "empty_directories": 2,
+      "expected_content_digest": "4165a9f40a4a58c45dfe935cce6b5c2b8bff36cfbc77276b1b0fceddd724a777",
+      "files_compared": 120,
+      "handoff_sha256": "f99db47af651fd6b390294d9b2ea6f15fec98c0b56d3ddcabddb6af483c2a95b",
+      "host": "linux",
+      "independent_restore": "PASS",
+      "local_selection_packages": 134,
+      "measurement_boundary": "Owned ordinary-file fixtures; no physical media throughput claim",
+      "metadata_differences": {
+        "metadata": 244,
+        "unhashed": 0
+      },
+      "overlap_refusal_before_bootstrap": true,
+      "physical_media": "NOT_PERFORMED",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "producer_file_sha256": "e4d0ccc183c42c3348034b4303fe15fc6374635ca7d695dc701bcbddbc49dbd3",
+      "producer_host": "linux",
+      "product_version": "2.5.0-rc.1",
+      "protected_volume_independence": "NOT_PERFORMED",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "qualification": "native-linux-to-linux",
+      "refusals": {
+        "changed_content": "HANDOFF_CONTENT_CHANGED",
+        "changed_membership": "HANDOFF_CHANGED",
+        "no_plan_or_output_published": true,
+        "offline_before_bootstrap": true,
+        "offline_source": "MISSING_PATH"
+      },
+      "seconds": {
+        "build": 16.78611457000079,
+        "reconcile": 0.457754068000213,
+        "register_and_copy": 3.3258065250010986,
+        "standalone_restore": 0.38904191400069976
+      },
+      "source_commit": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+      "source_dirty": false,
+      "source_head_sha": "e655c7c222619e15d1839e8eedc0da9738c0e47f",
+      "source_tree_sha": "d7efd677bbfa0ee3018af6e37f0fb9c2829ca119",
+      "source_unchanged_during_run": true,
+      "source_workspace_staging_absent": true,
+      "staging_filesystem": {
+        "basis": "/proc/self/mountinfo",
+        "driver": "tmpfs",
+        "mount_id": "188",
+        "mount_path": "/tmp",
+        "mount_root": "/",
+        "name": "tmpfs",
+        "source": "tmpfs",
+        "volume_id": "0:39"
+      },
+      "state": "PASS"
+    }
   }
 }
