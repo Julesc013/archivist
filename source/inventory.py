@@ -465,8 +465,11 @@ class InventoryBuilder:
                 )
             )
             if r["kind"] == "directory":
+                # The parent/kind/name index would require an in-memory
+                # sort across kinds. Stream the snapshot/parent/name key.
                 for child in self.s.db.execute(
-                    "SELECT name,digest FROM nodes WHERE parent=? ORDER BY name", (r["id"],)
+                    "SELECT name,digest FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
+                    (self.id, r["id"]),
                 ):
                     h.update(canonical(child[0]))
                     h.update(child[1] or b"")

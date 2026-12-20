@@ -91,3 +91,25 @@ class StreamingInventoryTests(Fixture):
             store._paths.clear()
             self.assertEqual(store.observed_path(rows[-1]), expected[-1])
             self.assertNotIn(rows[-1]["id"], store._paths)
+
+    def test_directory_digest_streams_names_across_kinds_without_a_sort(self):
+        with Store(self.workspace) as store:
+            b = inventory.InventoryBuilder(
+                store, str(self.source), "names", "fixture", {}, Progress()
+            )
+            b.add("z", "directory")
+            b.add("middle", "file", size=12)
+            b.add("a", "file", size=5)
+            b.add("nested/child", "file", size=9)
+            statements = []
+            store.db.set_trace_callback(statements.append)
+            b.finish()
+            store.db.set_trace_callback(None)
+            queries = [stmt for stmt in statements if "SELECT name,digest FROM nodes" in stmt]
+            self.assertEqual(len(queries), 3)
+            names = []
+            for stmt in queries:
+                plan = " ".join(r[3] for r in store.db.execute("EXPLAIN QUERY PLAN " + stmt))
+                self.assertNotIn("TEMP B-TREE", plan)
+                names.append([r[0] for r in store.db.execute(stmt)])
+            self.assertIn(["a", "middle", "nested", "z"], names)
