@@ -1,0 +1,1226 @@
+{
+  "date_melbourne": "2026-12-20",
+  "paired_scans": [
+    {
+      "rep": 1,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 71.66664424000001,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 453111808,
+            "logical_bytes": 453099522
+          },
+          "memory": {
+            "current_rss_bytes": 35921920,
+            "peak_rss_bytes": 37953536
+          },
+          "phase": "scan",
+          "wall": 73.18481469999824
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 14.524446224999991,
+          "footprint": {
+            "allocated_bytes": 580853760,
+            "logical_bytes": 580841474
+          },
+          "memory": {
+            "current_rss_bytes": 33996800,
+            "peak_rss_bytes": 37953536
+          },
+          "phase": "plan",
+          "wall": 14.62457526399885
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 249876480,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": true,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 163.752268755,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 528035840,
+            "logical_bytes": 528023554
+          },
+          "memory": {
+            "current_rss_bytes": 43261952,
+            "peak_rss_bytes": 45637632
+          },
+          "phase": "scan",
+          "wall": 169.2546694470002
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 13.369265629000012,
+          "footprint": {
+            "allocated_bytes": 655777792,
+            "logical_bytes": 655765506
+          },
+          "memory": {
+            "current_rss_bytes": 43331584,
+            "peak_rss_bytes": 45637632
+          },
+          "phase": "plan",
+          "wall": 13.45204049899985
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 324800512,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 2,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": true,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 163.430025361,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 527990784,
+            "logical_bytes": 527978498
+          },
+          "memory": {
+            "current_rss_bytes": 40038400,
+            "peak_rss_bytes": 40046592
+          },
+          "phase": "scan",
+          "wall": 168.12862843599942
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 13.55107273599998,
+          "footprint": {
+            "allocated_bytes": 655732736,
+            "logical_bytes": 655720450
+          },
+          "memory": {
+            "current_rss_bytes": 40108032,
+            "peak_rss_bytes": 40046592
+          },
+          "phase": "plan",
+          "wall": 13.627674578998267
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 324755456,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 2,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 64.513074326,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 453111808,
+            "logical_bytes": 453099522
+          },
+          "memory": {
+            "current_rss_bytes": 35921920,
+            "peak_rss_bytes": 37888000
+          },
+          "phase": "scan",
+          "wall": 65.79659529000128
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 14.085013095000008,
+          "footprint": {
+            "allocated_bytes": 580853760,
+            "logical_bytes": 580841474
+          },
+          "memory": {
+            "current_rss_bytes": 33996800,
+            "peak_rss_bytes": 37888000
+          },
+          "phase": "plan",
+          "wall": 14.169028733998857
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 249876480,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 3,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 66.23269939400001,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 453107712,
+            "logical_bytes": 453099522
+          },
+          "memory": {
+            "current_rss_bytes": 35921920,
+            "peak_rss_bytes": 37924864
+          },
+          "phase": "scan",
+          "wall": 67.51469159399858
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 13.409556574000007,
+          "footprint": {
+            "allocated_bytes": 580853760,
+            "logical_bytes": 580841474
+          },
+          "memory": {
+            "current_rss_bytes": 33996800,
+            "peak_rss_bytes": 37924864
+          },
+          "phase": "plan",
+          "wall": 13.52975957000308
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 249876480,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 3,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": true,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "mixed",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 174.636468176,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 527990784,
+            "logical_bytes": 527978498
+          },
+          "memory": {
+            "current_rss_bytes": 40046592,
+            "peak_rss_bytes": 40173568
+          },
+          "phase": "scan",
+          "wall": 181.89811559499867
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 15.312108332999998,
+          "footprint": {
+            "allocated_bytes": 655732736,
+            "logical_bytes": 655720450
+          },
+          "memory": {
+            "current_rss_bytes": 40116224,
+            "peak_rss_bytes": 40173568
+          },
+          "phase": "plan",
+          "wall": 15.43696744400222
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 69607424,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 324755456,
+            "package_members": 46854144,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39194624,
+            "sqlite_autoindex_nodes_1": 91746304,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "fixture": [
+        {
+          "baseline": "88d5619023527b0d11b3267cb5a585f9639964f1",
+          "count": 1000000,
+          "fanout": 1000000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1000001,
+            "directories": 2,
+            "eligible_bytes": 0,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 98,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 1000001,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1000002,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 98.596485822,
+          "file_name_bytes": 16000000,
+          "footprint": {
+            "allocated_bytes": 342228992,
+            "logical_bytes": 342220802
+          },
+          "memory": {
+            "current_rss_bytes": 39096320,
+            "peak_rss_bytes": 131452928
+          },
+          "phase": "scan",
+          "wall": 115.95559898300053
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 2,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 0,
+            "packages": 2,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 28.767416477000012,
+          "footprint": {
+            "allocated_bytes": 468385792,
+            "logical_bytes": 468377602
+          },
+          "memory": {
+            "current_rss_bytes": 40718336,
+            "peak_rss_bytes": 131452928
+          },
+          "phase": "plan",
+          "wall": 28.983794423998916
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 35745792,
+            "node_root": 4096,
+            "node_scan": 41385984,
+            "nodes": 209563648,
+            "package_members": 46931968,
+            "packages": 4096,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 37773312,
+            "sqlite_autoindex_nodes_1": 55087104,
+            "sqlite_autoindex_packages_1": 4096,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    }
+  ],
+  "fingerprint_query": {
+    "dev_commit": "a6725022372081545aec8e18f0b8bdd0199c0f48",
+    "local_commit": "84fc4301fea512551bb230d0f934f8dc2492e7cb",
+    "tree": "65504d3822fbb35ccd9c078ea6afc12856a57ed7",
+    "application_tree": "96cef18376e0b69a63d1c443c455fbda9b3f2b53",
+    "wide": [
+      {
+        "baseline": "84fc4301fea512551bb230d0f934f8dc2492e7cb",
+        "count": 1000000,
+        "fanout": 1000000,
+        "filesystem": "ext4",
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "short",
+        "sqlite": "3.55.0"
+      },
+      {
+        "counts": {
+          "accepted_rows": 1000001,
+          "directories": 2,
+          "eligible_bytes": 0,
+          "eligible_files": 1000000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "files": 1000000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 75,
+          "frontier_peak_entries": 1,
+          "frontier_spilled": 0,
+          "input_rows": 1000001,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 1000002,
+          "observed_bytes": 0,
+          "outside_root_rows": 0
+        },
+        "cpu": 101.986670735,
+        "file_name_bytes": 16000000,
+        "footprint": {
+          "allocated_bytes": 342228992,
+          "logical_bytes": 342220802
+        },
+        "memory": {
+          "current_rss_bytes": 40521728,
+          "peak_rss_bytes": 42369024
+        },
+        "phase": "scan",
+        "wall": 119.69032167099795
+      },
+      {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 2,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 1000000,
+          "logical_bytes": 0,
+          "packages": 2,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 35.861753377000014,
+        "footprint": {
+          "allocated_bytes": 468389888,
+          "logical_bytes": 468377602
+        },
+        "memory": {
+          "current_rss_bytes": 39215104,
+          "peak_rss_bytes": 47976448
+        },
+        "phase": "plan",
+        "wall": 36.0467107000004
+      },
+      {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 41463808,
+          "node_children": 35745792,
+          "node_root": 4096,
+          "node_scan": 41385984,
+          "nodes": 209563648,
+          "package_members": 46931968,
+          "packages": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_members_1": 37773312,
+          "sqlite_autoindex_nodes_1": 55087104,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    ],
+    "tests": {
+      "created_utc": "2026-12-20T08:15:09.029677+00:00",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "product_version": "2.5.0-rc.1",
+      "source_commit": null,
+      "runtime": {
+        "zstd": "/usr/bin/zstd",
+        "tar": "/usr/bin/tar"
+      },
+      "run": 1455,
+      "passed": 1429,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 26,
+      "unittest_tests_run": 1455,
+      "unittest_outcomes": {
+        "failures": 0,
+        "errors": 0,
+        "skipped": 26,
+        "expected_failures": 0,
+        "unexpected_successes": 0
+      },
+      "seconds": 271.72874094200233,
+      "skips": [
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured / Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured / Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root / Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding / Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged / Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip / Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals / Native PowerShell qualification runs on Windows",
+        "test_preservation_parity.ParityTests.test_actual_tool_failure_retains_partial_without_committing / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_cancellation_during_native_parity_child_is_reaped / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_measured_allocation_and_disk_copy_include_every_sidecar / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_missing_parity_keeps_intact_payload_decodable_and_is_visible / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_real_par2_corruption_repair_and_independent_restore / External par2cmdline unavailable",
+        "test_preservation_parity.UserXattrTests.test_compressed_xattrs_and_parity_share_independent_reader / External par2cmdline unavailable",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap / Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias / The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable / Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers / Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup / Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers / Darwin header ABI oracle requires macOS",
+        "test_tape_transport.TapeTransportTests.test_real_par2_volume_names_and_portable_paths_recover_independently / External par2cmdline unavailable",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded / Requires actual Windows junction/reparse semantics"
+      ]
+    }
+  },
+  "storage_click_fix": {
+    "dev_commit": "88d5619023527b0d11b3267cb5a585f9639964f1",
+    "tree": "1301e3bafbac892ef71dee40653b2e2e733b1c46",
+    "application_tree": "ad66138252d589ffa8b168a6407f919ebb456424",
+    "tests": {
+      "created_utc": "2026-12-20T07:41:37.685030+00:00",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "product_version": "2.5.0-rc.1",
+      "source_commit": null,
+      "runtime": {
+        "zstd": "/usr/bin/zstd",
+        "tar": "/usr/bin/tar"
+      },
+      "run": 1454,
+      "passed": 1428,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 26,
+      "unittest_tests_run": 1454,
+      "unittest_outcomes": {
+        "failures": 0,
+        "errors": 0,
+        "skipped": 26,
+        "expected_failures": 0,
+        "unexpected_successes": 0
+      },
+      "seconds": 250.27475514800244,
+      "skips": [
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured / Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured / Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root / Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding / Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged / Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip / Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals / Native PowerShell qualification runs on Windows",
+        "test_preservation_parity.ParityTests.test_actual_tool_failure_retains_partial_without_committing / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_cancellation_during_native_parity_child_is_reaped / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_measured_allocation_and_disk_copy_include_every_sidecar / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_missing_parity_keeps_intact_payload_decodable_and_is_visible / External par2cmdline unavailable",
+        "test_preservation_parity.ParityTests.test_real_par2_corruption_repair_and_independent_restore / External par2cmdline unavailable",
+        "test_preservation_parity.UserXattrTests.test_compressed_xattrs_and_parity_share_independent_reader / External par2cmdline unavailable",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap / Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run / The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias / The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable / Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers / Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup / Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers / Darwin header ABI oracle requires macOS",
+        "test_tape_transport.TapeTransportTests.test_real_par2_volume_names_and_portable_paths_recover_independently / External par2cmdline unavailable",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded / Requires actual Windows junction/reparse semantics"
+      ]
+    },
+    "browser": {
+      "status": "PASS",
+      "source_commit": "88d5619023527b0d11b3267cb5a585f9639964f1",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "playwright_version": "1.62.0",
+      "checks": [
+        {
+          "check": "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
+          "result": "PASS"
+        },
+        {
+          "check": "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
+          "result": "PASS"
+        },
+        {
+          "check": "Native localhost navigation and capability bootstrap under the server CSP",
+          "result": "PASS"
+        },
+        {
+          "check": "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection",
+          "result": "PASS"
+        },
+        {
+          "check": "Snapshot controls expose the native boundary and list actual workspace records",
+          "result": "PASS"
+        },
+        {
+          "check": "Task navigation retains unsubmitted draft without submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Modal keyboard focus cycle, Escape dismissal and focus return using native dialog",
+          "result": "PASS"
+        },
+        {
+          "check": "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout",
+          "result": "PASS"
+        },
+        {
+          "check": "Named source storage inspection reports observed filesystem evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+          "result": "PASS"
+        },
+        {
+          "check": "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual worker pause through durable control, explicit recovery review and verified second attempt",
+          "result": "PASS"
+        },
+        {
+          "check": "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+          "result": "PASS"
+        },
+        {
+          "check": "Retried filesystem scan via GUI calls the actual acquisition code",
+          "result": "PASS"
+        },
+        {
+          "check": "Rescan keeps one SourceID and an unchanged prior observation",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI observation diff uses immutable records and exposes content-evidence limits",
+          "result": "PASS"
+        },
+        {
+          "check": "Directory-first plan created and package table populated",
+          "result": "PASS"
+        },
+        {
+          "check": "Preference saves finish before task submission without retrying user work",
+          "result": "PASS"
+        },
+        {
+          "check": "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
+          "result": "PASS"
+        },
+        {
+          "check": "Package inspector retrieves actual recorded file members",
+          "result": "PASS"
+        },
+        {
+          "check": "One dark/light appearance setting; no theme framework",
+          "result": "PASS"
+        },
+        {
+          "check": "Codec edit saves a separate plan revision",
+          "result": "PASS"
+        },
+        {
+          "check": "Capacity allocation reconciled through the same planner boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Allocation adapter selection charges LTFS publication overhead separately from native capacity",
+          "result": "PASS"
+        },
+        {
+          "check": "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator",
+          "result": "PASS"
+        },
+        {
+          "check": "New staging path inspection distinguishes its existing ancestor",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit first-source build succeeds while the other source is offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit staging reconnect verifies a relocated partial set before continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Continue build retains metadata options and completes one staging set from another disk",
+          "result": "PASS"
+        },
+        {
+          "check": "Build preflight, explicit confirmation and real TAR/gzip verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit GUI calibration decodes the existing build and reports reused measurements",
+          "result": "PASS"
+        },
+        {
+          "check": "Measured media selection reaches copy with every package and its original plan binding",
+          "result": "PASS"
+        },
+        {
+          "check": "Destination registration, identity review, copy and decoded readback",
+          "result": "PASS"
+        },
+        {
+          "check": "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+          "result": "PASS"
+        },
+        {
+          "check": "Reviewed replica readback records declared context and a separate paginated history event",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit nonexistent-device health query reports absence/error without inventing a health pass",
+          "result": "PASS"
+        },
+        {
+          "check": "Filtered queued manifest search proposes explicit whole-package recovery selection",
+          "result": "PASS"
+        },
+        {
+          "check": "Filter-only recovery search shows matched and whole-package extraction totals",
+          "result": "PASS"
+        },
+        {
+          "check": "Recovery from copied artifacts through GUI; no original DB required by reader",
+          "result": "PASS"
+        },
+        {
+          "check": "Independent comparison: original file paths/bytes and empty directory restored",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release",
+          "result": "PASS"
+        },
+        {
+          "check": "Existing archive registration performs actual readback and records explicit locations",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual medium attachment history exposes its historical and physical-qualification boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
+          "result": "PASS"
+        },
+        {
+          "check": "Retention review refuses same-filesystem replica independence without moving or deleting staging",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow screen stacks panels without page-level horizontal overflow",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow archive and collection controls preserve page width, readable tables and task focus return",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+          "result": "PASS"
+        },
+        {
+          "check": "Unified File export produces a real portable workspace bundle",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI workspace import retains the outcome and never implicitly activates the new workspace",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent",
+          "result": "PASS"
+        },
+        {
+          "check": "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft",
+          "result": "PASS"
+        },
+        {
+          "check": "No JavaScript runtime errors observed in tested workflow",
+          "result": "PASS"
+        },
+        {
+          "check": "CSP rejects a deliberately injected inline script",
+          "result": "PASS"
+        },
+        {
+          "check": "JavaScript-disabled page shows readable recovery and CLI guidance",
+          "result": "PASS"
+        },
+        {
+          "check": "Missing browser capability blocks the app before API submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Workspace generation rejects stale-tab writes after another tab switches",
+          "result": "PASS"
+        }
+      ],
+      "javascript_errors": []
+    },
+    "handoff": {
+      "actual_client": "NOT_PERFORMED",
+      "actual_content_digest": "46c006edee4d3910a63e3af1f936f3a19a5a5267d3cd22daed322716fe441240",
+      "build_and_copy_intent_files": "PASS",
+      "cleanup": "PASS",
+      "counts": {
+        "directories": 124,
+        "excluded": 0,
+        "files": 120,
+        "issues": 0,
+        "packages": 134,
+        "selected_bytes": 2400000,
+        "selected_members": 244,
+        "selected_packages": 134
+      },
+      "empty_directories": 2,
+      "expected_content_digest": "46c006edee4d3910a63e3af1f936f3a19a5a5267d3cd22daed322716fe441240",
+      "files_compared": 120,
+      "handoff_sha256": "e28663cb54b8d393caac034957aff5926a93c278c3073a152ae8aacfa38fbf57",
+      "host": "linux",
+      "independent_restore": "PASS",
+      "local_selection_packages": 134,
+      "measurement_boundary": "Owned ordinary-file fixtures; no physical media throughput claim",
+      "metadata_differences": {
+        "metadata": 244,
+        "unhashed": 0
+      },
+      "overlap_refusal_before_bootstrap": true,
+      "physical_media": "NOT_PERFORMED",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "producer_file_sha256": "10cca609076842804c0b54a4c7aa8b69b854c53697182b783a009742cfc517ae",
+      "producer_host": "linux",
+      "product_version": "2.5.0-rc.1",
+      "protected_volume_independence": "NOT_PERFORMED",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "qualification": "native-linux-to-linux",
+      "refusals": {
+        "changed_content": "HANDOFF_CONTENT_CHANGED",
+        "changed_membership": "HANDOFF_CHANGED",
+        "no_plan_or_output_published": true,
+        "offline_before_bootstrap": true,
+        "offline_source": "MISSING_PATH"
+      },
+      "seconds": {
+        "build": 17.19123692699941,
+        "reconcile": 0.5275820930000918,
+        "register_and_copy": 3.50049694700283,
+        "standalone_restore": 0.3427673610021884
+      },
+      "source_commit": "88d5619023527b0d11b3267cb5a585f9639964f1",
+      "source_dirty": false,
+      "source_head_sha": "88d5619023527b0d11b3267cb5a585f9639964f1",
+      "source_tree_sha": "1301e3bafbac892ef71dee40653b2e2e733b1c46",
+      "source_unchanged_during_run": true,
+      "source_workspace_staging_absent": true,
+      "staging_filesystem": {
+        "basis": "/proc/self/mountinfo",
+        "driver": "tmpfs",
+        "mount_id": "310",
+        "mount_path": "/tmp",
+        "mount_root": "/",
+        "name": "tmpfs",
+        "source": "tmpfs",
+        "volume_id": "0:39"
+      },
+      "state": "PASS"
+    }
+  }
+}
