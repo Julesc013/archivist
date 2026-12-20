@@ -253,6 +253,25 @@ class Store:
             (low, high, snapshot_id),
         )
 
+    @staticmethod
+    def _check_path_length(path):
+        if len(path) > MAX_PATH_BYTES // 4:
+            require(
+                len(path.encode("utf-8")) <= MAX_PATH_BYTES,
+                "PATH_LENGTH",
+                "Inventory path exceeds the traversal limit",
+            )
+
+    def observed_path(self, row):
+        """Use a complete nodes row already read from this store, never user input."""
+        parent = row["parent"]
+        prefix = self.path(parent) if parent is not None else ""
+        path = prefix + "/" + row["name"] if prefix else row["name"]
+        self._check_path_length(path)
+        if row["kind"] == "directory":
+            self._paths[row["id"]] = path
+        return path
+
     def path(self, node_id):
         if node_id is None:
             return ""
@@ -289,12 +308,7 @@ class Store:
         if prefix:
             components.append(prefix)
         path = "/".join(reversed(components))
-        if len(path) > MAX_PATH_BYTES // 4:
-            require(
-                len(path.encode("utf-8")) <= MAX_PATH_BYTES,
-                "PATH_LENGTH",
-                "Inventory path exceeds the traversal limit",
-            )
+        self._check_path_length(path)
         if directory == node_id:
             self._paths[directory] = path
         elif directory is not None and directory != cursor:

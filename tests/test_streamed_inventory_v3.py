@@ -71,3 +71,23 @@ class StreamingInventoryTests(Fixture):
         with Store(self.workspace) as store:
             self.assertEqual(store.one("SELECT state FROM snapshots")["state"], "FAILED")
         self.assertEqual(list(self.workspace.glob("archivist-portability-*")), [])
+
+    def test_sibling_paths_do_not_reread_the_same_leaf_row(self):
+        for index in range(36):
+            self.file("group/subgroup/file-%d" % index)
+        sid = self.scan()["snapshot_id"]
+        with Store(self.workspace) as store:
+            rows = list(store.ordered_nodes(sid))
+            expected = [store.path(row["id"]) for row in rows]
+            store._paths.clear()
+            statements = []
+            store.db.set_trace_callback(statements.append)
+            actual = [store.observed_path(row) for row in rows]
+            store.db.set_trace_callback(None)
+            self.assertEqual(actual, expected)
+            self.assertEqual(statements, [])
+            self.assertEqual(len(store._paths), 3)
+            # On a cold miss reopen the ancestors only. Never retain filenames.
+            store._paths.clear()
+            self.assertEqual(store.observed_path(rows[-1]), expected[-1])
+            self.assertNotIn(rows[-1]["id"], store._paths)

@@ -379,7 +379,7 @@ def export_inventory(store, snapshot, output, progress):
         )
         for row in store.ordered_nodes(snapshot):
             r = dict(row)
-            r["path"] = store.path(r["id"])
+            r["path"] = store.observed_path(r)
             r["digest"] = r["digest"].hex() if r["digest"] else None
             out.write(canonical({"record": "node", **r}) + b"\n")
             n += 1

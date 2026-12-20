@@ -191,7 +191,7 @@ def review_export(
 def _node(store, row):
     result = {key: row[key] for key in NODE_FIELDS}
     result["digest"] = result["digest"].hex()
-    result["path"] = store.path(row["id"])
+    result["path"] = store.observed_path(row)
     result["node_id"] = row["id"]
     result["snapshot_id"] = row["snapshot_id"]
     return result

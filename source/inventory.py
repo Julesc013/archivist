@@ -399,15 +399,18 @@ class InventoryBuilder:
                     "SELECT eligible FROM nodes WHERE id=?", (r["parent"],)
                 )["eligible"]
                 directory_eligibility[r["parent"]] = parent_eligible
+            path = self.s.observed_path(r)
             if parent_eligible == 0 and r["eligible"]:
                 self.s.db.execute("UPDATE nodes SET eligible=0 WHERE id=?", (r["id"],))
                 r["eligible"] = 0
                 self.issue(
-                    self.s.path(r["id"]), "EXCLUDED_ANCESTOR", "Parent is excluded", node_id=r["id"]
+                    path,
+                    "EXCLUDED_ANCESTOR",
+                    "Parent is excluded",
+                    node_id=r["id"],
                 )
             if r["kind"] == "directory":
                 directory_eligibility[r["id"]] = r["eligible"]
-            path = self.s.path(r["id"])
             if r["kind"] == "file" and r["eligible"]:
                 cost = tar_cost(r["size"], len(path.encode("utf-8")) + 80)
                 self.s.db.execute(

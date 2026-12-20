@@ -403,7 +403,7 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
             "PACKAGE_KIND",
             "Mixed payload/directory metadata membership",
         )
-        path = store.path(r["id"])
+        path = store.observed_path(r)
         # Up to four UTF-8 bytes per code point. Account for the final
         # namespaced path even if the source-relative name itself fits.
         if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:

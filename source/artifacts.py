@@ -613,7 +613,7 @@ def build_package(
                 ):
                     node = dict(row)
                     progress.check()
-                    relative = store.path(node["id"])
+                    relative = store.observed_path(node)
                     name = namespace + ("/" + relative if relative else "")
                     t = tarfile.TarInfo(name)
                     t.uid = t.gid = 0
