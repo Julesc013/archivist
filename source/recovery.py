@@ -21,6 +21,7 @@ import contextlib
 import contextvars
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -1593,9 +1594,14 @@ def normalize_system_path(path):
     return target.joinpath(*path.parts[2:])
 
 
+def root_to_leaf(path):
+    """Check one prefix at a time. Retaining all prefixes costs quadratic memory."""
+    return itertools.chain(reversed(path.parents), (path,))
+
+
 def no_links(path, missing=False):
     path = normalize_system_path(path)
-    for p in reversed([path, *path.parents]):
+    for p in root_to_leaf(path):
         try:
             s = p.lstat()
         except FileNotFoundError:
@@ -1624,7 +1630,7 @@ def native_path_identity(path, cache=None):
 def native_path_ancestors(path, cache=None):
     """Yield current existing ancestors, retaining mount and case aliases by ID."""
     path = Path(path)
-    for current in (path, *path.parents):
+    for current in itertools.chain((path,), path.parents):
         identity = native_path_identity(current, cache)
         if identity is not None:
             yield current, identity

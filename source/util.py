@@ -13,7 +13,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Iterator
-from .recovery import MAX_MEMBER_PATH_BYTES, normalize_system_path, paths_disjoint
+from .recovery import MAX_MEMBER_PATH_BYTES, normalize_system_path, paths_disjoint, root_to_leaf
 
 CHUNK = 1024 * 1024
 APP_ID = 0x41503230
@@ -203,8 +203,7 @@ def is_link(st) -> bool:
 
 def no_links(path: Path, missing_ok: bool = False) -> Path:
     path = normalize_system_path(os.path.expanduser(str(path)))
-    chain = [path, *path.parents]
-    for p in reversed(chain):
+    for p in root_to_leaf(path):
         try:
             st = p.lstat()
         except FileNotFoundError:

@@ -20,6 +20,24 @@ from archivist.store import Store
     sys.platform.startswith("linux") and Path("/proc/self/fd").is_dir(), "Linux fd paths"
 )
 class CheckedDescent(Fixture):
+    def test_root_rejection_does_not_build_every_prefix_of_a_deep_name(self):
+        from archivist import recovery, util
+        import tracemalloc
+
+        path = self.source / ("d/" * 2048)
+        for check in (util.no_links, recovery.no_links):
+            with self.subTest(check=check), patch.object(
+                Path, "lstat", side_effect=PermissionError
+            ) as lookup:
+                tracemalloc.start()
+                try:
+                    with self.assertRaises(PermissionError):
+                        check(path)
+                    self.assertLess(tracemalloc.get_traced_memory()[1], 2 << 20)
+                finally:
+                    tracemalloc.stop()
+                lookup.assert_called_once_with()
+
     def test_repeated_names_have_bounded_prefix_checks_and_same_observation(self):
         self.file("d/" * 100 + "leaf")
         (self.source / "loop").symlink_to(self.source, target_is_directory=True)
