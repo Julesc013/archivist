@@ -14,8 +14,26 @@ import unittest
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class LoopbackStartupTests(unittest.TestCase):
+    def test_open_local_service_without_network_name_resolution(self):
+        from archivist.web import make_server
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch(
+            "socket.getfqdn", side_effect=AssertionError("unexpected name service")
+        ):
+            server = make_server(None, 0, workspace=Path(tmp) / "pending")
+            try:
+                self.assertEqual(server.server_name, "127.0.0.1")
+                self.assertEqual(server.server_address, ("127.0.0.1", server.server_port))
+                self.assertGreater(server.server_port, 0)
+            finally:
+                server.tasks.close()
+                server.server_close()
 
 
 @unittest.skipUnless(
@@ -89,13 +107,18 @@ class DesktopStartupTests(unittest.TestCase):
         self.addCleanup(stop)
         deadline = time.monotonic() + 20
         while True:
-            output.seek(0)
-            log = output.read().decode(errors="replace")
+            # Child stdout shares this file description. Never rewind its write cursor.
+            log = os.pread(output.fileno(), 65536, 0).decode(errors="replace")
             match = re.search(r"GUI: (http://127\.0\.0\.1:\d+/)", log)
             if match:
                 break
             self.assertIsNone(child.poll(), log)
-            self.assertLess(time.monotonic(), deadline, log)
+            if time.monotonic() >= deadline:
+                self.fail(
+                    f"Desktop did not announce a URL within 20 s. "
+                    f"launcher={command[0]} output_bytes={os.fstat(output.fileno()).st_size} "
+                    f"workspace_exists={self.expected.exists()} log={log!r}"
+                )
             time.sleep(0.05)
         url = self.url = match.group(1)
         with urllib.request.urlopen(url, timeout=5) as response:

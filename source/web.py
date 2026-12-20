@@ -8,6 +8,7 @@ import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
 from .folder_picker import choose_folder
@@ -26,6 +27,14 @@ ASSETS = {
 
 # Kept as the transport-facing name for the established internal API.
 Tasks = Coordinator
+
+
+class _LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer resolves the local hostname synchronously. The desktop
+        # uses a fixed numeric loopback address, even on disconnected hosts.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 class PendingWorkspace:
@@ -414,7 +423,7 @@ def make_server(
                 403 if getattr(exc, "code", "") in ("TOKEN", "HOST", "ORIGIN") else 400,
             )
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = _LocalServer(("127.0.0.1", port), Handler)
     try:
         if auto_default:
             from .desktop import open_default_tasks
