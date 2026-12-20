@@ -854,7 +854,10 @@ def print_result(value, machine=False):
             print(
                 f"{row['change']:17} {before} → {after}  {json.dumps(row['path'], ensure_ascii=False)}"
             )
-        print(f"Displayed {len(value['rows'])}; changed members {value['total']}.")
+        total = value["total"] if value["total"] is not None else "not counted"
+        print(f"Displayed {len(value['rows'])} changes. Total {total}.")
+        if value.get("next_cursor"):
+            print("Continue with --cursor " + value["next_cursor"])
         return
     if isinstance(value, list):
         if not value:
