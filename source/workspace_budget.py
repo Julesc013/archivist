@@ -36,6 +36,14 @@ class WorkspaceBudget:
             "peak_catalogue_allocated_bytes": 0,
         }
 
+    def after_commit(self):
+        """Sample any final WAL growth. Already committed work stays committed."""
+        try:
+            self.check(force=True)
+        except Problem as stop:
+            self.summary["post_commit_warning"] = str(stop)
+        return dict(self.summary)
+
     def check(self, *, force=False):
         now = time.monotonic()
         if self.failed or (not force and now < self.next_check):

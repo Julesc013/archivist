@@ -639,7 +639,7 @@ class Application:
                                     s.root, execution["workspace_reserve"]
                                 ) as budget:
                                     result = self._write(s, action, execution, p)
-                                    result = {**result, "control_space": dict(budget.summary)}
+                                    result = {**result, "control_space": budget.after_commit()}
                             else:
                                 result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)

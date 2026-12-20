@@ -88,6 +88,16 @@ class WorkspaceSpaceTests(Fixture):
         self.assertEqual(self.app.call("plans"), [])
         self.assertEqual(self.app.call("plan", request)["state"], "READY")
 
+    def test_space_change_after_commit_is_a_warning_and_not_a_replayed_scan(self):
+        with patch("archivist.workspace_budget.available", side_effect=[100, 100, 1]):
+            result = approved_call(
+                self.app, "scan", {"root": str(self.source), "workspace_reserve": 10}
+            )
+        self.assertEqual(result["state"], "COMPLETE")
+        self.assertEqual(result["control_space"]["minimum_free_bytes"], 1)
+        self.assertIn("threshold", result["control_space"]["post_commit_warning"])
+        self.assertEqual(len(self.app.call("scans")), 1)
+
     def test_long_sql_statement_checks_space_and_preserves_the_stop_code(self):
         with Store(self.workspace) as store:
             progress = Progress()
