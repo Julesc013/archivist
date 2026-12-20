@@ -1,12 +1,14 @@
 # Archivist 3.0 beta delivery and qualification
 
-**20 December 2026 · G0 accepted · G1–G7 open · Release on hold**
+**21 December 2026 · G0 accepted · G1–G7 open · Release on hold**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
 The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
 
 ## Incoming evidence
+
+Use [the option comparison](../../validation/3.0-beta.1-index-options.md) to distinguish launch defaults, measured storage and unqualified forecasts. Test every combination through restore and retain the same-source integrity checks. Require measured forecast errors across hosts and distributions, including peak scratch and large output, before treating an estimate as a capacity bound.
 
 Use [the updated workflow and count trials](../../validation/3.0-beta.1-workflow.md)
 for the shared plan review, selected ordinary recovery, directory and hashing
@@ -58,7 +60,7 @@ Keep the dense devices, handoffs and physical gates unchanged.
 
 The [roadmap](../../../ROADMAP.md) owns the cumulative beta assignments. Beta 1 includes the entire former final scope. Finish the portable workflow, PAX, USTAR, GNU TAR, V7 input, ZIP64 and qualified 7z, multi-source and multi-location handling, conversion, cross-generation merge and split, recompression, independent recovery, accessibility and actual large-workload and tape evidence. Keep the existing optional provider tests, including parity, native fidelity, snapshots and Everything. A physical result applies only to the tested combination.
 
-The [CLI inventory](commands.psv) assigns 101 verbs to Beta 1, 15 to capability profiles, one to Beta 2 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
+The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability profiles, one to Beta 2 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
 
 ## Qualification matrix
 

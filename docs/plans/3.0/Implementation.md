@@ -1,6 +1,6 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**20 December 2026 · Implementation in progress on dev**
+**21 December 2026 · Implementation in progress on dev**
 
 Resume with [the integrated scale programme](ScaleQualification.md) and [open work](../../../TODO.md). The launch and acquisition cases below are retained controls. Keep the working sidebar, shared revisions and reader limits in [the measured baseline](../../validation/3.0-beta.1-implementation.md). Do not restart completed work.
 
@@ -13,7 +13,11 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 - **Portable first.** Extract once, open the platform GUI launcher, land on Sources. No terminal input, shell, project wizard or default workspace confirmation. Existing work is reachable from the project control and Jobs. Recover and external inspection are always reachable. A CLI user can run an individual command, a shell or the optional `ui` alias. Each client enters the same application independently. Preserve the existing portable runtime checks and actionable dependency errors. An installer, self-contained runtime and machine-wide configuration are separate decisions.
 - **Compatibility begins at 3.0 stable.** Break pre-3.0 interfaces where it simplifies the product. Preserve published artifacts and old readers separately. The 3.x series must honour every published stable 3.x contract.
 
-## First change to make
+## Current engineering priorities
+
+Keep [the three independent choices](../../guides/scan-options.md) additive. Metadata-only scans must keep enough evidence for offline planning, source revalidation, direct staging and recovery. Cache changes must never change membership. Use the [index trials](../../validation/3.0-beta.1-index-options.md) for comparison. Repeat cost measurements for long names, directories, ordinary readers and different storage providers. Keep estimates separate from admission checks, user constants separate from observations and incomplete evidence visible. Next reduce the repeated name and per-file row costs, preserving an independently readable recovery set and testing errors at each write boundary.
+
+## Original launch regression
 
 Write a failing portable-launch test with isolated user directories, disposable volumes and a closed stdin. Start from an unrelated working directory. Expect the visible Sources screen with the default path discoverable and no approval. Confirm that opening the GUI issued no scan, source probe, import, media registration, resume or target write. Then select a folder, inspect the request and cancel the first saved scan. Expect zero new observations. Exercise the same review through the CLI. Capture this failure before changing startup.
 

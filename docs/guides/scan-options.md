@@ -1,0 +1,54 @@
+# Choose what to index
+
+**Development build on dev · 3.0 Beta 1 in progress**
+
+For a disk you want to read as little as possible, leave all three boxes clear. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.
+
+| Optional index data | When to tick it | Additional work or space |
+|---|---|---|
+| Read every file now and record SHA-256 | You need content evidence at observation time or want to compare later reads with that evidence | One extra content pass over eligible files. About 68 B per file in the mixed fixture. |
+| Cache metadata fingerprints for repeat planning | You will evaluate multiple plans from one inventory | About 34 B per file. Avoids recomputing leaf digests from saved metadata. This does not prove content equality. |
+| Cache extensions for file type reports | You repeatedly summarise file types | Stores a copy of each normalised suffix. Automatic grouping works with the box clear. |
+
+All eight combinations support planning, staging, copying and independent recovery. A new observation has its own choices. To prefer an option across scans, change its workspace default in **Settings**. A one-off choice leaves those defaults alone. Review pending and retried jobs separately.
+
+### What the minimum keeps
+
+Archivist needs reconstructible names, parent links, entry type, sizes, identity and change evidence, eligibility and errors. It also records planning totals, directory fingerprints and source provenance. Metadata scans read directory entries and filesystem attributes. They do not pre-read every payload. Keeping the change evidence lets staging reject many stale observations. Changes that preserve observable metadata can still evade a metadata-only comparison. A live walk is never an atomic filesystem snapshot.
+
+Choose **Advanced source and acquisition options** for mount traversal, managed snapshots or the Windows index. A listing alone cannot demonstrate completeness. Reconciliation walks the source. The direct-walk estimate omits index export and provider startup. No index-only forecast is offered in the scan dialog.
+
+### Estimate before touching a disk
+
+Expand **Estimate space, memory and time**. Give a file count or use **Rescan source…** with a previous observation. Include empty files. If known, add logical bytes, folders including the root, mean filename component length in bytes and an effective transfer rate. Leaving data size blank keeps payload-dependent results unknown. Zero is a real measurement. Toggle options to compare before pressing any write action.
+
+- **Local after planning** estimates the incremental settled catalogue. **Working allowance** adds temporary headroom. The free-space warning also accounts for the workspace reserve. Neither predicts an exact peak or grants approval.
+- **Output** is additional logical space on the relevant medium. Stage and destination each need space when both sets are retained. Simultaneous use on one filesystem adds up. Restore needs separate free output space. Unknown control overhead is not zero.
+- **Time** is a range for warm local fixtures. A rate is bytes per second for the full step. Slow seeks, failing media, compression, tape positioning and a different file mix can dominate. The RAM range is a process reference and excludes the browser.
+- Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary archive, review checking and recovery separately. Partial selections and unsupported workloads must be measured independently. See [calibration and raw samples](../validation/3.0-beta.1-index-options.md).
+
+### CLI equivalents
+
+The first three examples use no workspace and do not open a source. Combine switches freely. A corresponding `--no-…` switch overrides a saved choice. `--rate 100MB` means 100,000,000 bytes per second. Use global `--json` for integer counts and per-step values.
+
+```sh
+python archivist.py forecast --files 100000 --directories 101 --name-bytes 42 --logical-bytes 1TB
+python archivist.py --json forecast --files 100000 --logical-bytes 1TB --rate 100MB --hash-files --cache-fingerprints --cache-extensions --extension-bytes 3
+python archivist.py forecast --ordinary --files 2000 --logical-bytes 1GB
+```
+
+For an existing workspace, replace the example IDs and paths. The first three calls read stored summaries. The last two **write** to the workspace. Check the settings change before running it and review the scan before confirming it. The scan below explicitly uses the minimum even if workspace defaults differ.
+
+```sh
+python archivist.py --workspace /control forecast --snapshot SCAN_ID
+python archivist.py --workspace /control forecast --plan PLAN_ID --archive-bytes 500GB
+python archivist.py --workspace /control forecast --build BUILD_ID
+python archivist.py --workspace /control settings set defaults.scan.cache_fingerprints true
+python archivist.py --workspace /control scan /source --backend filesystem --no-hash-files --no-cache-fingerprints --no-cache-extensions
+```
+
+### Check the outcome
+
+Review **File-type totals and scan issues** on demand. Very diverse suffixes can need temporary control storage. An error with the suffix report leaves the issues visible. Reopen after correcting the problem. Inspect **Jobs** and the scan or plan result for elapsed time, workspace samples and the observed high-water mark. Samples can miss short peaks. Stop and investigate low space or unproven coverage before using a partial result.
+
+Continue with [the first archive](quickstart.md). Stage directly from the selected source to the retained staging area. Review copy to the separate destination and its readback. Keep those checks even without a scan-time hash. Use additional verification when required and rehearse recovery on a clean host with the source, project and staging disk unavailable. An estimated duration or a successful copy alone does not prove recoverability.

@@ -4,7 +4,7 @@
 
 The baseline still identifies as 2.5.0-rc.1. No checklist item below constitutes qualification. Work on dev in small tested commits. Update the affected contract, operator instructions and actual results with each change.
 
-[Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
+[Index choices and resource measurements](docs/validation/3.0-beta.1-index-options.md) · [Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
 
 See [the boundary and storage results](docs/validation/3.0-beta.1-boundaries.md) for the follow-up to the two scale reviews. New workspaces cluster membership by the primary key. Compare parent revisions with cursors, list, check and restore ordinary TAR/ZIP selections in Archive Library and exercise the sampled scan/plan floor in Resources. Keep the exact native and physical gates open.
 
@@ -19,6 +19,8 @@ The planner now enforces per-package reader counts and splits the 20,000,001-ent
 7. **Collect feedback by beta.** Give each issue a reproducer, owner, affected contract, planned beta, next check and result. Reopen earlier gates affected by changes. Follow the [cumulative sequence](ROADMAP.md#one-cumulative-beta-campaign).
 
 ## Scale integration
+
+Compare the compact default with the same reference trees after each structural change. Keep the eight-choice restore test, measure ordinary reader memory and forecast errors, and report temporary peaks separately from closed bytes. Do not equate a metadata fingerprint with content evidence.
 
 Follow [the two reviews and integration sequence](docs/plans/3.0/ScaleQualification.md). Extend the seeded comparison and boundary harnesses to more shapes. Keep testing desktop precision and revision cursors. Measure ancestor work, workspace peaks and irreversible publication boundaries. Compare compact layouts under full workloads. Continue the reader-first and desktop work alongside those checks.
 

@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Independent scan choices, transfer costs and forecasts](3.0-beta.1-index-options.md) includes the same-tree comparisons, one million real files, cold recovery and marked forecast limitations.
+
 - [Deep trees, ordinary recovery, comparison pages and membership trials](3.0-beta.1-boundaries.md) records the follow-up to both scale reviews and the remaining evidence gaps.
 
 - [Beta 1 implementation and test results](3.0-beta.1-implementation.md) cover the working sidebar, Linux handoff, shared revisions, ordered scans, reader count split, long names, independent restores and package checks. [Machine-readable run data](3.0-beta.1-implementation-samples.json) include the exact trees and skipped cases.

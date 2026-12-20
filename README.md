@@ -14,7 +14,7 @@ both use the same application operations. No cloud account is required.
 ## What it does
 
 - **Inventory:** scan mounted file trees, review exclusions and compare immutable
-  observations; optionally record file hashes.
+  observations. [Choose scan options and estimate costs](docs/guides/scan-options.md).
 - **Plan:** group related directories, choose compression and package sizes,
   review revisions, and allocate complete package groups to available media.
 - **Archive:** build ordinary PAX TAR packages (plain, gzip or Zstandard) on

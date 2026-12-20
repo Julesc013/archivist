@@ -8,6 +8,8 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- [Choose scan evidence](docs/guides/scan-options.md) independently. Skip duplicate metadata by default, estimate resource use without a preliminary walk and compare elapsed time and catalogue growth after running. Keep acquisition issues visible during slow or failed file-type reports.
+
 - Inspect unwrapped TAR or ZIP in Archive library or with `archive open`. Review changes from the previous plan by cursor. Keep browser IDs and storage totals exact above the safe integer range.
 - Use less space for new membership tables. Existing workspaces retain their physical layout. Set a free-space threshold for scans and new plans. Report sampled catalogue growth and preserve original failures during low-space cleanup.
 - Bound path checks and store relative scan queue names. Recover ordinary single-set long paths on compatible Linux filesystems with retained output readback. See [the evidence and remaining limits](docs/validation/3.0-beta.1-boundaries.md).
