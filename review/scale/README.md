@@ -90,3 +90,16 @@ done
 
 The sample envelope must be remeasured after changes. Do not infer peak disk, device I/O,
 whole-application memory or qualification from the representation study.
+
+## Isolate the grouping cost
+
+Run `python review/scale/grouping.py "$scratch/mixed"` with the short, million, dirs or wide
+fixture substituted. The comparison isolates the input aggregation used by
+`packing.consolidate` even though the fixture plans above have pooling disabled. It runs
+three fresh-process pairs, reverses the middle pair, records query plans, wall time,
+process CPU and high-water RSS, and requires the digest of the complete grouped sequence
+to match. It compares SQLite's chosen loop order to a package-first traversal using
+the same predicates. Neither query declares output ordering. Equality on these rows and
+this SQLite version does not guarantee identical order on another host. Production code
+must explicitly order any order-sensitive operation. The query strings are frozen here
+so a later product change does not alter both sides of the comparison.
