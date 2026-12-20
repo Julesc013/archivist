@@ -1,0 +1,3289 @@
+{
+  "date_melbourne": "2026-12-20",
+  "commits": {
+    "reader": {
+      "dev": "b2316d5233f5ab3d12f052063526a6e03a2bf0ff",
+      "tree": "d8b2306ebf6d6d0693e5f5bf79d20dda6b39ec95",
+      "application_tree": "8cdfe235db20e8921c956fa932c33cc0886a1c0a",
+      "local": "84d23b54adb96971ac163d2573f4756d9908057c"
+    },
+    "balanced": {
+      "dev": "905291940d2c9834577c87ee967243a3ee791029",
+      "tree": "0d4ed608c619df0f764d8a214627c9e168d2c677",
+      "application_tree": "49f8b40c911ec0896ca639219850a8039f577bec",
+      "local": "311b24f093901f2fd0ed7bc6ec3f855731d8e9ff"
+    },
+    "streaming": {
+      "dev": "0ea1ef1b40320ad39b9ecccfa468121455c79631",
+      "tree": "400b5617ca6e180c3b8e300a9a67d1d805f7e4ce",
+      "application_tree": "0946e9149f55d87390efac0eb74e454a5386ba17",
+      "local": "9a82e0fd2f1b20d420b384a7bac0f6a5765a29b1"
+    },
+    "long_names": {
+      "dev": "9c61711bc4d6468593143f9f896fbb48d24bbc08",
+      "tree": "5d686f51dc9eb352cbf8d4853c7d5d213d44e474",
+      "application_tree": "d3b2d96ae375799a0fd18639099784cfa7e5a348",
+      "local": "3ab52b7579146e9ea439847a1709fef59092c1e5"
+    },
+    "leaf_reuse": {
+      "dev": "7a6b750899d8e9627bdfccc90234e9f470d55dec",
+      "tree": "5fda9847a7a0b7718b56409bcb6abbcec4a4cba4",
+      "application_tree": "c8aa540779695af96acf1384d07a6b0ec503b919",
+      "local": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb"
+    }
+  },
+  "samples": {
+    "working_control": {
+      "fixture": [
+        {
+          "baseline": "5ac05cde0aa7201c47e70e2eb9101c5c57f16781",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 0,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 71000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 73.376508538,
+          "file_name_bytes": 16000000,
+          "footprint": {
+            "allocated_bytes": 363835392,
+            "logical_bytes": 363827202
+          },
+          "memory": {
+            "current_rss_bytes": 178688000,
+            "peak_rss_bytes": 178450432
+          },
+          "phase": "scan",
+          "wall": 74.72676423099983
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 0,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 17.150846052999995,
+          "footprint": {
+            "allocated_bytes": 491532288,
+            "logical_bytes": 491524098
+          },
+          "memory": {
+            "current_rss_bytes": 178888704,
+            "peak_rss_bytes": 178450432
+          },
+          "phase": "plan",
+          "wall": 17.284736899000563
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 38756352,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 222539776,
+            "package_members": 46841856,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39161856,
+            "sqlite_autoindex_nodes_1": 60661760,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "edits": [
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.00721852700000003,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.011627959000179544,
+          "changed_owners": 0,
+          "full_cpu_s": 0.021310000000000162,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.0237937640013115,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 29773824,
+            "peak_rss_bytes": 34996224
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.02312887500000027,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.0272090329999628,
+          "changed_owners": 1,
+          "full_cpu_s": 0.07474677899999982,
+          "full_growth": 610304,
+          "full_members": 1001001,
+          "full_s": 0.0769302910011902,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33341440,
+            "peak_rss_bytes": 35053568
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.006036475000000152,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.009949356001015985,
+          "changed_owners": 0,
+          "full_cpu_s": 0.020627398999999436,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.023166514998592902,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 32759808,
+            "peak_rss_bytes": 35082240
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.0252129649999997,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.028935507998539833,
+          "changed_owners": 1,
+          "full_cpu_s": 0.07853741600000141,
+          "full_growth": 610304,
+          "full_members": 1001001,
+          "full_s": 0.08058250099929865,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33447936,
+            "peak_rss_bytes": 35155968
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.005957836000000327,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.009287937999033602,
+          "changed_owners": 0,
+          "full_cpu_s": 0.018714635000000257,
+          "full_growth": 360448,
+          "full_members": 1001001,
+          "full_s": 0.020322137999755796,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 32436224,
+            "peak_rss_bytes": 35155968
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.0277960420000003,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.030970142001024215,
+          "changed_owners": 1,
+          "full_cpu_s": 0.08003101899999976,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.0820934399998805,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33472512,
+            "peak_rss_bytes": 35155968
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        }
+      ]
+    },
+    "streaming": {
+      "fixture": [
+        {
+          "baseline": "9a82e0fd2f1b20d420b384a7bac0f6a5765a29b1",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 0,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 72000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 64.78747872599999,
+          "file_name_bytes": 16000000,
+          "footprint": {
+            "allocated_bytes": 363859968,
+            "logical_bytes": 363847682
+          },
+          "memory": {
+            "current_rss_bytes": 38023168,
+            "peak_rss_bytes": 37961728
+          },
+          "phase": "scan",
+          "wall": 65.98032323900043
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 0,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 16.102662148000007,
+          "footprint": {
+            "allocated_bytes": 491556864,
+            "logical_bytes": 491544578
+          },
+          "memory": {
+            "current_rss_bytes": 38178816,
+            "peak_rss_bytes": 37961728
+          },
+          "phase": "plan",
+          "wall": 16.244415815999673
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 38756352,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 222560256,
+            "package_members": 46841856,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39161856,
+            "sqlite_autoindex_nodes_1": 60661760,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "edits": [
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.005982416000000157,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.010070226999232545,
+          "changed_owners": 0,
+          "full_cpu_s": 0.018818576000000142,
+          "full_growth": 360448,
+          "full_members": 1001001,
+          "full_s": 0.02064137299748836,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 29876224,
+            "peak_rss_bytes": 35008512
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.024254124999999682,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.02723268800036749,
+          "changed_owners": 1,
+          "full_cpu_s": 0.07613017999999983,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.0780876700009685,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33517568,
+            "peak_rss_bytes": 35217408
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.006321307999999526,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.00912818899814738,
+          "changed_owners": 0,
+          "full_cpu_s": 0.020752975999999812,
+          "full_growth": 360448,
+          "full_members": 1001001,
+          "full_s": 0.022205632001714548,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 33525760,
+            "peak_rss_bytes": 35217408
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.02337503100000049,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.02634336199844256,
+          "changed_owners": 1,
+          "full_cpu_s": 0.07148124999999972,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.07321681100074784,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33619968,
+            "peak_rss_bytes": 35258368
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.006574833000000169,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.010845078999409452,
+          "changed_owners": 0,
+          "full_cpu_s": 0.022250935000000638,
+          "full_growth": 360448,
+          "full_members": 1001001,
+          "full_s": 0.02467729199997848,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 33533952,
+            "peak_rss_bytes": 35258368
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.025352821999998554,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.0332484430000477,
+          "changed_owners": 1,
+          "full_cpu_s": 0.08468497799999852,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.08705726700281957,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33624064,
+            "peak_rss_bytes": 35266560
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        }
+      ],
+      "wide": [
+        {
+          "baseline": "9a82e0fd2f1b20d420b384a7bac0f6a5765a29b1",
+          "count": 100000,
+          "fanout": 100000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 100001,
+            "directories": 2,
+            "eligible_bytes": 0,
+            "eligible_files": 100000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 100000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 71,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 100001,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 100002,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 7.07217916,
+          "file_name_bytes": 1600000,
+          "footprint": {
+            "allocated_bytes": 34562048,
+            "logical_bytes": 34553858
+          },
+          "memory": {
+            "current_rss_bytes": 38146048,
+            "peak_rss_bytes": 45195264
+          },
+          "phase": "scan",
+          "wall": 7.537940580001305
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 2,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 100000,
+            "logical_bytes": 0,
+            "packages": 2,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 1.8491526369999995,
+          "footprint": {
+            "allocated_bytes": 47005696,
+            "logical_bytes": 46997506
+          },
+          "memory": {
+            "current_rss_bytes": 36151296,
+            "peak_rss_bytes": 45195264
+          },
+          "phase": "plan",
+          "wall": 1.8790304959984496
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 4096000,
+            "node_children": 3543040,
+            "node_root": 4096,
+            "node_scan": 4108288,
+            "nodes": 20946944,
+            "package_members": 4653056,
+            "packages": 4096,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 3706880,
+            "sqlite_autoindex_nodes_1": 5517312,
+            "sqlite_autoindex_packages_1": 4096,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    },
+    "long_names": {
+      "fixture": [
+        {
+          "baseline": "3ab52b7579146e9ea439847a1709fef59092c1e5",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 0,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 72000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 65.349520462,
+          "file_name_bytes": 16000000,
+          "footprint": {
+            "allocated_bytes": 363876352,
+            "logical_bytes": 363868162
+          },
+          "memory": {
+            "current_rss_bytes": 38047744,
+            "peak_rss_bytes": 38068224
+          },
+          "phase": "scan",
+          "wall": 66.53793946099904
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 0,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 19.771739284999995,
+          "footprint": {
+            "allocated_bytes": 491577344,
+            "logical_bytes": 491565058
+          },
+          "memory": {
+            "current_rss_bytes": 38211584,
+            "peak_rss_bytes": 38068224
+          },
+          "phase": "plan",
+          "wall": 19.992606724001234
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 38756352,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 222580736,
+            "package_members": 46841856,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39161856,
+            "sqlite_autoindex_nodes_1": 60661760,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "edits": [
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.0061005999999999005,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.01387639599852264,
+          "changed_owners": 0,
+          "full_cpu_s": 0.022981914000000048,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.025718791999679524,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 29876224,
+            "peak_rss_bytes": 35135488
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.04141894199999996,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.04644708200066816,
+          "changed_owners": 1,
+          "full_cpu_s": 0.12281656399999985,
+          "full_growth": 610304,
+          "full_members": 1001001,
+          "full_s": 0.12508661500032758,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33443840,
+            "peak_rss_bytes": 35414016
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.008310526999999901,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.014749040998140117,
+          "changed_owners": 0,
+          "full_cpu_s": 0.020578435000000006,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.0226701370011142,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 32813056,
+            "peak_rss_bytes": 35414016
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.02421226000000054,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.02809077300116769,
+          "changed_owners": 1,
+          "full_cpu_s": 0.0964732520000009,
+          "full_growth": 610304,
+          "full_members": 1001001,
+          "full_s": 0.1079369549988769,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33579008,
+            "peak_rss_bytes": 35549184
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.006435204999998945,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.010471153000253253,
+          "changed_owners": 0,
+          "full_cpu_s": 0.01986538800000126,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.021675207000953378,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 32833536,
+            "peak_rss_bytes": 35549184
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.02566078500000124,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.029167835997213842,
+          "changed_owners": 1,
+          "full_cpu_s": 0.09185039699999997,
+          "full_growth": 610304,
+          "full_members": 1001001,
+          "full_s": 0.09399007499814616,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33583104,
+            "peak_rss_bytes": 35594240
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        }
+      ]
+    },
+    "leaf_reuse": {
+      "fixture": [
+        {
+          "baseline": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+          "count": 1000000,
+          "fanout": 1000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1001000,
+            "directories": 1001,
+            "eligible_bytes": 0,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 72000,
+            "frontier_peak_entries": 1000,
+            "frontier_spilled": 0,
+            "input_rows": 1001000,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1001001,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 69.358858265,
+          "file_name_bytes": 16000000,
+          "footprint": {
+            "allocated_bytes": 362119168,
+            "logical_bytes": 362106882
+          },
+          "memory": {
+            "current_rss_bytes": 37994496,
+            "peak_rss_bytes": 37953536
+          },
+          "phase": "scan",
+          "wall": 70.83507903499776
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 1001,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 0,
+            "packages": 1001,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 15.301724231999998,
+          "footprint": {
+            "allocated_bytes": 489816064,
+            "logical_bytes": 489803778
+          },
+          "memory": {
+            "current_rss_bytes": 38174720,
+            "peak_rss_bytes": 37953536
+          },
+          "phase": "plan",
+          "wall": 15.492727772001672
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 41463808,
+            "node_children": 38756352,
+            "node_root": 4096,
+            "node_scan": 41431040,
+            "nodes": 220819456,
+            "package_members": 46841856,
+            "packages": 204800,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 39161856,
+            "sqlite_autoindex_nodes_1": 60661760,
+            "sqlite_autoindex_packages_1": 45056,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "edits": [
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.007210635000000298,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.014846389000013005,
+          "changed_owners": 0,
+          "full_cpu_s": 0.019314002999999857,
+          "full_growth": 360448,
+          "full_members": 1001001,
+          "full_s": 0.023810217000573175,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 29831168,
+            "peak_rss_bytes": 35119104
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.03761930899999921,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.04322024400244118,
+          "changed_owners": 1,
+          "full_cpu_s": 0.08590702800000027,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.0889844710000034,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33566720,
+            "peak_rss_bytes": 35221504
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 0
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.010497127999999911,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.015904322997812415,
+          "changed_owners": 0,
+          "full_cpu_s": 0.0347765950000003,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.04305157999988296,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 33685504,
+            "peak_rss_bytes": 35221504
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.0258256320000001,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.029836434998287586,
+          "changed_owners": 1,
+          "full_cpu_s": 0.06483588300000065,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.06694079099906958,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33636352,
+            "peak_rss_bytes": 35278848
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 1
+        },
+        {
+          "candidate_bytes": 567,
+          "candidate_cpu_s": 0.006611346999999768,
+          "candidate_db": 8192,
+          "candidate_members_walked": 0,
+          "candidate_s": 0.010152912000194192,
+          "changed_owners": 0,
+          "full_cpu_s": 0.022868637999998498,
+          "full_growth": 356352,
+          "full_members": 1001001,
+          "full_s": 0.024457211002300028,
+          "kind": "codec",
+          "memory": {
+            "current_rss_bytes": 33693696,
+            "peak_rss_bytes": 35278848
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 0,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        },
+        {
+          "candidate_bytes": 923,
+          "candidate_cpu_s": 0.024728855000001104,
+          "candidate_db": 8192,
+          "candidate_members_walked": 2000,
+          "candidate_s": 0.0286719309988257,
+          "changed_owners": 1,
+          "full_cpu_s": 0.0846045120000003,
+          "full_growth": 618496,
+          "full_members": 1001001,
+          "full_s": 0.08676721099982387,
+          "kind": "move",
+          "memory": {
+            "current_rss_bytes": 33636352,
+            "peak_rss_bytes": 35287040
+          },
+          "metadata_and_fingerprint_match": true,
+          "new_physical_members": 2000,
+          "packages": 1001,
+          "phase": "edit",
+          "rep": 2
+        }
+      ],
+      "wide": [
+        {
+          "baseline": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+          "count": 100000,
+          "fanout": 100000,
+          "filesystem": "ext4",
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "short",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 100001,
+            "directories": 2,
+            "eligible_bytes": 0,
+            "eligible_files": 100000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 100000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 72,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 100001,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 100002,
+            "observed_bytes": 0,
+            "outside_root_rows": 0
+          },
+          "cpu": 7.855844788000001,
+          "file_name_bytes": 1600000,
+          "footprint": {
+            "allocated_bytes": 34562048,
+            "logical_bytes": 34553858
+          },
+          "memory": {
+            "current_rss_bytes": 38170624,
+            "peak_rss_bytes": 45256704
+          },
+          "phase": "scan",
+          "wall": 8.421218385999964
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 2,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 100000,
+            "logical_bytes": 0,
+            "packages": 2,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 1.9440404119999997,
+          "footprint": {
+            "allocated_bytes": 47009792,
+            "logical_bytes": 46997506
+          },
+          "memory": {
+            "current_rss_bytes": 38240256,
+            "peak_rss_bytes": 45256704
+          },
+          "phase": "plan",
+          "wall": 1.9702133980026701
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 4096000,
+            "node_children": 3543040,
+            "node_root": 4096,
+            "node_scan": 4108288,
+            "nodes": 20946944,
+            "package_members": 4653056,
+            "packages": 4096,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_members_1": 3706880,
+            "sqlite_autoindex_nodes_1": 5517312,
+            "sqlite_autoindex_packages_1": 4096,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ]
+    }
+  },
+  "boundaries": {
+    "reader": [
+      {
+        "baseline": "84d23b54adb96971ac163d2573f4756d9908057c",
+        "handoff_bytes": 17179869184,
+        "handoff_records": 20000000,
+        "phase": "limits",
+        "reader_members": 20000000,
+        "sqlite": "3.55.0"
+      },
+      {
+        "members": 20000001,
+        "phase": "receipt",
+        "refused": "Too many members"
+      },
+      {
+        "bytes": 479232,
+        "header_bytes": 1536,
+        "load_s": 0.0023624670029676054,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 100000000000000,
+        "synthetic_rows": 1
+      },
+      {
+        "bytes": 520464,
+        "cpu_s": 0.0055197189999999785,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 29593600,
+          "peak_rss_bytes": 29421568
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.021148767998965923
+      },
+      {
+        "bytes": 561664,
+        "cpu_s": 0.003799421000000025,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000000000000,
+        "memory": {
+          "current_rss_bytes": 29618176,
+          "peak_rss_bytes": 29421568
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.017745500001183245
+      },
+      {
+        "bytes": 602864,
+        "cpu_s": 0.00382590599999999,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000001048576,
+        "memory": {
+          "current_rss_bytes": 29618176,
+          "peak_rss_bytes": 29421568
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "READY",
+        "wall_s": 0.019759882998187095
+      },
+      {
+        "bytes": 446464,
+        "memory": {
+          "current_rss_bytes": 29585408,
+          "peak_rss_bytes": 29421568
+        },
+        "phase": "closed"
+      },
+      {
+        "bytes": 10683656,
+        "memory": {
+          "current_rss_bytes": 32194560,
+          "peak_rss_bytes": 32043008
+        },
+        "phase": "load",
+        "rows": 20000
+      },
+      {
+        "bytes": 1291810992,
+        "memory": {
+          "current_rss_bytes": 36241408,
+          "peak_rss_bytes": 36106240
+        },
+        "phase": "load",
+        "rows": 5020000
+      },
+      {
+        "bytes": 2578348592,
+        "memory": {
+          "current_rss_bytes": 36241408,
+          "peak_rss_bytes": 36106240
+        },
+        "phase": "load",
+        "rows": 10020000
+      },
+      {
+        "bytes": 3875990136,
+        "memory": {
+          "current_rss_bytes": 36241408,
+          "peak_rss_bytes": 36106240
+        },
+        "phase": "load",
+        "rows": 15020000
+      },
+      {
+        "bytes": 5168429688,
+        "memory": {
+          "current_rss_bytes": 36241408,
+          "peak_rss_bytes": 36106240
+        },
+        "phase": "load",
+        "rows": 20000001
+      },
+      {
+        "bytes": 5163053056,
+        "header_bytes": 1536,
+        "load_s": 68.93654845100173,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 0,
+        "synthetic_rows": 20000001
+      },
+      {
+        "activity": "Plan directories",
+        "bytes": 7832663464,
+        "elapsed_s": 47.266408310999395,
+        "memory": {
+          "current_rss_bytes": 41394176,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 77.63345851600025,
+        "memory": {
+          "current_rss_bytes": 41406464,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 108.07320517799963,
+        "memory": {
+          "current_rss_bytes": 41406464,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 138.40711380599896,
+        "memory": {
+          "current_rss_bytes": 41410560,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 168.82457334900027,
+        "memory": {
+          "current_rss_bytes": 41410560,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 199.15565555699868,
+        "memory": {
+          "current_rss_bytes": 41410560,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 229.19424573099968,
+        "memory": {
+          "current_rss_bytes": 41410560,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832667584,
+        "elapsed_s": 259.59521610400043,
+        "memory": {
+          "current_rss_bytes": 41410560,
+          "peak_rss_bytes": 41218048
+        },
+        "phase": "progress"
+      },
+      {
+        "bytes": 10496162784,
+        "cpu_s": 292.783091399,
+        "data_estimate": 51200023040,
+        "files": 20000001,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 41443328,
+          "peak_rss_bytes": 42528768
+        },
+        "package_counts": [
+          10000000,
+          10000001
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 0,
+        "state": "READY",
+        "wall_s": 295.4759499389984
+      },
+      {
+        "bytes": 7819182080,
+        "memory": {
+          "current_rss_bytes": 36233216,
+          "peak_rss_bytes": 42528768
+        },
+        "phase": "closed"
+      }
+    ],
+    "balanced": [
+      {
+        "baseline": "311b24f093901f2fd0ed7bc6ec3f855731d8e9ff",
+        "handoff_bytes": 17179869184,
+        "handoff_records": 20000000,
+        "phase": "limits",
+        "reader_members": 20000000,
+        "sqlite": "3.55.0"
+      },
+      {
+        "members": 20000001,
+        "phase": "receipt",
+        "refused": "Too many members"
+      },
+      {
+        "bytes": 487424,
+        "header_bytes": 1536,
+        "load_s": 0.002492928000719985,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 100000000000000,
+        "synthetic_rows": 1
+      },
+      {
+        "bytes": 528656,
+        "cpu_s": 0.019036368999999997,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 29626368,
+          "peak_rss_bytes": 29446144
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.10850764800125035
+      },
+      {
+        "bytes": 569856,
+        "cpu_s": 0.003951994999999986,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000000000000,
+        "memory": {
+          "current_rss_bytes": 29650944,
+          "peak_rss_bytes": 29446144
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.02051441299772705
+      },
+      {
+        "bytes": 611056,
+        "cpu_s": 0.0038221569999999927,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000001048576,
+        "memory": {
+          "current_rss_bytes": 29650944,
+          "peak_rss_bytes": 29446144
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "READY",
+        "wall_s": 0.019193033000192372
+      },
+      {
+        "bytes": 454656,
+        "memory": {
+          "current_rss_bytes": 29618176,
+          "peak_rss_bytes": 29446144
+        },
+        "phase": "closed"
+      },
+      {
+        "bytes": 10691848,
+        "memory": {
+          "current_rss_bytes": 32284672,
+          "peak_rss_bytes": 32067584
+        },
+        "phase": "load",
+        "rows": 20000
+      },
+      {
+        "bytes": 1291819184,
+        "memory": {
+          "current_rss_bytes": 36319232,
+          "peak_rss_bytes": 35999744
+        },
+        "phase": "load",
+        "rows": 5020000
+      },
+      {
+        "bytes": 2578356784,
+        "memory": {
+          "current_rss_bytes": 36319232,
+          "peak_rss_bytes": 35999744
+        },
+        "phase": "load",
+        "rows": 10020000
+      },
+      {
+        "bytes": 3875998328,
+        "memory": {
+          "current_rss_bytes": 36319232,
+          "peak_rss_bytes": 35999744
+        },
+        "phase": "load",
+        "rows": 15020000
+      },
+      {
+        "bytes": 5168437880,
+        "memory": {
+          "current_rss_bytes": 36319232,
+          "peak_rss_bytes": 35999744
+        },
+        "phase": "load",
+        "rows": 20000001
+      },
+      {
+        "bytes": 5163061248,
+        "header_bytes": 1536,
+        "load_s": 70.62911279100081,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 0,
+        "synthetic_rows": 20000001
+      },
+      {
+        "activity": "Plan directories",
+        "bytes": 7832671656,
+        "elapsed_s": 42.710284592998505,
+        "memory": {
+          "current_rss_bytes": 41472000,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 73.13045979600065,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 103.58891045700148,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 133.9708399250012,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 164.32350357099858,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 194.77512949499942,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 225.17368556200017,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 255.6416158710017,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 286.1538515969987,
+        "memory": {
+          "current_rss_bytes": 41484288,
+          "peak_rss_bytes": 40849408
+        },
+        "phase": "progress"
+      },
+      {
+        "bytes": 10496170976,
+        "cpu_s": 307.070375038,
+        "data_estimate": 51200023040,
+        "files": 20000001,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 41517056,
+          "peak_rss_bytes": 42291200
+        },
+        "package_counts": [
+          10000000,
+          10000001
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 0,
+        "state": "READY",
+        "wall_s": 310.3980403249989
+      },
+      {
+        "bytes": 7819190272,
+        "memory": {
+          "current_rss_bytes": 36306944,
+          "peak_rss_bytes": 42291200
+        },
+        "phase": "closed"
+      }
+    ],
+    "leaf_reuse": [
+      {
+        "baseline": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+        "handoff_bytes": 17179869184,
+        "handoff_records": 20000000,
+        "phase": "limits",
+        "reader_members": 20000000,
+        "sqlite": "3.55.0"
+      },
+      {
+        "members": 20000001,
+        "phase": "receipt",
+        "refused": "Too many members"
+      },
+      {
+        "bytes": 487424,
+        "header_bytes": 1536,
+        "load_s": 0.014311275001091417,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 100000000000000,
+        "synthetic_rows": 1
+      },
+      {
+        "bytes": 528656,
+        "cpu_s": 0.006523490000000021,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 29667328,
+          "peak_rss_bytes": 29540352
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.04712952800036874
+      },
+      {
+        "bytes": 569856,
+        "cpu_s": 0.00583213199999999,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000000000000,
+        "memory": {
+          "current_rss_bytes": 29691904,
+          "peak_rss_bytes": 29540352
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.052171541003190214
+      },
+      {
+        "bytes": 611056,
+        "cpu_s": 0.004741232999999956,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000001048576,
+        "memory": {
+          "current_rss_bytes": 29691904,
+          "peak_rss_bytes": 29540352
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "READY",
+        "wall_s": 0.04210647099898779
+      },
+      {
+        "bytes": 454656,
+        "memory": {
+          "current_rss_bytes": 29659136,
+          "peak_rss_bytes": 29540352
+        },
+        "phase": "closed"
+      },
+      {
+        "bytes": 10691848,
+        "memory": {
+          "current_rss_bytes": 32325632,
+          "peak_rss_bytes": 32161792
+        },
+        "phase": "load",
+        "rows": 20000
+      },
+      {
+        "bytes": 1291819184,
+        "memory": {
+          "current_rss_bytes": 36368384,
+          "peak_rss_bytes": 36225024
+        },
+        "phase": "load",
+        "rows": 5020000
+      },
+      {
+        "bytes": 2578356784,
+        "memory": {
+          "current_rss_bytes": 36368384,
+          "peak_rss_bytes": 36225024
+        },
+        "phase": "load",
+        "rows": 10020000
+      },
+      {
+        "bytes": 3875998328,
+        "memory": {
+          "current_rss_bytes": 36368384,
+          "peak_rss_bytes": 36225024
+        },
+        "phase": "load",
+        "rows": 15020000
+      },
+      {
+        "bytes": 5168437880,
+        "memory": {
+          "current_rss_bytes": 36368384,
+          "peak_rss_bytes": 36225024
+        },
+        "phase": "load",
+        "rows": 20000001
+      },
+      {
+        "bytes": 5163061248,
+        "header_bytes": 1536,
+        "load_s": 82.25128995900013,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 0,
+        "synthetic_rows": 20000001
+      },
+      {
+        "activity": "Plan directories",
+        "bytes": 7832671656,
+        "elapsed_s": 43.934610484000586,
+        "memory": {
+          "current_rss_bytes": 41521152,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 74.27754314100093,
+        "memory": {
+          "current_rss_bytes": 41529344,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 104.65210796899919,
+        "memory": {
+          "current_rss_bytes": 41533440,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 134.9954435159998,
+        "memory": {
+          "current_rss_bytes": 41533440,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 165.2672579179998,
+        "memory": {
+          "current_rss_bytes": 41533440,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 195.65385326699834,
+        "memory": {
+          "current_rss_bytes": 41533440,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 7832679896,
+        "elapsed_s": 225.9587278809995,
+        "memory": {
+          "current_rss_bytes": 41533440,
+          "peak_rss_bytes": 41074688
+        },
+        "phase": "progress"
+      },
+      {
+        "bytes": 10496170976,
+        "cpu_s": 238.413276644,
+        "data_estimate": 51200023040,
+        "files": 20000001,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 41566208,
+          "peak_rss_bytes": 42516480
+        },
+        "package_counts": [
+          10000000,
+          10000001
+        ],
+        "phase": "planner",
+        "reader_count_exceeded": false,
+        "size": 0,
+        "state": "READY",
+        "wall_s": 242.92841750799926
+      },
+      {
+        "bytes": 7819190272,
+        "memory": {
+          "current_rss_bytes": 36356096,
+          "peak_rss_bytes": 42516480
+        },
+        "phase": "closed"
+      }
+    ]
+  },
+  "ui": {
+    "long_names": {
+      "source_commit": "3ab52b7579146e9ea439847a1709fef59092c1e5",
+      "source_dirty": false,
+      "browser_version": "158.0.8127.0",
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "status": "PASS",
+      "javascript_errors": [],
+      "forced_dialog_fallback": true,
+      "checks": [
+        {
+          "check": "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
+          "result": "PASS"
+        },
+        {
+          "check": "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
+          "result": "PASS"
+        },
+        {
+          "check": "Native localhost navigation and capability bootstrap under the server CSP",
+          "result": "PASS"
+        },
+        {
+          "check": "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection",
+          "result": "PASS"
+        },
+        {
+          "check": "Snapshot controls expose the native boundary and list actual workspace records",
+          "result": "PASS"
+        },
+        {
+          "check": "Task navigation retains unsubmitted draft without submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Modal keyboard focus cycle, Escape dismissal and focus return using fallback dialog",
+          "result": "PASS"
+        },
+        {
+          "check": "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout",
+          "result": "PASS"
+        },
+        {
+          "check": "Named source storage inspection reports observed filesystem evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+          "result": "PASS"
+        },
+        {
+          "check": "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual worker pause through durable control, explicit recovery review and verified second attempt",
+          "result": "PASS"
+        },
+        {
+          "check": "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+          "result": "PASS"
+        },
+        {
+          "check": "Retried filesystem scan via GUI calls the actual acquisition code",
+          "result": "PASS"
+        },
+        {
+          "check": "Rescan keeps one SourceID and an unchanged prior observation",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI observation diff uses immutable records and exposes content-evidence limits",
+          "result": "PASS"
+        },
+        {
+          "check": "Directory-first plan created and package table populated",
+          "result": "PASS"
+        },
+        {
+          "check": "Preference saves finish before task submission without retrying user work",
+          "result": "PASS"
+        },
+        {
+          "check": "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
+          "result": "PASS"
+        },
+        {
+          "check": "Package inspector retrieves actual recorded file members",
+          "result": "PASS"
+        },
+        {
+          "check": "One dark/light appearance setting; no theme framework",
+          "result": "PASS"
+        },
+        {
+          "check": "Codec edit saves a separate plan revision",
+          "result": "PASS"
+        },
+        {
+          "check": "Capacity allocation reconciled through the same planner boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Allocation adapter selection charges LTFS publication overhead separately from native capacity",
+          "result": "PASS"
+        },
+        {
+          "check": "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator",
+          "result": "PASS"
+        },
+        {
+          "check": "New staging path inspection distinguishes its existing ancestor",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit first-source build succeeds while the other source is offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit staging reconnect verifies a relocated partial set before continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Continue build retains metadata options and completes one staging set from another disk",
+          "result": "PASS"
+        },
+        {
+          "check": "Build preflight, explicit confirmation and real TAR/gzip verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit GUI calibration decodes the existing build and reports reused measurements",
+          "result": "PASS"
+        },
+        {
+          "check": "Measured media selection reaches copy with every package and its original plan binding",
+          "result": "PASS"
+        },
+        {
+          "check": "Destination registration, identity review, copy and decoded readback",
+          "result": "PASS"
+        },
+        {
+          "check": "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+          "result": "PASS"
+        },
+        {
+          "check": "Reviewed replica readback records declared context and a separate paginated history event",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit nonexistent-device health query reports absence/error without inventing a health pass",
+          "result": "PASS"
+        },
+        {
+          "check": "Filtered queued manifest search proposes explicit whole-package recovery selection",
+          "result": "PASS"
+        },
+        {
+          "check": "Filter-only recovery search shows matched and whole-package extraction totals",
+          "result": "PASS"
+        },
+        {
+          "check": "Recovery from copied artifacts through GUI; no original DB required by reader",
+          "result": "PASS"
+        },
+        {
+          "check": "Independent comparison: original file paths/bytes and empty directory restored",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release",
+          "result": "PASS"
+        },
+        {
+          "check": "Existing archive registration performs actual readback and records explicit locations",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual medium attachment history exposes its historical and physical-qualification boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
+          "result": "PASS"
+        },
+        {
+          "check": "Retention review refuses same-filesystem replica independence without moving or deleting staging",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow screen stacks panels without page-level horizontal overflow",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow archive and collection controls preserve page width, readable tables and task focus return",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+          "result": "PASS"
+        },
+        {
+          "check": "Unified File export produces a real portable workspace bundle",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI workspace import retains the outcome and never implicitly activates the new workspace",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent",
+          "result": "PASS"
+        },
+        {
+          "check": "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft",
+          "result": "PASS"
+        },
+        {
+          "check": "No JavaScript runtime errors observed in tested workflow",
+          "result": "PASS"
+        },
+        {
+          "check": "CSP rejects a deliberately injected inline script",
+          "result": "PASS"
+        },
+        {
+          "check": "JavaScript-disabled page shows readable recovery and CLI guidance",
+          "result": "PASS"
+        },
+        {
+          "check": "Missing browser capability blocks the app before API submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Workspace generation rejects stale-tab writes after another tab switches",
+          "result": "PASS"
+        }
+      ],
+      "first_use": {
+        "status": "PASS",
+        "appearance": "dark",
+        "empty_state_actions": true,
+        "missing_path_error_visible": true,
+        "empty_directory_restored": true,
+        "source_bytes_unchanged": true,
+        "staging_retained": true,
+        "archive_verification_visible": true,
+        "new_outputs_absent_before_confirmation": true,
+        "build_state": "COMPLETE",
+        "copy_state": "COPY_READBACK",
+        "restore_state": "RESTORED_VERIFIED",
+        "physical_tape_qualification": "NOT_PERFORMED"
+      }
+    },
+    "leaf_reuse": {
+      "source_commit": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+      "source_dirty": false,
+      "browser_version": "158.0.8127.0",
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "status": "PASS",
+      "javascript_errors": [],
+      "forced_dialog_fallback": false,
+      "checks": [
+        {
+          "check": "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
+          "result": "PASS"
+        },
+        {
+          "check": "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
+          "result": "PASS"
+        },
+        {
+          "check": "Native localhost navigation and capability bootstrap under the server CSP",
+          "result": "PASS"
+        },
+        {
+          "check": "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection",
+          "result": "PASS"
+        },
+        {
+          "check": "Snapshot controls expose the native boundary and list actual workspace records",
+          "result": "PASS"
+        },
+        {
+          "check": "Task navigation retains unsubmitted draft without submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Modal keyboard focus cycle, Escape dismissal and focus return using native dialog",
+          "result": "PASS"
+        },
+        {
+          "check": "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout",
+          "result": "PASS"
+        },
+        {
+          "check": "Named source storage inspection reports observed filesystem evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+          "result": "PASS"
+        },
+        {
+          "check": "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual worker pause through durable control, explicit recovery review and verified second attempt",
+          "result": "PASS"
+        },
+        {
+          "check": "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+          "result": "PASS"
+        },
+        {
+          "check": "Retried filesystem scan via GUI calls the actual acquisition code",
+          "result": "PASS"
+        },
+        {
+          "check": "Rescan keeps one SourceID and an unchanged prior observation",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI observation diff uses immutable records and exposes content-evidence limits",
+          "result": "PASS"
+        },
+        {
+          "check": "Directory-first plan created and package table populated",
+          "result": "PASS"
+        },
+        {
+          "check": "Preference saves finish before task submission without retrying user work",
+          "result": "PASS"
+        },
+        {
+          "check": "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
+          "result": "PASS"
+        },
+        {
+          "check": "Package inspector retrieves actual recorded file members",
+          "result": "PASS"
+        },
+        {
+          "check": "One dark/light appearance setting; no theme framework",
+          "result": "PASS"
+        },
+        {
+          "check": "Codec edit saves a separate plan revision",
+          "result": "PASS"
+        },
+        {
+          "check": "Capacity allocation reconciled through the same planner boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Allocation adapter selection charges LTFS publication overhead separately from native capacity",
+          "result": "PASS"
+        },
+        {
+          "check": "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator",
+          "result": "PASS"
+        },
+        {
+          "check": "New staging path inspection distinguishes its existing ancestor",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit first-source build succeeds while the other source is offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit staging reconnect verifies a relocated partial set before continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Continue build retains metadata options and completes one staging set from another disk",
+          "result": "PASS"
+        },
+        {
+          "check": "Build preflight, explicit confirmation and real TAR/gzip verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit GUI calibration decodes the existing build and reports reused measurements",
+          "result": "PASS"
+        },
+        {
+          "check": "Measured media selection reaches copy with every package and its original plan binding",
+          "result": "PASS"
+        },
+        {
+          "check": "Destination registration, identity review, copy and decoded readback",
+          "result": "PASS"
+        },
+        {
+          "check": "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+          "result": "PASS"
+        },
+        {
+          "check": "Reviewed replica readback records declared context and a separate paginated history event",
+          "result": "PASS"
+        },
+        {
+          "check": "Explicit nonexistent-device health query reports absence/error without inventing a health pass",
+          "result": "PASS"
+        },
+        {
+          "check": "Filtered queued manifest search proposes explicit whole-package recovery selection",
+          "result": "PASS"
+        },
+        {
+          "check": "Filter-only recovery search shows matched and whole-package extraction totals",
+          "result": "PASS"
+        },
+        {
+          "check": "Recovery from copied artifacts through GUI; no original DB required by reader",
+          "result": "PASS"
+        },
+        {
+          "check": "Independent comparison: original file paths/bytes and empty directory restored",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release",
+          "result": "PASS"
+        },
+        {
+          "check": "Existing archive registration performs actual readback and records explicit locations",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual medium attachment history exposes its historical and physical-qualification boundary",
+          "result": "PASS"
+        },
+        {
+          "check": "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline",
+          "result": "PASS"
+        },
+        {
+          "check": "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
+          "result": "PASS"
+        },
+        {
+          "check": "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
+          "result": "PASS"
+        },
+        {
+          "check": "Retention review refuses same-filesystem replica independence without moving or deleting staging",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow screen stacks panels without page-level horizontal overflow",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow archive and collection controls preserve page width, readable tables and task focus return",
+          "result": "PASS"
+        },
+        {
+          "check": "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+          "result": "PASS"
+        },
+        {
+          "check": "Unified File export produces a real portable workspace bundle",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI workspace import retains the outcome and never implicitly activates the new workspace",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval",
+          "result": "PASS"
+        },
+        {
+          "check": "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent",
+          "result": "PASS"
+        },
+        {
+          "check": "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft",
+          "result": "PASS"
+        },
+        {
+          "check": "No JavaScript runtime errors observed in tested workflow",
+          "result": "PASS"
+        },
+        {
+          "check": "CSP rejects a deliberately injected inline script",
+          "result": "PASS"
+        },
+        {
+          "check": "JavaScript-disabled page shows readable recovery and CLI guidance",
+          "result": "PASS"
+        },
+        {
+          "check": "Missing browser capability blocks the app before API submission",
+          "result": "PASS"
+        },
+        {
+          "check": "Workspace generation rejects stale-tab writes after another tab switches",
+          "result": "PASS"
+        }
+      ],
+      "first_use": {
+        "status": "PASS",
+        "appearance": "dark",
+        "empty_state_actions": true,
+        "missing_path_error_visible": true,
+        "empty_directory_restored": true,
+        "source_bytes_unchanged": true,
+        "staging_retained": true,
+        "archive_verification_visible": true,
+        "new_outputs_absent_before_confirmation": true,
+        "build_state": "COMPLETE",
+        "copy_state": "COPY_READBACK",
+        "restore_state": "RESTORED_VERIFIED",
+        "physical_tape_qualification": "NOT_PERFORMED"
+      }
+    }
+  },
+  "tests": {
+    "long_names": {
+      "created_utc": "2026-12-20T07:13:38.620874+00:00",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "product_version": "2.5.0-rc.1",
+      "source_commit": null,
+      "runtime": {
+        "zstd": "/usr/bin/zstd",
+        "tar": "/usr/bin/tar"
+      },
+      "run": 1453,
+      "passed": 1427,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 26,
+      "unittest_tests_run": 1453,
+      "unittest_outcomes": {
+        "failures": 0,
+        "errors": 0,
+        "skipped": 26,
+        "expected_failures": 0,
+        "unexpected_successes": 0
+      },
+      "seconds": 245.731978333999,
+      "omitted_cases": [
+        {
+          "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+          "status": "SKIP",
+          "reason": "Requires actual macOS resource-fork APIs",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual macOS resource-fork APIs"
+            }
+          ],
+          "seconds": 0.0002866440008801874
+        },
+        {
+          "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+          "status": "SKIP",
+          "reason": "Requires actual Windows ADS APIs",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual Windows ADS APIs"
+            }
+          ],
+          "seconds": 0.00022606399943470024
+        },
+        {
+          "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+          "status": "SKIP",
+          "reason": "Requires a native macOS mounted volume",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires a native macOS mounted volume"
+            }
+          ],
+          "seconds": 0.00024036499962676316
+        },
+        {
+          "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+          "status": "SKIP",
+          "reason": "Directory data streams require Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Directory data streams require Windows"
+            }
+          ],
+          "seconds": 0.0002279170003021136
+        },
+        {
+          "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+          "status": "SKIP",
+          "reason": "Native streams require their host OS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native streams require their host OS"
+            }
+          ],
+          "seconds": 0.000304770001093857
+        },
+        {
+          "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+          "status": "SKIP",
+          "reason": "Native PowerShell qualification runs on Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native PowerShell qualification runs on Windows"
+            }
+          ],
+          "seconds": 0.0003326819969515782
+        },
+        {
+          "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+          "status": "SKIP",
+          "reason": "Native PowerShell qualification runs on Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native PowerShell qualification runs on Windows"
+            }
+          ],
+          "seconds": 0.00041250099820899777
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_actual_tool_failure_retains_partial_without_committing",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00020901899915770628
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_cancellation_during_native_parity_child_is_reaped",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00013645199942402542
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_measured_allocation_and_disk_copy_include_every_sidecar",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00018063699826598167
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_missing_parity_keeps_intact_payload_decodable_and_is_visible",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00033590699968044646
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_real_par2_corruption_repair_and_independent_restore",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00024571399990236387
+        },
+        {
+          "test": "test_preservation_parity.UserXattrTests.test_compressed_xattrs_and_parity_share_independent_reader",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00026900800003204495
+        },
+        {
+          "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+          "status": "SKIP",
+          "reason": "Native Windows launcher execution requires Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native Windows launcher execution requires Windows"
+            }
+          ],
+          "seconds": 0.00025088199981837533
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.0212479190013255
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.020609572999092052
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.020250072000635555
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.01655920600023819
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.01323679499910213
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.01303138100047363
+        },
+        {
+          "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+          "status": "SKIP",
+          "reason": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Required native backing is unavailable: Cannot establish native source-media separation"
+            }
+          ],
+          "seconds": 0.0008677139994688332
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+          "status": "SKIP",
+          "reason": "Darwin header ABI oracle requires macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin header ABI oracle requires macOS"
+            }
+          ],
+          "seconds": 0.0003849400018225424
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+          "status": "SKIP",
+          "reason": "Darwin volume capabilities require macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin volume capabilities require macOS"
+            }
+          ],
+          "seconds": 0.0002507110002625268
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+          "status": "SKIP",
+          "reason": "Darwin header ABI oracle requires macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin header ABI oracle requires macOS"
+            }
+          ],
+          "seconds": 0.00022759599960409105
+        },
+        {
+          "test": "test_tape_transport.TapeTransportTests.test_real_par2_volume_names_and_portable_paths_recover_independently",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.0002590340009192005
+        },
+        {
+          "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+          "status": "SKIP",
+          "reason": "Requires actual Windows junction/reparse semantics",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual Windows junction/reparse semantics"
+            }
+          ],
+          "seconds": 0.000488292000227375
+        }
+      ]
+    },
+    "leaf_reuse": {
+      "created_utc": "2026-12-20T07:18:50.474914+00:00",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "product_version": "2.5.0-rc.1",
+      "source_commit": null,
+      "runtime": {
+        "zstd": "/usr/bin/zstd",
+        "tar": "/usr/bin/tar"
+      },
+      "run": 1454,
+      "passed": 1428,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 26,
+      "unittest_tests_run": 1454,
+      "unittest_outcomes": {
+        "failures": 0,
+        "errors": 0,
+        "skipped": 26,
+        "expected_failures": 0,
+        "unexpected_successes": 0
+      },
+      "seconds": 260.8399035199982,
+      "omitted_cases": [
+        {
+          "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+          "status": "SKIP",
+          "reason": "Requires actual macOS resource-fork APIs",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual macOS resource-fork APIs"
+            }
+          ],
+          "seconds": 0.0003891060005116742
+        },
+        {
+          "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+          "status": "SKIP",
+          "reason": "Requires actual Windows ADS APIs",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual Windows ADS APIs"
+            }
+          ],
+          "seconds": 0.0004433169997355435
+        },
+        {
+          "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+          "status": "SKIP",
+          "reason": "Requires a native macOS mounted volume",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires a native macOS mounted volume"
+            }
+          ],
+          "seconds": 0.0003213359996152576
+        },
+        {
+          "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+          "status": "SKIP",
+          "reason": "Directory data streams require Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Directory data streams require Windows"
+            }
+          ],
+          "seconds": 0.00035978300002170727
+        },
+        {
+          "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+          "status": "SKIP",
+          "reason": "Native streams require their host OS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native streams require their host OS"
+            }
+          ],
+          "seconds": 0.00034886599678429775
+        },
+        {
+          "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+          "status": "SKIP",
+          "reason": "Native PowerShell qualification runs on Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native PowerShell qualification runs on Windows"
+            }
+          ],
+          "seconds": 0.0002545770003052894
+        },
+        {
+          "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+          "status": "SKIP",
+          "reason": "Native PowerShell qualification runs on Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native PowerShell qualification runs on Windows"
+            }
+          ],
+          "seconds": 0.0002586029986559879
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_actual_tool_failure_retains_partial_without_committing",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00022253000133787282
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_cancellation_during_native_parity_child_is_reaped",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00013289600246935152
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_measured_allocation_and_disk_copy_include_every_sidecar",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00010673799988580868
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_missing_parity_keeps_intact_payload_decodable_and_is_visible",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00023275499916053377
+        },
+        {
+          "test": "test_preservation_parity.ParityTests.test_real_par2_corruption_repair_and_independent_restore",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00018420200285618193
+        },
+        {
+          "test": "test_preservation_parity.UserXattrTests.test_compressed_xattrs_and_parity_share_independent_reader",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.0002657229997566901
+        },
+        {
+          "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+          "status": "SKIP",
+          "reason": "Native Windows launcher execution requires Windows",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Native Windows launcher execution requires Windows"
+            }
+          ],
+          "seconds": 0.000328755999362329
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.012248094000824494
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.011762043999624439
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.011909633001778275
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.01169808999839006
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.0130227109984844
+        },
+        {
+          "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+          "status": "SKIP",
+          "reason": "The owned fixture filesystem is case-sensitive",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "The owned fixture filesystem is case-sensitive"
+            }
+          ],
+          "seconds": 0.011670339001284447
+        },
+        {
+          "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+          "status": "SKIP",
+          "reason": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Required native backing is unavailable: Cannot establish native source-media separation"
+            }
+          ],
+          "seconds": 0.0008600729997851886
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+          "status": "SKIP",
+          "reason": "Darwin header ABI oracle requires macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin header ABI oracle requires macOS"
+            }
+          ],
+          "seconds": 0.0003642490009951871
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+          "status": "SKIP",
+          "reason": "Darwin volume capabilities require macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin volume capabilities require macOS"
+            }
+          ],
+          "seconds": 0.0002506909986550454
+        },
+        {
+          "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+          "status": "SKIP",
+          "reason": "Darwin header ABI oracle requires macOS",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Darwin header ABI oracle requires macOS"
+            }
+          ],
+          "seconds": 0.00025485799778834917
+        },
+        {
+          "test": "test_tape_transport.TapeTransportTests.test_real_par2_volume_names_and_portable_paths_recover_independently",
+          "status": "SKIP",
+          "reason": "External par2cmdline unavailable",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "External par2cmdline unavailable"
+            }
+          ],
+          "seconds": 0.00045076799870003015
+        },
+        {
+          "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+          "status": "SKIP",
+          "reason": "Requires actual Windows junction/reparse semantics",
+          "outcomes": [
+            {
+              "status": "SKIP",
+              "reason": "Requires actual Windows junction/reparse semantics"
+            }
+          ],
+          "seconds": 0.00036411000110092573
+        }
+      ]
+    }
+  },
+  "packages": {
+    "leaf_reuse": {
+      "portable": [
+        {
+          "archive": "archivist-2.5.0-rc.1.zip",
+          "sha256": "6b5ba2686a6ae49c6f0b0544b34e76dd0807297b7b8bb64f1e906b6721df70c6",
+          "bytes": 2128084,
+          "sealed_files": 455,
+          "version": "2.5.0-rc.1",
+          "product_version": "2.5.0-rc.1",
+          "source_commit": null,
+          "isolated_launcher": "PASS",
+          "unix_launcher": "PASS",
+          "native_windows_macos_ltfs_qualification": false
+        },
+        {
+          "archive": "archivist-2.5.0-rc.1.tar.gz",
+          "sha256": "232c97c8a68b76946d42637a169889b817186440e6b7b90bd2647bd5391a2d5b",
+          "bytes": 1823516,
+          "sealed_files": 455,
+          "version": "2.5.0-rc.1",
+          "product_version": "2.5.0-rc.1",
+          "source_commit": null,
+          "isolated_launcher": "PASS",
+          "unix_launcher": "PASS",
+          "native_windows_macos_ltfs_qualification": false
+        }
+      ],
+      "python": {
+        "state": "PASS",
+        "product_version": "2.5.0-rc.1",
+        "distribution_version": "2.5.0rc1",
+        "runtime_dependencies": [],
+        "installed_cli_flow": [
+          "scan",
+          "plan",
+          "build",
+          "verify"
+        ],
+        "standalone_foreign_restore": {
+          "state": "DATA_READBACK_VERIFIED",
+          "files": 1,
+          "logical_bytes": 29,
+          "installed_module_selection": "PASS",
+          "source_workspace_and_venv_removed": true,
+          "metadata_policy": "data-only; no timestamps, modes, ACLs or other source metadata restored",
+          "interpreter_flags": [
+            "-E",
+            "-S"
+          ],
+          "helper_matches_installed_wheel": true
+        },
+        "standalone_restore": {
+          "state": "RESTORED_VERIFIED",
+          "files": 3,
+          "logical_bytes": 2116,
+          "empty_directories": 1,
+          "source_workspace_and_venv_removed": true,
+          "interpreter_flags": [
+            "-I",
+            "-S"
+          ],
+          "helper_matches_installed_wheel": true
+        },
+        "sdist_rebuilt_wheel_contents_equal": true,
+        "artifacts": [
+          {
+            "file": "archivist_archive-2.5.0rc1-py3-none-any.whl",
+            "bytes": 605903,
+            "sha256": "79731729740f2ca9fa0e1b5241d749f61b23b2514a7a98a58181cf388f5ca015"
+          },
+          {
+            "file": "archivist_archive-2.5.0rc1.tar.gz",
+            "bytes": 1830951,
+            "sha256": "f898a31c21b3598dec823a142d0b79ffeed994ff5030a3a60348a297b39cdbb0"
+          }
+        ]
+      }
+    }
+  },
+  "handoff": {
+    "actual_client": "NOT_PERFORMED",
+    "actual_content_digest": "64ca11f70b1eba6f25864fe894a5e5ed1dcc0041af18aca4857457a144ad690c",
+    "build_and_copy_intent_files": "PASS",
+    "cleanup": "PASS",
+    "counts": {
+      "directories": 124,
+      "excluded": 0,
+      "files": 120,
+      "issues": 0,
+      "packages": 134,
+      "selected_bytes": 2400000,
+      "selected_members": 244,
+      "selected_packages": 134
+    },
+    "empty_directories": 2,
+    "expected_content_digest": "64ca11f70b1eba6f25864fe894a5e5ed1dcc0041af18aca4857457a144ad690c",
+    "files_compared": 120,
+    "handoff_sha256": "4667c1c86e5623c5678969f91197aeb5ed359455ee98061d37b893c2c02c48c6",
+    "host": "linux",
+    "independent_restore": "PASS",
+    "local_selection_packages": 134,
+    "measurement_boundary": "Owned ordinary-file fixtures; no physical media throughput claim",
+    "metadata_differences": {
+      "metadata": 244,
+      "unhashed": 0
+    },
+    "overlap_refusal_before_bootstrap": true,
+    "physical_media": "NOT_PERFORMED",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "producer_file_sha256": "b0fd139ad99c7a9684c50a3b3b3695ef5722f29d0363951141f5bbe8a527722f",
+    "producer_host": "linux",
+    "product_version": "2.5.0-rc.1",
+    "protected_volume_independence": "NOT_PERFORMED",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "qualification": "native-linux-to-linux",
+    "refusals": {
+      "changed_content": "HANDOFF_CONTENT_CHANGED",
+      "changed_membership": "HANDOFF_CHANGED",
+      "no_plan_or_output_published": true,
+      "offline_before_bootstrap": true,
+      "offline_source": "MISSING_PATH"
+    },
+    "seconds": {
+      "build": 17.90958922899881,
+      "reconcile": 0.5617854030024318,
+      "register_and_copy": 3.8137180880003143,
+      "standalone_restore": 0.4438517230009893
+    },
+    "source_commit": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+    "source_dirty": false,
+    "source_head_sha": "22f0a9e17ec0863aa2faa8b27505c3766d3616cb",
+    "source_tree_sha": "5fda9847a7a0b7718b56409bcb6abbcec4a4cba4",
+    "source_unchanged_during_run": true,
+    "source_workspace_staging_absent": true,
+    "staging_filesystem": {
+      "basis": "/proc/self/mountinfo",
+      "driver": "tmpfs",
+      "mount_id": "416",
+      "mount_path": "/tmp",
+      "mount_root": "/",
+      "name": "tmpfs",
+      "source": "tmpfs",
+      "volume_id": "0:39"
+    },
+    "state": "PASS"
+  }
+}

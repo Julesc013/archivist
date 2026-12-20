@@ -7,7 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
-- [Catalogue costs and reader limits](3.0-beta.1-catalogue.md) compares nine real trees, three layouts and incremental edits. A synthetic 20,000,001-member package passed planning but exceeds the independent reader limit.
+- [Beta 1 implementation and test results](3.0-beta.1-implementation.md) cover the working sidebar, Linux handoff, shared revisions, ordered scans, reader count split, long names, independent restores and package checks. [Machine-readable run data](3.0-beta.1-implementation-samples.json) include the exact trees and skipped cases.
+
+- [Catalogue costs and reader limits](3.0-beta.1-catalogue.md) compares nine real trees, three layouts and incremental edits. The pre-fix planner allowed a 20,000,001-member package that exceeded the independent reader limit.
 
 - [20 December scale and recovery audit](3.0-beta.1-scale-review.md) covers real trees, a synthetic ten-million-file catalogue, time and space, independent recovery and open platform failures.
 
