@@ -107,6 +107,7 @@ def fixture(base, count, fanout, shape, hashed):
             footprint=workspace_footprint(work),
             memory=rss(),
             counts=scan["counts"],
+            sampled_catalogue_bytes=scan["control_space"]["peak_catalogue_logical_bytes"],
             file_name_bytes=name_bytes,
         )
         expected_state = "COMPLETE"
@@ -140,6 +141,7 @@ def fixture(base, count, fanout, shape, hashed):
             footprint=workspace_footprint(work),
             memory=rss(),
             counts=plan["counts"],
+            sampled_catalogue_bytes=plan["control_space"]["peak_catalogue_logical_bytes"],
         )
         if not (plan["state"] == "READY" and plan["counts"]["exact_once"]):
             raise ValueError(plan["counts"])

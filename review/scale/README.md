@@ -161,3 +161,29 @@ checks every link independently and tests the separate path-rendering outcome.
 The reported process peak includes the earlier string probes. A million parents
 do not imply the OS created a million nested directories. Use the chain probe
 above for actual filesystem calls.
+
+## Repeat count and shape controls
+
+Use an existing private Linux scratch parent with enough free space and inodes.
+The short smoke run is `python review/scale/series.py "$scratch" --maximum 10
+--repetitions 1`. Run the wider experiment in a capped subshell.
+
+```bash
+(ulimit -v 1572864
+ python review/scale/series.py "$scratch" --maximum 100000 --repetitions 3 --seed 20261220) > "$scratch/series.jsonl"
+```
+
+The series uses fresh Python workers, shuffled trial order and temporary
+workspaces. It varies file count by decade on mixed names and 1–256 byte
+payloads. At the largest count compare short and long empty names, hashing
+the mixed data and placing it in a single directory. Compare one directory per
+file up to 10,000 files against the corresponding grouped trial. Planning
+runs after moving the fixture offline. After the timed phases the controller
+regenerates expected file names, parents, sizes and optional hashes and checks
+membership in the reopened catalogue. A missing final complete record is an
+incomplete series. Never substitute an incomplete prefix for a complete run.
+
+The storage peak samples the catalogue files only. RSS is cumulative for the
+worker. Cache state and other host activity are uncontrolled. The script runs
+on a trusted checkout and controls only its generated fixture. This is neither
+a cold media rate nor an independent parser or whole-volume qualification.
