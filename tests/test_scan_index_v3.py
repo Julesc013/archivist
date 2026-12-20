@@ -208,3 +208,34 @@ class IndexTests(Fixture):
             self.assertEqual(before[keep], after[keep]["digest"])
             self.assertNotEqual(before[first], after[first]["digest"])
             self.assertEqual(after[first]["digest"], inventory.metadata_hash(after[first]).digest())
+
+    def test_diverse_type_pages_cross_spills_and_preserve_equal_size_order(self):
+        from archivist import analytics, recovery
+        import sqlite3
+
+        for i, suffix in enumerate(
+            ["TXT", "txt", "gz", "new", "gz", "", "csv", "日本語", "tar", "jpg", "zip"]
+        ):
+            self.file(f"item-{i}." + suffix if suffix else "bare", b"hi")
+        for cache in (True, False):
+            scan = self.scan(cache_extensions=cache)
+            args = {"snapshot_id": scan["snapshot_id"]}
+            # Independent reference groups the raw names instead of trusting the new code.
+            with Store(self.workspace) as store:
+                reference = store.rows(
+                    "SELECT CASE WHEN instr(name,'.')=0 THEN '' ELSE lower(substr(name,instr(name,'.')+1)) END AS extension,class,count(*) files,sum(size) bytes,sum(eligible=0) excluded FROM nodes WHERE snapshot_id=? AND kind='file' GROUP BY 1,2 ORDER BY bytes DESC,extension",
+                    (scan["snapshot_id"],),
+                )
+            self.assertEqual(self.app.call("types", args)["rows"], reference)
+            with mock.patch.object(analytics, "TYPE_GROUPS", 2):
+                for offset in (0, 1, 4, 8, 20):
+                    page = self.app.call("types", dict(args, limit=3, offset=offset))
+                    self.assertEqual(page["total"], len(reference))
+                    self.assertEqual(page["rows"], reference[offset : offset + 3])
+                with mock.patch.object(
+                    recovery, "temporary_database", side_effect=sqlite3.OperationalError("no space")
+                ):
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "no space"):
+                        self.app.call("types", args)
+            self.assertEqual(list(self.workspace.glob("archivist-types-*")), [])
+        self.assertEqual(self.app.call("scans")[0]["state"], "COMPLETE")

@@ -1460,6 +1460,21 @@ async function check(name, fn) {
         assert.equal(h.requests.filter(item => readAction(item.url) === 'browse').length, 3);
         assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 1); assert.equal(h.requests.filter(item => readAction(item.url) === 'issues').length, 1);
     });
+    await check('Issues remain available while suffixes are pending, after failure and on retry', async () => {
+        const h = harness(); let fail;
+        h.api.S.scan = 'one'; h.api.S.scanRecord = { state: 'REVIEW', counts: { issues: 1 } };
+        const row = { code: 'NONPORTABLE_NAME', path: 'item.', detail: 'Review' };
+        h.respond(url => readAction(url) === 'issues' ? [row] : new Promise((resolve, reject) => { fail = reject; }));
+        const panel = h.node('source-issues'); panel.open = true;
+        const pending = panel.listeners.toggle[0](); await new Promise(resolve => setImmediate(resolve));
+        assert(h.node('issue-list').textContent.includes('NONPORTABLE_NAME'));
+        fail(new Error('No space')); await pending;
+        assert(h.node('type-list').textContent.includes('Reopen to retry'));
+        assert(h.node('issue-list').textContent.includes('item.'));
+        h.respond(url => readAction(url) === 'issues' ? [row] : { total: 0, rows: [] });
+        await panel.listeners.toggle[0]();
+        assert(h.node('type-list').textContent.includes('0 observed suffixes'));
+    });
     await check('Build and plan dialogs read workspace defaults while Continue preserves recorded zero', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.S.status.operational_settings = workspaceSettings({ 'defaults.build.preservation': 'posix-user-xattrs-v1', 'defaults.build.parity_percent': 5, 'defaults.plan.codec': 'gzip', 'defaults.plan.target': 50000000000, 'defaults.plan.text_fraction': 0.8 });
         h.api.buildDialog(); assert.equal(input(h, 'Preservation profile').value, 'posix-user-xattrs-v1'); assert.equal(Number(input(h, 'PAR2 redundancy (%) · 0 disables').value), 5);

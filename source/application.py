@@ -889,22 +889,7 @@ class Application:
                 "scan": decoded_record(scan, ["counts", "provenance"]),
             }
         if action == "types":
-            sid = a["snapshot_id"]
-            scan = s.need("snapshots", sid)
-            cached = json.loads(scan["provenance"]).get("cache_extensions", True)
-            if not cached:
-                s.db.create_function("suffix_of", 1, lambda name: inventory.classify(name)[0])
-            suffix = "extension" if cached else "suffix_of(name)"
-            return {
-                "rows": s.rows(
-                    f"SELECT {suffix} AS extension,class,COUNT(*) files,SUM(size) bytes,SUM(eligible=0) excluded FROM nodes WHERE snapshot_id=? AND kind='file' GROUP BY 1,2 ORDER BY bytes DESC,extension LIMIT ? OFFSET ?",
-                    (sid, limit, offset),
-                ),
-                "total": s.db.execute(
-                    f"SELECT COUNT(DISTINCT {suffix}) FROM nodes WHERE snapshot_id=? AND kind='file'",
-                    (sid,),
-                ).fetchone()[0],
-            }
+            return analytics.file_types(s, a["snapshot_id"], p, limit, offset)
         if action == "issues":
             return s.rows(
                 "SELECT * FROM issues WHERE snapshot_id=? ORDER BY CASE severity WHEN 'error' THEN 0 ELSE 1 END,id LIMIT ? OFFSET ?",

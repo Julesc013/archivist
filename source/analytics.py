@@ -6,6 +6,7 @@ describe their measured inputs; even a matching class is not a capacity promise.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import asdict
 import json
 import math
@@ -17,6 +18,86 @@ from .contracts import CompressionMeasurement, Page
 from .progress import Progress
 from .store import Store
 from .util import canonical, digest, hash_file, now, require
+
+# Keep the usual few suffixes in memory. A tree with a unique extension per
+# file must not force a full SQLite GROUP BY / DISTINCT sort in temp_store=MEMORY.
+TYPE_GROUPS = 4096
+TYPE_TEXT_BYTES = 1024 * 1024
+
+
+def file_types(store, snapshot_id, progress, limit, offset):
+    from .inventory import classify
+
+    scan = store.need("snapshots", snapshot_id)
+    cached = json.loads(scan["provenance"]).get("cache_extensions", True)
+    projection = "extension" if cached else "name"
+    groups = {}
+    text = 0
+    with ExitStack() as contexts:
+        db = None
+
+        def flush():
+            nonlocal db, text
+            if db is None:
+                db = contexts.enter_context(recovery.temporary_database("archivist-types-"))
+                contexts.enter_context(progress.sqlite(db))
+                db.execute(
+                    "CREATE TABLE totals(extension TEXT PRIMARY KEY, class TEXT, files INTEGER, bytes INTEGER, excluded INTEGER) WITHOUT ROWID"
+                )
+                db.execute("CREATE INDEX ranking ON totals(bytes DESC, extension)")
+            db.executemany(
+                "INSERT INTO totals VALUES(?,?,?,?,?) ON CONFLICT(extension) DO UPDATE SET "
+                "files=files+excluded.files, bytes=bytes+excluded.bytes, excluded=totals.excluded+excluded.excluded",
+                ((suffix, *counts) for suffix, counts in groups.items()),
+            )
+            groups.clear()
+            text = 0
+
+        rows = store.db.execute(
+            f"SELECT {projection},class,size,eligible FROM nodes WHERE snapshot_id=? AND kind='file'",
+            (snapshot_id,),
+        )
+        for ordinal, (value, category, size, eligible) in enumerate(rows):
+            if ordinal % 1024 == 0:
+                progress.check()
+            suffix = value if cached else classify(value)[0]
+            stats = groups.get(suffix)
+            if stats is None:
+                stats = groups[suffix] = [category, 0, 0, 0]
+                text += len(suffix.encode("utf-8"))
+            stats[1] += 1
+            stats[2] += size
+            stats[3] += 1 - eligible
+            if len(groups) >= TYPE_GROUPS or text >= TYPE_TEXT_BYTES:
+                flush()
+        progress.check()
+        if db is None:
+            ranked = sorted(groups, key=lambda key: (-groups[key][2], key))
+            return {
+                "total": len(groups),
+                "rows": [
+                    dict(
+                        zip(
+                            ("extension", "class", "files", "bytes", "excluded"),
+                            (suffix, *groups[suffix]),
+                        )
+                    )
+                    for suffix in ranked[offset : offset + limit]
+                ],
+            }
+        flush()
+        db.row_factory = sqlite3.Row
+        return {
+            "total": db.execute("SELECT COUNT(*) FROM totals").fetchone()[0],
+            "rows": [
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM totals ORDER BY bytes DESC,extension LIMIT ? OFFSET ?",
+                    (limit, offset),
+                )
+            ],
+        }
+
 
 MEASUREMENT_FORMAT = "ArchivistCompressionMeasurement/1"
 HISTORY_LIMIT = 4096

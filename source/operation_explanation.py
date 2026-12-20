@@ -1159,7 +1159,7 @@ def _effects(action, arguments):
         result.add("control_read")
     if base == "staging_pool_save":
         result |= {"metadata_read", "native_observation", "host_read_effects"}
-    if base in ("duplicates", "recovery_find"):
+    if base in ("duplicates", "recovery_find", "types"):
         result |= {"scratch_write", "owned_cleanup"}
     if base in ("batch_plan", "staging_allocate", "collection_allocate") or (
         base in ("allocate", "plan_review", "duplicates", "freeze_allocation")
