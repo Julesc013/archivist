@@ -362,7 +362,16 @@ def parser():
     s.add_argument("plan_id")
     s.add_argument("target_plan_id")
     s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    position = s.add_mutually_exclusive_group()
+    position.add_argument(
+        "--offset", type=int, default=0, help="Skip this many changes by scanning them"
+    )
+    position.add_argument(
+        "--cursor", help="Continue using next_cursor from this ordered pair of plans"
+    )
+    s.add_argument(
+        "--exact-total", action="store_true", help="Read all remaining changes for an exact total"
+    )
     s = sub.add_parser(
         "revert", help="Create a new revision using an earlier plan; never mutate history"
     )

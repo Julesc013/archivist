@@ -241,7 +241,9 @@ class SharedRevisionTests(Fixture):
                 store, base["id"], Progress(), codec_changes={ids[0]: {"codec": "gzip"}}
             )
             moved = planning.revise_plan(store, changed["id"], Progress(), merge=ids[1:])
-            diff = catalogue.diff_plans(store, base["id"], moved["id"], limit=3, offset=4)
+            diff = catalogue.diff_plans(
+                store, base["id"], moved["id"], limit=3, offset=4, exact_total=True
+            )
             self.assertEqual(diff["total"], 10)
             self.assertEqual(len(diff["rows"]), 3)
             whole = catalogue.diff_plans(store, base["id"], moved["id"])
@@ -277,8 +279,107 @@ class SharedRevisionTests(Fixture):
                 store, large["id"], Progress(), codec_changes={ids[0]: {"codec": "gzip"}}
             )
             self.assertLessEqual(undo_steps(large, changed), small_steps + 2)
-            other = catalogue.diff_plans(store, base["id"], large["id"])
+            other = catalogue.diff_plans(store, base["id"], large["id"], exact_total=True)
             self.assertEqual(other["total"], 19 + 219)
             self.assertCountEqual(
                 [r["change"] for r in other["rows"]], ["REMOVED"] * 19 + ["ADDED"] * 81
             )
+
+    def test_diff_cursor_pages_match_independent_move_and_codec_truth(self):
+        base, ids = self.groups()
+        a, b = ids[:2]
+        original = self.app.call("members", {"plan_id": base["id"], "package_id": a})["rows"]
+        move = original[2]["id"]
+        child = self.app.call(
+            "revise", {"plan_id": base["id"], "move": {"node_ids": [move], "target": b}}
+        )
+        final = self.app.call(
+            "revise", {"plan_id": child["id"], "codec_changes": {a: {"codec": "gzip"}}}
+        )
+        args = {"plan_id": base["id"], "target_plan_id": final["id"], "limit": 2}
+        one = self.app.call("plan_diff", args)
+        self.assertIsNone(one["total"])
+        cursor = one["next_cursor"]
+        self.assertTrue(cursor)
+        two = self.app.call("plan_diff", dict(args, cursor=cursor, exact_total=True))
+        self.assertEqual((two["offset"], two["total"]), (2, 5))
+        last = self.app.call("plan_diff", dict(args, cursor=two["next_cursor"]))
+        self.assertEqual((last["offset"], last["total"], last["next_cursor"]), (4, 5, None))
+        actual = one["rows"] + two["rows"] + last["rows"]
+        self.assertEqual([r["id"] for r in actual], [r["id"] for r in original])
+        for row in actual:
+            self.assertEqual(row["before_package"], a)
+            self.assertEqual(row["after_package"], b if row["id"] == move else a)
+            self.assertEqual(row["change"], "MOVED" if row["id"] == move else "ENCODING_CHANGED")
+        for change in (
+            dict(cursor=""),
+            dict(cursor=cursor + "0"),
+            dict(cursor=cursor, offset=1),
+            dict(cursor=cursor, target_plan_id=child["id"]),
+            dict(cursor=cursor, plan_id=final["id"], target_plan_id=base["id"]),
+        ):
+            self.assert_problem("PAGE_CURSOR", "plan_diff", dict(args, **change))
+        self.assert_problem("PAGE", "plan_diff", dict(args, exact_total="false"))
+
+    def test_changed_page_skips_unchanged_windows_and_unrelated_observation_gaps(self):
+        from archivist import catalogue, planning
+        from archivist.progress import Progress
+        from archivist.util import Problem
+
+        for i in range(2200):
+            self.file(f"bulk/f{i:04}")
+        self.file("other/f")
+        before = self.plan(target=20_000_000, maximum=40_000_000)
+        data = self.app.call("packages", {"plan_id": before["id"], "kind": "data"})["packages"]
+        heavy = next(p for p in data if p["file_count"] == 2200)
+        other = next(p for p in data if p["file_count"] == 1)
+        row = self.app.call(
+            "members",
+            {"plan_id": before["id"], "package_id": heavy["id"], "limit": 500, "offset": 2000},
+        )["rows"][-1]
+        with Store(self.workspace) as store:
+            child = planning.revise_plan(
+                store,
+                before["id"],
+                Progress(),
+                move={"node_ids": [row["id"]], "target": other["id"]},
+            )
+            commands = []
+            store.db.set_trace_callback(commands.append)
+            page = catalogue.diff_plans(store, before["id"], child["id"], limit=1)
+            store.db.set_trace_callback(None)
+            self.assertEqual(page["rows"], [])
+            self.assertIsNone(page["total"])
+            self.assertTrue(page["next_cursor"])
+            page = catalogue.diff_plans(
+                store, before["id"], child["id"], limit=1, cursor=page["next_cursor"]
+            )
+            self.assertEqual([r["id"] for r in page["rows"]], [row["id"]])
+            self.assertEqual(page["total"], 1)
+            self.assertFalse(
+                any("OFFSET" in sql.upper() or "COUNT(" in sql.upper() for sql in commands)
+            )
+            stopped = Progress()
+            stopped.cancelled.set()
+            with self.assertRaises(Problem) as cancelled:
+                catalogue.diff_plans(store, before["id"], child["id"], progress=stopped)
+            self.assertEqual(cancelled.exception.code, "CANCELLED")
+            # An unrelated snapshot can have a very different ID range.
+            store.db.execute(
+                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible) SELECT ?,snapshot_id,id,'gap','file',0 FROM nodes WHERE parent IS NULL LIMIT 1",
+                (2**53 + 13,),
+            )
+            store.commit()
+        after = self.plan(target=20_000_000, maximum=40_000_000)
+        args = {"plan_id": before["id"], "target_plan_id": after["id"], "limit": 551}
+        page = self.app.call("plan_diff", args)
+        for _ in range(3):
+            page = self.app.call("plan_diff", dict(args, cursor=page["next_cursor"]))
+        self.assertEqual(len(page["rows"]), 551)
+        more = self.app.call("plan_diff", dict(args, cursor=page["next_cursor"], limit=3))
+        self.assertTrue(all(r["id"] > 2**53 and r["change"] == "ADDED" for r in more["rows"]))
+        next_page = self.app.call("plan_diff", dict(args, cursor=more["next_cursor"]))
+        for _ in range(3):
+            next_page = self.app.call("plan_diff", dict(args, cursor=next_page["next_cursor"]))
+        self.assertEqual(next_page["total"], 4408)
+        self.assertEqual(len(next_page["rows"]), 548)

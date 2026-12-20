@@ -14,7 +14,7 @@ from . import recovery
 from .analytics import Page
 from .progress import Progress
 from .store import Store
-from .util import require
+from .util import digest, require
 
 
 def metadata_selection(
@@ -280,62 +280,156 @@ def find_members(
     }
 
 
+# Compare descriptors before opening a membership index. On both sides a
+# package is unchanged only if its physical owner and recipe are identical.
+_DIFF_SIDES = """
+    WITH sides(side, plan, other) AS (VALUES(0, ?1, ?2), (1, ?2, ?1)),
+    changed AS (
+        SELECT side, coalesce(r.owner_id,p.plan_id) AS owner, p.id AS package,
+               p.codec, p.level
+        FROM sides s CROSS JOIN packages p ON p.plan_id=s.plan
+        LEFT JOIN shared_packages r ON r.plan_id=p.plan_id AND r.package_id=p.id
+        LEFT JOIN packages o ON o.plan_id=s.other AND o.id=p.id
+        LEFT JOIN shared_packages t ON t.plan_id=o.plan_id AND t.package_id=o.id
+        WHERE o.id IS NULL OR coalesce(r.owner_id,p.plan_id)<>coalesce(t.owner_id,o.plan_id)
+           OR p.codec<>o.codec OR p.level<>o.level
+    )
+"""
+# Seek each changed package, skipping holes in the global ID space. Only the
+# bounded interval below can feed SQLite's grouping and ordering buffers.
+_DIFF_FIRST = (
+    _DIFF_SIDES
+    + """
+    SELECT min((SELECT node_id FROM members m
+                WHERE m.plan_id=c.owner AND m.package_id=c.package AND m.node_id>?3
+                ORDER BY m.node_id LIMIT 1))
+    FROM changed c
+"""
+)
+_DIFF_WINDOW = (
+    _DIFF_SIDES
+    + """
+    , delta AS (
+        SELECT m.node_id AS id,
+               max(CASE WHEN side=0 THEN package END) AS before_package,
+               max(CASE WHEN side=1 THEN package END) AS after_package,
+               max(CASE WHEN side=0 THEN codec END) AS before_codec,
+               max(CASE WHEN side=1 THEN codec END) AS after_codec,
+               max(CASE WHEN side=0 THEN level END) AS before_level,
+               max(CASE WHEN side=1 THEN level END) AS after_level
+        FROM changed c CROSS JOIN members m ON m.plan_id=c.owner AND m.package_id=c.package
+        WHERE m.node_id BETWEEN ?3 AND ?4
+        GROUP BY m.node_id
+    )
+    SELECT *, CASE WHEN before_package IS NULL THEN 'ADDED'
+                   WHEN after_package IS NULL THEN 'REMOVED'
+                   WHEN before_package<>after_package THEN 'MOVED'
+                   ELSE 'ENCODING_CHANGED' END AS change
+    FROM delta
+    WHERE before_package IS NOT after_package OR before_codec IS NOT after_codec
+       OR before_level IS NOT after_level
+    ORDER BY id
+"""
+)
+
+
+def _diff_windows(store, pair, after, window, progress):
+    while True:
+        if progress:
+            progress.check()
+        first = store.db.execute(_DIFF_FIRST, (*pair, after)).fetchone()[0]
+        if first is None:
+            return
+        after = min(first + window - 1, 2**63 - 1)
+        yield after, store.db.execute(_DIFF_WINDOW, (*pair, first, after))
+
+
 def diff_plans(
-    store: Store, plan_id: str, target_plan_id: str, *, limit: int = 100, offset: int = 0
+    store: Store,
+    plan_id: str,
+    target_plan_id: str,
+    *,
+    limit: int = 100,
+    cursor=None,
+    exact_total=False,
+    offset: int = 0,
+    progress=None,
 ) -> dict[str, Any]:
-    """Compare observations' memberships and encodings without loading a tree."""
-    store.need("plans", plan_id)
-    store.need("plans", target_plan_id)
-    require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
-    # Filter equal owner + recipe pairs before touching any members. In
-    # particular, do not materialise two complete plan_members projections for
-    # every page of a single-package change. Both sides of a move are included.
-    query = """
-        WITH sides(side, plan, other) AS (VALUES(0, ?1, ?2), (1, ?2, ?1)),
-        delta AS (
-            SELECT m.node_id,
-                   max(CASE WHEN side=0 THEN p.id END) AS before_package,
-                   max(CASE WHEN side=1 THEN p.id END) AS after_package,
-                   max(CASE WHEN side=0 THEN p.codec END) AS before_codec,
-                   max(CASE WHEN side=1 THEN p.codec END) AS after_codec,
-                   max(CASE WHEN side=0 THEN p.level END) AS before_level,
-                   max(CASE WHEN side=1 THEN p.level END) AS after_level
-            FROM sides s CROSS JOIN packages p ON p.plan_id=s.plan
-            LEFT JOIN shared_packages r ON r.plan_id=p.plan_id AND r.package_id=p.id
-            LEFT JOIN packages o ON o.plan_id=s.other AND o.id=p.id
-            LEFT JOIN shared_packages t ON t.plan_id=o.plan_id AND t.package_id=o.id
-            CROSS JOIN members m ON m.plan_id=coalesce(r.owner_id,p.plan_id) AND m.package_id=p.id
-            WHERE o.id IS NULL OR coalesce(r.owner_id,p.plan_id)<>coalesce(t.owner_id,o.plan_id)
-               OR p.codec<>o.codec OR p.level<>o.level
-            GROUP BY m.node_id
+    """Page changes by ID. A cursor detects stale navigation, never grants authority."""
+    pair = (plan_id, target_plan_id)
+    plans = [store.need("plans", key) for key in pair]
+    require(
+        type(limit) is int
+        and 1 <= limit <= 1000
+        and type(offset) is int
+        and 0 <= offset < 2**63
+        and type(exact_total) is bool,
+        "PAGE",
+        "Invalid page range",
+    )
+    scope = [
+        "plan-diff/node-id/1",
+        store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        [[plan["id"], plan["fingerprint"]] for plan in plans],
+    ]
+
+    def token(last, count):
+        return f"{last}.{count}." + digest([scope, last, count])
+
+    after = seen = 0
+    if cursor is not None:
+        require(
+            not offset
+            and isinstance(cursor, str)
+            and re.fullmatch(r"[1-9][0-9]{0,18}\.(?:0|[1-9][0-9]{0,18})\.[0-9a-f]{64}", cursor),
+            "PAGE_CURSOR",
+            "Invalid plan comparison cursor",
         )
-        SELECT *, CASE WHEN before_package IS NULL THEN 'ADDED'
-                       WHEN after_package IS NULL THEN 'REMOVED'
-                       WHEN before_package<>after_package THEN 'MOVED'
-                       ELSE 'ENCODING_CHANGED' END AS change
-        FROM delta
-        WHERE before_package IS NOT after_package OR before_codec IS NOT after_codec
-           OR before_level IS NOT after_level
-    """
-    args = (plan_id, target_plan_id)
-    total = store.db.execute("SELECT COUNT(*) FROM (" + query + ")", args).fetchone()[0]
+        after, seen = map(int, cursor.split(".")[:2])
+        require(
+            seen <= after < 2**63 and token(after, seen) == cursor,
+            "PAGE_CURSOR",
+            "Comparison changed. Start again from the first page.",
+        )
+
     rows = []
-    if offset < total:
-        rows = store.rows(
-            "SELECT n.id,n.kind,n.size,d.before_package,d.after_package,d.before_codec,"
-            "d.after_codec,d.before_level,d.after_level,d.change FROM ("
-            + query
-            + " ORDER BY node_id LIMIT ? OFFSET ?) d JOIN nodes n ON n.id=d.node_id ORDER BY d.node_id",
-            (*args, limit, offset),
-        )
-    for row in rows:
-        row["path"] = store.path(row["id"])
+    # Explicit offsets retain the older, linear skip cost. Normal navigation
+    # starts strictly after the last returned ID and asks for one extra match.
+    skip = offset
+    start = seen + skip
+    continuation = None
+    window = 4096 if exact_total else max(128, 2 * limit)
+    for index, (high, changes) in enumerate(_diff_windows(store, pair, after, window, progress)):
+        for candidate in changes:
+            if len(rows) == limit and continuation is None:
+                continuation = token(rows[-1]["id"], seen)
+                if not exact_total:
+                    break
+            seen += 1
+            if skip:
+                skip -= 1
+            elif len(rows) < limit:
+                row = dict(candidate)
+                node = store.one("SELECT kind,size FROM nodes WHERE id=?", (row["id"],))
+                require(node is not None, "NODE_MISSING", "Comparison member is missing")
+                row.update(node)
+                row["path"] = store.path(row["id"])
+                rows.append(row)
+        if continuation and not exact_total:
+            break
+        # A one-file move can leave a large unchanged prefix in both
+        # materialised groups. Bound the default page even without matches.
+        if index >= 15 and not exact_total and not skip:
+            continuation = token(high, seen)
+            break
+
     return {
         "before_plan": plan_id,
         "after_plan": target_plan_id,
         "rows": rows,
-        "total": total,
-        "offset": offset,
+        "total": seen if exact_total or continuation is None else None,
+        "offset": start,
+        "next_cursor": continuation,
         "limit": limit,
         "comparison": "Observation node membership and encoding; not a filesystem rescan",
     }

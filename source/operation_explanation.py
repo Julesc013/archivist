@@ -94,8 +94,9 @@ _arguments(
 )
 _arguments(
     "plan_diff",
-    "plan_id target_plan_id limit offset",
+    "plan_id target_plan_id limit offset cursor exact_total",
     "plan_id target_plan_id",
+    exact_total=False,
     limit=100,
     offset=0,
 )
@@ -827,7 +828,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
+    "exact_total hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
 )
 INT_FIELDS = frozenset(
     "limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()

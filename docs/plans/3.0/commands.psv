@@ -43,7 +43,7 @@ plan lock|Beta 1|write|--plan REV --archive ID... [--unlock]|Protect manual grou
 plan rebalance|Beta 1|write|--plan REV [--min SIZE] [--target SIZE] [--max SIZE]|Regroup unlocked small siblings and explain any remainder.|
 plan save|Beta 1|write|--base REV --changes FILE|Validate a series of in-memory edits and publish one child revision.|
 plan revert|Beta 1|write|REV --to REV|Reapply an earlier layout as a new child revision.|revert
-plan diff|Beta 1|read|REV REV|Show membership and recipe changes before use.|diff
+plan diff|Beta 1|read|REV REV [--cursor TOKEN] [--limit N] [--exact-total]|Show membership and recipe changes before use.|diff
 plan estimate|Beta 1|read|REV [--medium ID]|Compare predicted budget and measured sealed bytes.|estimates
 plan fit|Beta 1|read|REV --medium ID... [--reserve SIZE]|Calculate complete placement with metadata and reservations.|allocate;allocate-collection
 plan report|Beta 1|write|REV --out FILE|Export a readable plan and coverage report.|review

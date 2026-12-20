@@ -207,3 +207,16 @@ See the [operator workflow](operator.md),
 [sequential transport guide](sequential-transport.md),
 [write-authority contract](../specs/22-write-authority.md) and
 [operation-explanation contract](../specs/23-operation-explanations.md).
+
+## Compare saved revisions on dev
+
+Use `python3 archivist.py --workspace ./demo/control diff BEFORE AFTER --limit 100`
+with two saved plan IDs in that order. The result compares membership and
+encoding in recorded observations. No source disk is needed. Continue with the
+same pair and `--cursor TOKEN` using the returned `next_cursor`. Stop only at
+a null cursor. A sparse comparison can yield an empty page with work remaining.
+A changed project, revision or order requires restarting the comparison.
+
+The default returns a null total while the scan is incomplete. For a full count
+use `--exact-total`, which can take longer. An explicit `--offset` scans past the
+skipped changes. A cursor is a navigation aid and carries no write permission.

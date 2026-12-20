@@ -947,7 +947,14 @@ class Application:
             return row
         if action == "plan_diff":
             return catalogue.diff_plans(
-                s, a["plan_id"], a["target_plan_id"], limit=limit, offset=offset
+                s,
+                a["plan_id"],
+                a["target_plan_id"],
+                limit=limit,
+                offset=offset,
+                cursor=a.get("cursor"),
+                exact_total=a.get("exact_total", False),
+                progress=p,
             )
         if action == "members":
             pid = a["plan_id"]
