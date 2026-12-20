@@ -8,6 +8,10 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Inspect unwrapped TAR or ZIP in Archive library or with `archive open`. Review changes from the previous plan by cursor. Keep browser IDs and storage totals exact above the safe integer range.
+- Use less space for new membership tables. Existing workspaces retain their physical layout. Set a free-space threshold for scans and new plans. Report sampled catalogue growth and preserve original failures during low-space cleanup.
+- Bound path checks and store relative scan queue names. Recover ordinary single-set long paths on compatible Linux filesystems with retained output readback. See [the evidence and remaining limits](docs/validation/3.0-beta.1-boundaries.md).
+
 - Open the live workflow from a dark sidebar or its narrow-window drawer. Switch theme without saving a workspace change. Inspect staged sets, copies and the offline catalogue in **Archive library**.
 - Use the numeric loopback address on desktop launch. Check the reviewed content of ordinary TAR and ZIP selections again before restore publication. Compare Windows path and handle timestamps within their own APIs.
 - Move control storage to [schema 5](docs/specs/13-workspace-evolution.md). Reuse immutable package membership on encoding changes and undo. Validate and copy only affected groups on a move or merge.

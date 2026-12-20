@@ -1,0 +1,582 @@
+{
+  "chain_trials": [
+    {
+      "data": [
+        {
+          "depth": 4096,
+          "filesystem": "ext4",
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "scan": true,
+          "width": 1
+        },
+        {
+          "levels": 4096,
+          "phase": "created",
+          "relative_bytes": 8193,
+          "seconds": 0.10978798600262962
+        },
+        {
+          "memory": {
+            "current_rss_bytes": 108978176,
+            "peak_rss_bytes": 108949504
+          },
+          "phase": "checked_open",
+          "seconds": 0.4909721619987977
+        },
+        {
+          "counts": {
+            "accepted_rows": 4097,
+            "directories": 4097,
+            "eligible_bytes": 24,
+            "eligible_files": 1,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 8253,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 4097,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 4098,
+            "observed_bytes": 24,
+            "outside_root_rows": 0
+          },
+          "memory": {
+            "current_rss_bytes": 110108672,
+            "peak_rss_bytes": 109998080
+          },
+          "phase": "hashed_scan",
+          "seconds": 25.744300349000696
+        }
+      ],
+      "measurement": "before lazy ancestors, initial version of the probe without RLIMIT_AS",
+      "revision": "7035064"
+    },
+    {
+      "data": [
+        {
+          "address_space_limit": 536870912,
+          "depth": 4096,
+          "filesystem": "ext4",
+          "leaf_bytes": 1,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "scan": true,
+          "width": 1
+        },
+        {
+          "levels": 4096,
+          "phase": "created",
+          "relative_bytes": 8193,
+          "seconds": 0.04050364499926218
+        },
+        {
+          "memory": {
+            "current_rss_bytes": 28340224,
+            "peak_rss_bytes": 28143616
+          },
+          "phase": "checked_open",
+          "seconds": 0.17863136199957808
+        },
+        {
+          "counts": {
+            "accepted_rows": 4097,
+            "directories": 4097,
+            "eligible_bytes": 24,
+            "eligible_files": 1,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 8253,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 4097,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 4098,
+            "observed_bytes": 24,
+            "outside_root_rows": 0
+          },
+          "memory": {
+            "current_rss_bytes": 37294080,
+            "peak_rss_bytes": 45846528
+          },
+          "phase": "hashed_scan",
+          "seconds": 26.06527346800067
+        }
+      ],
+      "measurement": "after lazy ancestors",
+      "revision": "851da9d"
+    },
+    {
+      "data": [
+        {
+          "address_space_limit": 536870912,
+          "depth": 65536,
+          "filesystem": "ext4",
+          "leaf_bytes": 1,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "scan": false,
+          "width": 1
+        },
+        {
+          "levels": 65536,
+          "phase": "created",
+          "relative_bytes": 131073,
+          "seconds": 1.3551145070014172
+        },
+        {
+          "memory": {
+            "current_rss_bytes": 28348416,
+            "peak_rss_bytes": 28147712
+          },
+          "phase": "checked_open",
+          "seconds": 0.697513428000093
+        }
+      ],
+      "measurement": "checked open only",
+      "revision": "851da9d"
+    },
+    {
+      "data": [
+        {
+          "address_space_limit": 536870912,
+          "depth": 4112,
+          "filesystem": "ext4",
+          "leaf_bytes": 16,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "scan": true,
+          "width": 254
+        },
+        {
+          "levels": 4112,
+          "phase": "created",
+          "relative_bytes": 1048576,
+          "seconds": 0.05264517199975671
+        },
+        {
+          "memory": {
+            "current_rss_bytes": 32526336,
+            "peak_rss_bytes": 35487744
+          },
+          "phase": "checked_open",
+          "seconds": 0.04286930200032657
+        },
+        {
+          "counts": {
+            "accepted_rows": 4113,
+            "directories": 4113,
+            "eligible_bytes": 24,
+            "eligible_files": 1,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 1048563,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 4113,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 4114,
+            "observed_bytes": 24,
+            "outside_root_rows": 0
+          },
+          "memory": {
+            "current_rss_bytes": 49508352,
+            "peak_rss_bytes": 73711616
+          },
+          "phase": "hashed_scan",
+          "seconds": 295.63249827200343
+        }
+      ],
+      "measurement": "source-relative frontier",
+      "revision": "c7d6a91"
+    },
+    {
+      "data": [
+        {
+          "address_space_limit": 536870912,
+          "depth": 4112,
+          "filesystem": "ext4",
+          "leaf_bytes": 16,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "scan": true,
+          "width": 254
+        },
+        {
+          "levels": 4112,
+          "phase": "created",
+          "relative_bytes": 1048576,
+          "seconds": 0.05005661100221914
+        },
+        {
+          "memory": {
+            "current_rss_bytes": 32817152,
+            "peak_rss_bytes": 35749888
+          },
+          "phase": "checked_open",
+          "seconds": 0.06328831200153218
+        },
+        {
+          "counts": {
+            "accepted_rows": 4113,
+            "directories": 4113,
+            "eligible_bytes": 24,
+            "eligible_files": 1,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "files": 1,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 1048563,
+            "frontier_peak_entries": 1,
+            "frontier_spilled": 0,
+            "input_rows": 4113,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 4114,
+            "observed_bytes": 24,
+            "outside_root_rows": 0
+          },
+          "memory": {
+            "current_rss_bytes": 50442240,
+            "peak_rss_bytes": 73850880
+          },
+          "phase": "hashed_scan",
+          "seconds": 46.86517389100118
+        }
+      ],
+      "measurement": "exact prefix, same generated shape",
+      "revision": "d4303b0"
+    }
+  ],
+  "comparison_trials": {
+    "files": 100000,
+    "first_and_next_by_cursor": [
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.0019061979983234778,
+        "second": 0.0014632029997301288,
+        "total": null
+      },
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.0011175920008099638,
+        "second": 0.0010899709996010642,
+        "total": null
+      },
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.0010984740001731552,
+        "second": 0.0011955480003962293,
+        "total": null
+      }
+    ],
+    "first_and_next_by_offset": [
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.43812659200193593,
+        "second": 0.3634169099968858,
+        "total": 100000
+      },
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.37541124600102194,
+        "second": 0.3822955779978656,
+        "total": 100000
+      },
+      {
+        "digest": "322c5fc2474bf9fa3826ba2622994c928c881ac0bb0e14696a0e598b748838a6",
+        "first": 0.37439200000153505,
+        "second": 0.3613418280001497,
+        "total": 100000
+      }
+    ],
+    "limit": 100
+  },
+  "host": "Linux 6.18.64 x86-64, Python 3.12.16, SQLite 3.55.0",
+  "paired_storage_trials": [
+    {
+      "count": 100000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "hashed": true,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "seed": 20261220,
+      "source_tree": "ec788410fecaec995a7ce7ed49a1da718b2b485f",
+      "sqlite": "3.55.0"
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 68714496,
+        "logical_bytes": 68706306
+      },
+      "membership": {
+        "members": 4100096,
+        "package_members": 4661248,
+        "sqlite_autoindex_members_1": 3891200
+      },
+      "observations": 100102,
+      "pair": 1,
+      "phase": "layout",
+      "plan_s": 1.4050385619993904,
+      "plan_space": {
+        "minimum_free_bytes": 15332331520,
+        "peak_catalogue_allocated_bytes": 61620224,
+        "peak_catalogue_logical_bytes": 61619768,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 43421696,
+        "peak_rss_bytes": 43458560
+      },
+      "scan_s": 17.27230158099701,
+      "scan_space": {
+        "minimum_free_bytes": 15317655552,
+        "peak_catalogue_allocated_bytes": 76296192,
+        "peak_catalogue_logical_bytes": 76293152,
+        "reserve_bytes": 0,
+        "samples": 57
+      },
+      "without_rowid": false
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 64618496,
+        "logical_bytes": 64610306
+      },
+      "membership": {
+        "members": 4358144,
+        "package_members": 4198400
+      },
+      "observations": 100102,
+      "pair": 1,
+      "phase": "layout",
+      "plan_s": 1.296539158996893,
+      "plan_space": {
+        "minimum_free_bytes": 15336513536,
+        "peak_catalogue_allocated_bytes": 57430016,
+        "peak_catalogue_logical_bytes": 57429752,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 43991040,
+        "peak_rss_bytes": 43884544
+      },
+      "scan_s": 16.092313683999237,
+      "scan_space": {
+        "minimum_free_bytes": 15317651456,
+        "peak_catalogue_allocated_bytes": 76292096,
+        "peak_catalogue_logical_bytes": 76289056,
+        "reserve_bytes": 0,
+        "samples": 57
+      },
+      "without_rowid": true
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 64622592,
+        "logical_bytes": 64610306
+      },
+      "membership": {
+        "members": 4358144,
+        "package_members": 4198400
+      },
+      "observations": 100102,
+      "pair": 2,
+      "phase": "layout",
+      "plan_s": 1.23560663099488,
+      "plan_space": {
+        "minimum_free_bytes": 15336480768,
+        "peak_catalogue_allocated_bytes": 57434112,
+        "peak_catalogue_logical_bytes": 57429752,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 44146688,
+        "peak_rss_bytes": 44015616
+      },
+      "scan_s": 15.195543747002375,
+      "scan_space": {
+        "minimum_free_bytes": 15317635072,
+        "peak_catalogue_allocated_bytes": 76292096,
+        "peak_catalogue_logical_bytes": 76289056,
+        "reserve_bytes": 0,
+        "samples": 58
+      },
+      "without_rowid": true
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 68718592,
+        "logical_bytes": 68706306
+      },
+      "membership": {
+        "members": 4100096,
+        "package_members": 4661248,
+        "sqlite_autoindex_members_1": 3891200
+      },
+      "observations": 100102,
+      "pair": 2,
+      "phase": "layout",
+      "plan_s": 1.5069182129955152,
+      "plan_space": {
+        "minimum_free_bytes": 15332253696,
+        "peak_catalogue_allocated_bytes": 61624320,
+        "peak_catalogue_logical_bytes": 61619768,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 44572672,
+        "peak_rss_bytes": 44408832
+      },
+      "scan_s": 18.688811239000643,
+      "scan_space": {
+        "minimum_free_bytes": 15317577728,
+        "peak_catalogue_allocated_bytes": 76300288,
+        "peak_catalogue_logical_bytes": 76293152,
+        "reserve_bytes": 0,
+        "samples": 59
+      },
+      "without_rowid": false
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 68718592,
+        "logical_bytes": 68706306
+      },
+      "membership": {
+        "members": 4100096,
+        "package_members": 4661248,
+        "sqlite_autoindex_members_1": 3891200
+      },
+      "observations": 100102,
+      "pair": 3,
+      "phase": "layout",
+      "plan_s": 1.528850416005298,
+      "plan_space": {
+        "minimum_free_bytes": 15331930112,
+        "peak_catalogue_allocated_bytes": 61624320,
+        "peak_catalogue_logical_bytes": 61619768,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 44654592,
+        "peak_rss_bytes": 44408832
+      },
+      "scan_s": 17.05959359800181,
+      "scan_space": {
+        "minimum_free_bytes": 15317254144,
+        "peak_catalogue_allocated_bytes": 76300288,
+        "peak_catalogue_logical_bytes": 76293152,
+        "reserve_bytes": 0,
+        "samples": 58
+      },
+      "without_rowid": false
+    },
+    {
+      "checked_membership": "308eeb1c06467c6a198b32dd17cf165346c2eafda9e6bc4b8f923677771a8cc4",
+      "closed": {
+        "allocated_bytes": 64622592,
+        "logical_bytes": 64610306
+      },
+      "membership": {
+        "members": 4358144,
+        "package_members": 4198400
+      },
+      "observations": 100102,
+      "pair": 3,
+      "phase": "layout",
+      "plan_s": 1.3205391320007038,
+      "plan_space": {
+        "minimum_free_bytes": 15335518208,
+        "peak_catalogue_allocated_bytes": 57434112,
+        "peak_catalogue_logical_bytes": 57429752,
+        "reserve_bytes": 0,
+        "samples": 4
+      },
+      "process_memory": {
+        "current_rss_bytes": 45015040,
+        "peak_rss_bytes": 44670976
+      },
+      "scan_s": 15.645081547998416,
+      "scan_space": {
+        "minimum_free_bytes": 15316656128,
+        "peak_catalogue_allocated_bytes": 76296192,
+        "peak_catalogue_logical_bytes": 76289056,
+        "reserve_bytes": 0,
+        "samples": 57
+      },
+      "without_rowid": true
+    }
+  ],
+  "scope": "Development on one virtual ext4 workspace. Multiple distinct source revisions. Times in seconds and sizes in bytes.",
+  "synthetic_and_lexical": [
+    {
+      "host": "posix",
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "source_tree": "812227052c8eb164774daade32b4e5fd6b7a1282",
+      "sqlite": "3.55.0"
+    },
+    {
+      "largest": 18446744073709551618,
+      "phase": "numeric",
+      "physical_entries": 0,
+      "signed_probes": 274
+    },
+    {
+      "inventory": 1048576,
+      "largest": 16777218,
+      "member": 32768,
+      "phase": "lexical",
+      "probes": 130
+    },
+    {
+      "footprint": {
+        "allocated_bytes": 200994816,
+        "logical_bytes": 200994280
+      },
+      "levels": 1048576,
+      "load_s": 7.006813642998168,
+      "memory": {
+        "current_rss_bytes": 44437504,
+        "peak_rss_bytes": 102195200
+      },
+      "phase": "synthetic",
+      "rendered": "PATH_LENGTH",
+      "rendered_bytes": 2097151,
+      "rows": 1048577,
+      "walk_s": 4.10066814700258
+    }
+  ]
+}
