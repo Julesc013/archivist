@@ -35,6 +35,28 @@ class SharedRevisionTests(Fixture):
             self.assertEqual(schema.logical_digest(db), fingerprint)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
 
+    def test_fresh_store_uses_one_membership_primary_tree_and_one_package_index(self):
+        plan, _ = self.groups()
+        with Store(self.workspace) as store:
+            ddl = store.one("SELECT sql FROM sqlite_master WHERE name='members' AND type='table'")
+            self.assertIn("WITHOUT ROWID", ddl["sql"])
+            self.assertEqual(
+                [
+                    r["name"]
+                    for r in store.rows(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='members'"
+                    )
+                ],
+                ["package_members"],
+            )
+            self.assertEqual(store.one("PRAGMA integrity_check")["integrity_check"], "ok")
+            self.assertEqual(store.rows("PRAGMA foreign_key_check"), [])
+            with self.assertRaises(sqlite3.IntegrityError):
+                store.db.execute(
+                    "INSERT INTO members SELECT * FROM members WHERE plan_id=? LIMIT 1",
+                    (plan["id"],),
+                )
+
     def groups(self):
         for group in ("alpha", "beta", "gamma"):
             for i in range(5):
