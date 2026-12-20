@@ -9,6 +9,7 @@ from __future__ import annotations
 from .util import require
 
 
+SETTINGS_WRITES = ("settings_update", "settings_reset")
 SOURCE_WRITES = ("scan", "bind", "import_efu")
 PLAN_CHANGES = ("plan", "revise", "revert")
 
@@ -17,6 +18,7 @@ APPROVALS = {
     name: "preflight_" + name
     for name in (
         *SOURCE_WRITES,
+        *SETTINGS_WRITES,
         *PLAN_CHANGES,
         "destination",
         "export",

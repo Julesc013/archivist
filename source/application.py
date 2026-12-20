@@ -91,6 +91,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_source_media_update",
         "sources",
         *(operations.approval_action(name) for name in operations.SOURCE_WRITES),
+        *(operations.approval_action(name) for name in operations.SETTINGS_WRITES),
         "forecast",
         *(operations.approval_action(name) for name in operations.PLAN_CHANGES),
         "scans",
@@ -730,6 +731,8 @@ class Application:
             return planning.review_change(s, action[10:], a)
         if action == "forecast":
             return forecast.evaluate(s, a)
+        if action.startswith("preflight_") and action[10:] in operations.SETTINGS_WRITES:
+            return configuration.review_change(s, action[10:], a)
         if action == "preflight_scan":
             return self._scan_review(s, a, p)
         if action in ("preflight_bind", "preflight_import_efu"):

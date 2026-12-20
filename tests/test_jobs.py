@@ -252,6 +252,7 @@ class JobTests(Fixture):
             "changes": {"tools.everything.executable": "tools/es.exe"},
             "expected_revision": 0,
         }
+        settings = approved_arguments(self.app, "settings_update", settings)
         self.assertEqual(
             journal.enqueue(self.app, "settings_update", settings)["arguments"], settings
         )

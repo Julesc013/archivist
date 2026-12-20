@@ -104,6 +104,11 @@ function harness(options = {}) {
                 const action = readAction(url).slice(10);
                 value = { operation: action, workspace: '/workspace', effect: 'Save a revision', arguments: readArgs(url), approval: 'fixture-' + action + '-approval', write_targets: [] };
             }
+            else if (['preflight_settings_update','preflight_settings_reset'].includes(readAction(url))) {
+                const action = readAction(url).slice(10), args = readArgs(url);
+                value = { operation: action, workspace: '/workspace', settings_revision: args.expected_revision, write_targets: [], approval: 'fixture-' + action + '-approval',
+                    changes: (args.keys || Object.keys(args.changes)).map(key => ({ key, label: key, before: false, after: args.changes?.[key] })) };
+            }
             else if (readAction(url) === "preflight_scan") { const args = readArgs(url); value = { operation: "scan", source: args.root || "/snapshot", arguments: args, approval: "fixture-scan-approval", write_targets: [] }; }
             else value = await respond(url, options);
             return { ok: true, status: 200, json: async () => value };
@@ -532,7 +537,7 @@ async function check(name, fn) {
     await check('Settings reset previews only the chosen saved overrides and binds their revision', async () => {
         const h = harness(); const saved = workspaceSettings({ 'defaults.scan.backend': 'everything', 'defaults.scan.hash_files': true, 'interface.appearance': 'dark' }); saved.revision = 7; for (const key of ['defaults.scan.backend','defaults.scan.hash_files','interface.appearance']) saved.origins[key] = 'workspace';
         h.respond(url => readAction(url) === 'settings' ? saved : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
-        h.respondWork((action, args) => { assert.equal(action, 'settings_reset'); assert.equal(args.expected_revision, 7); assert.deepEqual(Array.from(args.keys), ['defaults.scan.backend','defaults.scan.hash_files']); const result = workspaceSettings({ 'interface.appearance': 'dark' }); result.revision = 8; result.origins['interface.appearance'] = 'workspace'; return result; });
+        h.respondWork((action, args) => { assert.equal(action, 'settings_reset'); assert.equal(args.approval, 'fixture-settings_reset-approval'); assert.equal(args.expected_revision, 7); assert.deepEqual(Array.from(args.keys), ['defaults.scan.backend','defaults.scan.hash_files']); const result = workspaceSettings({ 'interface.appearance': 'dark' }); result.revision = 8; result.origins['interface.appearance'] = 'workspace'; return result; });
         await h.api.openSettings(); h.api.resetSettingsDialog(); assert(h.node('dialog-body').textContent.includes('2 saved override(s)')); assert(h.node('dialog-body').textContent.includes('everything')); assert(h.node('dialog-body').textContent.includes('filesystem')); await submit(h);
         assert.equal(posted(h, 'settings_reset').length, 1); assert.equal(settingInput(h,'defaults.scan.backend').value, 'filesystem'); assert.equal(settingInput(h,'interface.appearance').value, 'dark');
     });
@@ -1408,6 +1413,14 @@ async function check(name, fn) {
         h.respondWork((action, args) => { assert.equal(action, 'settings_update'); record = { ...record, revision: 1, values: { ...record.values, ...args.changes } }; return record; });
         await h.api.openSettings(); changeSetting(h, 'defaults.scan.hash_files', true); changeSetting(h, 'defaults.scan.timeout', 45); changeSetting(h, 'interface.appearance', 'dark');
         await h.node('settings-form').listeners.submit[0]({ preventDefault() {} });
+        assert.equal(posted(h,'settings_update').length,0);
+        assert.equal(h.node('dialog-title').textContent, 'Review workspace settings');
+        assert.equal(h.node('dialog-operation-details').hidden, false);
+        h.api.closeDialog();
+        assert.equal(settingInput(h,'defaults.scan.timeout').value, '45');
+        assert.equal(posted(h,'settings_update').length,0);
+        await h.api.saveSettings(); await submit(h);
+        assert.equal(posted(h,'settings_update')[0].args.approval, 'fixture-settings_update-approval');
         const writes = posted(h, 'settings_update'); assert.equal(writes.length, 1); assert.equal(writes[0].args.expected_revision, 0);
         assert.deepEqual(writes[0].args.changes, { 'defaults.scan.hash_files': true, 'defaults.scan.timeout': 45, 'interface.appearance': 'dark' });
         assert.equal(h.api.S.appearance, 'dark'); assert.equal(h.api.S.status.operational_settings.revision, 1); assert.equal(h.node('settings-save').disabled, true);
@@ -1417,6 +1430,7 @@ async function check(name, fn) {
         h.respondWork(() => { const error = new Error('Workspace settings changed; reload and review'); error.code = 'SETTINGS_STALE'; throw error; });
         await h.api.openSettings(); changeSetting(h, 'defaults.scan.backend', 'everything');
         await h.node('settings-form').listeners.submit[0]({ preventDefault() {} });
+        await submit(h);
         assert(h.node('settings-state').textContent.includes('SETTINGS_STALE')); assert(h.node('settings-state').textContent.includes('draft is retained'));
         assert.equal(settingInput(h, 'defaults.scan.backend').value, 'everything'); assert.equal(h.node('settings-save').disabled, false); assert.equal(posted(h, 'settings_update').length, 1);
     });
@@ -1425,7 +1439,7 @@ async function check(name, fn) {
         h.respond(url => readAction(url) === 'settings' ? workspaceSettings() : readAction(url) === 'settings_schema' ? settingsSchemaFixture : baseRead(url));
         h.respondWork((action, args) => new Promise(resolve => { release = () => resolve({ ...workspaceSettings(args.changes), revision: 1 }); }));
         await h.api.openSettings(); const control = changeSetting(h, 'defaults.scan.timeout', 30);
-        const first = h.api.saveSettings(); await h.api.saveSettings(); await new Promise(resolve => setImmediate(resolve));
+        await h.api.saveSettings(); const first = submit(h); await h.api.saveSettings(); await new Promise(resolve => setImmediate(resolve));
         assert.equal(control.disabled, true); assert.equal(h.node('settings-reload').disabled, true); assert.equal(posted(h, 'settings_update').length, 1);
         release(); await first; assert.equal(settingInput(h, 'defaults.scan.timeout').disabled, false);
     });

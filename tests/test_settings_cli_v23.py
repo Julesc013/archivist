@@ -1,10 +1,16 @@
 """Actual CLI invocations share settings validation and omitted-option semantics."""
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
 
+from unittest import mock
+
 from test_core import Fixture, ROOT
+from archivist import cli
+from archivist.util import Problem
 from archivist.store import Store
 
 
@@ -27,6 +33,34 @@ class SettingsCliTests(Fixture):
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout if code == 0 else result.stderr)
+
+    def test_declining_the_review_keeps_the_revision_and_overrides(self):
+        before = self.app.call("settings")
+        args = [
+            "--workspace",
+            str(self.workspace),
+            "--quiet",
+            "--json",
+            "settings",
+            "set",
+            "defaults.scan.hash_files",
+            "true",
+            "--revision",
+            "0",
+        ]
+        with mock.patch.object(cli.sys.stdin, "isatty", return_value=True), mock.patch.object(
+            cli, "_prompt", return_value="no"
+        ) as prompt, contextlib.redirect_stderr(io.StringIO()) as review:
+            with self.assertRaises(Problem) as failure:
+                cli.execute(args, session_app=self.app)
+        self.assertEqual(failure.exception.code, "NOT_APPROVED")
+        prompt.assert_called_once()
+        delta = json.loads(review.getvalue())["changes"]
+        self.assertEqual(
+            [(d["key"], d["before"], d["after"]) for d in delta],
+            [("defaults.scan.hash_files", False, True)],
+        )
+        self.assertEqual(before, self.app.call("settings"))
 
     def test_atomic_pairs_and_revision_refusal_through_cli(self):
         initial = self.cli("settings", "show")

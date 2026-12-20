@@ -137,7 +137,8 @@ class DiagnosticReportTests(DiagnosticFixture):
         self.file(self.secret, b"payload")
         self.scan(label=self.secret)
         current = self.app.call("settings")
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {
                 "changes": {

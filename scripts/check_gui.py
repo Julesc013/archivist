@@ -33,6 +33,7 @@ from archivist.store import Store
 from archivist.util import canonical
 from archivist.web import make_server
 from scripts import gui_usability
+from scripts.qualified_operations import approved_call
 
 
 class PreferenceDelayApplication(Application):
@@ -503,6 +504,10 @@ def main():
                     expect(timeout_setting).to_have_value("1800")
                     timeout_setting.fill("31")
                     page.locator("#settings-save").click()
+                    expect(page.locator("#dialog-title")).to_have_text("Review workspace settings")
+                    expect(page.locator("#dialog-body")).to_contain_text("1800")
+                    assert app.call("settings")["values"]["defaults.scan.timeout"] == 1800
+                    page.locator("#dialog-submit").click()
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
                     saved = app.call("settings")
                     assert saved["values"]["defaults.scan.timeout"] == 31
@@ -513,7 +518,8 @@ def main():
                     assert app.call("settings") == saved
                     page.locator("#settings-cancel").click()
                     hash_setting.check()
-                    app.call(
+                    approved_call(
+                        app,
                         "settings_update",
                         {
                             "expected_revision": saved["revision"],

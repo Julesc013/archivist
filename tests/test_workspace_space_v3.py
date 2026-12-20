@@ -127,13 +127,14 @@ class WorkspaceSpaceTests(Fixture):
                 self.assertNotIn("control_space", progress.state())
 
     def test_defaults_are_frozen_and_malformed_limits_are_refused(self):
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {"changes": {"resources.workspace_reserve": 1234}, "expected_revision": 0},
         )
         prepared = self.app.resolve_arguments("scan", {"root": str(self.source)})
         self.assertEqual(prepared["workspace_reserve"], 1234)
-        self.app.call("settings_reset", {"expected_revision": 1})
+        approved_call(self.app, "settings_reset", {"expected_revision": 1})
         self.assertEqual(self.app.resolve_arguments("scan", prepared)["workspace_reserve"], 1234)
         for invalid in (-1, True, "42", 2**53):
             self.assert_problem(

@@ -14,7 +14,7 @@ from typing import Any, Optional, Tuple
 
 from . import preservation
 from .planning import Policy
-from .util import canonical, now, require
+from .util import canonical, digest, now, require, root_identity
 
 DOCUMENT_KEY = "operational_settings_v1"
 FORMAT = "ArchivistSettings/1"
@@ -365,7 +365,7 @@ def read(store):
     }
 
 
-def update(store, changes, expected_revision, reset=(), commit=True):
+def _prepare(store, changes, expected_revision, reset):
     require(
         type(expected_revision) is int and expected_revision >= 0,
         "SETTINGS_REVISION",
@@ -390,7 +390,45 @@ def update(store, changes, expected_revision, reset=(), commit=True):
         require(key in BY_KEY, "SETTINGS_KEY", "Unknown setting", key=key)
         overrides.pop(key, None)
     overrides.update(changes)
-    values = _validate(overrides)
+    return current, overrides, _validate(overrides)
+
+
+def review_change(store, action, arguments):
+    """Resolve exactly the same proposed settings document as the writer, without saving."""
+    reset = action == "settings_reset"
+    allowed = {"expected_revision", "keys" if reset else "changes"}
+    require(set(arguments) <= allowed, "ARGUMENTS", "Unknown settings argument")
+    keys = arguments.get("keys", list(BY_KEY)) if reset else ()
+    changes = {} if reset else arguments.get("changes")
+    prior, proposed, values = _prepare(store, changes, arguments.get("expected_revision"), keys)
+    old = _validate(prior["overrides"])
+    delta = [
+        {
+            "key": key,
+            "label": BY_KEY[key].label,
+            "before": old[key],
+            "after": values[key],
+            "origin": "workspace" if key in proposed else "default",
+        }
+        for key in BY_KEY
+        if (key in prior["overrides"]) != (key in proposed) or old[key] != values[key]
+    ]
+    payload = {
+        "operation": action,
+        "arguments": arguments,
+        "workspace": str(store.root),
+        "workspace_identity": root_identity(store.root),
+        "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        "settings_revision": prior["revision"],
+        "previous_digest": digest(prior["overrides"]),
+        "changes": delta,
+        "effect": "Change defaults for future operations in this workspace",
+    }
+    return {**payload, "approval": digest(payload)}
+
+
+def update(store, changes, expected_revision, reset=(), commit=True):
+    current, overrides, values = _prepare(store, changes, expected_revision, reset)
     if overrides == current["overrides"]:
         return read(store)
     document = {

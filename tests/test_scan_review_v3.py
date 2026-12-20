@@ -8,7 +8,7 @@ import time
 import urllib.parse
 from unittest import mock
 
-from approval_helpers import reviewed_app
+from approval_helpers import approved_call, reviewed_app
 from test_core import Fixture
 import test_gui_v2 as gui
 from archivist.web import make_server
@@ -83,7 +83,8 @@ class ScanReviewTests(Fixture):
     def test_resolved_request_changes_when_defaults_change_but_frozen_options_do_not(self):
         args = {"root": str(self.source)}
         old = self.app.call("preflight_scan", args)
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {"changes": {"defaults.scan.hash_files": True}, "expected_revision": 0},
         )

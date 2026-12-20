@@ -164,7 +164,7 @@ class OperationContractTests(Fixture):
             self.assertEqual(rows[action]["preflight_action"], "preflight_" + action)
             self.assertIn(rows[action]["preflight_action"], rows)
             self.assertTrue(rows[action]["queueable"])
-        for action in ("settings_update",):
-            self.assertFalse(rows[action]["approval_required"])
+        for action in ("settings_update", "settings_reset"):
+            self.assertTrue(rows[action]["approval_required"])
         self.assertEqual(rows["tape_write"]["retry_class"], "device_reconciliation")
         self.assertFalse(rows["job_cancel"]["queueable"])

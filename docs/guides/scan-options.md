@@ -12,6 +12,8 @@ For a disk you want to read as little as possible, leave all three boxes clear. 
 
 All eight combinations support planning, staging, copying and independent recovery. A new observation has its own choices. To prefer an option across scans, change its workspace default in **Settings**. A one-off choice leaves those defaults alone. Review pending and retried jobs separately.
 
+**Save** shows the workspace and old and new values. Use **Operation details** to inspect the command. **Cancel** keeps the draft. **Confirm settings** writes one revision. Reset shows just the overrides in the chosen scope and their replacements. If the revision changed, reload and compare again. In an interactive CLI session, `settings set` and `settings reset` show the proposed changes before asking for confirmation. Use global `--yes` only for an operation you have already reviewed.
+
 ### What the minimum keeps
 
 Archivist needs reconstructible names, parent links, entry type, sizes, identity and change evidence, eligibility and errors. It also records planning totals, directory fingerprints and source provenance. Metadata scans read directory entries and filesystem attributes. They do not pre-read every payload. Keeping the change evidence lets staging reject many stale observations. Changes that preserve observable metadata can still evade a metadata-only comparison. A live walk is never an atomic filesystem snapshot.

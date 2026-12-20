@@ -37,10 +37,39 @@ class PreferenceAtomicityTests(Fixture):
 
 
 class OperationalSettingsTests(Fixture):
+    def test_defaults_require_current_approval_and_reject_changed_keys(self):
+        args = {"changes": {"defaults.scan.hash_files": True}, "expected_revision": 0}
+        self.assert_problem("APPROVAL_REQUIRED", "settings_update", args)
+        before = self.app.call("settings")
+        original = self.app.call("preflight_settings_update", args)
+        self.assertEqual(original["write_targets"], [])
+        self.assertEqual(original["changes"][0]["before"], False)
+        self.assertEqual(original["changes"][0]["after"], True)
+        self.assertEqual(before, self.app.call("settings"))
+        altered = dict(
+            args, changes={"defaults.scan.cache_fingerprints": True}, approval=original["approval"]
+        )
+        self.assert_problem("APPROVAL", "settings_update", altered)
+        saved = self.app.call("settings_update", dict(args, approval=original["approval"]))
+        self.assertEqual(saved["revision"], 1)
+        self.assert_problem(
+            "SETTINGS_STALE", "settings_update", dict(args, approval=original["approval"])
+        )
+        reset = {"expected_revision": 1, "keys": ["defaults.scan.hash_files"]}
+        self.assert_problem("APPROVAL_REQUIRED", "settings_reset", reset)
+        review = self.app.call("preflight_settings_reset", reset)
+        self.assertEqual(review["changes"][0]["after"], False)
+        self.assert_problem(
+            "APPROVAL", "settings_reset", {"expected_revision": 1, "approval": review["approval"]}
+        )
+        self.assertTrue(self.app.call("settings")["values"]["defaults.scan.hash_files"])
+
     def save(self, changes, revision=None):
         if revision is None:
             revision = self.app.call("settings")["revision"]
-        return self.app.call("settings_update", {"changes": changes, "expected_revision": revision})
+        return approved_call(
+            self.app, "settings_update", {"changes": changes, "expected_revision": revision}
+        )
 
     def test_defaults_do_not_enable_installed_everything_on_windows(self):
         self.file("data", b"source")
@@ -61,7 +90,7 @@ class OperationalSettingsTests(Fixture):
                 "defaults.plan.maximum": 30000,
             }
         )
-        self.assert_problem(
+        self.assert_approved_problem(
             "POLICY_LIMIT",
             "settings_update",
             {
@@ -77,7 +106,8 @@ class OperationalSettingsTests(Fixture):
         self.save({"defaults.scan.hash_files": True}, revision=0)
         other = reviewed_app(self.workspace)
         with self.assertRaises(Problem) as caught:
-            other.call(
+            approved_call(
+                other,
                 "settings_update",
                 {"expected_revision": 0, "changes": {"defaults.scan.hash_files": False}},
             )
@@ -125,14 +155,15 @@ class OperationalSettingsTests(Fixture):
             ({"defaults.plan.target": True}, "SETTINGS_VALUE"),
             ({"defaults.scan.backend": "detected"}, "SETTINGS_VALUE"),
         ):
-            self.assert_problem(
+            self.assert_approved_problem(
                 code, "settings_update", {"changes": changes, "expected_revision": 0}
             )
         self.assertEqual(self.app.call("settings")["revision"], 0)
 
     def test_reset_preserves_other_overrides_and_checks_revision(self):
         current = self.save({"defaults.scan.hash_files": True, "defaults.scan.timeout": 30})
-        reset = self.app.call(
+        reset = approved_call(
+            self.app,
             "settings_reset",
             {"expected_revision": current["revision"], "keys": ["defaults.scan.hash_files"]},
         )
@@ -146,7 +177,7 @@ class OperationalSettingsTests(Fixture):
         self.assertEqual(current["values"]["interface.appearance"], "dark")
         self.save({"interface.appearance": "light"})
         self.assertEqual(self.app.call("preferences"), {"appearance": "light", "view": "sources"})
-        self.assert_problem(
+        self.assert_approved_problem(
             "SETTINGS_STALE",
             "settings_update",
             {"expected_revision": current["revision"], "changes": {"interface.appearance": "dark"}},

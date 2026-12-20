@@ -3,6 +3,7 @@
 import hashlib
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import inventory, planning
 from archivist.progress import Progress
@@ -102,7 +103,7 @@ class IndexTests(Fixture):
         from contextlib import nullcontext
         from itertools import product
         from pathlib import Path
-        from approval_helpers import approved_call, reviewed_restore
+        from approval_helpers import reviewed_restore
 
         self.file("alpha.TXT", b"abc")
         self.file("nested/zero")
@@ -189,7 +190,8 @@ class IndexTests(Fixture):
             self.assert_problem(
                 "APPROVAL", "scan", {**args, key: True, "approval": reviewed["approval"]}
             )
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {
                 "changes": {

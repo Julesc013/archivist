@@ -1015,7 +1015,7 @@ function defaultOption(key) {
 function settingsChanged() {
     if (settingsBusy) return;
     settingsDirty = true;
-    $('settings-state').textContent = 'Unsaved edits · Save applies the complete batch; Cancel keeps the saved values.';
+    $('settings-state').textContent = 'Unsaved edits · Save opens a review. Cancel discards these edits.';
     $('settings-save').disabled = settingsBusy;
     $('settings-cancel').disabled = settingsBusy; $('settings-reset').disabled = true;
 }
@@ -1068,32 +1068,49 @@ async function openSettings(reload = false) {
     if (S.status) S.status.operational_settings = settingsRecord;
     syncOperationChoices(); renderSettings();
 }
-async function saveSettings() {
-    if (settingsBusy || !settingsDirty || !settingsRecord) return;
-    const changes = {}, workspace = workspaceVersion, revision = settingsRecord.revision;
-    for (const [key, control] of settingsInputs) {
-        let value = control.definition.kind === 'boolean' ? control.input.checked : control.input.value;
-        if (control.definition.kind === 'integer' || control.definition.kind === 'number') {
-            if (!String(value).trim()) throw new Error(control.definition.label + ' requires a numeric value.');
-            value = Number(value);
-            if (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value)) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');
-        }
-        if (value !== settingsRecord.values[key]) changes[key] = value;
-    }
+async function withSettingsLock(workspace, callback) {
     settingsBusy = true; $('settings-save').disabled = true; $('settings-cancel').disabled = true; $('settings-reload').disabled = true; $('settings-reset').disabled = true;
     for (const control of settingsInputs.values()) control.input.disabled = true;
     try {
-        const result = await work('settings_update', { changes, expected_revision: revision });
-        if (workspace !== workspaceVersion) return;
-        settingsRecord = result; if (S.status) S.status.operational_settings = result;
-        if ('interface.appearance' in changes) appearance(result.values['interface.appearance']);
-        renderSettings();
+        return await callback();
     } catch (error) {
-        if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
+        if (workspace === workspaceVersion) $('settings-state').textContent = (error.code && !error.message.includes(error.code) ? error.code + ' · ' : '') + error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
         throw error;
     } finally {
         if (workspace === workspaceVersion) { settingsBusy = false; for (const control of settingsInputs.values()) control.input.disabled = false; $('settings-save').disabled = !settingsDirty; $('settings-cancel').disabled = !settingsDirty; $('settings-reload').disabled = false; $('settings-reset').disabled = settingsDirty; }
     }
+}
+async function settingsReview(action, args) {
+    const review = await read('preflight_' + action, args);
+    if (!review || review.operation !== action || !review.approval || !Array.isArray(review.changes) ||
+            !Array.isArray(review.write_targets) || review.write_targets.length || review.settings_revision !== args.expected_revision) {
+        throw new Error('Incomplete workspace settings review. Reload settings before saving.');
+    }
+    return review;
+}
+async function applySettings(action, args, review, workspace) {
+    if (workspace !== workspaceVersion || !settingsRecord || args.expected_revision !== settingsRecord.revision) throw new Error('Workspace or saved revision changed. Review settings again.');
+    const result = await work(action, Object.assign({}, args, { approval: review.approval }));
+    if (workspace !== workspaceVersion) return;
+    settingsRecord = result;
+    if (S.status) S.status.operational_settings = result;
+    if (review.changes.some(change => change.key === 'interface.appearance')) appearance(result.values['interface.appearance']);
+    renderSettings();
+}
+async function saveSettings() {
+    if (settingsBusy || !settingsDirty || !settingsRecord || dialogOpen()) return;
+    const args = settingsDraftArguments(), workspace = workspaceVersion, opened = dialogVersion;
+    const review = await withSettingsLock(workspace, () => settingsReview('settings_update', args));
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !settingsDirty) return;
+    const changes = reportTable(['Setting', 'Saved value', 'New value'], review.changes.map(change => [change.label, String(change.before), String(change.after)]));
+    const body = [el('p', 'Save defaults for future operations in ' + review.workspace + '. Existing plans and queued jobs keep their choices.'), changes];
+    if (args.changes['defaults.scan.hash_files']) body.push(el('p', 'Hashing reads the contents of every file during acquisition.'));
+    dialog('Review workspace settings', body, 'Confirm settings', async () => {
+        if (workspace !== workspaceVersion || !settingsDirty || JSON.stringify(args) !== JSON.stringify(settingsDraftArguments())) throw new Error('The draft changed. Review settings again.');
+        closeDialog();
+        await withSettingsLock(workspace, () => applySettings('settings_update', args, review, workspace));
+    });
+    setDialogOperation('settings_update', () => args);
 }
 function resetSettingsDialog() {
     if (settingsBusy || !settingsRecord || !settingsSchema) throw new Error('Load saved settings and wait for the current settings operation.');
@@ -1117,18 +1134,12 @@ function resetSettingsDialog() {
     taskPage('Reset saved workspace defaults', [scope.label, group.label, key.label, preview], 'Reset selected defaults', async () => {
         if (workspace !== workspaceVersion || revision !== settingsRecord.revision) throw new Error('Workspace or saved revision changed; review the reset again.');
         if (!keys.length) throw new Error('Choose at least one saved override.');
-        const selected = keys.slice(); settingsBusy = true; $('settings-reset').disabled = $('settings-reload').disabled = true;
-        for (const control of settingsInputs.values()) control.input.disabled = true;
+        const args = { keys: keys.slice(), expected_revision: revision };
         closeDialog();
-        try {
-            const result = await work('settings_reset', { keys: selected, expected_revision: revision });
-            if (workspace !== workspaceVersion) return;
-            settingsRecord = result; if (S.status) S.status.operational_settings = result;
-            if (selected.includes('interface.appearance')) appearance(result.values['interface.appearance']);
-            renderSettings();
-        } finally {
-            if (workspace === workspaceVersion) { settingsBusy = false; $('settings-reset').disabled = $('settings-reload').disabled = false; for (const control of settingsInputs.values()) control.input.disabled = false; }
-        }
+        await withSettingsLock(workspace, async () => {
+            const review = await settingsReview('settings_reset', args);
+            await applySettings('settings_reset', args, review, workspace);
+        });
     });
     update();
     setDialogOperation('settings_reset', () => ({ keys: keys.slice(), expected_revision: revision }));
@@ -4237,8 +4248,12 @@ function settingsDraftArguments() {
     if (!settingsRecord) throw new Error('Load workspace settings before describing this draft.');
     const changes = {};
     for (const [key, control] of settingsInputs) {
-        const kind = control.definition.kind;
-        const value = kind === 'boolean' ? control.input.checked : kind === 'integer' || kind === 'number' ? Number(control.input.value) : control.input.value;
+        let value = control.definition.kind === 'boolean' ? control.input.checked : control.input.value;
+        if (control.definition.kind === 'integer' || control.definition.kind === 'number') {
+            if (!String(value).trim()) throw new Error(control.definition.label + ' requires a numeric value.');
+            value = Number(value);
+            if (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value)) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');
+        }
         if (value !== settingsRecord.values[key]) changes[key] = value;
     }
     return { changes, expected_revision: settingsRecord.revision };

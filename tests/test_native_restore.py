@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import reviewed_restore
+from approval_helpers import approved_call, reviewed_restore
 import test_native_metadata
 from archivist import recovery
 from archivist.util import Problem
@@ -23,7 +23,8 @@ class NativeRestoreTests(Fixture):
 
     def test_shared_review_binds_policy_and_saved_default_is_used(self):
         root = self.native_bundle()
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {
                 "changes": {"defaults.restore.native_metadata": "portable"},

@@ -210,7 +210,8 @@ class PassiveExplanationTests(Fixture):
                 self.app.describe_operation("workspace", values)
 
     def test_false_zero_empty_and_cached_origins_use_shared_resolution(self):
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {
                 "changes": {"defaults.scan.hash_files": True, "defaults.build.parity_percent": 12},
@@ -653,7 +654,8 @@ class FrozenIntentTests(Fixture):
     def test_real_invocation_freezes_false_after_saved_defaults_change(self):
         self.file("ordinary", b"frozen source")
         intent = self.intent()
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {"changes": {"defaults.scan.hash_files": True}, "expected_revision": 0},
         )

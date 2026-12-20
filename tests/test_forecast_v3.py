@@ -5,6 +5,7 @@ import io
 import json
 from unittest import mock
 
+from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import cli, forecast, inventory, web
 from archivist.util import Problem
@@ -88,7 +89,8 @@ class ForecastTests(Fixture):
             changed = self.app.call("forecast", {**a, **options})
             self.assertGreater(changed["settled_control_bytes"], base["settled_control_bytes"])
             self.assertEqual(changed["source_content_bytes"], 0)
-        self.app.call(
+        approved_call(
+            self.app,
             "settings_update",
             {
                 "changes": {

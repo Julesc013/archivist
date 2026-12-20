@@ -101,6 +101,8 @@ preflight_revert,read,plan,,Plan / Layout,Current review for revert
 preflight_revise,read,plan,,Plan / Layout,Current review for revise
 preflight_scan,read,acquire,,Source / Inventory,Current review for scan
 preflight_sealed_copy_manifest,read,export,,Copy / Destination,Current review for sealed_copy_manifest
+preflight_settings_reset,read,control,,Workspace / Settings,Current review for settings_reset
+preflight_settings_update,read,control,,Workspace / Settings,Current review for settings_update
 preflight_snapshot_create,read,snapshot,,Source / Snapshots,Current review for snapshot_create
 preflight_snapshot_remove,read,snapshot,,Source / Snapshots,Current review for snapshot_remove
 preflight_source_media_update,read,protection,,Workspace / Setup,Current review for source_media_update
@@ -130,10 +132,10 @@ sealed_copy_manifest,write,export,preflight_sealed_copy_manifest,Copy / Destinat
 set_preferences,write,control,,Workspace / Settings,Context or supporting service
 settings,read,catalogue,,Workspace / Settings,Contextual inspection
 settings_check,read,tools,,Workspace / Setup,Contextual inspection
-settings_reset,write,control,,Workspace / Settings,Explicit contextual action
+settings_reset,write,control,preflight_settings_reset,Workspace / Settings,Explicit contextual action
 settings_resolve,read,pure,,Workspace / Settings,Context or supporting service
 settings_schema,read,catalogue,,Workspace / Settings,Context or supporting service
-settings_update,write,control,,Workspace / Settings,Explicit contextual action
+settings_update,write,control,preflight_settings_update,Workspace / Settings,Explicit contextual action
 snapshot_create,write,snapshot,preflight_snapshot_create,Source / Snapshots,Explicit contextual action
 snapshot_remove,write,snapshot,preflight_snapshot_remove,Source / Snapshots,Explicit contextual action
 source_media,read,catalogue,,Workspace / Setup,Contextual inspection
