@@ -71,6 +71,43 @@ def classify(name):
     return ext, "text" if ext in TEXT else "compressed" if ext in COMPRESSED else "unknown"
 
 
+# The immutable inventory already stores every input to a leaf fingerprint.
+# Only a directory needs the ordered digests of its descendants.
+FINGERPRINT_FIELDS = (
+    "name",
+    "kind",
+    "size",
+    "mtime_ns",
+    "ctime_ns",
+    "mode",
+    "attributes",
+    "eligible",
+    "sha256",
+    "inferred",
+)
+
+
+def metadata_hash(row):
+    return hashlib.sha256(canonical({key: row[key] for key in FINGERPRINT_FIELDS}))
+
+
+def node_digest(row):
+    saved = row["digest"]
+    if saved is not None:
+        require(
+            isinstance(saved, bytes) and len(saved) == 32,
+            "NODE_DIGEST",
+            "Invalid inventory fingerprint",
+        )
+        return saved
+    require(
+        "kind" in row.keys() and row["kind"] != "directory",
+        "NODE_DIGEST",
+        "Missing required inventory fingerprint",
+    )
+    return metadata_hash(row).digest()
+
+
 def tar_cost(size, path_bytes=0):
     # Conservative PAX/header/padding estimate; output is still measured and gated.
     return ((size + 511) // 512) * 512 + 1536 + ((path_bytes + 512 + 511) // 512) * 512
@@ -139,6 +176,7 @@ FOLD_BATCH = 4096
 class InventoryBuilder:
     def __init__(self, store, root, label, backend, provenance, progress, source_id=None):
         self.s, self.p = store, progress
+        self.cache_fingerprints = provenance.get("cache_fingerprints", True)
         # Discovery must retain a reachable leaf even when the current archive
         # profile cannot publish it. Input formats keep their own smaller limit.
         self.path_limit = (
@@ -287,16 +325,20 @@ class InventoryBuilder:
             cls,
             sha256,
             int(inferred),
+            size if cost else 0,
+            int(bool(cost)),
+            cost,
+            size if cost and cls == "text" else 0,
         )
         if prior:
             ident = prior["id"]
             self.s.db.execute(
-                "UPDATE nodes SET kind=?,size=?,mtime_ns=?,ctime_ns=?,mode=?,device=?,inode=?,attributes=?,eligible=?,extension=?,class=?,sha256=?,inferred=? WHERE id=?",
+                "UPDATE nodes SET kind=?,size=?,mtime_ns=?,ctime_ns=?,mode=?,device=?,inode=?,attributes=?,eligible=?,extension=?,class=?,sha256=?,inferred=?,total_bytes=?,total_files=?,total_cost=?,text_bytes=? WHERE id=?",
                 values + (ident,),
             )
         else:
             ident = self.s.db.execute(
-                "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,text_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.id, parent, name) + values,
             ).lastrowid
         if kind == "file":
@@ -395,7 +437,7 @@ class InventoryBuilder:
         self.p.phase("Reconcile", None, "entries")
         # All parent IDs precede child IDs, including inferred directories.
         directory_eligibility: PathCache[int, int] = PathCache()
-        n = 0
+        n = directories = 0
         for row in self.s.ordered_nodes(self.id):
             r = dict(row)
             n += 1
@@ -407,7 +449,10 @@ class InventoryBuilder:
                 directory_eligibility[r["parent"]] = parent_eligible
             path = self.s.observed_path(r)
             if parent_eligible == 0 and r["eligible"]:
-                self.s.db.execute("UPDATE nodes SET eligible=0 WHERE id=?", (r["id"],))
+                self.s.db.execute(
+                    "UPDATE nodes SET eligible=0,total_bytes=0,total_files=0,total_cost=0,text_bytes=0 WHERE id=?",
+                    (r["id"],),
+                )
                 r["eligible"] = 0
                 self.issue(
                     path,
@@ -416,13 +461,8 @@ class InventoryBuilder:
                     node_id=r["id"],
                 )
             if r["kind"] == "directory":
+                directories += 1
                 directory_eligibility[r["id"]] = r["eligible"]
-            if r["kind"] == "file" and r["eligible"]:
-                cost = tar_cost(r["size"], len(path.encode("utf-8")) + 80)
-                self.s.db.execute(
-                    "UPDATE nodes SET total_bytes=?,total_files=1,total_cost=?,text_bytes=? WHERE id=?",
-                    (r["size"], cost, r["size"] if r["class"] == "text" else 0, r["id"]),
-                )
             self.p.update(n, path)
         del directory_eligibility
         previous = previous_id = None
@@ -437,9 +477,15 @@ class InventoryBuilder:
                     ident,
                 )
             previous, previous_id = key, ident
-        self.p.phase("Aggregate", n, "entries")
+        self.p.phase(
+            "Aggregate",
+            n if self.cache_fingerprints else directories,
+            "entries" if self.cache_fingerprints else "directories",
+        )
         done = 0
-        for row in self.s.ordered_nodes(self.id, descending=True):
+        for row in self.s.ordered_nodes(
+            self.id, descending=True, directories_only=not self.cache_fingerprints
+        ):
             r = dict(row)
             done += 1
             if r["kind"] == "directory":
@@ -451,34 +497,25 @@ class InventoryBuilder:
                     "UPDATE nodes SET total_bytes=?,total_files=?,total_cost=?,text_bytes=? WHERE id=?",
                     tuple(totals) + (r["id"],),
                 )
-            h = hashlib.sha256(
-                canonical(
-                    {
-                        k: r[k]
-                        for k in (
-                            "name",
-                            "kind",
-                            "size",
-                            "mtime_ns",
-                            "ctime_ns",
-                            "mode",
-                            "attributes",
-                            "eligible",
-                            "sha256",
-                            "inferred",
-                        )
-                    }
-                )
-            )
+            h = metadata_hash(r)
             if r["kind"] == "directory":
-                # The parent/kind/name index would require an in-memory
-                # sort across kinds. Stream the snapshot/parent/name key.
-                for child in self.s.db.execute(
-                    "SELECT name,digest FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
-                    (self.id, r["id"]),
+                # Both projections stream the snapshot/parent/name index.
+                # In compact mode derive each direct leaf just once here.
+                fields = (
+                    "name,digest"
+                    if self.cache_fingerprints
+                    else "name,digest," + ",".join(FINGERPRINT_FIELDS[1:])
+                )
+                for index, child in enumerate(
+                    self.s.db.execute(
+                        f"SELECT {fields} FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
+                        (self.id, r["id"]),
+                    )
                 ):
-                    h.update(canonical(child[0]))
-                    h.update(child[1] or b"")
+                    if index % 1024 == 0:
+                        self.p.check()
+                    h.update(canonical(child["name"]))
+                    h.update(node_digest(child))
             self.s.db.execute("UPDATE nodes SET digest=? WHERE id=?", (h.digest(), r["id"]))
             self.p.update(done)
         counts = self.s.one(
@@ -521,7 +558,15 @@ def entry_stat(entry):
 
 
 def scan_filesystem(
-    store, root, label, progress, hash_files=False, source_id=None, cross_mounts=False
+    store,
+    root,
+    label,
+    progress,
+    hash_files=False,
+    source_id=None,
+    cross_mounts=False,
+    *,
+    cache_fingerprints=False,
 ):
     root = no_links(Path(root))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
@@ -530,7 +575,12 @@ def scan_filesystem(
         str(root),
         label,
         "filesystem",
-        {"hash_files": hash_files, "snapshot": False, "cross_mounts": cross_mounts},
+        {
+            "hash_files": hash_files,
+            "snapshot": False,
+            "cross_mounts": cross_mounts,
+            "cache_fingerprints": cache_fingerprints,
+        },
         progress,
         source_id,
     )

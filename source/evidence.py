@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 from . import recovery, source_media, write_access
 from .compat import configure_sqlite, require_runtime
-from .inventory import InventoryBuilder
+from .inventory import InventoryBuilder, node_digest
 from .recovery import publish_new
 from .planning import Planner, Policy
 from .schema import SCHEMA_VERSION
@@ -380,7 +380,13 @@ def export_inventory(store, snapshot, output, progress):
         for row in store.ordered_nodes(snapshot):
             r = dict(row)
             r["path"] = store.observed_path(r)
-            r["digest"] = r["digest"].hex() if r["digest"] else None
+            r["digest"] = (
+                node_digest(r).hex()
+                if scan["state"] in ("COMPLETE", "REVIEW")
+                else r["digest"].hex()
+                if r["digest"]
+                else None
+            )
             out.write(canonical({"record": "node", **r}) + b"\n")
             n += 1
             progress.update(n)

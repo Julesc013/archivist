@@ -448,7 +448,7 @@ def _hash_package(h, package, logical_id):
 
 def _measure_group(store, plan_id, package, progress, checked_members=None):
     """Stream exactly one group. Also used before replacing inherited membership."""
-    from .inventory import tar_cost
+    from .inventory import node_digest, tar_cost
 
     source = store.one(
         "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
@@ -490,7 +490,7 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
                 encoded_bytes=total,
                 maximum=recovery.MAX_MEMBER_PATH_BYTES,
             )
-        ph.update(canonical([path, r["digest"].hex()]))
+        ph.update(canonical([path, node_digest(r).hex()]))
         budget += r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
         size += r["size"] if r["kind"] == "file" else 0
         files += int(r["kind"] == "file")
