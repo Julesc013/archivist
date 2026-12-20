@@ -42,8 +42,10 @@ check('Missing Fetch and Promises prevent application loading with readable guid
 });
 check('Only a successful app startup reveals the interactive workspace', () => {
     const h = harness();
-    assert.equal(h.scripts.length, 1); assert.equal(h.scripts[0].src, '/app.js');
-    h.window.ArchivistBootstrap.loaded(); h.scripts[0].onload();
+    assert.equal(h.scripts.length, 1); assert.equal(h.scripts[0].src, '/acquisition.js');
+    h.window.newScan = function () {}; h.scripts[0].onload();
+    assert.equal(h.scripts.length, 2); assert.equal(h.scripts[1].src, '/app.js');
+    h.window.ArchivistBootstrap.loaded(); h.scripts[1].onload();
     assert.equal(h.nodes['app-shell'].hidden, true);
     h.window.ArchivistBootstrap.ready();
     assert.equal(h.nodes['app-shell'].hidden, false); assert.equal(h.nodes.compatibility.hidden, true);
@@ -52,6 +54,8 @@ check('Failed parsing or script loading retains actionable offline recovery guid
     const parse = harness(); parse.scripts[0].onload();
     assert(parse.nodes['compatibility-message'].textContent.includes('ES2017'));
     assert(parse.nodes['compatibility-message'].textContent.includes('ARCHIVE.html'));
+    const app = harness(); app.window.newScan = function () {}; app.scripts[0].onload(); app.scripts[1].onload();
+    assert(app.nodes['compatibility-message'].textContent.includes('ES2017'));
     const load = harness(); load.scripts[0].onerror();
     assert(load.nodes['compatibility-message'].textContent.includes('Keep the Archivist process running'));
     assert.equal(load.nodes['app-shell'].hidden, true);

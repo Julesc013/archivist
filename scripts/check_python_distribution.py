@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.release_support import extract_plain_tar
 
-ASSETS = ("app.css", "app.js", "bootstrap.js", "index.html")
+ASSETS = ("acquisition.js", "app.css", "app.js", "bootstrap.js", "index.html")
 
 
 def check(condition, message):
@@ -246,7 +246,7 @@ module = Path(archivist.__file__).resolve()
 assert sys.flags.isolated
 module.relative_to(Path(sys.prefix).resolve())
 assets = {}
-for name in ('app.css','app.js','bootstrap.js','index.html'):
+for name in ('acquisition.js','app.css','app.js','bootstrap.js','index.html'):
     content = module.parent.joinpath('static',name).read_bytes()
     assert content and (web.STATIC/name).read_bytes() == content
     assets[name] = {'bytes':len(content),'sha256':hashlib.sha256(content).hexdigest()}

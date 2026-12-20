@@ -40,6 +40,7 @@ class Element {
 
 function workspaceSettings(overrides = {}) {
     const values = Object.assign({
+        'defaults.scan.cache_fingerprints': false, 'defaults.scan.cache_extensions': false,
         'defaults.scan.backend': 'filesystem', 'defaults.scan.hash_files': false, 'defaults.scan.cross_mounts': false,
         'defaults.scan.timeout': 1800, 'defaults.scan.index_policy': 'report', 'tools.everything.executable': '',
         'tools.everything.instance': '1.5a', 'defaults.plan.minimum': 10000000000, 'defaults.plan.target': 100000000000,
@@ -108,7 +109,7 @@ function harness(options = {}) {
             return { ok: true, status: 200, json: async () => value };
         }
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static/app.js'), 'utf8'), context);
+    for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
     api = vm.runInContext('({request, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
@@ -263,6 +264,7 @@ async function check(name, fn) {
         input(h, 'Source directory').value = '/offline/source'; input(h, 'Label (optional)').value = 'Originals';
         await h.node('dialog-operation-details').onclick();
         assert.equal(h.requests.length, 1); const body = JSON.parse(h.requests[0].options.body); assert.equal(body.action, 'scan');
+        assert.equal(body.arguments.cache_extensions, false); assert.equal(body.arguments.cache_fingerprints, false);
         assert.equal(body.arguments.root, '/offline/source'); assert.equal(body.arguments.label, 'Originals'); assert.equal(body.arguments.hash_files, false); assert.equal(body.arguments.cross_mounts, false); assert.equal(body.arguments.timeout, 1800); assert.equal(body.arguments.backend, 'filesystem');
         assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => item.url.includes('storage_inspect')).length, 0);
     });
@@ -1450,7 +1452,11 @@ async function check(name, fn) {
     await check('Directory navigation reuses immutable type and issue summaries without losing stale-read guards', async () => {
         const h = harness(), scan = { id: 'scan-one', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0, issues: 0 } }; h.api.S.scan = scan.id;
         h.respond(url => readAction(url) === 'browse' ? { scan, directory: { id: readArgs(url).node_id || 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : []);
-        await h.api.tree(); h.api.S.node = 2; await h.api.tree(); h.api.S.node = 3; await h.api.tree();
+        await h.api.tree();
+        assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 0);
+        h.node('source-issues').open = true;
+        await h.node('source-issues').listeners.toggle[0]();
+        h.api.S.node = 2; await h.api.tree(); h.api.S.node = 3; await h.api.tree();
         assert.equal(h.requests.filter(item => readAction(item.url) === 'browse').length, 3);
         assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 1); assert.equal(h.requests.filter(item => readAction(item.url) === 'issues').length, 1);
     });

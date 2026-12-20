@@ -90,5 +90,15 @@
         if (!loaded) fail('The interface could not start. This browser may not parse ES2017 JavaScript, or a local script failed. Use a supported browser or the command line; existing archives remain readable through ARCHIVE.html and RESTORE.py.');
     };
     script.onerror = function () { fail('The local interface script could not be loaded. Keep the Archivist process running, then reload this page. No operation has been submitted by this page.'); };
-    document.head.appendChild(script);
+    var acquisition = document.createElement('script');
+    acquisition.src = '/acquisition.js';
+    acquisition.onerror = script.onerror;
+    acquisition.onload = function () {
+        if (typeof window.newScan !== 'function') {
+            fail('The ES2017 scan controls could not load. Keep the full portable folder together. Existing archives remain readable through ARCHIVE.html and RESTORE.py.');
+            return;
+        }
+        document.head.appendChild(script);
+    };
+    document.head.appendChild(acquisition);
 }(window, document));

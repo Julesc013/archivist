@@ -73,6 +73,7 @@ class HttpTests(Fixture):
         for path, mime in [
             ("/bootstrap.js", "javascript"),
             ("/app.js", "javascript"),
+            ("/acquisition.js", "javascript"),
             ("/app.css", "css"),
         ]:
             status, raw, headers = self.request(path, auth=False)

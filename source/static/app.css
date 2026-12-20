@@ -1540,3 +1540,37 @@ body { font-variant-numeric:tabular-nums; }
   .workflow [aria-current=page] { outline:2px solid Highlight; }
   .workflow .step { border-color:ButtonText; }
 }
+
+/* Scan choices and advisory estimates share the task surface at every width. */
+.scan-options { margin:0; padding:6px 14px 10px; border:1px solid var(--rule); border-radius:var(--radius); }
+.scan-options legend { padding:0 5px; font-weight:650; }
+.scan-options .check { display:flex; align-items:center; gap:9px; min-height:34px; margin:0; }
+.scan-options .check input { flex:none; }
+.scan-options p,.forecast-panel p { margin:.4rem 0; }
+.forecast-panel { min-width:0; overflow-wrap:anywhere; }
+.forecast-fields,.forecast-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:10px; margin-block:10px; }
+.forecast-fields label { font-size:.86rem; }
+.forecast-totals { padding:12px; background:var(--selection); border-radius:var(--radius); }
+.forecast-totals span,.forecast-phase small { display:block; font-size:.8rem; line-height:1.4; color:var(--muted); }
+.forecast-totals strong { display:block; font-size:1.13rem; font-variant-numeric:tabular-nums; }
+.forecast-phase { display:grid; align-items:center; grid-template-columns:1.25fr 1fr 1.2fr; gap:12px; border-top:1px solid var(--rule); padding-block:9px; font-size:.92rem; }
+.forecast-time { font-variant-numeric:tabular-nums; font-weight:600; }
+.forecast-phases + details { margin-top:.5rem; }
+@media (max-width:700px) {
+  .forecast-phase { grid-template-columns:1fr; gap:4px; }
+  .forecast-totals { grid-template-columns:1fr; }
+  .forecast-totals div { display:flex; flex-wrap:wrap; gap:4px; align-items:center; justify-content:space-between; }
+}
+@media (pointer:coarse) { .scan-options .check { min-height:44px; } }
+@media (min-width:960px) {
+  .scan-location { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; align-items:start; }
+  .scan-location > label { display:grid; }
+}
+.scan-location label { margin:0; }
+#dialog.task-page .scan-location + .scan-mode { margin:0; }
+#dialog.task-page .scan-options + details, #dialog.task-page .forecast-panel + details { margin-top:0; }
+@media (min-width:960px) {
+  .scan-location .directory-field { margin:0; }
+  .scan-location .directory-field label input { margin-top:0; }
+  .scan-location .choose-folder { margin-top:1.5rem; }
+}

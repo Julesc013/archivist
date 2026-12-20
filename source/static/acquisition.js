@@ -1,0 +1,225 @@
+'use strict';
+
+// Resource advice lives outside the scan request. Editing a count, speed or
+// estimate must never change membership, submit a job or confer approval.
+function resourceSummary(report) {
+    const panel = el('div', undefined, 'forecast-result');
+    const range = (pair, format) => pair ? pair.map(format).join(' – ') : 'Unknown';
+    const time = seconds => seconds < 1 ? '<1s' : duration(seconds);
+    panel.append(el('p', report.inputs.files.toLocaleString() + ' files · ' +
+        report.inputs.directories.toLocaleString() + ' folders · ' +
+        (report.inputs.logical_bytes === undefined ? 'Data size unknown' : byteLabel(report.inputs.logical_bytes) + ' logical'), 'muted'));
+    if (report.settled_control_bytes !== undefined) {
+        const totals = el('div', undefined, 'forecast-totals');
+        for (const [title, amount] of [
+            ['Scan per file', byteLabel(report.file_row_budget_bytes)],
+            ['Local after planning', byteLabel(report.settled_control_bytes)],
+            ['Working allowance', byteLabel(report.working_allowance_bytes)]
+        ]) {
+            const metric = el('div');
+            metric.append(el('span', title), el('strong', amount));
+            totals.append(metric);
+        }
+        panel.append(totals);
+        const space = report.free_bytes === undefined ? 'Available space unknown' :
+            byteLabel(report.free_bytes) + ' free · ' + byteLabel(report.reserve_bytes) + ' reserve';
+        panel.append(el('p', space + ' · Source contents read during scan ' +
+            byteLabel(report.source_content_bytes), 'field-help'));
+    }
+    if (report.allowance_exceeds_free) panel.append(el('p', report.notes[0], 'error'));
+    const phases = el('div', undefined, 'forecast-phases');
+    for (const row of report.steps) {
+        const phase = el('div', undefined, 'forecast-phase');
+        const what = el('div');
+        what.append(el('strong', row.title), el('small', row.reads));
+        const disk = row.control_bytes !== null ? byteLabel(row.control_bytes) + ' local'
+            : row.output_bytes === 0 ? 'No new output' : byteLabel(row.output_bytes) + ' output';
+        const ram = row.reference_rss_bytes ? range(row.reference_rss_bytes, byteLabel) : 'Unknown';
+        const cost = el('div');
+        cost.append(el('span', disk), el('small', 'Reference RAM · ' + ram));
+        phase.append(what, el('span', range(row.seconds, time), 'forecast-time'), cost);
+        phases.append(phase);
+    }
+    panel.append(phases);
+    const assumptions = el('details');
+    assumptions.append(el('summary', 'Assumptions and limits'));
+    for (const text of report.notes) assumptions.append(el('p', text, 'field-help'));
+    for (const key of Object.keys(report.effective_bytes_per_second)) {
+        const rates = report.effective_bytes_per_second[key];
+        assumptions.append(el('p', key + ' · ' + range(rates, byteLabel) + ' per second', 'field-help'));
+    }
+    panel.append(assumptions);
+    return panel;
+}
+
+function resourcePanel(title, options, fields = [], changes = []) {
+    const panel = el('details', undefined, 'forecast-panel');
+    const status = el('p', '', 'field-help'), result = el('div'), workspace = workspaceVersion;
+    status.setAttribute('role', 'status');
+    panel.append(el('summary', title), ...fields, status, result);
+    let version = 0, timer;
+    function update() {
+        clearTimeout(timer);
+        const request = ++version;
+        clear(result);
+        if (!panel.open) return;
+        const args = options();
+        if (!args) {
+            status.textContent = 'Enter an approximate file count. This is optional and never starts a scan.';
+            return;
+        }
+        status.textContent = 'Estimating…';
+        const current = () => version === request && panel.open && workspace === workspaceVersion && document.documentElement.contains(panel);
+        timer = setTimeout(async () => {
+            if (!current()) return;
+            try {
+                const report = await read('forecast', args);
+                if (!current()) return;
+                result.append(resourceSummary(report));
+                status.textContent = 'Estimates from Linux test runs. Allow extra space for scratch and logs.';
+            } catch (error) {
+                if (current()) status.textContent = 'Estimate unavailable. ' + error.message;
+            }
+        }, 220);
+    }
+    panel.addEventListener('toggle', update);
+    for (const input of changes) {
+        input.addEventListener('input', update);
+        input.addEventListener('change', update);
+    }
+    return panel;
+}
+
+function scanForecast(source, choices, changes) {
+    const previous = source && source.counts && source.counts.files !== undefined ? source : null;
+    const grid = el('div', undefined, 'forecast-fields');
+    const counts = [
+        ['files', 'Estimated files', '100000'],
+        ['logical_bytes', 'Total file data', 'Optional, e.g. 2TB'],
+        ['directories', 'Folders including root', 'Optional'],
+        ['name_bytes', 'Average filename bytes', '42'],
+        ['rate', 'Effective rate per second', 'Optional, e.g. 100MB']
+    ].map(([key, title, placeholder]) => {
+        const item = field(title);
+        item.input.placeholder = placeholder;
+        item.input.autocomplete = 'off';
+        if (key !== 'logical_bytes' && key !== 'rate') item.input.inputMode = 'numeric';
+        grid.append(item.label);
+        return [key, item.input];
+    });
+    const info = el('p', previous ? 'Using the previous observation. Enter a count for a different scenario.' :
+        'No source access. Leave these blank to scan without estimating.', 'field-help');
+    return resourcePanel('Estimate space, memory and time', () => {
+        const args = choices();
+        for (const [key, input] of counts) if (input.value.trim()) args[key] = input.value.trim();
+        if (args.files === undefined) {
+            if (!previous || args.logical_bytes || args.name_bytes || args.directories) return null;
+            args.snapshot_id = previous.id;
+        }
+        return args;
+    }, [info, grid], changes.concat(counts.map(row => row[1])));
+}
+
+function newScan(snapshot = null, source = null) {
+    if (!snapshot || typeof snapshot.id !== 'string') snapshot = null;
+    const workspace = workspaceVersion;
+    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)', source ? source.label || '' : ''),
+        backend = select('Acquisition', [['filesystem', 'Filesystem · enumerate directly'], ['everything', 'Everything · required, no fallback'], ['auto', 'Auto · explicitly permit fallback']], snapshot ? 'filesystem' : defaultOption('defaults.scan.backend')),
+        frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''),
+        es = field('es.exe path (Windows Everything only)', defaultOption('tools.everything.executable')),
+        instance = field('Everything instance', defaultOption('tools.everything.instance')),
+        policy = select('Index coverage policy', [['report', 'Report unknown coverage'], ['require-complete', 'Require complete coverage · fail when unproven'], ['reconcile', 'Reconcile by filesystem traversal']], defaultOption('defaults.scan.index_policy')),
+        timeout = field('Indexed export timeout · seconds', defaultOption('defaults.scan.timeout'), 'number'),
+        hash = checkbox('Read every file now and record SHA-256 (slower)', defaultOption('defaults.scan.hash_files')),
+        fingerprints = checkbox('Cache metadata fingerprints for repeat planning', defaultOption('defaults.scan.cache_fingerprints')),
+        extensions = checkbox('Cache extensions for file type reports', defaultOption('defaults.scan.cache_extensions')),
+        mounts = checkbox('Traverse mounted filesystems below this root', defaultOption('defaults.scan.cross_mounts'));
+    if (source) { root.input.disabled = true; label.input.disabled = true; frozen.input.disabled = true; }
+    let savedTraversal;
+    function capabilities() {
+        const owned = !!frozen.input.value.trim();
+        if (owned) backend.input.value = 'filesystem';
+        backend.input.disabled = owned; root.choose.hidden = root.input.disabled = owned || !!source;
+        const indexed = backend.input.value !== 'filesystem';
+        const traversing = !indexed || policy.input.value === 'reconcile';
+        hash.input.disabled = mounts.input.disabled = !traversing;
+        if (!traversing && !savedTraversal) {
+            savedTraversal = [hash.input.checked, mounts.input.checked];
+            hash.input.checked = mounts.input.checked = false;
+        } else if (traversing && savedTraversal) {
+            [hash.input.checked, mounts.input.checked] = savedTraversal;
+            savedTraversal = null;
+        }
+        es.input.disabled = instance.input.disabled = timeout.input.disabled = !indexed;
+        policy.input.disabled = !indexed;
+    }
+    backend.input.addEventListener('change', capabilities); policy.input.addEventListener('change', capabilities); frozen.input.addEventListener('input', capabilities); capabilities();
+    const indexedOptions = el('section', undefined, 'indexed-options');
+    indexedOptions.append(policy.label, es.label, instance.label, timeout.label);
+    const updateIndexedOptions = () => { indexedOptions.hidden = backend.input.value === 'filesystem'; };
+    backend.input.addEventListener('change', updateIndexedOptions); frozen.input.addEventListener('input', updateIndexedOptions); updateIndexedOptions();
+    const mode = el('p', '', 'scan-mode');
+    mode.setAttribute('role','status');
+    function explainMode() {
+        mode.textContent = hash.input.checked ? 'SHA-256 will read every included file now. Building the archives reads those files again.'
+            : backend.input.value === 'filesystem' || policy.input.value === 'reconcile'
+                ? 'Fast scan saves names, sizes and change information. File contents stay unread until staging.'
+                : 'Index coverage can be stale. Hashing and mount traversal require a direct or reconciled scan.';
+    }
+    hash.input.addEventListener('change', explainMode);
+    backend.input.addEventListener('change', explainMode); policy.input.addEventListener('change', explainMode); frozen.input.addEventListener('input', explainMode); explainMode();
+    const advancedScan = el('details'); advancedScan.append(el('summary', 'Advanced source and acquisition options'), backend.label, indexedOptions, frozen.label, mounts.label, inspectStorage(root.input, 'source'));
+    advancedScan.open = !!snapshot || mounts.input.checked || backend.input.value !== 'filesystem';
+    const context = source ? el('p', 'Source ' + source.source_id + '. This creates another observation; the selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note') : el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live scan is an observation. Everything requires explicit opt-in and cannot prove complete current index coverage.', 'muted');
+    const choices = () => ({
+        hash_files: hash.input.checked,
+        cache_fingerprints: fingerprints.input.checked,
+        cache_extensions: extensions.input.checked
+    });
+    const extras = el('fieldset', undefined, 'scan-options');
+    extras.append(el('legend', 'Optional index data'), hash.label, fingerprints.label, extensions.label);
+    hash.input.title = 'Check later source reads against a recorded content hash. Adds a full read now.';
+    fingerprints.input.title = 'About 34 extra bytes per file in the mixed Linux trial. Otherwise calculated offline from saved metadata.';
+    extensions.input.title = 'Saves a second copy of each suffix. Automatic grouping works either way.';
+    extras.append(el('p', 'Only SHA-256 reads file contents. All options can stay off for staging, copying and recovery.', 'field-help'));
+    const forecast = scanForecast(source, choices, [hash.input, fingerprints.input, extensions.input, backend.input, policy.input]);
+    // A live index has different setup and export costs. Do not present the
+    // direct-walk estimate as the cost of an Everything query.
+    const showEstimate = () => {
+        forecast.hidden = backend.input.value !== 'filesystem' && policy.input.value !== 'reconcile';
+        if (forecast.hidden) forecast.open = false;
+    };
+    backend.input.addEventListener('change', showEstimate);
+    policy.input.addEventListener('change', showEstimate);
+    frozen.input.addEventListener('input', showEstimate);
+    showEstimate();
+    function scanArguments() {
+        const snapshotId = frozen.input.value.trim();
+        const args = Object.assign(choices(), {
+            label: label.input.value || null, backend: snapshotId ? 'filesystem' : backend.input.value,
+            index_policy: policy.input.value, es: es.input.value, instance: instance.input.value,
+            timeout: Number(timeout.input.value), cross_mounts: mounts.input.checked
+        });
+        if (source) args.source_id = source.source_id;
+        if (snapshotId) args.filesystem_snapshot_id = snapshotId;
+        else args.root = source ? source.root : root.input.value;
+        return args;
+    }
+    const location = el('div', undefined, 'scan-location');
+    location.append(root.label, label.label);
+    const fields = [location, mode, extras, forecast, advancedScan];
+    if (source) fields.unshift(context);
+    taskPage(source ? 'Rescan source' : 'Scan source', fields, 'Scan', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this scan in the current workspace.');
+        const args = scanArguments();
+        if (!args.filesystem_snapshot_id && !args.root.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
+        if (!Number.isInteger(args.timeout) || args.timeout < 1 || args.timeout > 86400) throw new Error('Export timeout must be a whole number from 1 to 86400 seconds.');
+        await reviewRecord('scan', args, mode.textContent + ' This saves an inventory and job history. No source files will be written.', async result => {
+            scanAttempt = null; $('scan-live').hidden = true; S.scan = result.snapshot_id; S.node = null; S.treeOffset = 0; view('sources'); renderScans(); await tree();
+            if (result.counts.errors) $('source-issues').open = true;
+            notice(result.counts.errors ? 'Scan recorded with ' + result.counts.errors + ' errors. Review the issues below before building.' :
+                'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
+        });
+    });
+    setDialogOperation('scan', scanArguments);
+}

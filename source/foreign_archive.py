@@ -296,6 +296,7 @@ def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
         "entries": entries,
         "offset": start,
         "total": len(records),
+        "files": sum(record["kind"] == "file" for record in records),
         "next_cursor": page_token(end) if end < len(records) else None,
         "dialect": "TAR family, exact dialect undetermined"
         if report["container"] == "tar"

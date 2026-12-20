@@ -615,6 +615,34 @@ def main():
                     page.get_by_text("Advanced source and acquisition options", exact=True).click()
                     page.get_by_label("Acquisition", exact=True).select_option("filesystem")
                     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
+                    # Advisory estimates cannot launch a scan or change its inputs.
+                    before_estimates = list(submitted_actions)
+                    forecast = page.get_by_text("Estimate space, memory and time", exact=True)
+                    forecast.click()
+                    page.get_by_label("Estimated files", exact=True).fill("100000")
+                    page.get_by_label("Total file data", exact=True).fill("1TB")
+                    expect(page.locator(".forecast-phase")).to_have_count(6)
+                    expect(page.locator(".forecast-result")).to_contain_text("426 B")
+                    page.get_by_label(
+                        "Cache metadata fingerprints for repeat planning", exact=True
+                    ).check()
+                    page.get_by_label("Cache extensions for file type reports", exact=True).check()
+                    expect(page.locator(".forecast-result")).to_contain_text("463 B")
+                    page.get_by_label("Estimated files", exact=True).fill("9007199254740993")
+                    expect(page.locator(".forecast-result")).to_contain_text("9007199254740993")
+                    expect(page.locator(".forecast-result .error")).to_be_visible()
+                    page.get_by_label("Estimated files", exact=True).fill("-1")
+                    expect(page.locator(".forecast-panel [role=status]")).to_contain_text(
+                        "Estimate unavailable"
+                    )
+                    expect(page.locator(".forecast-phase")).to_have_count(0)
+                    page.get_by_label("Estimated files", exact=True).fill("100000")
+                    expect(page.locator(".forecast-phase")).to_have_count(6)
+                    assert list(submitted_actions) == before_estimates
+                    forecast.click()
+                    passed(
+                        "Index choices update advisory resources and preserve exact counts without submitting work"
+                    )
                     # Operation details are a passive projection of the exact form,
                     # independently of the live inspection and scan which follow.
                     before_details_actions = list(submitted_actions)
@@ -645,6 +673,10 @@ def main():
                     assert operation_report["action"] == "scan"
                     assert operation_report["arguments"]["root"] == str(source)
                     assert operation_report["arguments"]["hash_files"] is True
+                    assert operation_report["arguments"]["cache_fingerprints"] is True
+                    assert operation_report["arguments"]["cache_extensions"] is True
+                    assert "files" not in operation_report["arguments"]
+                    assert "logical_bytes" not in operation_report["arguments"]
                     assert operation_report["authority"]["grants_authority"] is False
                     assert operation_report["privacy"]["passive_io"] == "NONE"
                     assert operation_report["command"]["copyable"] is True
@@ -1047,6 +1079,8 @@ def main():
                     finished = app.call("job", {"job_id": paused["id"]})
                     assert finished["attempt_count"] == 2
                     assert finished["arguments"]["hash_files"] is True
+                    assert finished["arguments"]["cache_fingerprints"] is True
+                    assert finished["arguments"]["cache_extensions"] is True
                     screenshot(
                         "tutorial-02-jobs.png",
                         "Pause and review a durable job",

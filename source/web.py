@@ -22,6 +22,7 @@ ASSETS = {
     "/": "index.html",
     "/bootstrap.js": "bootstrap.js",
     "/app.js": "app.js",
+    "/acquisition.js": "acquisition.js",
     "/app.css": "app.css",
 }
 
@@ -258,6 +259,7 @@ def make_server(
                         {
                             "/": "text/html; charset=utf-8",
                             "/app.js": "text/javascript; charset=utf-8",
+                            "/acquisition.js": "text/javascript; charset=utf-8",
                             "/bootstrap.js": "text/javascript; charset=utf-8",
                             "/app.css": "text/css; charset=utf-8",
                         }[path],
