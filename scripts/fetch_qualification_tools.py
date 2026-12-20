@@ -11,14 +11,58 @@ import argparse
 import hashlib
 import json
 import os
+import socket
 import stat
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("qualification-tools.json")
+
+
+def _download(request, archive, item):
+    """Only retry transient network failures. Never reuse a partial response."""
+    for attempt in range(3):
+        digest = hashlib.sha256()
+        count = 0
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, archive.open(
+                "xb"
+            ) as stream:
+                while True:
+                    block = response.read(1024 * 1024)
+                    if not block:
+                        break
+                    count += len(block)
+                    if count > item["max_download_bytes"]:
+                        raise ValueError("Tool download exceeds declared bound")
+                    digest.update(block)
+                    stream.write(block)
+        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as exc:
+            reason = getattr(exc, "reason", exc)
+            retry = (
+                isinstance(reason, (TimeoutError, socket.timeout, ConnectionError))
+                or str(reason) == "timed out"
+            )
+            if isinstance(exc, urllib.error.HTTPError):
+                retry = exc.code in (408, 500, 502, 503, 504)
+                exc.close()
+            if not retry or attempt == 2:
+                raise
+            print(
+                f"Qualification download interrupted. Retrying attempt {attempt + 2} of 3.",
+                file=sys.stderr,
+            )
+            archive.unlink(missing_ok=True)
+            time.sleep(2**attempt)
+            continue
+        if digest.hexdigest() != item["sha256"]:
+            raise ValueError("Pinned tool download checksum mismatch")
+        return count, digest.hexdigest()
 
 
 def fetch(name, output, variant=None):
@@ -63,25 +107,12 @@ def fetch(name, output, variant=None):
         raise FileExistsError("Refusing to replace tool: " + str(target))
     if receipt_path.exists() or receipt_path.is_symlink():
         raise FileExistsError("Refusing to replace download evidence: " + str(receipt_path))
-    digest = hashlib.sha256()
-    count = 0
     with tempfile.TemporaryDirectory(prefix="archivist-tool-", dir=str(output)) as tmp:
         archive = Path(tmp) / "download.zip"
         request = urllib.request.Request(
             item["url"], headers={"User-Agent": "Archivist-qualification/2.1"}
         )
-        with urllib.request.urlopen(request, timeout=60) as response, archive.open("xb") as stream:
-            while True:
-                block = response.read(1024 * 1024)
-                if not block:
-                    break
-                count += len(block)
-                if count > item["max_download_bytes"]:
-                    raise ValueError("Tool download exceeds declared bound")
-                digest.update(block)
-                stream.write(block)
-        if digest.hexdigest() != item["sha256"]:
-            raise ValueError("Pinned tool download checksum mismatch")
+        count, checksum = _download(request, archive, item)
         with zipfile.ZipFile(archive) as packed:
             members = [i for i in packed.infolist() if Path(i.filename).name == item["member"]]
             if len(members) != 1 or members[0].file_size > 32 * 1024 * 1024:
@@ -100,7 +131,7 @@ def fetch(name, output, variant=None):
         "version": tool["version"],
         "variant": key,
         "url": item["url"],
-        "download_sha256": digest.hexdigest(),
+        "download_sha256": checksum,
         "download_bytes": count,
         "executable": str(target),
         "executable_sha256": hashlib.sha256(payload).hexdigest(),
