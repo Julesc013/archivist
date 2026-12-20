@@ -111,3 +111,24 @@ After the planner repair the large probe requires two balanced data packages
 and an independent anti-join with no missing node. The minimal over-limit
 receipt still has to fail. For the original pre-fix comparison use the
 research sources at ebc427d against the recorded application tree.
+
+## Separate deep access from full acquisition
+
+Use a private scratch directory on a disposable Linux filesystem. The probe
+limits its own virtual address space to at most 512 MiB. It creates one known
+file via directory descriptors, compares the deepest directory identity and
+reads the leaf through the application. Teardown uses relative operations.
+Only `--scan` also runs a complete saved scan with hashing, checks every
+ancestor against the intended tree and compares the leaf digest. Start small.
+Full ancestry revalidation at every level can take quadratic work. Avoid killing
+the process during teardown. Record leftovers separately after abnormal exit.
+
+```bash
+python review/scale/chain.py "$scratch" --depth 4096 --scan
+python review/scale/chain.py "$scratch" --depth 65536
+python review/scale/chain.py "$scratch" --depth 4112 --width 254 --leaf-bytes 16
+```
+
+The second command measures a single descent to 65,536 directories. The third
+uses a relative name of exactly 1,048,576 bytes. Neither by itself demonstrates
+full enumeration, representability in PAX, or restoration.
