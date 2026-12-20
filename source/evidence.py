@@ -69,7 +69,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -97,6 +97,20 @@ def check_database(db):
         "MEMBERSHIP",
         "Invalid package member references",
     )
+
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
+        require(
+            not db.execute("""SELECT 1 FROM shared_packages s
+                JOIN packages p ON p.plan_id=s.plan_id AND p.id=s.package_id
+                JOIN packages o ON o.plan_id=s.owner_id AND o.id=s.package_id
+                WHERE o.snapshot_id<>p.snapshot_id OR o.logical_id<>p.logical_id OR o.kind<>p.kind
+                   OR o.file_count<>p.file_count OR o.dir_count<>p.dir_count
+                   OR EXISTS(SELECT 1 FROM shared_packages x WHERE x.plan_id=s.owner_id AND x.package_id=s.package_id)
+                   OR EXISTS(SELECT 1 FROM members m WHERE m.plan_id=s.plan_id AND m.package_id=s.package_id)
+                LIMIT 1""").fetchone(),
+            "MEMBERSHIP",
+            "Invalid shared package references",
+        )
 
 
 def export_workspace(store, output, progress):
@@ -198,7 +212,13 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
             m = json.loads(z.read(info))
             require(
                 m.get("format")
-                in ("AP20Workspace/1", "AP20Workspace/2", "AP20Workspace/3", "AP20Workspace/4")
+                in (
+                    "AP20Workspace/1",
+                    "AP20Workspace/2",
+                    "AP20Workspace/3",
+                    "AP20Workspace/4",
+                    "AP20Workspace/5",
+                )
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
                 "Unsupported evidence bundle",

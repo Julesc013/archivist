@@ -4,7 +4,23 @@ Status: schema-four migration and evidence transfer are implemented for 2.4;
 workflow qualification is recorded separately. Archive payload identifiers remain
 independent of workspace schemas.
 
-## Schema 4
+## Schema 5 on dev
+
+The 3.0 development workspace uses `user_version=5` and exports
+`AP20Workspace/5`. Earlier programs cannot open it. Its archive reader and
+physical payload identifiers are unchanged. An explicitly approved upgrade
+retains a verified backup of the prior schema, including schema four.
+Opening the automatic desktop default never performs migration.
+
+`members` contains physical membership. A shared package may name the
+physical owner of an identical immutable package through `shared_packages`.
+Only direct references are legal. A connection-local `plan_members` view
+resolves the logical membership of each plan. Imported databases contain
+no executable view definition. Validate the owner, snapshot and member
+identity before using inherited rows. Portable handoff exports the complete
+logical membership and needs no ancestral project to resolve a package.
+
+## Schema 4 in published controls
 
 The local SQLite database uses `user_version=4`. Existing observations, plans,
 package memberships, build receipts and collection identity retain their IDs.

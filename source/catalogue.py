@@ -289,8 +289,8 @@ def diff_plans(
     require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
     query = """
         WITH ids AS (
-            SELECT node_id FROM members WHERE plan_id=?
-            UNION SELECT node_id FROM members WHERE plan_id=?
+            SELECT node_id FROM plan_members WHERE plan_id=?
+            UNION SELECT node_id FROM plan_members WHERE plan_id=?
         )
         SELECT n.id, n.kind, n.size,
                old.package_id AS before_package, new.package_id AS after_package,
@@ -301,8 +301,8 @@ def diff_plans(
                     WHEN old.package_id != new.package_id THEN 'MOVED'
                     ELSE 'ENCODING_CHANGED' END AS change
         FROM ids JOIN nodes n ON n.id=ids.node_id
-        LEFT JOIN members old ON old.node_id=n.id AND old.plan_id=?
-        LEFT JOIN members new ON new.node_id=n.id AND new.plan_id=?
+        LEFT JOIN plan_members old ON old.node_id=n.id AND old.plan_id=?
+        LEFT JOIN plan_members new ON new.node_id=n.id AND new.plan_id=?
         LEFT JOIN packages op ON op.plan_id=old.plan_id AND op.id=old.package_id
         LEFT JOIN packages np ON np.plan_id=new.plan_id AND np.id=new.package_id
         WHERE old.node_id IS NULL OR new.node_id IS NULL

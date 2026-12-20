@@ -953,7 +953,7 @@ class Application:
             pid = a["plan_id"]
             package = a["package_id"]
             rows = s.rows(
-                "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
+                "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
                 (pid, package, limit, offset),
             )
             for r in rows:
@@ -961,7 +961,8 @@ class Application:
             return {
                 "rows": rows,
                 "total": s.db.execute(
-                    "SELECT COUNT(*) FROM members WHERE plan_id=? AND package_id=?", (pid, package)
+                    "SELECT COUNT(*) FROM plan_members WHERE plan_id=? AND package_id=?",
+                    (pid, package),
                 ).fetchone()[0],
             }
         if action == "destinations":

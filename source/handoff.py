@@ -218,7 +218,7 @@ def _records(store, header, selection, progress):
             "selected": selected,
         }
         for node in store.db.execute(
-            "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id "
+            "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id "
             "WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
             (plan_id, row["id"]),
         ):

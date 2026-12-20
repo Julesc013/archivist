@@ -10,7 +10,16 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from . import workspace_access
-from .schema import EXTRA_SCHEMA, SCHEMA_VERSION, migrate_v1, migrate_v2, migrate_v3, statements
+from .schema import (
+    EXTRA_SCHEMA,
+    MEMBERS_VIEW,
+    SCHEMA_VERSION,
+    migrate_v1,
+    migrate_v2,
+    migrate_v3,
+    migrate_v4,
+    statements,
+)
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
 SCHEMA = (
@@ -154,7 +163,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, SCHEMA_VERSION),
+                and version in (1, 2, 3, 4, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -164,7 +173,10 @@ class Store:
                     "WORKSPACE_MIGRATION",
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
-                {1: migrate_v1, 2: migrate_v2, 3: migrate_v3}[version](self.db, self.root)
+                {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](
+                    self.db, self.root
+                )
+            self.db.execute(MEMBERS_VIEW)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()
             if not mode or str(mode[0]).lower() != wanted_mode:

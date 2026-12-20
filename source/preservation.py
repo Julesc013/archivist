@@ -198,7 +198,7 @@ def estimate(store, plan_id, packages, sources, progress, *, profile=XATTRS):
         root = roots[package["snapshot_id"]]
         extra = stream_bytes = 0
         for node in store.db.execute(
-            "SELECT n.id,n.kind FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+            "SELECT n.id,n.kind FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
             (plan_id, package["id"]),
         ):
             progress.check()

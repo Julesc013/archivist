@@ -63,7 +63,7 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
 def data_basis(store: Store, plan_id: str, package_id: str) -> dict[str, Any]:
     counts = {"text": 0, "compressed": 0, "unknown": 0}
     for row in store.db.execute(
-        "SELECT n.class,SUM(n.size) amount FROM members m JOIN nodes n ON n.id=m.node_id "
+        "SELECT n.class,SUM(n.size) amount FROM plan_members m JOIN nodes n ON n.id=m.node_id "
         "WHERE m.plan_id=? AND m.package_id=? AND n.kind='file' GROUP BY n.class",
         (plan_id, package_id),
     ):
@@ -378,7 +378,7 @@ def duplicates(
     )
     plan = store.need("plans", plan_id)
     files = store.db.execute(
-        "SELECT COUNT(*) FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
+        "SELECT COUNT(*) FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
         (plan_id,),
     ).fetchone()[0]
     scratch = recovery.temporary_database("archivist-duplicates-")
@@ -393,7 +393,7 @@ def duplicates(
         p.phase("Read content-hash evidence", None, "files")
         if bundle is None:
             for node in store.db.execute(
-                "SELECT n.id,n.size,n.sha256,m.package_id,ps.namespace FROM members m "
+                "SELECT n.id,n.size,n.sha256,m.package_id,ps.namespace FROM plan_members m "
                 "JOIN nodes n ON n.id=m.node_id JOIN plan_sources ps ON ps.plan_id=m.plan_id AND ps.snapshot_id=n.snapshot_id "
                 "WHERE m.plan_id=? AND n.kind='file' AND n.sha256 IS NOT NULL ORDER BY n.id",
                 (plan_id,),

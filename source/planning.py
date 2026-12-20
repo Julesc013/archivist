@@ -385,7 +385,7 @@ def finalize(store, plan_id, policy, progress, provenance=None, persist=True, *,
         budget = PACKAGE_OVERHEAD
         size = files = dirs = 0
         for row in store.db.execute(
-            "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+            "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
             (plan_id, package["id"]),
         ):
             r = dict(row)
@@ -600,7 +600,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             rows = []
             for ident in ids:
                 r = store.one(
-                    "SELECT n.*,m.package_id FROM nodes n JOIN members m ON n.id=m.node_id WHERE m.plan_id=? AND n.id=?",
+                    "SELECT n.*,m.package_id FROM nodes n JOIN plan_members m ON n.id=m.node_id WHERE m.plan_id=? AND n.id=?",
                     (new, ident),
                 )
                 require(

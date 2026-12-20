@@ -37,7 +37,9 @@ class WorkspaceFourTests(Fixture):
         with Store(
             root, workspace_approval=Application.review_workspace(root)["approval"]
         ) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(
+                store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
+            )
             self.assertEqual(
                 store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
                 "collection-preserved-three",
@@ -59,7 +61,7 @@ class WorkspaceFourTests(Fixture):
             self.assertEqual(schema.logical_digest(db), identity)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
         receipt = json.loads((root / "migrations/workspace-v3.json").read_text())
-        self.assertEqual((receipt["from_schema"], receipt["to_schema"]), (3, 4))
+        self.assertEqual((receipt["from_schema"], receipt["to_schema"]), (3, schema.SCHEMA_VERSION))
         self.assertEqual(receipt["sha256"], hash_file(backup))
         before = backup.read_bytes()
         reviewed_app(root)
@@ -116,7 +118,9 @@ class WorkspaceFourTests(Fixture):
         with Store(
             imported, workspace_approval=Application.review_workspace(imported)["approval"]
         ) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(
+                store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
+            )
             self.assertEqual(store.one("SELECT id FROM operations")["id"], "operation-historical")
         self.assertTrue((imported / "migrations/workspace-v3.sqlite").exists())
 
@@ -169,7 +173,7 @@ class WorkspaceFourTests(Fixture):
             store.commit()
         bundle = self.base / "fleet.ap20"
         exported = approved_call(self.app, "export", {"output": str(bundle)})
-        self.assertEqual(exported["format"], "AP20Workspace/4")
+        self.assertEqual(exported["format"], "AP20Workspace/" + str(schema.SCHEMA_VERSION))
         imported = self.base / "fleet-import"
         approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
         with Store(

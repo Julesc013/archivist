@@ -16,7 +16,7 @@ import sqlite3
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -199,7 +199,30 @@ CREATE TABLE frozen_selection_members (
 );
 """
 
-EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA + FLEET_SCHEMA
+REVISION_SCHEMA = """
+CREATE TABLE shared_packages (
+    plan_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL CHECK(owner_id<>plan_id),
+    PRIMARY KEY(plan_id,package_id),
+    FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id),
+    FOREIGN KEY(owner_id,package_id) REFERENCES packages(plan_id,id)
+) WITHOUT ROWID;
+CREATE INDEX shared_owners ON shared_packages(owner_id,package_id);
+"""
+
+# The project file contains data only. Install the read projection from trusted
+# application code on each control connection. Each reference points directly
+# to the immutable physical owner, regardless of the number of recipe edits.
+MEMBERS_VIEW = """
+CREATE TEMP VIEW plan_members AS
+SELECT p.plan_id, m.node_id, p.id AS package_id
+FROM main.packages p LEFT JOIN main.shared_packages r
+ON r.plan_id=p.plan_id AND r.package_id=p.id
+JOIN main.members m ON m.plan_id=COALESCE(r.owner_id,p.plan_id) AND m.package_id=p.id
+"""
+
+EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA + FLEET_SCHEMA + REVISION_SCHEMA
 
 
 def statements(script):
@@ -400,7 +423,7 @@ def migrate_v2(db, root):
     backup_v1(db, root, version=2)
     db.execute("BEGIN IMMEDIATE")
     try:
-        for statement in statements(HISTORY_SCHEMA + FLEET_SCHEMA):
+        for statement in statements(HISTORY_SCHEMA + FLEET_SCHEMA + REVISION_SCHEMA):
             db.execute(statement)
         seed_history(db)
         require(
@@ -417,10 +440,19 @@ def migrate_v2(db, root):
 
 def migrate_v3(db, root):
     """Add fleet evidence after a verified unchanged schema-three backup."""
-    backup_v1(db, root, version=3)
+    _extend(db, root, 3, FLEET_SCHEMA + REVISION_SCHEMA)
+
+
+def migrate_v4(db, root):
+    """Existing revisions keep all their physical member rows."""
+    _extend(db, root, 4, REVISION_SCHEMA)
+
+
+def _extend(db, root, version, script):
+    backup_v1(db, root, version=version)
     db.execute("BEGIN IMMEDIATE")
     try:
-        for statement in statements(FLEET_SCHEMA):
+        for statement in statements(script):
             db.execute(statement)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
