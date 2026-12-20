@@ -377,9 +377,7 @@ def export_inventory(store, snapshot, output, progress):
             )
             + b"\n"
         )
-        for row in store.db.execute(
-            "SELECT * FROM nodes WHERE snapshot_id=? ORDER BY id", (snapshot,)
-        ):
+        for row in store.ordered_nodes(snapshot):
             r = dict(row)
             r["path"] = store.path(r["id"])
             r["digest"] = r["digest"].hex() if r["digest"] else None

@@ -5,6 +5,9 @@ from __future__ import annotations
 from . import execution_evidence
 from . import recovery
 import csv
+from contextlib import ExitStack
+from itertools import groupby, islice
+from operator import itemgetter
 import datetime as dt
 import hashlib
 import ntpath
@@ -126,6 +129,11 @@ def windows_relative(full, root):
     relative = full[len(prefix) :].replace("\\", "/")
     rel_parts(relative)
     return relative
+
+
+# Bound the working set for a single wide directory. A block always
+# contains at most this many component names, never complete paths.
+FOLD_BATCH = 4096
 
 
 class InventoryBuilder:
@@ -331,14 +339,53 @@ class InventoryBuilder:
         )
         self.s.commit()
 
+    def portable_names(self):
+        """Preserve (parent, NFC casefold, name) order with bounded buffers.
+
+        The workspace disables anonymous SQLite spills. Stream the existing
+        (snapshot_id,parent,name) index, sorting one small directory at a time.
+        Oversized siblings share an explicitly approved scratch index.
+        """
+        rows = self.s.db.execute(
+            "SELECT id,parent,name FROM nodes WHERE snapshot_id=? ORDER BY parent,name",
+            (self.id,),
+        )
+        scratch = None
+        with ExitStack() as contexts:
+            for parent, siblings in groupby(rows, itemgetter(1)):
+                self.p.check()
+                records = ((collision_key(name), name, ident) for ident, _, name in siblings)
+                batch = list(islice(records, FOLD_BATCH + 1))
+                if len(batch) <= FOLD_BATCH:
+                    for folded, name, ident in sorted(batch):
+                        yield ident, parent, name, folded
+                    continue
+                if scratch is None:
+                    contexts.enter_context(recovery.scratch_scope(self.s.root))
+                    scratch = contexts.enter_context(
+                        recovery.temporary_database("archivist-portability-")
+                    )
+                    contexts.enter_context(self.p.sqlite(scratch))
+                    scratch.execute(
+                        "CREATE TABLE names(folded TEXT, name TEXT, id INTEGER, "
+                        "PRIMARY KEY(folded,name)) WITHOUT ROWID"
+                    )
+                while batch:
+                    self.p.check()
+                    scratch.executemany("INSERT INTO names VALUES(?,?,?)", batch)
+                    batch = list(islice(records, FOLD_BATCH))
+                for ident, name, folded in scratch.execute(
+                    "SELECT id,name,folded FROM names ORDER BY folded,name"
+                ):
+                    yield ident, parent, name, folded
+                scratch.execute("DELETE FROM names")
+
     def finish(self):
         self.p.phase("Reconcile", None, "entries")
         # All parent IDs precede child IDs, including inferred directories.
         directory_eligibility: PathCache[int, int] = PathCache()
         n = 0
-        for row in self.s.db.execute(
-            "SELECT * FROM nodes WHERE snapshot_id=? ORDER BY id", (self.id,)
-        ):
+        for row in self.s.ordered_nodes(self.id):
             r = dict(row)
             n += 1
             parent_eligible = directory_eligibility.get(r["parent"])
@@ -355,38 +402,30 @@ class InventoryBuilder:
                 )
             if r["kind"] == "directory":
                 directory_eligibility[r["id"]] = r["eligible"]
+            path = self.s.path(r["id"])
             if r["kind"] == "file" and r["eligible"]:
-                cost = tar_cost(r["size"], len(self.s.path(r["id"]).encode("utf-8")) + 80)
+                cost = tar_cost(r["size"], len(path.encode("utf-8")) + 80)
                 self.s.db.execute(
                     "UPDATE nodes SET total_bytes=?,total_files=1,total_cost=?,text_bytes=? WHERE id=?",
                     (r["size"], cost, r["size"] if r["class"] == "text" else 0, r["id"]),
                 )
-            self.p.update(n, self.s.path(r["id"]))
+            self.p.update(n, path)
         del directory_eligibility
-        # SQLite spills this sorted collision check to temporary storage instead of
-        # retaining a Python dictionary containing every filename.
-        self.s.db.create_function("ap_portable_key", 1, collision_key, deterministic=True)
-        previous = None
-        previous_id = None
-        for row in self.s.db.execute(
-            "SELECT id,parent,name,ap_portable_key(name) AS folded FROM nodes WHERE snapshot_id=? ORDER BY parent,folded,name",
-            (self.id,),
-        ):
-            key = (row["parent"], row["folded"])
+        previous = previous_id = None
+        for ident, parent, _, folded in self.portable_names():
+            key = (parent, folded)
             if key == previous:
                 self.issue(
-                    self.s.path(row["id"]),
+                    self.s.path(ident),
                     "PORTABLE_COLLISION",
                     "Case or Unicode-normalisation collision with node " + str(previous_id),
                     "error",
-                    row["id"],
+                    ident,
                 )
-            previous, previous_id = key, row["id"]
+            previous, previous_id = key, ident
         self.p.phase("Aggregate", n, "entries")
         done = 0
-        for row in self.s.db.execute(
-            "SELECT * FROM nodes WHERE snapshot_id=? ORDER BY id DESC", (self.id,)
-        ):
+        for row in self.s.ordered_nodes(self.id, descending=True):
             r = dict(row)
             done += 1
             if r["kind"] == "directory":

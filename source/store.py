@@ -236,6 +236,22 @@ class Store:
         require(row is not None, "NOT_FOUND", "Object not found", kind=table, id=key)
         return row
 
+    def ordered_nodes(self, snapshot_id, *, descending=False):
+        """Walk a snapshot without sorting full rows into SQLite temporary memory.
+
+        Bounds use a covering snapshot index. Row IDs are stable during the
+        reconciliation passes. Keep the snapshot predicate even in the range,
+        since IDs from another observation may be interleaved.
+        """
+        low, high = self.db.execute(
+            "SELECT min(id),max(id) FROM nodes WHERE snapshot_id=?", (snapshot_id,)
+        ).fetchone()
+        return self.db.execute(
+            "SELECT * FROM nodes NOT INDEXED WHERE id BETWEEN ? AND ? AND snapshot_id=? ORDER BY id"
+            + (" DESC" if descending else ""),
+            (low, high, snapshot_id),
+        )
+
     def path(self, node_id):
         if node_id is None:
             return ""
