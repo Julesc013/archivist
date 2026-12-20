@@ -19,6 +19,7 @@ import time
 
 from fixture import Application, emit, rss
 from layout import check
+from archivist.inventory import node_digest
 from archivist.planning import PACKAGE_OVERHEAD, revise_plan
 from archivist.progress import Progress
 from archivist.store import Store
@@ -59,7 +60,7 @@ def edit_summary(store, base, kind, origin, destination, node):
             cost = PACKAGE_OVERHEAD
             for ident in heapq.merge((r[0] for r in members), extra):
                 fact = store.one(
-                    "SELECT size,digest,total_cost,snapshot_id,eligible,kind FROM nodes WHERE id=?",
+                    "SELECT * FROM nodes WHERE id=?",
                     (ident,),
                 )
                 check(
@@ -68,7 +69,7 @@ def edit_summary(store, base, kind, origin, destination, node):
                     and fact["snapshot_id"] == p["snapshot_id"],
                     "scope",
                 )
-                fingerprint.update(canonical([store.path(ident), fact["digest"].hex()]))
+                fingerprint.update(canonical([store.path(ident), node_digest(fact).hex()]))
                 files += 1
                 reads += 1
                 cost += fact["total_cost"]

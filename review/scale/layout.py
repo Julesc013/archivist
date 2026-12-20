@@ -18,7 +18,7 @@ import time
 import zlib
 
 from fixture import emit, rss
-from archivist.inventory import classify, tar_cost
+from archivist.inventory import classify, node_digest, tar_cost
 from archivist.util import canonical
 
 # Each fixture has a single source and one plan, with root and immediate folders first.
@@ -215,11 +215,30 @@ def observations(db, mode, library, sid):
         )
 
 
+def logical_observations(source, sid):
+    """Compare the reopened logical records and verify physical cache choices."""
+    saved = source.execute("SELECT provenance FROM snapshots WHERE id=?", (sid,)).fetchone()
+    options = json.loads(saved[0])
+    fingerprints = options.get("cache_fingerprints", True)
+    extensions = options.get("cache_extensions", True)
+    rows = source.cursor()
+    rows.row_factory = sqlite3.Row
+    for row in rows.execute("SELECT * FROM nodes ORDER BY id"):
+        expected = dict(row)
+        if row["kind"] == "file":
+            check((row["digest"] is not None) == fingerprints, "unexpected leaf digest storage")
+        if not extensions:
+            check(row["extension"] == "", "unexpected stored extension")
+            expected["extension"] = classify(row["name"])[0]
+        expected["digest"] = node_digest(row)
+        yield tuple(expected.values())
+
+
 def verify(db, source, mode, library):
     sid, plan = db.execute("SELECT * FROM binding").fetchone()
     count = 0
     for actual, expected in itertools.zip_longest(
-        observations(db, mode, library, sid), source.execute("SELECT * FROM nodes ORDER BY id")
+        observations(db, mode, library, sid), logical_observations(source, sid)
     ):
         check(actual == expected, "observation differs at row %d" % (count + 1))
         count += 1

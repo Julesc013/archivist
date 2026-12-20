@@ -14,6 +14,7 @@ before scaling up. The large boundary trial is separate and opt-in.
 ```bash
 set -eu
 lab=review/scale
+python "$lab/test_layout.py"
 scratch=$(mktemp -d ../scale-XXXXXXXX)
 git rev-parse HEAD HEAD:source
 python "$lab/fixture.py" "$scratch/smoke" --count 1000 --fanout 100 --shape mixed --hash
@@ -57,6 +58,10 @@ done
   16 bytes. Long names are 240 bytes. Mixed and spread have the same variable names and 1–256
   bytes of deterministic data. Spread varies mtime over 25 years. Sparse keeps the name and
   time recipe but uses logical sizes averaging 10,000 bytes for pairs, with no dense transfer.
+- `test_layout.py` exercises row and compressed-block readback plus moves and recipe changes for
+  all eight scan combinations. It also checks that a missing digest is rejected if the scan
+  promised to store it. For an uncached leaf, recompute its logical value from the saved
+  attributes and compare it with the independently reconstructed record from the test layout.
 - `layout.py` repacks a closed fixture into fresh SQLite databases. It checks every column
   of the observed entries and every assignment after reopening, including rebuilt file
   classification, costs and digests. It separately checks the sparse information notices.
