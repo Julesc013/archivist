@@ -1,0 +1,92 @@
+# Catalogue and plan experiments
+
+These scripts are development measurements. Keep them outside the runtime and recovery kit.
+Use a private disposable scratch directory on Linux with Git, Python 3.12 and SQLite with
+`dbstat`. Only use the controls made here. They contain local scratch paths and lack reader
+validation for arbitrary input. The only optional dependency is `backports.zstd` for the
+Zstandard comparison. The measured environment used 1.9.0. Do not install it for a restore.
+
+Run from the checkout root. The example creates a new sibling scratch directory. Use a fresh
+one for each series. The generated input trees are temporary. The control databases and JSON
+measurements remain under that directory for comparison. Confirm adequate space and inodes
+before scaling up. The large boundary trial is separate and opt-in.
+
+```bash
+set -eu
+lab=review/scale
+scratch=$(mktemp -d ../scale-XXXXXXXX)
+git rev-parse HEAD HEAD:source
+python "$lab/fixture.py" "$scratch/smoke" --count 1000 --fanout 100 --shape mixed --hash
+python "$lab/layout.py" "$scratch/smoke" sql
+python "$lab/layout.py" "$scratch/smoke" zlib
+python "$lab/edits.py" "$scratch/smoke"
+python "$lab/ownership.py"
+python "$lab/boundaries.py" "$scratch"
+```
+
+For the full layout runs use the following fixture arguments. Each output directory must be new.
+
+| Sample | Count | Fanout | Shape | Scan hash |
+| --- | ---: | ---: | --- | --- |
+| short | 100000 | 1000 | short | off |
+| million | 1000000 | 1000 | short | off |
+| wide | 100000 | 100000 | short | off |
+| mixed | 100000 | 1000 | mixed | off |
+| spread | 100000 | 1000 | spread | off |
+| hashed | 100000 | 1000 | mixed | on |
+| long | 100000 | 1000 | long | off |
+| dirs | 100000 | 1 | short | off |
+| sparse | 100000 | 1000 | sparse | off |
+
+```bash
+python "$lab/fixture.py" "$scratch/mixed" --count 100000 --fanout 1000 --shape mixed > "$scratch/mixed.jsonl"
+for mode in sql zlib zstd
+do
+  python "$lab/layout.py" "$scratch/mixed" "$mode"
+done
+python "$lab/edits.py" "$scratch/mixed" --repeat 3
+for n in 32 128 256 1024 4096
+do
+  python "$lab/layout.py" "$scratch/mixed" zstd --page-rows "$n"
+done
+```
+
+- `fixture.py` runs the real application scan and plan with the original path renamed before
+  planning. Pooling is disabled with minimum zero to isolate grouping by whole directory.
+  The generated one-level directories simplify the independent field check. Short names are
+  16 bytes. Long names are 240 bytes. Mixed and spread have the same variable names and 1–256
+  bytes of deterministic data. Spread varies mtime over 25 years. Sparse keeps the name and
+  time recipe but uses logical sizes averaging 10,000 bytes for pairs, with no dense transfer.
+- `layout.py` repacks a closed fixture into fresh SQLite databases. It checks every column
+  of the observed entries and every assignment after reopening, including rebuilt file
+  classification, costs and digests. It separately checks the sparse information notices.
+  The source stores for comparison are the nodes and members B-trees and their indexes,
+  plus the issue trees for sparse. A measurement excludes package metadata, all other
+  control tables, active workspace peaks, and the cost of offline conversion. The row
+  alternative indexes the names. The block alternative indexes parent and first ID only.
+  It stores consecutive same-parent rows, column-wise JSON, one SHA-256 per uncompressed
+  block and level-1 compression. Digests here test round trips, they do not authenticate
+  records or bind parent and ordinal. The timing for name by known ID includes 250 warm
+  random probes, with no decoded page cache. Sweep mixed and wide only. A directory with
+  fewer rows than the page limit cuts the page short.
+- `edits.py` uses independent copies of a fixture with at least two equal data groups of
+  two or more members each. It saves one proposed delta, reopens it and compares against
+  the production full revision. The base is trusted for this experiment. A SQLite
+  authorizer denies candidate reads of members and nodes during a codec edit. Moves
+  recompute the two touched package identities. Both stream all package descriptors.
+  The counter reports the logical members rehashed, excluding setup and the independent
+  oracle. No chained edits, split, recovery or approval is tested. Use three repetitions
+  for short, mixed and hashed and one for million. The candidate runs first. Timing
+  excludes the baseline copy, setup and subsequent full comparisons.
+- `ownership.py` checks interval splits, mistakes and rollbacks without enumerating the
+  represented domain. It separately expands a million binary owner labels with different
+  fragmentation. The raw tuple width, 17 bytes, is an illustration and differs from SQLite.
+- `boundaries.py` uses real policy and planning code over synthetic records with placeholder
+  digests and an independently constructed minimal receipt. Only PAX headers are encoded and
+  parsed. The optional `--large` trial needs 15 GB free, keeps a 3 GiB space guard and
+  loads 20,000,001 synthetic empty files directly under one root with minimum zero. Run
+  separately from other large tests. The original trial also used a Linux virtual memory
+  limit of 1,400,000 KiB. No billion-file or 100 TB transfer is performed.
+
+The sample envelope must be remeasured after changes. Do not infer peak disk, device I/O,
+whole-application memory or qualification from the representation study.
