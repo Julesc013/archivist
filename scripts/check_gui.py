@@ -628,6 +628,12 @@ def main():
                     page.get_by_label("Estimated files", exact=True).fill("100000")
                     page.get_by_label("Total file data", exact=True).fill("1TB")
                     expect(page.locator(".forecast-phase")).to_have_count(6)
+                    extension_choice = page.get_by_label(
+                        "Cache extensions for file type reports", exact=True
+                    )
+                    expect(extension_choice).to_be_checked()
+                    expect(page.locator(".forecast-result")).to_contain_text("429 B")
+                    extension_choice.uncheck()
                     expect(page.locator(".forecast-result")).to_contain_text("426 B")
                     page.get_by_label(
                         "Cache metadata fingerprints for repeat planning", exact=True

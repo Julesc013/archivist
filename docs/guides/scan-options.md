@@ -2,13 +2,13 @@
 
 **Development build on dev · 3.0 Beta 1 in progress**
 
-For a disk you want to read as little as possible, leave all three boxes clear. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.
+By default only **Cache extensions for file type reports** is checked. It uses the names already read. Leave hashing off to avoid a full content pass. Clear all three boxes for the smallest current inventory. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.
 
 | Optional index data | When to tick it | Additional work or space |
 |---|---|---|
 | Read every file now and record SHA-256 | You need content evidence at observation time or want to compare later reads with that evidence | One extra content pass over eligible files. About 68 B per file in the mixed fixture. |
 | Cache metadata fingerprints for repeat planning | You will evaluate multiple plans from one inventory | About 34 B per file. Avoids recomputing leaf digests from saved metadata. This does not prove content equality. |
-| Cache extensions for file type reports | You repeatedly summarise file types | Stores a copy of each normalised suffix. Automatic grouping works with the box clear. |
+| Cache extensions for file type reports (default) | You repeatedly summarise file types | Stores a copy of each normalised suffix. Automatic grouping works with the box clear. |
 
 All eight combinations support planning, staging, copying and independent recovery. A new observation has its own choices. To prefer an option across scans, change its workspace default in **Settings**. A one-off choice leaves those defaults alone. Review pending and retried jobs separately.
 

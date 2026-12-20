@@ -70,7 +70,7 @@ def index_options(parser):
             "cache-fingerprints",
             "Keep 32-byte leaf metadata fingerprints for repeated offline plans.",
         ),
-        ("cache-extensions", "Keep extensions for repeated file type reports."),
+        ("cache-extensions", "Keep extensions for repeated file type reports (built-in default)."),
     ):
         group = parser.add_mutually_exclusive_group()
         key = flag.replace("-", "_")

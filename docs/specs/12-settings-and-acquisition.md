@@ -4,6 +4,10 @@
 
 **SET-01.** CLI and HTTP MUST use the typed `ArchivistSettings/1` service. A
 workspace stores one operational document in its existing settings table.
+The 3.0 development default caches normalised suffixes. Content hashing and
+leaf fingerprint caching are opt-in. A saved false override still disables
+the suffix cache. Previously resolved jobs and observations retain their choices.
+
 Effective options are built-in defaults, then saved workspace overrides, then
 explicit operation options. Explicit `false`, zero and empty strings MUST NOT be
 mistaken for omitted options. The filesystem backend is the built-in default on

@@ -81,7 +81,10 @@ class ForecastTests(Fixture):
 
     def test_shape_and_cache_cost_and_independent_reserve_warning(self):
         a = dict(files=10000, logical_bytes=0, directories=2, name_bytes=15)
-        base = self.app.call("forecast", a)
+        default = self.app.call("forecast", a)
+        self.assertTrue(default["inputs"]["cache_extensions"])
+        base = self.app.call("forecast", {**a, "cache_extensions": False})
+        self.assertEqual(default["settled_control_bytes"] - base["settled_control_bytes"], 30000)
         for options in (
             {"directories": 10000},
             {"name_bytes": 200},
@@ -90,7 +93,7 @@ class ForecastTests(Fixture):
             {"cache_fingerprints": True},
             {"cache_extensions": True},
         ):
-            changed = self.app.call("forecast", {**a, **options})
+            changed = self.app.call("forecast", {**a, "cache_extensions": False, **options})
             self.assertGreater(changed["settled_control_bytes"], base["settled_control_bytes"])
             self.assertEqual(changed["source_content_bytes"], 0)
         approved_call(
@@ -99,7 +102,7 @@ class ForecastTests(Fixture):
             {
                 "changes": {
                     "resources.workspace_reserve": 123,
-                    "defaults.scan.cache_extensions": True,
+                    "defaults.scan.cache_extensions": False,
                 },
                 "expected_revision": 0,
             },
@@ -114,7 +117,7 @@ class ForecastTests(Fixture):
         with mock.patch("archivist.workspace_budget.available", side_effect=OSError("detached")):
             unknown = self.app.call("forecast", a)
             self.assertNotIn("free_bytes", unknown)
-            self.assertTrue(unknown["inputs"]["cache_extensions"])
+            self.assertFalse(unknown["inputs"]["cache_extensions"])
 
     def test_listing_counts_each_inferred_parent_only_once(self):
         stamp = "133000000000000000"

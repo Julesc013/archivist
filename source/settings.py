@@ -99,9 +99,9 @@ FIELDS = (
         "defaults.scan.cache_extensions",
         "Cache file extensions for type reports",
         "boolean",
-        False,
+        True,
         "Acquisition",
-        "Store a second copy of each extension. Otherwise derive it from saved names. Both choices preserve automatic grouping.",
+        "Save lowercase suffixes for faster type reports without reading file contents. Clear to derive them from saved names. Grouping is unchanged.",
     ),
     Field(
         "defaults.scan.cross_mounts",

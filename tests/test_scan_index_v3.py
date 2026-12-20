@@ -184,18 +184,18 @@ class IndexTests(Fixture):
 
         args = {"root": str(self.source)}
         reviewed = self.app.call("preflight_scan", args)
-        for key in ("cache_extensions", "cache_fingerprints"):
-            self.assertIs(reviewed["arguments"][key], False)
+        for key, default in (("cache_extensions", True), ("cache_fingerprints", False)):
+            self.assertIs(reviewed["arguments"][key], default)
             self.assert_problem("SETTINGS_VALUE", "preflight_scan", {**args, key: 1})
             self.assert_problem(
-                "APPROVAL", "scan", {**args, key: True, "approval": reviewed["approval"]}
+                "APPROVAL", "scan", {**args, key: not default, "approval": reviewed["approval"]}
             )
         approved_call(
             self.app,
             "settings_update",
             {
                 "changes": {
-                    "defaults.scan.cache_extensions": True,
+                    "defaults.scan.cache_extensions": False,
                     "defaults.scan.cache_fingerprints": True,
                 },
                 "expected_revision": 0,
@@ -209,7 +209,9 @@ class IndexTests(Fixture):
         cli_args.pop("command")
         options = self.app.call("preflight_scan", cli_args)["arguments"]
         self.assertFalse(options["cache_fingerprints"])
-        self.assertTrue(options["cache_extensions"])
+        self.assertFalse(options["cache_extensions"])
+        forced = self.app.call("preflight_scan", dict(cli_args, cache_extensions=True))
+        self.assertTrue(forced["arguments"]["cache_extensions"])
         self.assertTrue(options["hash_files"])
         self.assertEqual(self.app.describe_operation("scan", cli_args)["arguments"], options)
 
