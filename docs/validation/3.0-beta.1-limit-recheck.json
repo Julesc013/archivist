@@ -1,0 +1,494 @@
+{
+  "application_tree": "38a4d5cc389f4e42e6820419529fa605fb449c78",
+  "linux": "6.18.64 x86-64, virtual ext4",
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "synthetic": [
+    {
+      "baseline": "8a7407bfdaca305a60d5e1c377325730d2ade4db",
+      "handoff_bytes": 17179869184,
+      "handoff_records": 20000000,
+      "phase": "limits",
+      "reader_members": 20000000,
+      "sqlite": "3.55.0"
+    },
+    {
+      "members": 20000001,
+      "phase": "receipt",
+      "refused": "Too many members"
+    },
+    {
+      "bytes": 483328,
+      "header_bytes": 1536,
+      "load_s": 0.007588761000079103,
+      "metadata_charge": 2560,
+      "phase": "catalogue",
+      "size": 100000000000000,
+      "synthetic_rows": 1
+    },
+    {
+      "bytes": 520440,
+      "cpu_s": 0.008233630999999964,
+      "data_estimate": 100000000012800,
+      "files": 1,
+      "maximum": 200000000000,
+      "memory": {
+        "current_rss_bytes": 30040064,
+        "peak_rss_bytes": 29884416
+      },
+      "package_counts": [
+        1
+      ],
+      "phase": "planner",
+      "reader_count_exceeded": false,
+      "size": 100000000000000,
+      "state": "BLOCKED",
+      "wall_s": 0.0380328510000254
+    },
+    {
+      "bytes": 557520,
+      "cpu_s": 0.008742841999999973,
+      "data_estimate": 100000000012800,
+      "files": 1,
+      "maximum": 100000000000000,
+      "memory": {
+        "current_rss_bytes": 30068736,
+        "peak_rss_bytes": 29884416
+      },
+      "package_counts": [
+        1
+      ],
+      "phase": "planner",
+      "reader_count_exceeded": false,
+      "size": 100000000000000,
+      "state": "BLOCKED",
+      "wall_s": 0.03190733499650378
+    },
+    {
+      "bytes": 594600,
+      "cpu_s": 0.005084102000000035,
+      "data_estimate": 100000000012800,
+      "files": 1,
+      "maximum": 100000001048576,
+      "memory": {
+        "current_rss_bytes": 30068736,
+        "peak_rss_bytes": 29884416
+      },
+      "package_counts": [
+        1
+      ],
+      "phase": "planner",
+      "reader_count_exceeded": false,
+      "size": 100000000000000,
+      "state": "READY",
+      "wall_s": 0.024503906999598257
+    },
+    {
+      "bytes": 450560,
+      "memory": {
+        "current_rss_bytes": 30035968,
+        "peak_rss_bytes": 29884416
+      },
+      "phase": "closed"
+    },
+    {
+      "bytes": 10687752,
+      "memory": {
+        "current_rss_bytes": 32501760,
+        "peak_rss_bytes": 32374784
+      },
+      "phase": "load",
+      "rows": 20000
+    },
+    {
+      "bytes": 1291815088,
+      "memory": {
+        "current_rss_bytes": 36532224,
+        "peak_rss_bytes": 36306944
+      },
+      "phase": "load",
+      "rows": 5020000
+    },
+    {
+      "bytes": 2578352688,
+      "memory": {
+        "current_rss_bytes": 36532224,
+        "peak_rss_bytes": 36306944
+      },
+      "phase": "load",
+      "rows": 10020000
+    },
+    {
+      "bytes": 3875994232,
+      "memory": {
+        "current_rss_bytes": 36532224,
+        "peak_rss_bytes": 36306944
+      },
+      "phase": "load",
+      "rows": 15020000
+    },
+    {
+      "bytes": 5168433784,
+      "memory": {
+        "current_rss_bytes": 36532224,
+        "peak_rss_bytes": 36306944
+      },
+      "phase": "load",
+      "rows": 20000001
+    },
+    {
+      "bytes": 5163057152,
+      "header_bytes": 1536,
+      "load_s": 73.3998299110026,
+      "metadata_charge": 2560,
+      "phase": "catalogue",
+      "size": 0,
+      "synthetic_rows": 20000001
+    },
+    {
+      "activity": "Plan directories",
+      "bytes": 6947800424,
+      "elapsed_s": 32.20405909699912,
+      "memory": {
+        "current_rss_bytes": 39981056,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "activity": "Check coverage",
+      "bytes": 6947808664,
+      "elapsed_s": 62.46974903299997,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "activity": "Check coverage",
+      "bytes": 6947808664,
+      "elapsed_s": 92.72833853599877,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "activity": "Check coverage",
+      "bytes": 6947808664,
+      "elapsed_s": 123.06114490699838,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "activity": "Check coverage",
+      "bytes": 6947808664,
+      "elapsed_s": 153.1458194070001,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "activity": "Check coverage",
+      "bytes": 6947808664,
+      "elapsed_s": 183.4645746660026,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 39714816
+      },
+      "phase": "progress"
+    },
+    {
+      "bytes": 8733268944,
+      "cpu_s": 215.89572693399998,
+      "data_estimate": 51200023040,
+      "files": 20000001,
+      "maximum": 200000000000,
+      "memory": {
+        "current_rss_bytes": 39989248,
+        "peak_rss_bytes": 40501248
+      },
+      "package_counts": [
+        10000000,
+        10000001
+      ],
+      "phase": "planner",
+      "reader_count_exceeded": false,
+      "size": 0,
+      "state": "READY",
+      "wall_s": 217.46770559700235
+    },
+    {
+      "bytes": 6941179904,
+      "memory": {
+        "current_rss_bytes": 36515840,
+        "peak_rss_bytes": 40501248
+      },
+      "phase": "closed"
+    }
+  ],
+  "topology_after_fixture_change": [
+    {
+      "acquisition_seconds": 5.846504353998171,
+      "case": "filesystem-wide-r1",
+      "counts": {
+        "directories": 20001,
+        "files": 20000,
+        "logical_bytes": 2560000
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true,
+        "wide_frontier_spilled": true
+      },
+      "plan_seconds": 1.8848665330006042,
+      "recorded_members": 40001,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 1360000,
+        "frontier_peak_entries": 20000,
+        "frontier_spilled": 1
+      }
+    },
+    {
+      "acquisition_seconds": 6.234141059998365,
+      "case": "filesystem-wide-r2",
+      "counts": {
+        "directories": 20001,
+        "files": 20000,
+        "logical_bytes": 2560000
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true,
+        "wide_frontier_spilled": true
+      },
+      "plan_seconds": 1.9072709690008196,
+      "recorded_members": 40001,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 1360000,
+        "frontier_peak_entries": 20000,
+        "frontier_spilled": 1
+      }
+    },
+    {
+      "acquisition_seconds": 5.405401124997297,
+      "case": "filesystem-wide-r3",
+      "counts": {
+        "directories": 20001,
+        "files": 20000,
+        "logical_bytes": 2560000
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true,
+        "wide_frontier_spilled": true
+      },
+      "plan_seconds": 1.8040194030036218,
+      "recorded_members": 40001,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 1360000,
+        "frontier_peak_entries": 20000,
+        "frontier_spilled": 1
+      }
+    },
+    {
+      "acquisition_seconds": 0.17470503000367898,
+      "case": "filesystem-deep-r1",
+      "counts": {
+        "directories": 517,
+        "files": 512,
+        "logical_bytes": 65536
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.04028887399908854,
+      "recorded_members": 1029,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 716,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    },
+    {
+      "acquisition_seconds": 0.13628450599935604,
+      "case": "filesystem-deep-r2",
+      "counts": {
+        "directories": 517,
+        "files": 512,
+        "logical_bytes": 65536
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.0560496760008391,
+      "recorded_members": 1029,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 716,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    },
+    {
+      "acquisition_seconds": 0.17969466999784345,
+      "case": "filesystem-deep-r3",
+      "counts": {
+        "directories": 517,
+        "files": 512,
+        "logical_bytes": 65536
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.037682885995309334,
+      "recorded_members": 1029,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 716,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    },
+    {
+      "acquisition_seconds": 0.07288089599751402,
+      "case": "filesystem-hashed-r1",
+      "counts": {
+        "directories": 5,
+        "files": 16,
+        "logical_bytes": 67108864
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.01745747400127584,
+      "recorded_members": 21,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 76,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    },
+    {
+      "acquisition_seconds": 0.07385133700154256,
+      "case": "filesystem-hashed-r2",
+      "counts": {
+        "directories": 5,
+        "files": 16,
+        "logical_bytes": 67108864
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.017600600003788713,
+      "recorded_members": 21,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 76,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    },
+    {
+      "acquisition_seconds": 0.07462795799801825,
+      "case": "filesystem-hashed-r3",
+      "counts": {
+        "directories": 5,
+        "files": 16,
+        "logical_bytes": 67108864
+      },
+      "invariants": {
+        "acquisition_complete": true,
+        "acquisition_state_matches_fixture": true,
+        "counts_match_fixture": true,
+        "exact_once_reported": true,
+        "expected_last_page_count": true,
+        "membership_covers_each_file_and_directory": true,
+        "package_query_totals_match_plan": true,
+        "plan_ready": true,
+        "requested_hashes_match_independent_fixture": true
+      },
+      "plan_seconds": 0.015748122001241427,
+      "recorded_members": 21,
+      "traversal": {
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 76,
+        "frontier_peak_entries": 4,
+        "frontier_spilled": 0
+      }
+    }
+  ]
+}
