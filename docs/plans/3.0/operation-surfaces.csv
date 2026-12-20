@@ -38,6 +38,7 @@ export_intent,write,export,preflight_export_intent,Context / Show commands,Expli
 export_inventory,write,export,preflight_export_inventory,Source / Inventory,Explicit contextual action
 export_review,write,export,preflight_export_review,Plan / Layout,Explicit contextual action
 filesystem_snapshots,read,catalogue,,Source / Snapshots,Contextual inspection
+forecast,read,catalogue,,Sources / Plan / Copy / Recover,Advisory resource estimate
 freeze_allocation,write,plan,,Plan / Capacity,Explicit contextual action
 handoff_bind,write,acquire,preflight_handoff_bind,Workspace / File,Explicit contextual action
 handoff_export,write,export,preflight_handoff_export,Workspace / File,Explicit contextual action

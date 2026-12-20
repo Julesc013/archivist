@@ -23,6 +23,7 @@ CONFIGURABLE_ACTIONS = frozenset(
     (
         "scan",
         "preflight_scan",
+        "forecast",
         "preflight_plan",
         "plan",
         "build",
@@ -440,6 +441,9 @@ def resolve_document(settings, action, arguments):
             option(result, key, "defaults.scan." + key)
         option(result, "es", "tools.everything.executable")
         option(result, "instance", "tools.everything.instance")
+    elif action == "forecast":
+        for key in INDEX_OPTIONS:
+            option(result, key, "defaults.scan." + key)
     elif action in ("plan", "preflight_plan"):
         policy = result.setdefault("policy", {})
         require(isinstance(policy, dict), "POLICY", "Plan policy must be an object")

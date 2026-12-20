@@ -11,10 +11,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
+from . import forecast
 from .folder_picker import choose_archive, choose_folder
 from .jobs import Coordinator
 from .store import default_workspace
-from .util import Problem, canonical, require
+from .util import Problem, bytes_value, canonical, require
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -65,6 +66,31 @@ def desktop_arguments(action, args):
     # names, digests and unrelated options must retain their original types.
     if not isinstance(args, dict):
         return args
+    if action == "forecast":
+        values = dict(args)
+        for key in forecast.NUMBERS:
+            value = args.get(key)
+            if value is None:
+                continue
+            if type(value) is int and 0 <= value <= MAX_BROWSER_INTEGER:
+                continue
+            require(
+                isinstance(value, str) and 0 < len(value) <= 40 and value.isascii(),
+                "FORECAST_INPUT",
+                "Use a whole number or decimal text for large amounts",
+                field=key,
+            )
+            if key in ("logical_bytes", "archive_bytes", "rate"):
+                values[key] = bytes_value(value)
+            else:
+                require(
+                    value.isdecimal() and len(value) <= 19,
+                    "FORECAST_INPUT",
+                    "Enter a whole number",
+                    field=key,
+                )
+                values[key] = int(value)
+        return values
     if action == "browse" and "node_id" in args:
         return {**args, "node_id": _node_id(args["node_id"])}
     if action in ("revise", "preflight_revise") and isinstance(args.get("move"), dict):

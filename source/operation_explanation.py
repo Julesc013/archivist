@@ -16,7 +16,7 @@ import os
 import shlex
 import sys
 
-from . import __version__, native_command_recipes, operations, settings
+from . import __version__, forecast, native_command_recipes, operations, settings
 from .util import Problem, canonical, require
 
 FORMAT = "ArchivistOperationExplanation/1"
@@ -32,7 +32,7 @@ MAX_ROLES = 256
 # a classification fails registry validation, rather than acquiring a generic
 # "read-only" explanation from its dispatcher category.
 GROUPS = {
-    "catalogue": "status sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
+    "catalogue": "status forecast sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
     "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
     "acquire": "scan import_efu handoff_bind".split(),
@@ -79,6 +79,7 @@ def _arguments(names, allowed="", required="", **defaults):
 
 _arguments("status sources preferences settings settings_schema doctor media_profiles source_media")
 _arguments("operations", "name")
+_arguments("forecast", " ".join(forecast.KEYS))
 _arguments("operation_explain", "action arguments previous_digest draft", "action")
 _arguments(
     "scans plans destinations volumes catalogues batches staging_pools builds replicas filesystem_snapshots history jobs",
@@ -845,9 +846,9 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
+    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
 )
-INT_FIELDS = frozenset(
+INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()
 )
 LIST_FIELDS = frozenset(
@@ -1152,6 +1153,8 @@ def _effects(action, arguments):
         result -= {"scratch_write", "metadata_write"}
         if action.startswith("preflight_"):
             result.discard("owned_cleanup")
+    if base == "forecast":
+        result.add("metadata_read")
     if base == "settings_resolve":
         result.add("control_read")
     if base == "staging_pool_save":

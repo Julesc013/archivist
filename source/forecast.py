@@ -1,0 +1,343 @@
+"""Read-only, count-based scenarios for direct acquisition and ordinary PAX work.
+
+The reference observations and coefficient choices live in
+docs/validation/3.0-beta.1-index-options.md. No result grants write authority.
+"""
+
+from __future__ import annotations
+
+import json
+
+from . import settings, workspace_budget
+from .util import require
+
+FORMAT = "ArchivistResourceForecast/1"
+MEGABYTE = 1_000_000
+MAX = (1 << 63) - 1
+COUNT_KEYS = ("files", "directories", "logical_bytes", "name_bytes", "extension_bytes")
+NUMBERS = (*COUNT_KEYS, "rate", "archive_bytes")
+SELECTORS = ("snapshot_id", "plan_id", "build_id")
+KEYS = (*NUMBERS, *SELECTORS, *settings.INDEX_OPTIONS, "ordinary")
+NOTES = (
+    "Screening estimates from warm Linux fixtures. Values can fall outside these scenarios.",
+    "Disk shows additional logical data per step. Shared space, journals, logs, scratch, provider data, compression and actual allocation can change the result.",
+    "RAM is a reference process high-water range, excluding the browser. Deep or wide trees, unusually long paths and concurrent work need separate checks.",
+    "Time assumes a direct filesystem scan and plain PAX on mounted storage. No tape, network latency, retries or extra metadata providers are modelled.",
+)
+
+
+def _number(value, key, minimum=0, maximum=MAX):
+    require(
+        type(value) is int and minimum <= value <= maximum,
+        "FORECAST_INPUT",
+        f"Invalid {key.replace('_', ' ')}",
+        minimum=minimum,
+        maximum=maximum,
+    )
+    return value
+
+
+def _mean(counts, key, fallback):
+    count = counts.get("files")
+    if count and key in counts:
+        return (counts[key] + count - 1) // count
+    return fallback
+
+
+def _workload(store, values, notes):
+    refs = [key for key in SELECTORS if key in values]
+    require(
+        len(refs) + int("files" in values) == 1,
+        "FORECAST_INPUT",
+        "Provide one file count, scan, plan or complete build",
+    )
+    if not refs:
+        n = _number(values["files"], "files")
+        if "directories" not in values:
+            notes.append("Folder count assumed at one folder per 1,000 files plus the root.")
+        if "name_bytes" not in values:
+            notes.append("Assumed a 42-byte average filename component.")
+        values.setdefault("directories", (n + 999) // 1000 + 1)
+        return "ordinary" if values.get("ordinary") else "manual"
+    key = refs[0]
+    require(
+        store is not None
+        and isinstance(values[key], str)
+        and values[key]
+        and not set(COUNT_KEYS).intersection(values)
+        and not values.get("ordinary"),
+        "FORECAST_INPUT",
+        "Recorded inputs supply their own counts",
+    )
+    if key == "snapshot_id":
+        record = store.need("snapshots", values[key])
+        require(
+            record["state"] in ("COMPLETE", "REVIEW"),
+            "FORECAST_INPUT",
+            "Choose a completed observation",
+        )
+        c = json.loads(record["counts"])
+        values.update(
+            files=c["files"],
+            directories=c["directories"],
+            logical_bytes=c["observed_bytes"],
+            name_bytes=_mean(c, "file_name_bytes", 42),
+            extension_bytes=_mean(c, "extension_bytes", 3),
+        )
+        notes.append(
+            "Rescan scenario uses all recorded files, including exclusions. Actual eligible data may be smaller."
+        )
+        if record["backend"] != "filesystem":
+            notes.append(
+                "An index can omit entries. This models a new direct walk of the recorded population only."
+            )
+        return "snapshot"
+    if key == "build_id":
+        build = store.need("builds", values[key])
+        require(
+            build["state"] == "COMPLETE" and "archive_bytes" not in values,
+            "FORECAST_INPUT",
+            "Use a complete build without an archive size override",
+        )
+        detail = json.loads(build["detail"])
+        if detail.get("archive_bytes") is not None:
+            values["archive_bytes"] = detail["archive_bytes"]
+            notes.append(
+                "Recorded encoded bytes cover package payloads. Extra kit and sidecar space is estimated."
+            )
+        plan_id = build["plan_id"]
+    else:
+        plan_id = values[key]
+    plan = store.need("plans", plan_id)
+    c = json.loads(plan["counts"])
+    require(
+        c.get("exact_once") is True and plan["state"] in ("READY", "REVIEW"),
+        "FORECAST_INPUT",
+        "Choose a complete, unblocked plan",
+    )
+    values.update(files=c["files"], directories=c["directories"], logical_bytes=c["logical_bytes"])
+    values["packages"] = _number(c["packages"], "packages")
+    notes.append(
+        "Full-plan totals. Use plan review for per-package limits and compression forecasts."
+    )
+    return "build" if key == "build_id" else "plan"
+
+
+def _phase(key, title, seconds, control, output, ram, reads):
+    return dict(
+        operation=key,
+        title=title,
+        seconds=seconds,
+        control_bytes=control,
+        output_bytes=output,
+        reference_rss_bytes=[v * MEGABYTE for v in ram] if ram else None,
+        reads=reads,
+    )
+
+
+def _scenario(values, scope):
+    n, d = values["files"], values["directories"]
+    size = values.get("logical_bytes")
+    names = _number(values.get("name_bytes", 42), "name_bytes", 1, 1048576)
+    suffix = _number(values.get("extension_bytes", min(3, names)), "extension_bytes", 0, 4194304)
+    hashes, fp, ext = (values[key] for key in settings.INDEX_OPTIONS)
+    steps = []
+    # Effective throughput per whole step, including any mandatory readback.
+    # The raw archive scenario counts three passes explicitly instead.
+    rates = {}
+
+    def duration(key, work, amount, slow=50, fast=150):
+        pair = [values["rate"]] * 2 if "rate" in values else [slow * MEGABYTE, fast * MEGABYTE]
+        if amount is None:
+            return None
+        if amount:
+            rates[key] = pair
+        return [
+            round(work * factor + amount / rate, 3)
+            for rate, factor in zip(reversed(pair), (0.8, 1.4))
+        ]
+
+    count = n + d
+    packages = values.get("packages", 2)
+    archive = values.get("archive_bytes")
+    if archive is None and size is not None:
+        archive = size + 1536 * count + 10240 * packages
+    retained = None if archive is None else archive + 200000 + 160 * count + 4096 * packages
+    unit = 190 + 4 * names + 68 * hashes + 34 * fp + (suffix if ext else 0)
+    scan = 450000 + n * unit + 760 * d
+    plan = 84 * n + 480 * d + 4096 * packages
+    if scope in ("manual", "snapshot"):
+        metadata = 0.02 + (n * (55 + max(0, names - 42) * 0.13 + 115 * hashes) + d * 230) / 1e6
+        steps.append(
+            _phase(
+                "scan",
+                "Scan",
+                duration("scan", metadata, size if hashes else 0, 100, 700),
+                scan,
+                0,
+                (29, 46),
+                "Metadata and all eligible contents" if hashes else "Filesystem metadata only",
+            )
+        )
+        steps.append(
+            _phase(
+                "plan",
+                "Plan",
+                duration("plan", 0.016 + ((14 if fp else 19) * n + 105 * d) / 1e6, 0),
+                plan,
+                0,
+                (29, 46),
+                "Inventory only",
+            )
+        )
+    if scope == "ordinary":
+        # An ordinary archive restore reads the selected data during live
+        # review and extraction, then independently reads back the output.
+        steps.append(
+            _phase(
+                "archive_verify",
+                "Check archive",
+                duration("archive_verify", 0.02 + 0.0002 * count, size),
+                None,
+                0,
+                None,
+                "Listing and one content pass",
+            )
+        )
+        steps.append(
+            _phase(
+                "archive_restore",
+                "Restore archive",
+                duration(
+                    "archive_restore", 0.08 + 0.0022 * count, 3 * size if size is not None else None
+                ),
+                None,
+                size,
+                None,
+                "Review, extraction and output readback",
+            )
+        )
+    else:
+        if scope != "build":
+            steps.append(
+                _phase(
+                    "build",
+                    "Stage",
+                    duration("build", 0.05 + 0.00062 * count, size, 75, 185),
+                    None,
+                    retained,
+                    (37, 60),
+                    "One source pass, staging and readback",
+                )
+            )
+        steps.append(
+            _phase(
+                "copy",
+                "Copy + readback",
+                duration("copy", 0.04 + 0.00024 * count, retained, 100, 300),
+                None,
+                retained,
+                (37, 60),
+                "Staged set and replica, no source",
+            )
+        )
+        steps.append(
+            _phase(
+                "verify",
+                "Verify again",
+                duration("verify", 0.02 + 0.0002 * count, size, 300, 700),
+                None,
+                0,
+                (37, 60),
+                "One additional decoded pass",
+            )
+        )
+        steps.append(
+            _phase(
+                "restore",
+                "Restore",
+                duration("restore", 0.08 + 0.0022 * count, size, 75, 225),
+                None,
+                size,
+                (37, 60),
+                "Replica, new files and readback",
+            )
+        )
+    return steps, unit, scan + plan, rates
+
+
+def evaluate(store, arguments):
+    """Only consult fixed-size recorded summaries, never enumerate the tree or the archive."""
+    require(
+        isinstance(arguments, dict) and set(arguments) <= set(KEYS),
+        "FORECAST_INPUT",
+        "Unknown forecast option",
+    )
+    values = {k: v for k, v in arguments.items() if v is not None}
+    notes = list(NOTES)
+    for key in settings.INDEX_OPTIONS:
+        values.setdefault(key, settings.BY_KEY["defaults.scan." + key].default)
+        require(type(values[key]) is bool, "FORECAST_INPUT", "Use true or false", option=key)
+    require(type(values.get("ordinary", False)) is bool, "FORECAST_INPUT", "Invalid archive choice")
+    scope = _workload(store, values, notes)
+    for key in NUMBERS:
+        if key in values:
+            _number(values[key], key, 1 if key == "rate" else 0)
+    if values["files"] == 0:
+        require(not values.get("logical_bytes"), "FORECAST_INPUT", "Zero files cannot contain data")
+        values["logical_bytes"] = 0
+    if scope in ("manual", "snapshot"):
+        values.setdefault("name_bytes", 42)
+        values.setdefault("extension_bytes", min(3, values["name_bytes"]))
+    if "logical_bytes" not in values:
+        notes.append("Add logical bytes for content times, staging and restore space.")
+    if (
+        values["files"] > 1000000
+        or values["directories"] > 10001
+        or values.get("name_bytes", 0) > 240
+    ):
+        notes.append(
+            "Outside the measured acquisition population. Check a representative smaller tree first."
+        )
+    if scope == "ordinary":
+        notes.append(
+            "Ordinary archive time is an analogy only. Archive overhead and reader memory have not been calibrated."
+        )
+    steps, unit, closed, rates = _scenario(values, scope)
+    report = dict(
+        format=FORMAT,
+        scope=scope,
+        inputs=values,
+        steps=steps,
+        notes=notes,
+        effective_bytes_per_second=rates,
+        grants_approval=False,
+    )
+    if scope in ("manual", "snapshot"):
+        # WAL space is workload-sensitive. Display headroom separately from
+        # settled forecasts. This allowance cannot replace free-space checks.
+        peak = 5 * MEGABYTE + 2 * closed
+        report.update(
+            file_row_budget_bytes=unit,
+            settled_control_bytes=closed,
+            working_allowance_bytes=peak,
+            source_content_bytes=values.get("logical_bytes") if values["hash_files"] else 0,
+        )
+        if store is not None:
+            reserve = settings.read(store)["values"]["resources.workspace_reserve"]
+            try:
+                free = workspace_budget.available(store.root)
+            except OSError:
+                notes.append("Could not inspect free space on the control volume.")
+            else:
+                report.update(
+                    free_bytes=free,
+                    reserve_bytes=reserve,
+                    allowance_exceeds_free=peak + reserve >= free,
+                )
+                if peak + reserve >= free:
+                    notes.insert(
+                        0,
+                        "Estimated working space plus reserve reaches or exceeds available control storage.",
+                    )
+    return report

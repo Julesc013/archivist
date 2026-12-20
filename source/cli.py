@@ -269,6 +269,32 @@ def parser():
     mounts = s.add_mutually_exclusive_group()
     mounts.add_argument("--cross-mounts", dest="cross_mounts", action="store_true", default=None)
     mounts.add_argument("--no-cross-mounts", dest="cross_mounts", action="store_false")
+    s = sub.add_parser(
+        "forecast",
+        help="Estimate local space, output, memory and time without reading the source",
+        description="Approximate a new scan by count, use a recorded population, or forecast the remaining steps for a plan or a complete build. Without a workspace, manual counts use built-in defaults.",
+    )
+    scope = s.add_mutually_exclusive_group(required=True)
+    scope.add_argument(
+        "--files", type=int, help="Approximate file count, including zero-byte files"
+    )
+    scope.add_argument(
+        "--snapshot", dest="snapshot_id", help="Model a rescan using recorded counts"
+    )
+    scope.add_argument("--plan", dest="plan_id", help="Stage, copy and recover this plan")
+    scope.add_argument("--build", dest="build_id", help="Copy and recover this complete build")
+    s.add_argument("--directories", type=int, help="Directory count including root")
+    s.add_argument("--name-bytes", type=int, help="Mean filename component length in UTF-8 bytes")
+    s.add_argument("--extension-bytes", type=int, help="Mean extension bytes when caching suffixes")
+    s.add_argument("--logical-bytes", type=bytes_value, help="Total file data, e.g. 10TB")
+    s.add_argument(
+        "--archive-bytes", type=bytes_value, help="Known or projected encoded package bytes"
+    )
+    s.add_argument("--rate", type=bytes_value, help="Effective bytes per second, e.g. 120MB")
+    s.add_argument(
+        "--ordinary", action="store_true", help="Check and restore an ordinary TAR/ZIP population"
+    )
+    index_options(s)
     s = sub.add_parser("import-efu", help="Import a frozen Everything EFU/CSV export")
     s.add_argument("input")
     s.add_argument("--root", required=True)
@@ -851,6 +877,41 @@ def print_result(value, machine=False):
         if value["next_cursor"]:
             print("Continue with --cursor " + value["next_cursor"])
         return
+    if isinstance(value, dict) and value.get("format") == "ArchivistResourceForecast/1":
+        print(
+            f"Estimate for {value['inputs']['files']:,} files and {value['inputs']['directories']:,} directories"
+        )
+        if "settled_control_bytes" in value:
+            print(
+                f"Estimated scan cost per file {value['file_row_budget_bytes']:,} B plus folders and fixed costs"
+            )
+            print("Settled control after one plan", sizes(value["settled_control_bytes"]))
+            print("Working allowance", sizes(value["working_allowance_bytes"]))
+            if "free_bytes" in value:
+                print(
+                    "Available",
+                    sizes(value["free_bytes"]),
+                    "Reserve",
+                    sizes(value["reserve_bytes"]),
+                )
+        for step in value["steps"]:
+            times = step["seconds"]
+            time_text = f"{times[0]:,.2f}–{times[1]:,.2f} s" if times else "unknown duration"
+            ram = step["reference_rss_bytes"]
+            print(
+                step["title"],
+                time_text,
+                f"reference RAM {ram[0] // 1000000}–{ram[1] // 1000000} MB"
+                if ram
+                else "RAM unknown",
+            )
+            for key, label in (("control_bytes", "control"), ("output_bytes", "output")):
+                if step[key] != 0:
+                    print("  " + label, sizes(step[key]) if step[key] is not None else "unmodelled")
+            print("  " + step["reads"])
+        for note in value["notes"]:
+            print(note)
+        return
     if isinstance(value, dict) and value.get("format") == "ArchivistEstimates/1":
         for row in value["rows"]:
             print(
@@ -1256,6 +1317,17 @@ def execute(argv, *, session_app=None):
                     bound["policy"],
                 )
             command = "handoff_bind"
+    if (
+        command == "forecast"
+        and args.get("files") is not None
+        and session_app is None
+        and global_args.workspace is None
+    ):
+        from . import forecast
+
+        result = forecast.evaluate(None, args)
+        print_result(result, global_args.json)
+        return result
     if command == "doctor":
         from .application import diagnose_runtime
 

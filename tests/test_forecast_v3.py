@@ -1,0 +1,179 @@
+"""Resource scenarios are bounded catalogue reads, never hardware evidence."""
+
+import contextlib
+import io
+import json
+from unittest import mock
+
+from test_core import Fixture
+from archivist import cli, forecast, inventory, web
+from archivist.util import Problem
+
+
+class ForecastTests(Fixture):
+    def test_manual_cli_needs_neither_workspace_nor_source_and_matches_application(self):
+        args = dict(
+            files=10000,
+            directories=11,
+            logical_bytes=10**12,
+            name_bytes=42,
+            rate=100000000,
+            hash_files=True,
+            cache_extensions=True,
+        )
+        with mock.patch.object(
+            cli, "approve_workspace", side_effect=AssertionError("approval")
+        ), contextlib.redirect_stdout(io.StringIO()) as output:
+            manual = cli.execute(
+                [
+                    "--json",
+                    "forecast",
+                    "--files",
+                    "10000",
+                    "--directories",
+                    "11",
+                    "--logical-bytes",
+                    "1TB",
+                    "--name-bytes",
+                    "42",
+                    "--rate",
+                    "100MB",
+                    "--hash-files",
+                    "--cache-extensions",
+                ]
+            )
+        self.assertEqual(json.loads(output.getvalue()), manual)
+        before = self.app.call("history")
+        result = self.app.call("forecast", args)
+        for key in (
+            "steps",
+            "source_content_bytes",
+            "working_allowance_bytes",
+            "settled_control_bytes",
+            "file_row_budget_bytes",
+        ):
+            self.assertEqual(manual[key], result[key])
+        self.assertEqual(
+            [row["operation"] for row in result["steps"]],
+            ["scan", "plan", "build", "copy", "verify", "restore"],
+        )
+        self.assertEqual(result["source_content_bytes"], 10**12)
+        self.assertFalse(result["grants_approval"])
+        self.assertEqual(self.app.call("history"), before)
+        self.assertFalse(self.app.call("jobs"))
+
+    def test_unknown_size_and_zero_are_distinct_and_only_hash_reads_contents(self):
+        direct = forecast.evaluate(None, {"files": 10000})
+        hashed = forecast.evaluate(None, {"files": 10000, "hash_files": True})
+        zero = forecast.evaluate(None, {"files": 10000, "logical_bytes": 0, "hash_files": True})
+        self.assertEqual(direct["source_content_bytes"], 0)
+        self.assertIsNone(hashed["source_content_bytes"])
+        self.assertGreater(direct["steps"][0]["seconds"][0], 0)
+        self.assertIsNone(hashed["steps"][0]["seconds"])
+        self.assertGreater(zero["steps"][0]["seconds"][0], 0)
+        self.assertEqual(zero["steps"][-1]["output_bytes"], 0)
+        self.assertIsNone(direct["steps"][2]["output_bytes"])
+        self.assertIsNone(direct["steps"][4]["seconds"])
+
+    def test_shape_and_cache_cost_and_independent_reserve_warning(self):
+        a = dict(files=10000, logical_bytes=0, directories=2, name_bytes=15)
+        base = self.app.call("forecast", a)
+        for options in (
+            {"directories": 10000},
+            {"name_bytes": 200},
+            {"hash_files": True},
+            {"cache_fingerprints": True},
+            {"cache_extensions": True},
+        ):
+            changed = self.app.call("forecast", {**a, **options})
+            self.assertGreater(changed["settled_control_bytes"], base["settled_control_bytes"])
+            self.assertEqual(changed["source_content_bytes"], 0)
+        self.app.call(
+            "settings_update",
+            {
+                "changes": {
+                    "resources.workspace_reserve": 123,
+                    "defaults.scan.cache_extensions": True,
+                },
+                "expected_revision": 0,
+            },
+        )
+        with mock.patch(
+            "archivist.workspace_budget.available",
+            return_value=base["working_allowance_bytes"] + 122,
+        ):
+            warned = self.app.call("forecast", {**a, "cache_extensions": False})
+            self.assertTrue(warned["allowance_exceeds_free"])
+            self.assertEqual(warned["working_allowance_bytes"], base["working_allowance_bytes"])
+        with mock.patch("archivist.workspace_budget.available", side_effect=OSError("detached")):
+            unknown = self.app.call("forecast", a)
+            self.assertNotIn("free_bytes", unknown)
+            self.assertTrue(unknown["inputs"]["cache_extensions"])
+
+    def test_saved_workflow_counts_are_available_with_every_payload_detached(self):
+        self.file("abc.txt", b"abc")
+        self.file("zero.dat", b"")
+        scan = self.scan()
+        plan = self.plan(scan["snapshot_id"])
+        built = self.build(plan)
+        self.source.rename(self.base / "offline")
+        (self.base / "build").rename(self.base / "unplugged")
+        before = self.app.call("history")
+        with mock.patch.object(inventory, "scan_filesystem", side_effect=AssertionError("walk")):
+            for key, ident, first in (
+                ("snapshot_id", scan["snapshot_id"], "scan"),
+                ("plan_id", plan["id"], "build"),
+                ("build_id", built["build_id"], "copy"),
+            ):
+                data = self.app.call("forecast", {key: ident})
+                self.assertEqual(data["steps"][0]["operation"], first)
+                self.assertEqual(data["inputs"]["files"], 2)
+                self.assertEqual(data["inputs"]["logical_bytes"], 3)
+                if key == "snapshot_id":
+                    self.assertEqual(data["inputs"]["name_bytes"], 8)
+                if key == "build_id":
+                    self.assertGreater(data["inputs"]["archive_bytes"], 3)
+        self.assertEqual(self.app.call("history"), before)
+
+    def test_decimal_transport_preserves_large_inputs_and_rejects_unsafe_json(self):
+        n = 2**53 + 1
+        args = web.desktop_arguments(
+            "forecast", {"files": str(n), "logical_bytes": "10TB", "rate": "200MiB"}
+        )
+        self.assertEqual(args, dict(files=n, logical_bytes=10**13, rate=200 * 1024**2))
+        result = web.desktop_values(self.app.call("forecast", args))
+        self.assertEqual(result["inputs"]["files"], str(n))
+        self.assertEqual(
+            int(result["settled_control_bytes"]),
+            forecast.evaluate(None, args)["settled_control_bytes"],
+        )
+        for value in (n, -1, "1e6", "1.2", "100000000000000000000", True):
+            with self.assertRaises(Problem):
+                web.desktop_arguments("forecast", dict(files=value))
+
+    def test_invalid_combinations_fail_before_any_source_observation(self):
+        for opts in (
+            {},
+            {"files": True},
+            {"files": -1},
+            {"files": 0, "logical_bytes": 1},
+            {"files": 2, "garbage": "x"},
+            {"files": 1, "snapshot_id": "x"},
+            {"files": 2, "rate": 0},
+            {"files": 2, "name_bytes": 0},
+            {"files": 2**63},
+        ):
+            with self.subTest(opts=opts):
+                self.assert_problem("FORECAST_INPUT", "forecast", opts)
+        self.assertEqual(self.app.call("scans"), [])
+
+    def test_ordinary_restore_includes_review_extraction_and_output_readback(self):
+        result = forecast.evaluate(
+            None, dict(files=2, logical_bytes=10000, ordinary=True, rate=100)
+        )
+        verify, restore = result["steps"]
+        self.assertGreaterEqual(verify["seconds"][0], 100)
+        self.assertGreaterEqual(restore["seconds"][0], 300)
+        self.assertEqual(restore["output_bytes"], 10000)
+        self.assertIsNone(restore["reference_rss_bytes"])
+        self.assertNotIn("working_allowance_bytes", result)
