@@ -86,7 +86,7 @@ DOMAINS = {
     "recover": (
         "Recovery",
         "Decode manifests and ordinary files without the project. Keep the recovery entry point usable independently.",
-        "recovery recovery_commands collection_restore transport_reader",
+        "recovery recovery_commands collection_restore transport_reader foreign_archive",
     ),
     "jobs": (
         "Jobs",
@@ -96,10 +96,12 @@ DOMAINS = {
     "clients": (
         "Clients",
         "Present the same operation as accessible desktop views, scripts or CLI. Never generate shell commands for GUI dispatch.",
-        "cli web folder_picker static/index.html static/app.js static/bootstrap.js static/app.css",
+        "cli web desktop folder_picker static/index.html static/app.js static/bootstrap.js static/app.css",
     ),
 }
 SPECIAL = {
+    "desktop": "Keep direct launch independent of CLI parsing. Qualify default ownership and relaunch on each native host.",
+    "foreign_archive": "Keep independent reading. Extract a shared entry stream, selection and publication path after native identity tests pass.",
     "application": "Split request dispatch from domain execution. Keep one coordinator.",
     "operation_explanation": "Split request schema, explanation and platform-specific argv generation. Remove duplicate defaulting.",
     "artifacts": "Extract PAX and independent ZIP adapters. Retire AP20 writes from the new route only after recovery proof.",
@@ -132,9 +134,13 @@ def sources():
     for full in sorted((ROOT / "source").rglob("*")):
         if full.suffix not in (".py", ".js", ".css", ".html"):
             continue
-        path = str(full.relative_to(ROOT))
+        path = full.relative_to(ROOT).as_posix()
         code = full.read_text(encoding="utf-8")
         name = full.stem if path.endswith(".py") else path[7:]
+        if name not in domain_index:
+            raise ValueError(
+                f"Assign {path} to a workbench domain before regenerating the source map"
+            )
         owner = domain_index[name]
         links = set()
         doc = ""
@@ -157,7 +163,7 @@ def sources():
             "static/index.html": "gui/shell",
             "cli": "cli/",
             "web": "http",
-            "folder_picker": "desktop",
+            "folder_picker": "picker",
             "__init__": "version",
         }.get(name, name)
         data.append(
@@ -203,7 +209,10 @@ def historic():
                     "Translate the requirement into the new model. Old names and layouts are not acceptance criteria.",
                 )
             if key in ("N24-015", "N24-024", "N24-025", "N23-13"):
-                state, note = "Beta 3", "Qualify scheduling, snapshot or staging support by profile."
+                state, note = (
+                    "Beta 3",
+                    "Qualify scheduling, snapshot or staging support by profile.",
+                )
             if key == "AP-048":
                 state, note = "Beta 4", "Prove protection, custody and independent recovery."
             if key == "N23-19":

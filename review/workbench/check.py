@@ -1,6 +1,7 @@
 """Offline interaction smoke test for built reviews. Requires Playwright + Chromium."""
 
 import argparse
+import csv
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -222,8 +223,19 @@ def inspect(browser, output):
     page.fill("#path", "D:\\John's files")
     assert "John''s" in loc("#built").text_content()
     open_doc("Architecture")
-    assert ev("files.length===83 && old.length===312 && ops.length===156 && scope.length===69")
-    for i, expected in enumerate([69, 312, 156]):
+    root = Path(__file__).resolve().parents[2]
+    plan = root / "docs/plans/3.0"
+    with (plan / "operation-surfaces.csv").open(encoding="utf-8", newline="") as stream:
+        operations = sorted(row["operation"] for row in csv.DictReader(stream))
+    paths = sorted(
+        p.relative_to(root).as_posix()
+        for p in (root / "source").rglob("*")
+        if p.suffix in {".py", ".js", ".css", ".html"}
+    )
+    assert sorted(ev("files.map(f=>f.path)")) == paths
+    assert sorted(ev("ops.map(o=>o.operation)")) == operations
+    assert ev("old.length===312 && scope.length===69")
+    for i, expected in enumerate([69, 312, len(operations)]):
         ev("i=>records(i)", i)
         assert loc("#recordTable tbody tr").count() == expected
     page.fill("#avg", "100")

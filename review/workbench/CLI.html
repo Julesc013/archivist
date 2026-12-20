@@ -92,7 +92,7 @@ const helpFor=x=>legacy?x.help:proposedHelp(x);
 const linked=(name,isOld)=>`<button class="tight" data-route="${esc(name)}" data-old="${isOld}">${esc(name||'Root help')} ↗</button>`;
 function selectVerb(key,scroll=false){
  const r=listings().find(x=>nameOf(x)===key);if(!r)return;
- current=key;$('warning').textContent=legacy?'Captured from argparse · development snapshot 1d39483':'Proposed interface · examples cannot run in this HTML file';
+ current=key;$('warning').textContent=legacy?'Captured from argparse · checkout used to build this review':'Proposed interface · examples cannot run in this HTML file';
  $('prompt').value='archivist '+(key?key+' ':'')+'--help';
  put('badge',legacy?chip('Current dev','neutral')+chip(r.leaf?'Executable path':'Command group'):chip('Proposal','warn')+chip(r.release,'neutral')+chip(r.effect,r.effect==='write'?'warn':''));
  $('help').textContent=helpFor(r);$('help').scrollTop=0;

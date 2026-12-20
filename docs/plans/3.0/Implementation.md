@@ -36,7 +36,7 @@ Treat custom workspace selection, storage protection and database migration as s
 
 ## Where to spend the complexity budget
 
-Invest first in identity, complete enumeration, independent recovery and correct outcomes after interruption. Keep presentation and command parsing small. Use ordinary Python modules with explicit inputs, outputs and errors. Keep a single local process model and one coordinator per working store. Add another abstraction when two real implementations need it or when an independent test must substitute a device. The [83-file map](ownership.csv) is a responsibility inventory. Move files only as their callers change.
+Invest first in identity, complete enumeration, independent recovery and correct outcomes after interruption. Keep presentation and command parsing small. Use ordinary Python modules with explicit inputs, outputs and errors. Keep a single local process model and one coordinator per working store. Add another abstraction when two real implementations need it or when an independent test must substitute a device. The [source map](ownership.csv) is a responsibility inventory. Move files only as their callers change.
 
 | Area | Reuse as a control or working component | Replace or extract | Evidence to remove the old path |
 | --- | --- | --- | --- |
