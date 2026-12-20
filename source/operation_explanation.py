@@ -39,7 +39,7 @@ GROUPS = {
     "build": ["build", "staging_build"],
     "copy": ["copy", "batch_copy"],
     "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
-    "restore": ["restore", "collection_restore"],
+    "restore": ["restore", "collection_restore", "archive_restore"],
     "export": "export export_inventory export_review export_diagnostics export_intent handoff_export sealed_copy_manifest".split(),
     "import": ["import", "migrate"],
     "rebind": ["build_resume", "rebind_build", "rebase_rebind"],
@@ -228,6 +228,12 @@ _arguments(
 )
 _arguments(
     "archive_verify", "input format members expect_sha256", "input", format="auto", members=[]
+)
+_arguments(
+    "archive_restore",
+    "input output format members data_only",
+    "input output format data_only",
+    members=[],
 )
 _arguments("archive_open", "input format limit cursor", "input", format="auto", limit=100)
 _arguments("handoff_inspect", "input", "input")
@@ -839,7 +845,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "exact_total hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
+    "data_only exact_total hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
 )
 INT_FIELDS = frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()
@@ -1142,6 +1148,10 @@ def _effects(action, arguments):
     result = set(GROUP_EFFECTS[GROUP[base]])
     if base in ("plan", "revise", "revert", "freeze_allocation"):
         result.add("control_write")
+    if base == "archive_restore":
+        result -= {"scratch_write", "metadata_write"}
+        if action.startswith("preflight_"):
+            result.discard("owned_cleanup")
     if base == "settings_resolve":
         result.add("control_read")
     if base == "staging_pool_save":
@@ -1602,6 +1612,13 @@ def _input_blockers(action, arguments):
         or arguments[key] is None
         or (key not in allow_empty and arguments[key] in ("", []))
     ]
+    if base == "archive_restore" and arguments.get("data_only") is not True:
+        blockers.append(
+            {
+                "code": "METADATA_POLICY",
+                "message": "Decide whether to accept data-only recovery before continuing.",
+            }
+        )
     if base == "scan" and not (arguments.get("root") or arguments.get("filesystem_snapshot_id")):
         blockers.append(
             {
@@ -2223,7 +2240,11 @@ def describe(
                 "message": "Device access can change counters or tape position. Experimental native support is Linux-only; physical hardware remains separately qualified.",
             }
         )
-    if frozen.get("discard_xattrs") or frozen.get("native_metadata") == "discard":
+    if (
+        base == "archive_restore"
+        or frozen.get("discard_xattrs")
+        or frozen.get("native_metadata") == "discard"
+    ):
         warnings.append(
             {
                 "code": "METADATA_LOSS",
@@ -2252,6 +2273,25 @@ def describe(
         {"id": "step-" + str(index + 1), "title": title_, "detail": detail, "condition": None}
         for index, (title_, detail) in enumerate(PROCEDURES[GROUP[base]])
     ]
+    if base in ("archive_verify", "archive_restore"):
+        procedure = [
+            {
+                "id": "read-archive",
+                "title": "Read ordinary archive",
+                "detail": "Check the complete listing. Decode and hash selected regular files or all files when no paths are selected.",
+                "condition": None,
+            },
+            {
+                "id": "archive-result",
+                "title": "Read back a new data-only folder"
+                if base == "archive_restore"
+                else "Check observed SHA-256",
+                "detail": "Confirm metadata loss and destination. Decode the reviewed bytes into a new partial tree and verify the written files before publication."
+                if base == "archive_restore"
+                else "A supplied reference must match. Otherwise report readability only.",
+                "condition": None,
+            },
+        ]
     if action.startswith("preflight_"):
         procedure = [
             {

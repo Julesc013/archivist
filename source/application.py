@@ -156,6 +156,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_export_diagnostics",
         "preflight_import",
         "preflight_restore",
+        "preflight_archive_restore",
         "preflight_collection_restore",
         "allocate",
         "preferences",
@@ -220,6 +221,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "snapshot_create",
         "snapshot_remove",
         "restore",
+        "archive_restore",
         "collection_restore",
         "export",
         "import",
@@ -605,7 +607,12 @@ class Application:
                             review_args = {
                                 key: value for key, value in call_args.items() if key != "approval"
                             }
-                            raw = self._read(s, approval_action, review_args, p)
+                            if action == "archive_restore":
+                                raw = ordinary.review(
+                                    s, review_args, p, existing=call_args["approval"]
+                                )
+                            else:
+                                raw = self._read(s, approval_action, review_args, p)
                             access = write_policy.access_review(s, action, review_args, raw)
                             expected = write_policy.approval(raw, access)
                             require(
@@ -701,6 +708,8 @@ class Application:
     def _read(self, s, action, a, p):
         if action == "archive_open":
             return self.archive_open(a, p)
+        if action == "preflight_archive_restore":
+            return ordinary.review(s, a, p)
         if action == "archive_verify":
             return ordinary.verify(a, p)
         limit = int(a.get("limit", 100))
@@ -1454,6 +1463,8 @@ class Application:
             return snapshots.create(s, progress=p, **a)
         if action == "snapshot_remove":
             return snapshots.remove(s, progress=p, **a)
+        if action == "archive_restore":
+            return ordinary.restore(s, a, p)
         if action == "restore":
             review = self.restore_review(
                 a["bundle"],

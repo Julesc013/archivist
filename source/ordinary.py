@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from . import foreign_archive, recovery
-from .util import Problem, canonical, require
+from .util import Problem, canonical, digest, disjoint, no_links, require, root_identity
 
 
 def _request(args, *, writing=False):
@@ -94,3 +96,90 @@ def verify(args, progress):
         return result
     except (recovery.RecoveryError, OSError) as exc:
         raise Problem("ARCHIVE_READ", str(exc)) from exc
+
+
+def _restore_request(store, args):
+    """Bind only ordinary files to a new tree outside the control area."""
+    path, container, members = _request(args, writing=True)
+    require(
+        args.get("data_only") is True, "METADATA_POLICY", "Explicitly accept data-only recovery"
+    )
+    output = args.get("output")
+    require(
+        isinstance(output, str) and output and "\0" not in output,
+        "ARCHIVE_OUTPUT",
+        "Choose a new folder",
+    )
+    target = no_links(Path(output), missing_ok=True)
+    source = no_links(Path(path))
+    require(
+        disjoint(target, store.root) and disjoint(target, source),
+        "ARCHIVE_OUTPUT",
+        "Restore outside the control workspace and archive",
+    )
+    return {"path": str(source), "container": container, "output": str(target), "members": members}
+
+
+def review(store, args, progress, *, existing=None):
+    """Recheck the service boundary while leaving member replay to the reader.
+
+    The reader proof binds source, destination, listing, selection and decoded
+    content. On execution the reader checks the first four before creating a
+    partial, then the decoded content and readback before publication. Repeating
+    the full review under the writer lock would add a third payload pass.
+    """
+    request = _restore_request(store, args)
+    if existing is None:
+        try:
+            evidence = foreign_archive.review_restore(
+                **request, progress=progress.recovery_callback()
+            )
+        except (recovery.RecoveryError, OSError) as exc:
+            raise Problem("ARCHIVE_REVIEW", str(exc)) from exc
+    else:
+        parts = existing.split(".")
+        require(
+            len(parts) == 3 and all(recovery.sha_text(part) for part in parts),
+            "APPROVAL",
+            "Review the ordinary archive restore again",
+        )
+        evidence = {"approval": ".".join(parts[:2]), "output": request["output"]}
+    binding = digest(
+        {
+            "operation": "archive_restore",
+            "data_only": True,
+            "request": request,
+            "reader": evidence["approval"],
+            "workspace": str(store.root),
+            "identity": root_identity(store.root),
+            "collection": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        }
+    )
+    return {**evidence, "ordinary_binding": binding}
+
+
+def restore(store, args, progress):
+    args = dict(args)
+    proof = args.pop("approval")
+    request = _restore_request(store, args)
+    try:
+        report = foreign_archive.restore(
+            **request, approval=proof, progress=progress.recovery_callback()
+        )
+    except (recovery.RecoveryError, OSError, Problem) as exc:
+        locations = {
+            key: getattr(exc, key)
+            for key in ("partial_path", "published_path")
+            if hasattr(exc, key)
+        }
+        if isinstance(exc, Problem):
+            exc.detail.update(locations)
+            raise
+        raise Problem("ARCHIVE_RESTORE", str(exc), **locations) from exc
+    # No cancellable work after publication. Readback checked this proof.
+    return {
+        **report["restore"],
+        "container": report["container"],
+        "bytes_read_back": report["bytes_hashed"],
+        "selection_sha256": proof.split(".")[1],
+    }

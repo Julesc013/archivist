@@ -146,3 +146,25 @@ within 64 KiB and counts omitted hashes. Every selected file contributes to
 the digest. Unselected payloads can change without detection. ZIP also checks
 CRC on read. TAR header checks do not establish payload integrity. Without an
 independent trusted reference, a successful read establishes readability only.
+
+## Restoring ordinary files
+
+Choose the format explicitly. Supply an existing control workspace or
+approve a new one. The output must be a new directory under an existing
+parent. The original standalone reader also works without a project.
+
+```sh
+python archivist.py --workspace CONTROL archive restore old.tar --format tar --member="photos/summer.jpg" --to recovered --data-only
+```
+
+Omitting `--member` requests the complete supported tree, including explicit
+empty directories. Selecting files also recovers their parent directories.
+Review the archive, chosen files, expanded bytes and target before confirmation.
+The operation reads selected data during review and again during restoration,
+then reads the new files back before publishing. A failed write can leave a
+partial directory. If the failure names a published directory, inspect it
+before retrying. Existing targets are never replaced.
+
+Data-only recovery preserves supported paths and regular file contents.
+Original permissions, timestamps, ACLs and extended attributes are lost.
+Keep the archive for any future recovery requiring that metadata.

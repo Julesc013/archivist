@@ -61,7 +61,7 @@ def protected_paths(store, action, arguments, raw=None):
             roots.add(str(no_links(Path(arguments["root"]), missing_ok=True)))
     for value in arguments.get("bundles", []):
         roots.add(str(no_links(Path(value), missing_ok=True)))
-    if action in ("import", "migrate", "import_efu") and arguments.get("input"):
+    if action in ("import", "migrate", "import_efu", "archive_restore") and arguments.get("input"):
         roots.add(str(no_links(Path(arguments["input"]), missing_ok=True)))
     if raw and action == "batch_copy":
         for item in raw["items"]:
@@ -192,7 +192,7 @@ def access_review(store, action, arguments, raw):
         for item in raw["items"]:
             if item["state"] == "READY" and item.get("mode") == "copy":
                 directory(store.need("destinations", item["destination_id"])["path"], "replica")
-    elif action == "restore":
+    elif action in ("restore", "archive_restore"):
         output = Path(raw["output"])
         directory(
             output,
@@ -277,6 +277,13 @@ def access_review(store, action, arguments, raw):
 
 
 def approval(raw, access):
+    if "ordinary_binding" in raw:
+        # Pass the independent reader proof through to its own transaction.
+        return (
+            raw["approval"]
+            + "."
+            + digest({"operation": raw["ordinary_binding"], "write_access": access["approval"]})
+        )
     return digest({"operation": raw["approval"], "write_access": access["approval"]})
 
 

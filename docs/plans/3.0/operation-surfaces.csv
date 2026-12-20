@@ -2,6 +2,7 @@ operation,current_registry,current_group,current_review_action,proposed_home,pro
 allocate,read,plan,,Plan / Capacity,Contextual inspection
 archive_open,read,lookup,,Archive library / Open,Contextual inspection
 archive_overview,read,catalogue,,Recover / Catalogue,Contextual inspection
+archive_restore,write,restore,preflight_archive_restore,Archive library / Open,Review data-only recovery
 archive_verify,read,lookup,,Archive library / Open,Explicit content check
 artifact_locations,read,catalogue,,Stage / Storage,Contextual inspection
 batch,read,catalogue,,Copy / Transfer,Contextual inspection
@@ -71,6 +72,7 @@ plan_diff,read,catalogue,,Plan / Layout,Contextual inspection
 plan_review,read,plan,,Plan / Layout,Contextual inspection
 plans,read,catalogue,,Plan / Layout,Contextual inspection
 preferences,read,catalogue,,Workspace / Settings,Context or supporting service
+preflight_archive_restore,read,restore,,Archive library / Open,Current review for archive_restore
 preflight_batch_copy,read,copy,,Copy / Transfer,Current review for batch_copy
 preflight_build,read,build,,Stage / Build,Current review for build
 preflight_collection_restore,read,restore,,Recover / Restore,Current review for collection_restore

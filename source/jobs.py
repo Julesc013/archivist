@@ -75,6 +75,7 @@ PATH_ARGUMENTS = {
     "handoff_bind": ("input",),
     "archive_open": ("input",),
     "archive_verify": ("input",),
+    "archive_restore": ("input", "output"),
     "handoff_inspect": ("input",),
     "export_diagnostics": ("output",),
     "history_review": ("output",),

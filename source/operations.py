@@ -35,6 +35,7 @@ APPROVALS = {
         "history_compact",
         "destination_repair",
         "restore",
+        "archive_restore",
         "collection_restore",
         "rebind_build",
         "rebase_rebind",

@@ -99,7 +99,7 @@ def parser():
     )
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
-    archive = sub.add_parser("archive", help="Inspect ordinary archives without a workspace")
+    archive = sub.add_parser("archive", help="List, check or restore ordinary TAR and ZIP files")
     commands = archive.add_subparsers(dest="archive_command", required=True)
     s = commands.add_parser("open", help="List an ordinary unwrapped TAR or ZIP without extracting")
     s.add_argument("input", metavar="FILE")
@@ -120,6 +120,20 @@ def parser():
     )
     s.add_argument(
         "--expect-sha256", help="Require this previous listing and selected-content digest to match"
+    )
+    s = commands.add_parser("restore", help="Restore data only to a new folder after readback")
+    s.add_argument("input", metavar="FILE")
+    s.add_argument("--format", choices=("tar", "zip"), required=True)
+    s.add_argument(
+        "--member",
+        dest="members",
+        action="append",
+        default=[],
+        help="Exact listed file path. Omit to recover all.",
+    )
+    s.add_argument("--to", dest="output", required=True, help="New folder with an existing parent")
+    s.add_argument(
+        "--data-only", action="store_true", required=True, help="Accept loss of original metadata"
     )
     hp = sub.add_parser("handoff", help="Export, inspect and reconcile a complete portable plan")
     hs = hp.add_subparsers(dest="handoff_command", required=True)
@@ -1126,18 +1140,20 @@ def execute(argv, *, session_app=None):
         _require_intent_policy(frozen_intent, global_args.workspace)
     if command == "archive":
         from .application import Application
-
         from . import ordinary
 
         method = args.pop("archive_command")
-        with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
-            result = (
-                Application.archive_open(args, progress)
-                if method == "open"
-                else ordinary.verify(args, progress)
-            )
-        print_result(result, global_args.json)
-        return result
+        if method == "restore":
+            command = "archive_restore"
+        else:
+            with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+                result = (
+                    Application.archive_open(args, progress)
+                    if method == "open"
+                    else ordinary.verify(args, progress)
+                )
+            print_result(result, global_args.json)
+            return result
     if command == "handoff":
         from . import handoff, intent_files
 
