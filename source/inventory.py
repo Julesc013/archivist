@@ -313,6 +313,24 @@ class InventoryBuilder:
                 else:
                     ctime_ns = None
         ext, cls = classify(name)
+        # Adding a digest later expands every SQLite record after its page
+        # has filled. Form the leaf at final width on the first insert.
+        leaf = None
+        if self.cache_fingerprints and kind != "directory":
+            leaf = metadata_hash(
+                dict(
+                    name=name,
+                    kind=kind,
+                    size=size,
+                    mtime_ns=mtime_ns,
+                    ctime_ns=ctime_ns,
+                    mode=mode,
+                    attributes=attributes,
+                    eligible=int(eligible),
+                    sha256=sha256,
+                    inferred=int(inferred),
+                )
+            ).digest()
         values = (
             kind,
             size,
@@ -331,16 +349,17 @@ class InventoryBuilder:
             int(bool(cost)),
             cost,
             size if cost and cls == "text" else 0,
+            leaf,
         )
         if prior:
             ident = prior["id"]
             self.s.db.execute(
-                "UPDATE nodes SET kind=?,size=?,mtime_ns=?,ctime_ns=?,mode=?,device=?,inode=?,attributes=?,eligible=?,extension=?,class=?,sha256=?,inferred=?,total_bytes=?,total_files=?,total_cost=?,text_bytes=? WHERE id=?",
+                "UPDATE nodes SET kind=?,size=?,mtime_ns=?,ctime_ns=?,mode=?,device=?,inode=?,attributes=?,eligible=?,extension=?,class=?,sha256=?,inferred=?,total_bytes=?,total_files=?,total_cost=?,text_bytes=?,digest=? WHERE id=?",
                 values + (ident,),
             )
         else:
             ident = self.s.db.execute(
-                "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,text_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,text_bytes,digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.id, parent, name) + values,
             ).lastrowid
         if kind == "file":
@@ -453,11 +472,12 @@ class InventoryBuilder:
                 directory_eligibility[r["parent"]] = parent_eligible
             path = self.s.observed_path(r)
             if parent_eligible == 0 and r["eligible"]:
-                self.s.db.execute(
-                    "UPDATE nodes SET eligible=0,total_bytes=0,total_files=0,total_cost=0,text_bytes=0 WHERE id=?",
-                    (r["id"],),
-                )
                 r["eligible"] = 0
+                leaf = metadata_hash(r).digest() if r["digest"] is not None else None
+                self.s.db.execute(
+                    "UPDATE nodes SET eligible=0,total_bytes=0,total_files=0,total_cost=0,text_bytes=0,digest=? WHERE id=?",
+                    (leaf, r["id"]),
+                )
                 self.issue(
                     path,
                     "EXCLUDED_ANCESTOR",
@@ -481,46 +501,36 @@ class InventoryBuilder:
                     ident,
                 )
             previous, previous_id = key, ident
-        self.p.phase(
-            "Aggregate",
-            n if self.cache_fingerprints else directories,
-            "entries" if self.cache_fingerprints else "directories",
+        self.p.phase("Aggregate", directories, "directories")
+        # Both projections stream the snapshot/parent/name index. Derive
+        # uncached leaves once, in the same sibling order as cached scans.
+        fields = (
+            "name,digest"
+            if self.cache_fingerprints
+            else "name,digest," + ",".join(FINGERPRINT_FIELDS[1:])
         )
-        done = 0
-        for row in self.s.ordered_nodes(
-            self.id, descending=True, directories_only=not self.cache_fingerprints
+        for done, row in enumerate(
+            self.s.ordered_nodes(self.id, descending=True, directories_only=True), 1
         ):
-            r = dict(row)
-            done += 1
-            if r["kind"] == "directory":
-                totals = self.s.db.execute(
-                    "SELECT COALESCE(SUM(total_bytes),0),COALESCE(SUM(total_files),0),COALESCE(SUM(total_cost),0),COALESCE(SUM(text_bytes),0) FROM nodes WHERE parent=? AND eligible=1",
-                    (r["id"],),
-                ).fetchone()
+            totals = self.s.db.execute(
+                "SELECT COALESCE(SUM(total_bytes),0),COALESCE(SUM(total_files),0),COALESCE(SUM(total_cost),0),COALESCE(SUM(text_bytes),0) FROM nodes WHERE parent=? AND eligible=1",
+                (row["id"],),
+            ).fetchone()
+            h = metadata_hash(row)
+            for index, child in enumerate(
                 self.s.db.execute(
-                    "UPDATE nodes SET total_bytes=?,total_files=?,total_cost=?,text_bytes=? WHERE id=?",
-                    tuple(totals) + (r["id"],),
+                    f"SELECT {fields} FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
+                    (self.id, row["id"]),
                 )
-            h = metadata_hash(r)
-            if r["kind"] == "directory":
-                # Both projections stream the snapshot/parent/name index.
-                # In compact mode derive each direct leaf just once here.
-                fields = (
-                    "name,digest"
-                    if self.cache_fingerprints
-                    else "name,digest," + ",".join(FINGERPRINT_FIELDS[1:])
-                )
-                for index, child in enumerate(
-                    self.s.db.execute(
-                        f"SELECT {fields} FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
-                        (self.id, r["id"]),
-                    )
-                ):
-                    if index % 1024 == 0:
-                        self.p.check()
-                    h.update(canonical(child["name"]))
-                    h.update(node_digest(child))
-            self.s.db.execute("UPDATE nodes SET digest=? WHERE id=?", (h.digest(), r["id"]))
+            ):
+                if index % 1024 == 0:
+                    self.p.check()
+                h.update(canonical(child["name"]))
+                h.update(node_digest(child))
+            self.s.db.execute(
+                "UPDATE nodes SET total_bytes=?,total_files=?,total_cost=?,text_bytes=?,digest=? WHERE id=?",
+                tuple(totals) + (h.digest(), row["id"]),
+            )
             self.p.update(done)
         counts = self.s.one(
             "SELECT COUNT(*) AS observations, SUM(kind='file') AS files, SUM(kind='directory') AS directories, COALESCE(SUM(CASE WHEN kind='file' THEN size ELSE 0 END),0) AS observed_bytes, COALESCE(SUM(CASE WHEN kind='file' AND eligible=1 THEN size ELSE 0 END),0) AS eligible_bytes, SUM(kind='file' AND eligible=1) AS eligible_files, SUM(eligible=0) AS excluded FROM nodes WHERE snapshot_id=?",

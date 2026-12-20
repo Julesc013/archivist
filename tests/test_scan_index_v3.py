@@ -191,3 +191,20 @@ class IndexTests(Fixture):
         self.assertTrue(options["cache_extensions"])
         self.assertTrue(options["hash_files"])
         self.assertEqual(self.app.describe_operation("scan", cli_args)["arguments"], options)
+
+    def test_cached_leaf_is_inserted_at_final_width_and_rehashed_after_exclusion(self):
+        with Store(self.workspace) as store:
+            b = inventory.InventoryBuilder(
+                store, str(self.source), "test", "fixture", {"cache_fingerprints": True}, Progress()
+            )
+            first = b.add("later-excluded/file", "file", 3)
+            keep = b.add("keep", "file", 2)
+            b.add("later-excluded", "directory", eligible=False)
+            before = {row["id"]: row["digest"] for row in store.ordered_nodes(b.id)}
+            self.assertEqual(len(before[first]), 32)
+            self.assertEqual(len(before[keep]), 32)
+            b.finish()
+            after = {row["id"]: row for row in store.ordered_nodes(b.id)}
+            self.assertEqual(before[keep], after[keep]["digest"])
+            self.assertNotEqual(before[first], after[first]["digest"])
+            self.assertEqual(after[first]["digest"], inventory.metadata_hash(after[first]).digest())
