@@ -275,6 +275,31 @@ class Store:
             self._paths[row["id"]] = path
         return path
 
+    def ancestry(self, node_id, *, stop_at_cache=False):
+        """Yield an entry and its parents without building paths or an ID set.
+
+        Observations always insert the parent first, including inferred rows.
+        The same strict ordering is required when importing evidence. Each
+        parent edge must reduce the ID, so no cycle can evade this check.
+        """
+        current = node_id
+        while current is not None:
+            if stop_at_cache and current in self._paths:
+                return
+            row = self.db.execute(
+                "SELECT parent,name,kind FROM nodes WHERE id=?", (current,)
+            ).fetchone()
+            require(row is not None, "NODE_MISSING", "Inventory parent is missing", node=current)
+            parent = row["parent"]
+            require(
+                parent is None or parent < current,
+                "PARENT_CYCLE",
+                "Cyclic or out-of-order inventory ancestry",
+                node=current,
+            )
+            yield row
+            current = parent
+
     def path(self, node_id):
         if node_id is None:
             return ""
@@ -284,16 +309,9 @@ class Store:
         # every prefix copies quadratic bytes and conflates depth with cycles.
         components = []
         cursor = node_id
-        visited = set()
         characters = 0
         directory = None
-        while cursor is not None and cursor not in self._paths:
-            require(cursor not in visited, "PARENT_CYCLE", "Cyclic inventory ancestry")
-            visited.add(cursor)
-            r = self.db.execute(
-                "SELECT parent,name,kind FROM nodes WHERE id=?", (cursor,)
-            ).fetchone()
-            require(r is not None, "NODE_MISSING", "Inventory parent is missing", node=cursor)
+        for r in self.ancestry(node_id, stop_at_cache=True):
             if not components:
                 directory = cursor if r["kind"] == "directory" else r["parent"]
             name = r["name"]

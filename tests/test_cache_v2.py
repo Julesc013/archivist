@@ -144,6 +144,21 @@ if __name__ == "__main__":
 
 
 class ColdAncestryTests(Fixture):
+    def test_cold_inference_caches_only_the_requested_path(self):
+        with Store(self.workspace) as store:
+            builder = InventoryBuilder(
+                store, str(self.source), "inferred", "fixture", {}, Progress()
+            )
+            path = "abc/" * 4095 + "leaf"
+            leaf = builder.ensure_dir(path)
+            self.assertLessEqual(len(builder.dirs), 2)
+            self.assertEqual(sum(1 for _ in store.ancestry(leaf)), 4097)
+            self.assertEqual(store.path(leaf), path)
+            self.assertEqual(sum(1 for _ in store.ancestry(leaf)), 4097)
+            builder.dirs.clear()
+            self.assertEqual(builder.ensure_dir(path), leaf)
+            self.assertEqual(len(builder.dirs), 1)
+
     def test_cold_65000_parent_chain_is_not_a_cycle(self):
         with Store(self.workspace) as store:
             builder = InventoryBuilder(store, str(self.source), "Deep", "fixture", {}, Progress())

@@ -192,32 +192,28 @@ class InventoryBuilder:
         if path in self.dirs:
             return self.dirs[path]
         parts = rel_parts(path, True, max_bytes=self.path_limit)
-        current = ""
+        # Resolve a cold miss component by component. Caching every growing
+        # prefix would copy quadratic bytes, even when the cache evicts them.
         parent = None
-        for name in [""] + parts:
-            current = (current + "/" + name).strip("/")
-            if current in self.dirs:
-                parent = self.dirs[current]
-                continue
+        for index, name in enumerate([""] + parts):
             old = self.s.one(
                 "SELECT id,kind FROM nodes WHERE snapshot_id=? AND parent IS ? AND name=?",
                 (self.id, parent, name),
             )
-            require(
-                not old or old["kind"] == "directory",
-                "ANCESTRY",
-                "A non-directory is used as a parent",
-                path=current,
-            )
             if old:
-                ident = old["id"]
+                if old["kind"] != "directory":
+                    raise Problem(
+                        "ANCESTRY",
+                        "A non-directory is used as a parent",
+                        path="/".join(parts[:index]),
+                    )
+                parent = old["id"]
             else:
-                ident = self.s.db.execute(
+                parent = self.s.db.execute(
                     "INSERT INTO nodes(snapshot_id,parent,name,kind,eligible,inferred) VALUES (?,?,?,'directory',1,1)",
                     (self.id, parent, name),
                 ).lastrowid
-            self.dirs[current] = ident
-            parent = ident
+        self.dirs[path] = parent
         return parent
 
     def add(
