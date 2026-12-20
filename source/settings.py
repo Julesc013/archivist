@@ -66,6 +66,8 @@ class Field:
             require(value <= self.maximum, "SETTINGS_VALUE", "Setting is too large", key=self.key)
 
 
+INDEX_OPTIONS = ("hash_files", "cache_fingerprints", "cache_extensions")
+
 FIELDS = (
     Field(
         "defaults.scan.backend",
@@ -83,6 +85,22 @@ FIELDS = (
         False,
         "Acquisition",
         "Reads every eligible file. Every archive build hashes its actual input regardless.",
+    ),
+    Field(
+        "defaults.scan.cache_fingerprints",
+        "Cache file metadata for repeated planning",
+        "boolean",
+        False,
+        "Acquisition",
+        "Keep a 32-byte metadata fingerprint per leaf. Otherwise derive it from saved fields when needed. This never reads file contents.",
+    ),
+    Field(
+        "defaults.scan.cache_extensions",
+        "Cache file extensions for type reports",
+        "boolean",
+        False,
+        "Acquisition",
+        "Store a second copy of each extension. Otherwise derive it from saved names. Both choices preserve automatic grouping.",
     ),
     Field(
         "defaults.scan.cross_mounts",
@@ -418,7 +436,7 @@ def resolve_document(settings, action, arguments):
     if action in ("scan", "preflight_scan", "plan", "preflight_plan"):
         option(result, "workspace_reserve", "resources.workspace_reserve")
     if action in ("scan", "preflight_scan"):
-        for key in ("backend", "hash_files", "cross_mounts", "timeout", "index_policy"):
+        for key in ("backend", *INDEX_OPTIONS, "cross_mounts", "timeout", "index_policy"):
             option(result, key, "defaults.scan." + key)
         option(result, "es", "tools.everything.executable")
         option(result, "instance", "tools.everything.instance")

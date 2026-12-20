@@ -124,7 +124,7 @@ _arguments("staging_reservations", "pool_id limit offset", limit=100, offset=0)
 _arguments("replica_history", "replica_id limit offset", "replica_id", limit=100, offset=0)
 _arguments(
     "scan",
-    "root label source_id backend es instance timeout index_policy hash_files cross_mounts filesystem_snapshot_id workspace_reserve",
+    "root label source_id backend es instance timeout index_policy hash_files cache_fingerprints cache_extensions cross_mounts filesystem_snapshot_id workspace_reserve",
 )
 _arguments("import_efu", "input root label", "input root")
 _arguments("plan", "snapshots label policy workspace_reserve", "snapshots", label="Archive plan")
@@ -845,7 +845,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "data_only exact_total hash_files cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
+    "data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
 )
 INT_FIELDS = frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()

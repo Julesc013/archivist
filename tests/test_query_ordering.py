@@ -34,7 +34,7 @@ class QueryOrderingTests(Fixture):
         ):
             self.file(name, bytes([index]) * (index * 17))
         (self.source / "empty").mkdir()
-        snapshot = self.scan(hash_files=True)
+        snapshot = self.scan(hash_files=True, cache_extensions=True)
         return self.plan(snapshot["snapshot_id"]), self.plan(snapshot["snapshot_id"], codec="gzip")
 
     def test_all_members_and_paged_values_match_previous_order_with_plan_scope(self):

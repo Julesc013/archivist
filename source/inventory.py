@@ -177,6 +177,8 @@ class InventoryBuilder:
     def __init__(self, store, root, label, backend, provenance, progress, source_id=None):
         self.s, self.p = store, progress
         self.cache_fingerprints = provenance.get("cache_fingerprints", True)
+        self.cache_extensions = provenance.get("cache_extensions", True)
+        self.file_name_bytes = self.extension_bytes = 0
         # Discovery must retain a reachable leaf even when the current archive
         # profile cannot publish it. Input formats keep their own smaller limit.
         self.path_limit = (
@@ -321,7 +323,7 @@ class InventoryBuilder:
             str(inode) if inode is not None else None,
             attributes,
             int(eligible),
-            ext,
+            ext if self.cache_extensions else "",
             cls,
             sha256,
             int(inferred),
@@ -342,6 +344,8 @@ class InventoryBuilder:
                 (self.id, parent, name) + values,
             ).lastrowid
         if kind == "file":
+            self.file_name_bytes += len(name.encode("utf-8"))
+            self.extension_bytes += len(ext.encode("utf-8"))
             self.p.observe_file(cls, size)
         self.observed_bytes += observed
         self.total_budget += cost
@@ -523,6 +527,7 @@ class InventoryBuilder:
             (self.id,),
         )
         counts.update(self.counts)
+        counts.update(file_name_bytes=self.file_name_bytes, extension_bytes=self.extension_bytes)
         counts["issues"] = self.s.db.execute(
             "SELECT COUNT(*) FROM issues WHERE snapshot_id=?", (self.id,)
         ).fetchone()[0]
@@ -567,6 +572,7 @@ def scan_filesystem(
     cross_mounts=False,
     *,
     cache_fingerprints=False,
+    cache_extensions=False,
 ):
     root = no_links(Path(root))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
@@ -580,6 +586,7 @@ def scan_filesystem(
             "snapshot": False,
             "cross_mounts": cross_mounts,
             "cache_fingerprints": cache_fingerprints,
+            "cache_extensions": cache_extensions,
         },
         progress,
         source_id,
@@ -962,7 +969,17 @@ def es_arguments(exe, root, target, instance="1.5a"):
 
 
 def scan_everything(
-    store, root, label, progress, es=None, instance="1.5a", timeout=1800, source_id=None
+    store,
+    root,
+    label,
+    progress,
+    es=None,
+    instance="1.5a",
+    timeout=1800,
+    source_id=None,
+    *,
+    cache_fingerprints=False,
+    cache_extensions=False,
 ):
     require(
         os.name == "nt",
@@ -1033,6 +1050,8 @@ def scan_everything(
             source_id,
             {
                 "live_ipc": True,
+                "cache_fingerprints": cache_fingerprints,
+                "cache_extensions": cache_extensions,
                 "argv": args,
                 "instance": instance,
                 "acquisition_seconds": time.monotonic() - started,

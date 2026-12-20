@@ -873,6 +873,7 @@ class Application:
             )
             for r in rows:
                 r["path"] = s.path(r["id"])
+                r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {
                 "directory": {**node, "path": s.path(node["id"])},
                 "rows": rows,
@@ -885,14 +886,18 @@ class Application:
             }
         if action == "types":
             sid = a["snapshot_id"]
-            s.need("snapshots", sid)
+            scan = s.need("snapshots", sid)
+            cached = json.loads(scan["provenance"]).get("cache_extensions", True)
+            if not cached:
+                s.db.create_function("suffix_of", 1, lambda name: inventory.classify(name)[0])
+            suffix = "extension" if cached else "suffix_of(name)"
             return {
                 "rows": s.rows(
-                    "SELECT extension,class,COUNT(*) files,SUM(size) bytes,SUM(eligible=0) excluded FROM nodes WHERE snapshot_id=? AND kind='file' GROUP BY extension,class ORDER BY bytes DESC,extension LIMIT ? OFFSET ?",
+                    f"SELECT {suffix} AS extension,class,COUNT(*) files,SUM(size) bytes,SUM(eligible=0) excluded FROM nodes WHERE snapshot_id=? AND kind='file' GROUP BY 1,2 ORDER BY bytes DESC,extension LIMIT ? OFFSET ?",
                     (sid, limit, offset),
                 ),
                 "total": s.db.execute(
-                    "SELECT COUNT(DISTINCT extension) FROM nodes WHERE snapshot_id=? AND kind='file'",
+                    f"SELECT COUNT(DISTINCT {suffix}) FROM nodes WHERE snapshot_id=? AND kind='file'",
                     (sid,),
                 ).fetchone()[0],
             }
@@ -1013,6 +1018,7 @@ class Application:
             )
             for r in rows:
                 r["path"] = s.path(r["id"])
+                r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {
                 "rows": rows,
                 "total": s.db.execute(
@@ -1184,7 +1190,7 @@ class Application:
                 "es",
                 "instance",
                 "timeout",
-                "hash_files",
+                *configuration.INDEX_OPTIONS,
                 "cross_mounts",
                 "workspace_reserve",
             },
@@ -1244,6 +1250,7 @@ class Application:
             backend = a["backend"]
             label = a.get("label")
             source_id = a.get("source_id")
+            caches = {key: a[key] for key in ("cache_fingerprints", "cache_extensions")}
             requested_backend = backend
             index_reconciled = (
                 backend in ("everything", "auto") and a["index_policy"] == "reconcile"
@@ -1282,6 +1289,7 @@ class Application:
                         instance=a.get("instance", "1.5a"),
                         timeout=a.get("timeout", 1800),
                         source_id=source_id,
+                        **caches,
                     )
                 except (OSError, Problem) as exc:
                     if backend != "auto" or (
@@ -1291,7 +1299,13 @@ class Application:
                         raise
                     p.event("WARN", "EVERYTHING_FALLBACK", reason=str(exc))
                     result = inventory.scan_filesystem(
-                        s, root, label, p, hash_files=bool(a.get("hash_files")), source_id=source_id
+                        s,
+                        root,
+                        label,
+                        p,
+                        hash_files=bool(a.get("hash_files")),
+                        source_id=source_id,
+                        **caches,
                     )
                     scan = s.need("snapshots", result["snapshot_id"])
                     provenance = json.loads(scan["provenance"])
@@ -1311,6 +1325,7 @@ class Application:
                 hash_files=bool(a.get("hash_files")),
                 source_id=source_id,
                 cross_mounts=bool(a.get("cross_mounts")),
+                **caches,
             )
             if index_reconciled:
                 observation = s.need("snapshots", result["snapshot_id"])

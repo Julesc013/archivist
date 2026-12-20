@@ -60,6 +60,31 @@ class BatchOutcome(Problem):
         )
 
 
+def index_options(parser):
+    for flag, description in (
+        (
+            "hash-files",
+            "Read eligible contents now and record SHA-256. Builds still hash their inputs.",
+        ),
+        (
+            "cache-fingerprints",
+            "Keep 32-byte leaf metadata fingerprints for repeated offline plans.",
+        ),
+        ("cache-extensions", "Keep extensions for repeated file type reports."),
+    ):
+        group = parser.add_mutually_exclusive_group()
+        key = flag.replace("-", "_")
+        group.add_argument(
+            "--" + flag, dest=key, action="store_true", default=None, help=description
+        )
+        group.add_argument(
+            "--no-" + flag,
+            dest=key,
+            action="store_false",
+            help="Override a saved --" + flag + " default.",
+        )
+
+
 def parser():
     p = argparse.ArgumentParser(
         prog="archivist",
@@ -240,9 +265,7 @@ def parser():
         help="Stop at this much free control space, e.g. 25GB",
     )
     s.add_argument("--index-policy", choices=["report", "require-complete", "reconcile"])
-    hashing = s.add_mutually_exclusive_group()
-    hashing.add_argument("--hash-files", dest="hash_files", action="store_true", default=None)
-    hashing.add_argument("--no-hash-files", dest="hash_files", action="store_false")
+    index_options(s)
     mounts = s.add_mutually_exclusive_group()
     mounts.add_argument("--cross-mounts", dest="cross_mounts", action="store_true", default=None)
     mounts.add_argument("--no-cross-mounts", dest="cross_mounts", action="store_false")

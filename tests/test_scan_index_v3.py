@@ -97,3 +97,97 @@ class IndexTests(Fixture):
                         for key in ("total_bytes", "total_cost", "total_files", "text_bytes")
                     )
                 )
+
+    def test_all_eight_combinations_only_hash_opens_source_and_all_restore(self):
+        from contextlib import nullcontext
+        from itertools import product
+        from pathlib import Path
+        from approval_helpers import reviewed_restore
+
+        self.file("alpha.TXT", b"abc")
+        self.file("nested/zero")
+        self.file(".hidden.bin", b"")
+        (self.source / "empty").mkdir()
+        reports = {}
+        for ordinal, (hashed, fingerprints, extensions) in enumerate(
+            product((False, True), repeat=3)
+        ):
+            choices = dict(
+                hash_files=hashed, cache_fingerprints=fingerprints, cache_extensions=extensions
+            )
+            with self.subTest(**choices):
+                with (
+                    nullcontext()
+                    if hashed
+                    else mock.patch.object(
+                        inventory, "regular_source", side_effect=AssertionError("source read")
+                    )
+                ):
+                    scan = self.scan(**choices)
+                sid = scan["snapshot_id"]
+                report = self.app.call("types", {"snapshot_id": sid})
+                listing = self.app.call("browse", {"snapshot_id": sid})
+                self.assertEqual(
+                    next(row for row in listing["rows"] if row["name"] == "alpha.TXT")["extension"],
+                    "txt",
+                )
+                for key, value in choices.items():
+                    self.assertIs(listing["scan"]["provenance"][key], value)
+                self.assertEqual(report["total"], 2)
+                self.assertEqual(
+                    reports.setdefault(hashed, (scan["fingerprint"], report)),
+                    (scan["fingerprint"], report),
+                )
+                with Store(self.workspace) as store:
+                    rows = store.rows(
+                        "SELECT * FROM nodes WHERE snapshot_id=? AND kind='file'", (sid,)
+                    )
+                    self.assertEqual(len(rows), 3)
+                    self.assertEqual(
+                        sum(row["digest"] is not None for row in rows), 3 * fingerprints
+                    )
+                    self.assertEqual(sum(row["sha256"] is not None for row in rows), 3 * hashed)
+                    self.assertEqual(sum(bool(row["extension"]) for row in rows), int(extensions))
+                plan = self.plan(sid)
+                build = self.build(plan, output=str(self.base / ("set-%s" % ordinal)))
+                output = self.base / ("out-%s" % ordinal)
+                reviewed_restore(Path(build["path"]), output=output)
+                (namespace,) = output.iterdir()
+                self.assertEqual((namespace / "alpha.TXT").read_bytes(), b"abc")
+                self.assertEqual((namespace / "nested/zero").read_bytes(), b"hello")
+                self.assertEqual((namespace / ".hidden.bin").read_bytes(), b"")
+                self.assertTrue((namespace / "empty").is_dir())
+        self.assertNotEqual(reports[True][0], reports[False][0])
+
+    def test_explicit_false_wins_and_cache_changes_invalidate_review(self):
+        from archivist.cli import parser
+
+        args = {"root": str(self.source)}
+        reviewed = self.app.call("preflight_scan", args)
+        for key in ("cache_extensions", "cache_fingerprints"):
+            self.assertIs(reviewed["arguments"][key], False)
+            self.assert_problem("SETTINGS_VALUE", "preflight_scan", {**args, key: 1})
+            self.assert_problem(
+                "APPROVAL", "scan", {**args, key: True, "approval": reviewed["approval"]}
+            )
+        self.app.call(
+            "settings_update",
+            {
+                "changes": {
+                    "defaults.scan.cache_extensions": True,
+                    "defaults.scan.cache_fingerprints": True,
+                },
+                "expected_revision": 0,
+            },
+        )
+        cli_args = vars(
+            parser().parse_args(
+                ["scan", str(self.source), "--no-cache-fingerprints", "--hash-files"]
+            )
+        )
+        cli_args.pop("command")
+        options = self.app.call("preflight_scan", cli_args)["arguments"]
+        self.assertFalse(options["cache_fingerprints"])
+        self.assertTrue(options["cache_extensions"])
+        self.assertTrue(options["hash_files"])
+        self.assertEqual(self.app.describe_operation("scan", cli_args)["arguments"], options)
