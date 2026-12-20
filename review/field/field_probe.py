@@ -71,8 +71,8 @@ def check_metadata(field, value):
                     "Filename,Size,Date Modified,Attributes\nD:\\x,1,%d,32\n" % value,
                     encoding="utf-8",
                 )
-                result = app.call(
-                    "import_efu", {"input": str(export), "root": "D:\\", "label": "demo"}
+                result = approved_call(
+                    app, "import_efu", {"input": str(export), "root": "D:\\", "label": "demo"}
                 )
             elif field.startswith("st_"):
                 with patch.object(inventory, "entry_stat", substitute):

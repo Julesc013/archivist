@@ -9,13 +9,14 @@ from __future__ import annotations
 from .util import require
 
 
+SOURCE_WRITES = ("scan", "bind", "import_efu")
 PLAN_CHANGES = ("plan", "revise", "revert")
 
 
 APPROVALS = {
     name: "preflight_" + name
     for name in (
-        "scan",
+        *SOURCE_WRITES,
         *PLAN_CHANGES,
         "destination",
         "export",

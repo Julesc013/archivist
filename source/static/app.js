@@ -1776,13 +1776,20 @@ async function reviewRecord(action, args, description, completed) {
         if (live.arguments.cache_extensions) enabled.push('file extensions');
         target.append(el('p', enabled.length ? 'Additional index data · ' + enabled.join(', ') : 'Essential inventory only'));
     }
-    else target.append(el('p', 'Recorded inputs only. Source disks can stay offline.', 'muted'));
+    else if (action === 'bind') {
+        target.append(el('p', 'Previous location · ' + live.source_binding.root, 'path'));
+        target.append(el('p', 'New location · ' + live.source, 'path'));
+    } else if (action === 'import_efu') {
+        target.append(el('p', 'Listing · ' + live.source + ' · ' + byteLabel(live.source_identity.bytes), 'path'));
+        target.append(el('p', 'Original Windows root · ' + live.arguments.root, 'path'));
+    } else target.append(el('p', 'Recorded inputs only. Source disks can stay offline.', 'muted'));
     if (live.arguments.workspace_reserve) target.append(el('p', 'Stop at ' + size(live.arguments.workspace_reserve) + ' free in the workspace. Free space is sampled during work.', 'review-note'));
-    target.append(exactRecord(facts, action === 'scan' ? 'Current source and scan options' : 'Inventories and resolved plan settings'));
+    const name = ({ bind: 'binding', import_efu: 'import' })[action] || action;
+    target.append(exactRecord(facts, 'Reviewed inputs and resolved settings'));
     if (report.blockers && report.blockers.length) {
         for (const blocker of report.blockers) target.append(el('p', explanationMessage(blocker), 'error'));
     }
-    taskPage('Review ' + action, [target, commandDisclosure(panel)], 'Confirm ' + action, async () => {
+    taskPage('Review ' + name, [target, commandDisclosure(panel)], 'Confirm ' + name, async () => {
         if (!unchanged() || !operationDetailsCurrent()) throw new Error('This review expired. Return to edit and review again.');
         closeDialog();
         if (action === 'scan') {
@@ -3617,8 +3624,19 @@ function showCollectionRecovery(result) {
 $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
 $('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') })));
-$('source-bind').onclick = safe(async () => { const sources = await read('sources'); if (!sources.length)
-    throw new Error('No sources recorded.'); const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]), sources[0].id), root = field('Current root directory'); taskPage('Bind source location', [source.label, root.label, el('p', 'Binding records the intended location; it is not a content verification. Builds recheck each recorded file.', 'muted')], 'Bind', async () => { const args = { source_id: source.input.value, root: root.input.value }; closeDialog(); await work('bind', args); }); setDialogOperation('bind', () => ({ source_id: source.input.value, root: root.input.value })); });
+$('source-bind').onclick = safe(async () => {
+    const sources = await read('sources');
+    if (!sources.length) throw new Error('No sources recorded.');
+    const selected = S.scanRecord && S.scanRecord.source_id;
+    const source = select('Source', sources.map(s => [s.id, `${s.label} · ${s.root}`]),
+        sources.some(s => s.id === selected) ? selected : sources[0].id);
+    const root = directoryField('Current root directory');
+    const args = () => ({ source_id: source.input.value, root: root.input.value });
+    const detail = 'Change the registered location. Builds still recheck each recorded file and any scan hashes.';
+    taskPage('Bind source location', [source.label, root.label, el('p', detail, 'muted')],
+        'Review binding', () => reviewRecord('bind', args(), detail, refresh));
+    setDialogOperation('bind', args);
+});
 function sealedCopyTask(bundle) {
     const output = field('New complete checksum file');
     const args = () => ({ bundle, output: output.input.value.trim() });
@@ -3825,8 +3843,13 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
     return;
 } if (action === 'efu') {
     const input = field('Everything export path (.efu / .csv)'), root = field('Original Windows root', 'D:\\'), label = field('Source label', 'Imported drive');
-    taskPage('Import indexed observations', [input.label, root.label, label.label], 'Import', async () => { const args = { input: input.input.value, root: root.input.value, label: label.input.value }; closeDialog(); await work('import_efu', args, async (r) => { S.scan = r.snapshot_id; S.node = null; view('sources'); await refresh(); }); });
-    setDialogOperation('import_efu', () => ({ input: input.input.value, root: root.input.value, label: label.input.value }));
+    const args = () => ({ input: input.input.value, root: root.input.value, label: label.input.value });
+    const detail = 'Read the export into temporary control storage. The listing can be incomplete or stale. Original files are not read.';
+    taskPage('Import indexed observations', [input.label, root.label, label.label, el('p', detail, 'muted')],
+        'Review import', () => reviewRecord('import_efu', args(), detail, async result => {
+            S.scan = result.snapshot_id; S.node = null; view('sources'); await refresh();
+        }));
+    setDialogOperation('import_efu', args);
     return;
 } if (action === 'legacy') {
     const input = field('Old V12/V13 results directory');

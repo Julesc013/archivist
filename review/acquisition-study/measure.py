@@ -61,7 +61,7 @@ class Monitor:
         def observe(state):
             phases.setdefault(state["phase"], round(time.perf_counter() - start, 6))
 
-        if action in ("scan", "plan"):
+        if action in ("scan", "plan", "import_efu"):
             result = approved_call(app, action, params, Progress(observe))
         else:
             result = app.call(action, params, Progress(observe))

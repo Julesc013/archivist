@@ -91,7 +91,8 @@ class Fixture(unittest.TestCase):
         return path
 
     def import_rows(self, rows, headers=None):
-        return self.app.call(
+        return approved_call(
+            self.app,
             "import_efu",
             {"input": str(self.efu(rows, headers)), "root": "D:\\", "label": "test disk"},
         )
@@ -239,7 +240,7 @@ class InventoryTests(Fixture):
         self.assertGreater(s["counts"]["errors"], 0)
 
     def test_efu_duplicate_column_fails_and_keeps_failure(self):
-        self.assert_problem(
+        self.assert_approved_problem(
             "EFU_HEADER",
             "import_efu",
             {
@@ -758,7 +759,7 @@ class DestinationEvidenceTests(Fixture):
             )
         self.assertEqual(cm.exception.code, "SOURCE_UNBOUND")
         src = other.call("sources")[0]
-        other.call("bind", {"source_id": src["id"], "root": str(self.source)})
+        approved_call(other, "bind", {"source_id": src["id"], "root": str(self.source)})
         self.assertIn(
             "approval",
             other.call(

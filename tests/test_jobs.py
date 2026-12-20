@@ -233,9 +233,16 @@ class JobTests(Fixture):
     def test_foreign_efu_root_and_configuration_names_are_not_host_paths(self):
         journal = Journal(self.workspace)
         root = r"E:\\Offline Archive"
-        imported = journal.enqueue(self.app, "import_efu", {"input": "inventory.efu", "root": root})
+        listing = self.efu([])
+        previous = Path.cwd()
+        try:
+            os.chdir(self.base)
+            args = approved_arguments(self.app, "import_efu", {"input": listing.name, "root": root})
+            imported = journal.enqueue(self.app, "import_efu", args)
+        finally:
+            os.chdir(previous)
         self.assertEqual(imported["arguments"]["root"], root)
-        self.assertEqual(imported["arguments"]["input"], str(Path.cwd() / "inventory.efu"))
+        self.assertEqual(imported["arguments"]["input"], str(listing))
         pool = {
             "label": "relative/label",
             "members": [{"destination_id": "dest-001", "subdir": "relative/staging"}],

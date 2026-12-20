@@ -32,7 +32,7 @@ def run(home):
             writer.writerow([folder + "\\record.bin", 10**9, "133000000000000000", 32])
     work = home / "workspace"
     app = Application(work, workspace_approval=Application.review_workspace(work)["approval"])
-    scan = app.call("import_efu", {"input": str(efu), "root": "D:\\", "label": "Test"})
+    scan = approved_call(app, "import_efu", {"input": str(efu), "root": "D:\\", "label": "Test"})
     assert not scan["counts"]["errors"] and scan["counts"]["directories"] == 10001
     options = {"snapshots": [scan["snapshot_id"]], "policy": {"codec": "none"}}
     first = approved_call(app, "plan", options)

@@ -11,7 +11,7 @@ batch_copy,write,copy,preflight_batch_copy,Copy / Transfer,Explicit contextual a
 batch_history,read,catalogue,,Copy / Transfer,Contextual inspection
 batch_plan,read,plan,,Plan / Capacity,Contextual inspection
 batches,read,catalogue,,Copy / Transfer,Contextual inspection
-bind,write,control,,Source / Inventory,Explicit contextual action
+bind,write,control,preflight_bind,Source / Inventory,Explicit contextual action
 browse,read,catalogue,,Source / Inventory,Contextual inspection
 build,write,build,preflight_build,Stage / Build,Primary when eligible
 build_resume,read,rebind,,Stage / Build,Contextual inspection
@@ -48,7 +48,7 @@ history_compact,write,history,preflight_history_compact,Jobs / Diagnostics,Expli
 history_inspect,read,history,,Jobs / Diagnostics,Contextual inspection
 history_review,read,history,,Jobs / Diagnostics,Contextual inspection
 import,write,import,preflight_import,Workspace / Setup,Explicit contextual action
-import_efu,write,acquire,,Source / Inventory,Explicit contextual action
+import_efu,write,acquire,preflight_import_efu,Source / Inventory,Explicit contextual action
 issues,read,catalogue,,Source / Inventory,Contextual inspection
 job,read,jobs,,Jobs / Activity,Contextual inspection
 job_cancel,write,jobs,,Jobs / Activity,Explicit contextual action
@@ -75,6 +75,7 @@ plans,read,catalogue,,Plan / Layout,Contextual inspection
 preferences,read,catalogue,,Workspace / Settings,Context or supporting service
 preflight_archive_restore,read,restore,,Archive library / Open,Current review for archive_restore
 preflight_batch_copy,read,copy,,Copy / Transfer,Current review for batch_copy
+preflight_bind,read,control,,Source / Inventory,Current review for bind
 preflight_build,read,build,,Stage / Build,Current review for build
 preflight_collection_restore,read,restore,,Recover / Restore,Current review for collection_restore
 preflight_copy,read,copy,,Copy / Transfer,Current review for copy
@@ -89,6 +90,7 @@ preflight_handoff_bind,read,acquire,,Workspace / File,Current review for handoff
 preflight_handoff_export,read,export,,Workspace / File,Current review for handoff_export
 preflight_history_compact,read,history,,Jobs / Diagnostics,Current review for history_compact
 preflight_import,read,import,,Workspace / Setup,Current review for import
+preflight_import_efu,read,acquire,,Source / Inventory,Current review for import_efu
 preflight_plan,read,plan,,Plan / Layout,Current review for plan
 preflight_rebase_rebind,read,rebind,,Stage / Build,Current review for rebase_rebind
 preflight_rebind_build,read,rebind,,Stage / Build,Current review for rebind_build

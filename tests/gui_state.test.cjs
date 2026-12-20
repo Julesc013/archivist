@@ -1441,6 +1441,36 @@ async function check(name, fn) {
         h.api.S.status.operational_settings = workspaceSettings({ 'defaults.scan.backend': 'everything', 'tools.everything.instance': 'named-instance' }); h.api.newScan();
         assert.equal(input(h, 'Acquisition').value, 'everything'); assert.equal(input(h, 'Everything instance').value, 'named-instance');
     });
+    await check('Binding and listing import wait for confirmation and submit the reviewed source exactly', async () => {
+        for (const action of ['bind', 'import_efu']) {
+            const h = harness();
+            const sources = [{ id: 'a', label: 'A', root: '/old' }, { id: 'b', label: 'B', root: '/prior' }];
+            h.api.S.scanRecord = { source_id: 'b' };
+            h.respond(url => {
+                if (readAction(url) === 'sources') return sources;
+                if (readAction(url) !== 'preflight_' + action) return baseRead(url);
+                const args = readArgs(url);
+                return { operation: action, approval: 'reviewed', write_targets: [], arguments: args, source: args.input || args.root,
+                    source_binding: sources[1], source_identity: { bytes: 500 } };
+            });
+            h.respondWork(() => ({ snapshot_id: 'new' }));
+            if (action === 'bind') {
+                await h.node('source-bind').onclick();
+                assert.equal(input(h, 'Source').value, 'b');
+                input(h, 'Current root directory').value = '/new';
+            } else {
+                await h.api.fileAction('efu');
+                input(h, 'Everything export path (.efu / .csv)').value = '/listing.efu';
+            }
+            await submit(h);
+            assert.equal(posted(h, action).length, 0);
+            assert(h.node('dialog-body').textContent.includes(action === 'bind' ? '/prior' : '/listing.efu'));
+            await submit(h);
+            const writes = posted(h, action);
+            assert.equal(writes.length, 1); assert.equal(writes[0].args.approval, 'reviewed');
+            assert.equal(writes[0].args.input || writes[0].args.root, action === 'bind' ? '/new' : '/listing.efu');
+        }
+    });
     await check('Rescan binds the selected source identity and keeps its registered path', async () => {
         const h = harness(), source = { id: 'scan-old', source_id: 'source-stable', root: '/disk', label: 'Disk A', state: 'COMPLETE', counts: { issues: 0 } };
         Object.assign(h.api.S, { scan: source.id, scanRecord: source, scans: [source] });

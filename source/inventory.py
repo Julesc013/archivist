@@ -25,7 +25,6 @@ from .util import (
     Problem,
     canonical,
     collision_key,
-    hash_file,
     is_link,
     no_links,
     now,
@@ -857,14 +856,54 @@ def scan_filesystem(
         raise
 
 
-def import_efu(store, source, root, label, progress, source_id=None, provenance=None):
+def listing_identity(st):
+    require(
+        stat.S_ISREG(st.st_mode) and not is_link(st), "EFU_INPUT", "Select an ordinary listing file"
+    )
+    return {
+        "device": str(st.st_dev),
+        "inode": str(st.st_ino),
+        "bytes": st.st_size,
+        "mtime_ns": str(st.st_mtime_ns),
+        "ctime_ns": str(st.st_ctime_ns),
+    }
+
+
+def _freeze_listing(source, frozen, expected, progress):
+    """Read only the reviewed file length, verify the handle and hash as we copy."""
+    from .intent_files import checked_input
+
+    with checked_input(source, (1 << 63) - 1, code="EFU_CHANGED") as (stream, before):
+        require(
+            expected is None or listing_identity(before) == expected,
+            "EFU_CHANGED",
+            "Listing identity changed after review",
+        )
+        remaining = before.st_size
+        progress.phase("Freeze index", remaining, "bytes")
+        checksum = hashlib.sha256()
+        with frozen.open("xb") as output:
+            while remaining:
+                progress.check()
+                block = stream.read(min(remaining, 1024 * 1024))
+                require(block, "EFU_CHANGED", "Listing ended early")
+                output.write(block)
+                checksum.update(block)
+                remaining -= len(block)
+                progress.advance(len(block), str(source))
+        require(not stream.read(1), "EFU_CHANGED", "Listing grew during import")
+    return checksum.hexdigest()
+
+
+def import_efu(
+    store, source, root, label, progress, source_id=None, provenance=None, *, expected=None
+):
     source = Path(source)
     # Freeze the input before multiple passes; never mutate the user's export.
     with tempfile.TemporaryDirectory(prefix="ap20-efu-", dir=recovery.scratch_directory()) as td:
         frozen = Path(td) / "input.efu"
-        shutil.copyfile(source, frozen)
         meta = {
-            "input_sha256": hash_file(frozen),
+            "input_sha256": _freeze_listing(source, frozen, expected, progress),
             "input_bytes": frozen.stat().st_size,
             "coverage": "Export observations only; index completeness unknown",
             **(provenance or {}),

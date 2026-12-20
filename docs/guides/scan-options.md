@@ -18,6 +18,14 @@ Archivist needs reconstructible names, parent links, entry type, sizes, identity
 
 Choose **Advanced source and acquisition options** for mount traversal, managed snapshots or the Windows index. A listing alone cannot demonstrate completeness. Reconciliation walks the source. The direct-walk estimate omits index export and provider startup. No index-only forecast is offered in the scan dialog.
 
+### When a disk moves or you already have a listing
+
+For **Bind source location**, check the old and new directories. Binding only changes the registered location. It never proves the new disk contains the same data. The CLI equivalent is `python archivist.py --workspace /control bind SOURCE_ID /new/root`.
+
+For **File → Import Everything export…**, select the listing and enter the original Windows root, even on a different host. The equivalent is `python archivist.py --workspace /control import-efu /path/files.efu --root "D:\Collection"`. Review binds the file identity, length, timestamps, label and root. It reads no listing content. Execution rechecks the file, copies it to temporary control storage and records SHA-256 in the same pass. Allow enough scratch space for the entire listing. The original files are not hashed. Even a valid import cannot prove index coverage or freshness.
+
+For both actions, cancel to leave the source registry unchanged. If an input changes, reopen review. Review of file attributes does not guarantee every possible same-attribute edit is detectable.
+
 ### Estimate before touching a disk
 
 Expand **Estimate space, memory and time**. Give a file count or use **Rescan source…** with a previous observation. Include empty files. If known, add logical bytes, folders including the root, mean filename component length in bytes and an effective transfer rate. Leaving data size blank keeps payload-dependent results unknown. Zero is a real measurement. Toggle options to compare before pressing any write action.

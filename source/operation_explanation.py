@@ -1173,15 +1173,22 @@ def _effects(action, arguments):
         or (action.startswith("preflight_") and base not in operations.PLAN_CHANGES)
     ):
         result.add("native_observation")
-    if action == "preflight_scan":
+    if action in ("preflight_scan", "preflight_bind", "preflight_import_efu"):
         result -= {"scratch_write", "owned_cleanup"}
-        result.add("control_read")
+        result |= {"control_read", "metadata_read", "host_read_effects"}
+    if base == "bind":
+        result |= {"metadata_read", "host_read_effects"}
     if base == "scan" and action != "preflight_scan":
         if arguments.get("hash_files"):
             result.add("content_read")
         if arguments.get("backend") != "filesystem":
             result.add("subprocess")
-    if base in ("import_efu", "handoff_bind", "handoff_inspect", "archive_open", "archive_verify"):
+    if (base == "import_efu" and action == base) or base in (
+        "handoff_bind",
+        "handoff_inspect",
+        "archive_open",
+        "archive_verify",
+    ):
         result.add("content_read")
     if base == "sealed_copy_manifest":
         result |= {"metadata_read", "content_read", "host_read_effects"}

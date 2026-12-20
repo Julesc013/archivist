@@ -5,13 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import handoff, intent_files, sealed_copy, source_media, write_access
-from .operations import PLAN_CHANGES
+from .operations import PLAN_CHANGES, SOURCE_WRITES
 from .recovery import path_is_within
 from .util import digest, disjoint, no_links, require
 
 NEW_APPROVALS = frozenset(
     (
-        "scan",
+        *SOURCE_WRITES,
         *PLAN_CHANGES,
         "destination",
         "export",
@@ -75,7 +75,7 @@ def protected_paths(store, action, arguments, raw=None):
 
 def output_review(store, action, arguments, progress):
     require(
-        action in NEW_APPROVALS - {"scan", "destination", *PLAN_CHANGES},
+        action in NEW_APPROVALS - {*SOURCE_WRITES, "destination", *PLAN_CHANGES},
         "ACTION",
         "Unknown output review",
     )
@@ -243,7 +243,7 @@ def access_review(store, action, arguments, raw):
     ):
         file(arguments["output"], create=action in ("export", "export_inventory"))
     elif action not in (
-        "scan",
+        *SOURCE_WRITES,
         *PLAN_CHANGES,
         "replica_verify",
         "destination_repair",

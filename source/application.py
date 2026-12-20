@@ -90,7 +90,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "source_media",
         "preflight_source_media_update",
         "sources",
-        "preflight_scan",
+        *(operations.approval_action(name) for name in operations.SOURCE_WRITES),
         "forecast",
         *(operations.approval_action(name) for name in operations.PLAN_CHANGES),
         "scans",
@@ -564,10 +564,9 @@ class Application:
         )
         args = arguments or {}
         require(isinstance(args, dict), "ARGUMENTS", "Operation arguments must be an object")
-        if action in ("scan", "preflight_scan", "bind", "import_efu") and isinstance(
-            args.get("root"), str
-        ):
-            if action != "import_efu" or os.name == "nt":
+        operation = action[10:] if action.startswith("preflight_") else action
+        if operation in operations.SOURCE_WRITES and isinstance(args.get("root"), str):
+            if operation != "import_efu" or os.name == "nt":
                 source_root = no_links(Path(args["root"]), missing_ok=True)
                 require(
                     disjoint(source_root, self.workspace),
@@ -626,7 +625,7 @@ class Application:
                             execution_evidence.stage("current_approval_validated")
                             if action in write_policy.NEW_APPROVALS:
                                 execution.pop("approval", None)
-                                if action == "scan":
+                                if action in operations.SOURCE_WRITES:
                                     execution = dict(raw["arguments"])
                                     execution["_checked_source"] = raw["source_identity"]
                                 if action == "sealed_copy_manifest":
@@ -733,6 +732,8 @@ class Application:
             return forecast.evaluate(s, a)
         if action == "preflight_scan":
             return self._scan_review(s, a, p)
+        if action in ("preflight_bind", "preflight_import_efu"):
+            return self._source_update_review(s, action[10:], a)
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
@@ -1165,6 +1166,50 @@ class Application:
         )
         return str(root), frozen
 
+    def _source_update_review(self, store, action, arguments):
+        args = jobs._freeze_paths(action, dict(arguments))
+        require(
+            isinstance(args.get("root"), str) and args["root"] and "\0" not in args["root"],
+            "ARGUMENTS",
+            "A source root is required",
+        )
+        if action == "bind":
+            require(
+                set(args) == {"source_id", "root"} and isinstance(args["source_id"], str),
+                "ARGUMENTS",
+                "Expected a recorded source ID and its current location",
+            )
+            prior = store.need("sources", args["source_id"])
+            path = no_links(Path(args["root"]))
+            require(path.is_dir(), "SOURCE_DIR", "Binding needs an existing directory")
+            identity = root_identity(path)
+            effect = "Change the recorded source location without verifying its contents"
+        else:
+            require(
+                set(args) <= {"root", "input", "label"}
+                and args.get("input")
+                and (args.get("label") is None or isinstance(args["label"], str)),
+                "ARGUMENTS",
+                "Expected an Everything listing, original Windows root and optional label",
+            )
+            inventory.windows_relative(args["root"], args["root"])
+            prior = None
+            path = no_links(Path(args["input"]))
+            identity = inventory.listing_identity(path.lstat())
+            effect = "Read this listing into control scratch and record an observation of unknown coverage"
+        value = {
+            "operation": action,
+            "workspace": str(store.root),
+            "workspace_identity": root_identity(store.root),
+            "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+            "arguments": args,
+            "source": str(path),
+            "source_identity": identity,
+            "source_binding": prior,
+            "effect": effect,
+        }
+        return {**value, "approval": digest(value)}
+
     def _scan_review(self, store, arguments, progress):
         args = jobs._freeze_paths("scan", copy.deepcopy(arguments))
         require(
@@ -1366,7 +1411,9 @@ class Application:
                 result["filesystem_snapshot"] = provenance["filesystem_snapshot"]
             return result
         if action == "import_efu":
-            return inventory.import_efu(s, a["input"], a["root"], a.get("label"), p)
+            return inventory.import_efu(
+                s, a["input"], a["root"], a.get("label"), p, expected=a["_checked_source"]
+            )
         if action == "plan":
             return planning.create_plan(
                 s, a["snapshots"], p, label=a.get("label", "Archive plan"), policy=a.get("policy")
@@ -1391,7 +1438,12 @@ class Application:
                 "BIND_WORKSPACE",
                 "Bound root must be separate from the working evidence",
             )
-            identity = {**root_identity(root), "rebound": True, "binding_only": True}
+            require(
+                root_identity(root) == a["_checked_source"],
+                "SOURCE_CHANGED",
+                "Source identity changed after review",
+            )
+            identity = {**a["_checked_source"], "rebound": True, "binding_only": True}
             s.db.execute(
                 "UPDATE sources SET root=?,identity=? WHERE id=?",
                 (str(root), canonical(identity).decode(), src["id"]),

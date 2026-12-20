@@ -390,8 +390,11 @@ def application_worker(spec):
             progress,
         )
     else:
-        observation = app.call(
-            "import_efu", {"input": spec["input"], "root": "D:\\", "label": spec["name"]}, progress
+        observation = approved_call(
+            app,
+            "import_efu",
+            {"input": spec["input"], "root": "D:\\", "label": spec["name"]},
+            progress,
         )
     acquired = time.perf_counter()
     memory["after_acquisition"] = rss()
