@@ -299,7 +299,7 @@ async function check(name, fn) {
     });
     await check('Startup mode changes do not submit permission or settings writes before approval', async () => {
         const h = harness(); h.api.showWorkspaceApproval({workspace:'/control',workspace_approved:false});
-        h.node('startup-appearance').value='dark'; h.node('startup-appearance').onchange();
+        h.node('startup-appearance').onclick();
         assert.equal(h.document.documentElement.dataset.appearance,'dark');
         assert.equal(h.node('workspace-approval-accept').disabled,true);
         assert.equal(h.requests.length,0);
@@ -1520,9 +1520,13 @@ async function check(name, fn) {
         h.api.prefs(); await flushPreferences(h);
         let writes = h.requests.filter(row => row.url === '/api/preferences').map(row => JSON.parse(row.options.body));
         assert.equal(writes.length, 1); assert.equal(writes[0].appearance, undefined);
-        h.node('appearance').value = 'dark'; h.node('appearance').onchange(); await flushPreferences(h);
+        h.node('appearance').onclick(); await flushPreferences(h);
+        assert.equal(h.document.documentElement.dataset.appearance, 'dark');
+        assert.equal(h.node('appearance').getAttribute('aria-label'), 'Switch to light mode');
+        h.node('appearance').onclick();
+        assert.equal(h.document.documentElement.dataset.appearance, 'light');
         writes = h.requests.filter(row => row.url === '/api/preferences').map(row => JSON.parse(row.options.body));
-        assert.equal(writes[1].appearance, 'dark');
+        assert.equal(writes.length, 1); assert.equal(writes[0].view, undefined);
     });
     await check('Observation comparison keeps one source identity and shows recorded evidence limits', async () => {
         const h = harness(), selected = { id: 'scan-new', source_id: 'stable-source', state: 'COMPLETE', backend: 'filesystem' };

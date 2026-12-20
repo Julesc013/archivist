@@ -82,19 +82,45 @@ def page_geometry(page):
     return row
 
 
+def navigate(page, name):
+    """Use the visible navigation controls at the current viewport."""
+    toggle = page.locator("#navigation-toggle")
+    if toggle.is_visible() and toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    page.get_by_label("Workflow", exact=True).get_by_role("button", name=name, exact=True).click()
+
+
+def choose_theme(page, theme, *, startup=False):
+    from playwright.sync_api import expect
+
+    control = page.locator("#startup-appearance" if startup else "#appearance")
+    root = page.locator("html")
+    # A second toggle may be necessary to pin the current OS choice explicitly.
+    for _ in range(2):
+        if root.get_attribute("data-appearance") == theme:
+            break
+        control.click()
+    expect(root).to_have_attribute("data-appearance", theme)
+    expect(control).to_have_attribute(
+        "aria-label", "Switch to " + ("dark" if theme == "light" else "light") + " mode"
+    )
+
+
 def startup(page, pending_workspace):
     from playwright.sync_api import expect
 
     original = page.viewport_size
     records = []
-    selection = page.locator("#startup-appearance")
     review = page.locator("#workspace-approval-review")
     accept = page.locator("#workspace-approval-accept")
     path = page.locator("#workspace-approval-path")
     for preference, system, width, height in STARTUP_CASES:
         page.set_viewport_size({"width": width, "height": height})
         page.emulate_media(color_scheme=system)
-        selection.select_option(preference)
+        if preference == "system":
+            assert page.locator("html").get_attribute("data-appearance") is None
+        else:
+            choose_theme(page, preference, startup=True)
         # Editing even the same path intentionally invalidates its prior review.
         path.fill(str(pending_workspace) + " ")
         path.fill(str(pending_workspace))
@@ -179,8 +205,8 @@ def first_use(page, base, app):
 
     page.set_viewport_size({"width": 830, "height": 860})
     expect(page.locator("#app-shell")).to_be_visible()
-    expect(page.locator("#appearance")).to_have_value("dark")
-    control("2 Plan").click()
+    expect(page.locator("#appearance")).to_have_attribute("aria-label", "Switch to light mode")
+    navigate(page, "2 Plan")
     expect(control("New plan…")).to_be_disabled()
     control("Go to Sources").click()
     expect(page.locator("#view-sources")).to_be_visible()
@@ -242,7 +268,7 @@ def first_use(page, base, app):
     expect(page.locator("#build-rows")).to_contain_text(str(staging), timeout=30000)
     expect(page.locator("#notice")).to_contain_text("build: COMPLETE", timeout=30000)
     page.set_viewport_size({"width": 830, "height": 860})
-    control("4 Copy").click()
+    navigate(page, "4 Copy")
     expect(page.locator("#archive-context")).to_be_hidden()
     expect(page.locator("#stage-title")).to_have_text("Copy from staging")
     row = page.locator("#build-rows tr").filter(has_text=str(staging))

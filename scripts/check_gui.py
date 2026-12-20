@@ -490,7 +490,7 @@ def main():
                     passed(
                         "Native localhost navigation and capability bootstrap under the server CSP"
                     )
-                    page.get_by_role("button", name="Settings", exact=True).click()
+                    gui_usability.navigate(page, "Settings")
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
                     timeout_setting = page.locator('[data-setting-key="defaults.scan.timeout"]')
                     hash_setting = page.locator('[data-setting-key="defaults.scan.hash_files"]')
@@ -557,7 +557,7 @@ def main():
                     passed(
                         "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection"
                     )
-                    page.get_by_role("button", name="1 Source", exact=True).click()
+                    gui_usability.navigate(page, "1 Source")
                     page.locator("#filesystem-snapshots summary").click()
                     page.locator("#snapshot-refresh").click()
                     expect(page.locator("#snapshot-list")).to_contain_text("0 recorded snapshots")
@@ -573,7 +573,7 @@ def main():
                     expect(page.locator("#dialog")).to_have_attribute("aria-modal", "false")
                     page.get_by_label("Source directory", exact=True).fill(str(source))
                     page.get_by_label("Label (optional)", exact=True).fill("Navigation draft")
-                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
                     expect(page.locator("#dialog")).not_to_be_visible()
                     page.get_by_role("button", name="Resume Scan source", exact=True).click()
                     expect(page.get_by_label("Source directory", exact=True)).to_have_value(
@@ -959,7 +959,7 @@ def main():
                         "Fixture did not drop the accepted acknowledgement"
                     )
                     active_id = delivery_faults.accepted_id
-                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
                     active_card = page.locator('[data-job-id="' + active_id + '"]')
                     expect(active_card).to_contain_text("RUNNING", timeout=15000)
                     active_card.get_by_role("button", name="Details and events", exact=True).click()
@@ -1018,7 +1018,7 @@ def main():
                     paused = next(
                         record for record in app.call("jobs") if record["action"] == "scan"
                     )
-                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
                     job_card = page.locator(".job-card").filter(has_text=paused["id"])
                     expect(job_card).to_contain_text("PAUSED", timeout=15000)
                     assert app.call("job", {"job_id": paused["id"]})["state"] == "PAUSED"
@@ -1026,10 +1026,8 @@ def main():
                     # Hold a real preferences operation so this is deterministic
                     # across engines rather than a timer-dependent contention.
                     app.hold_preferences.set()
-                    appearance = page.get_by_label("Appearance", exact=True)
-                    appearance.select_option(
-                        "light" if appearance.input_value() == "dark" else "dark"
-                    )
+                    # Exercise the actual selection writer. A theme click no longer writes.
+                    page.evaluate("() => { prefs(); }")
                     assert app.preferences_started.wait(10), "Retry preferences write did not start"
                     job_card.get_by_role("button", name="Review recovery…", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("frozen arguments")
@@ -1152,8 +1150,8 @@ def main():
                     passed(
                         "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest"
                     )
-                    page.get_by_role("button", name="1 Source", exact=True).click()
-                    page.locator("#refresh").click()
+                    gui_usability.navigate(page, "1 Source")
+                    gui_usability.navigate(page, "Refresh")
                     page.locator("#scan-list > button").filter(has_text=str(source)).click()
                     expect(page.locator("#scan-summary")).to_contain_text("included files")
                     passed("Retried filesystem scan via GUI calls the actual acquisition code")
@@ -1230,7 +1228,8 @@ def main():
                     app.preferences_started.clear()
                     app.release_preferences.clear()
                     app.hold_preferences.set()
-                    page.get_by_label("Appearance", exact=True).select_option("light")
+                    gui_usability.choose_theme(page, "light")
+                    page.evaluate("() => { prefs(); }")
                     assert app.preferences_started.wait(10), "Settings write did not start"
                     preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Create plan…", exact=True).click()
@@ -1324,7 +1323,7 @@ def main():
                         "Review the combined plan",
                         "Inspect package membership, grouping, codec and conservative capacity. Revisions preserve earlier decisions.",
                     )
-                    page.get_by_label("Appearance", exact=True).select_option("dark")
+                    gui_usability.choose_theme(page, "dark")
                     page.wait_for_timeout(500)
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
                     passed("One dark/light appearance setting; no theme framework")
@@ -1613,7 +1612,7 @@ def main():
                         passed(
                             "GUI selected PAR2 creation and sealed the actual generated sidecars"
                         )
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
+                    gui_usability.navigate(page, "3 Stage")
                     page.wait_for_selector("#build-rows button")
                     click_build_action("Calibrate…")
                     page.get_by_role("button", name="Verify and calibrate", exact=True).click()
@@ -1641,7 +1640,7 @@ def main():
                     expect(page.locator("#destination-list")).to_contain_text(
                         "Backup disk", timeout=15000
                     )
-                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    gui_usability.navigate(page, "2 Plan")
                     page.get_by_label("Report preservation profile", exact=True).select_option(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
                     )
@@ -1751,7 +1750,7 @@ def main():
                         )
                         fixture_store.commit()
                     try:
-                        page.locator("#refresh").click()
+                        gui_usability.navigate(page, "Refresh")
                         page.get_by_role("button", name="LTFS lifecycle…", exact=True).click()
                         expect(page.locator("#dialog-body")).to_contain_text(
                             "Unmount using the installed LTFS or vendor procedure"
@@ -1803,7 +1802,7 @@ def main():
                                 (copy_arguments["destination"],),
                             )
                             fixture_store.commit()
-                        page.locator("#refresh").click()
+                        gui_usability.navigate(page, "Refresh")
                         expect(
                             page.get_by_role("button", name="LTFS lifecycle…", exact=True)
                         ).to_have_count(0)
@@ -1856,9 +1855,7 @@ def main():
                     passed(
                         "Explicit nonexistent-device health query reports absence/error without inventing a health pass"
                     )
-                    page.get_by_label("Workflow", exact=True).get_by_role(
-                        "button", name="Recover", exact=True
-                    ).click()
+                    gui_usability.navigate(page, "Recover")
                     page.get_by_label("Archive-set directory", exact=True).fill(str(replicas[0]))
                     page.get_by_text("Find paths and choose packages", exact=True).click()
                     page.get_by_label("Path or filename", exact=True).fill("loose.txt")
@@ -1974,7 +1971,7 @@ def main():
                     # Exercise the full pool workflow through actual rendered controls.
                     # Two temporary directories share this host filesystem: this is
                     # software workflow evidence, not two physical disk qualification.
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
+                    gui_usability.navigate(page, "3 Stage")
                     for number in (1, 2):
                         page.locator("#new-destination").click()
                         page.get_by_label("Destination directory", exact=True).fill(
@@ -2165,9 +2162,7 @@ def main():
                     # Both source roots are now absent while collection recovery runs.
                     source.rename(first_offline)
                     second_source.rename(second_offline)
-                    page.get_by_label("Workflow", exact=True).get_by_role(
-                        "button", name="Recover", exact=True
-                    ).click()
+                    gui_usability.navigate(page, "Recover")
                     page.locator("#collection-mode").select_option("new")
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
@@ -2275,7 +2270,7 @@ def main():
                     detached_set.rename(pool_roots[0])
                     first_offline.rename(source)
                     second_offline.rename(second_source)
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
+                    gui_usability.navigate(page, "3 Stage")
                     page.locator("#transport-write").click()
                     page.get_by_label("Staged archive sets (one path per line)", exact=True).fill(
                         str(staging)
@@ -2498,7 +2493,7 @@ def main():
                             for item in receipt.get("sidecars", [])
                         )
                         (replicas[0] / sidecar).unlink()
-                        page.get_by_role("button", name="3 Stage", exact=True).click()
+                        gui_usability.navigate(page, "3 Stage")
                         page.get_by_role("button", name="Verify copy…", exact=True).first.click()
                         page.get_by_role("button", name="Review verification", exact=True).click()
                         open_review_evidence()
@@ -2520,7 +2515,7 @@ def main():
                     # Native browser/API fleet workflow with real archive copies.
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
+                    gui_usability.navigate(page, "3 Stage")
                     open_disclosure("#archive-catalogues")
                     page.locator("#adopt-catalogue").click()
                     page.get_by_label("Archive directory to catalogue", exact=True).fill(
@@ -2697,7 +2692,7 @@ def main():
                     passed(
                         "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback"
                     )
-                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
                     with Store(app.workspace) as history_store:
                         eligible = history_store.one(
                             "SELECT j.id,COUNT(s.id) AS steps FROM jobs j "
@@ -2789,7 +2784,7 @@ def main():
                         assert geometry["scroll"] <= geometry["width"] + 1, geometry
 
                     page.set_viewport_size({"width": 390, "height": 844})
-                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    gui_usability.navigate(page, "2 Plan")
                     page.wait_for_timeout(300)
                     assert_narrow_page_width()
                     selector = page.locator("#plan-select")
@@ -2811,14 +2806,14 @@ def main():
                     assert plan_table.evaluate("el => el.scrollLeft > 0")
                     assert_narrow_page_width()
                     plan_table.evaluate("el => { el.scrollLeft = 0; }")
-                    page.get_by_role("button", name="Jobs", exact=True).click()
-                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
+                    gui_usability.navigate(page, "2 Plan")
                     assert_narrow_page_width()
                     expect(selector).to_have_value(selected_plan)
                     page.screenshot(path=str(out / "plan-mobile.png"), full_page=True)
                     assert_narrow_page_width()
                     passed("Narrow screen stacks panels without page-level horizontal overflow")
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
+                    gui_usability.navigate(page, "3 Stage")
                     expect(page.locator("#staging-pool-list")).to_contain_text(
                         "Workshop retained staging", timeout=15000
                     )
@@ -2840,16 +2835,14 @@ def main():
                     )
                     page.keyboard.press("Escape")
                     expect(page.locator("#new-staging-pool")).to_be_focused()
-                    page.get_by_label("Workflow", exact=True).get_by_role(
-                        "button", name="Recover", exact=True
-                    ).click()
+                    gui_usability.navigate(page, "Recover")
                     page.locator("#collection-session").scroll_into_view_if_needed()
                     assert_narrow_page_width()
                     passed(
                         "Narrow archive and collection controls preserve page width, readable tables and task focus return"
                     )
                     page.emulate_media(reduced_motion="reduce")
-                    page.get_by_role("button", name="Jobs", exact=True).click()
+                    gui_usability.navigate(page, "Jobs")
                     expect(page.locator(".job-card").first).to_be_visible()
                     page.locator(".job-card").first.get_by_role(
                         "button", name="Details and events", exact=True
@@ -2859,7 +2852,7 @@ def main():
                     assert page.evaluate(
                         "document.documentElement.scrollWidth <= window.innerWidth+1"
                     )
-                    page.get_by_role("button", name="Settings", exact=True).click()
+                    gui_usability.navigate(page, "Settings")
                     expect(page.locator("#settings-state")).to_contain_text("Saved revision")
                     page.locator("#diagnostics-open").focus()
                     page.keyboard.press("Enter")
@@ -2927,7 +2920,7 @@ def main():
                     # is not the earlier bounded review. Reconcile against the
                     # two currently attached fixture trees, then save a local
                     # execution file and run it using the ordinary CLI.
-                    page.get_by_role("button", name="2 Plan", exact=True).click()
+                    gui_usability.navigate(page, "2 Plan")
                     page.locator("#plan-select").select_option(complete_index["plan_id"])
                     expect(page.locator("#plan-summary")).to_contain_text("packages")
                     if not page.locator("#plan-analysis").evaluate("node => node.open"):
@@ -3042,8 +3035,8 @@ def main():
 
                     # Independent object inventory and recovery of the just-built
                     # set (the source trees are absent during the actual reader).
-                    page.get_by_role("button", name="3 Stage", exact=True).click()
-                    page.locator("#refresh").click()
+                    gui_usability.navigate(page, "3 Stage")
+                    gui_usability.navigate(page, "Refresh")
                     build_row = page.locator("#build-rows tr").filter(has_text=str(stage_from_file))
                     expect(build_row).to_be_visible(timeout=30000)
                     build_row.locator("summary").click()
@@ -3135,7 +3128,7 @@ def main():
 
                     # The Media page owns its actual observation and result;
                     # opening a form or navigating to Activity cannot submit it.
-                    page.get_by_role("button", name="Media", exact=True).click()
+                    gui_usability.navigate(page, "Media")
                     page.locator("#media-image-inspect").click()
                     page.locator("#media-transport-inspector").get_by_label(
                         "Transport image directory", exact=True
@@ -3162,7 +3155,7 @@ def main():
                     expect(page.locator("#media-health-result")).to_contain_text(
                         "No overall device health verdict", timeout=30000
                     )
-                    page.get_by_role("button", name="1 Source", exact=True).click()
+                    gui_usability.navigate(page, "1 Source")
                     page.locator("#new-scan").click()
                     page.get_by_label("Source directory", exact=True).fill(str(source))
                     scans_prior = submitted_actions.count("scan")

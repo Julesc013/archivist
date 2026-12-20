@@ -375,7 +375,7 @@ function workflowGuidance() {
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
     $('open-build').hidden = !S.plan;
-    $('stage-title').textContent = copyView ? 'Copy from staging' : 'Stage your archives';
+    $('stage-title').textContent = libraryView ? 'Archive library' : copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
         ? 'Review files and exclusions, add another source or create a plan.'
@@ -385,7 +385,7 @@ function workflowGuidance() {
         : eligible ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
     $('archive-go-plan').hidden = !!S.plan;
     $('archive-go-plan').textContent = S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
-    $('archive-next').textContent = copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
+    $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
         : 'Choose a saved plan to build, or work with the recorded archive sets and copies below.';
 }
 $('plan-go-sources').onclick = () => view('sources');
@@ -851,7 +851,6 @@ function operationDetailsButton(action, args, options = {}) {
 
 function pager(container, total, offset, step, fn) { clear(container); container.append(el('span', total ? `${offset + 1}–${Math.min(total, offset + step)} of ${total.toLocaleString()}` : '0 records')); const prev = button('Previous', () => fn(Math.max(0, offset - step))), next = button('Next', () => fn(offset + step)); prev.disabled = offset === 0; next.disabled = offset + step >= total; container.append(prev, next); }
 let preferenceTimer = null, preferenceWrite = null, preferencePending = false;
-let appearancePending = false;
 let pendingSubmissions = 0, preferenceFailure = null, workspaceSwitching = false;
 function preferenceDiagnostic(error, workspace) {
     if (workspace !== workspaceVersion) return;
@@ -879,8 +878,7 @@ function savePreferences() {
     if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
     preferencePending = false;
     const workspace = workspaceVersion;
-    const values = { view: S.view, selected_plan: S.plan, selected_snapshot: S.scan };
-    if (appearancePending) { values.appearance = S.appearance; appearancePending = false; }
+    const values = { selected_plan: S.plan, selected_snapshot: S.scan };
     // Keep the actual in-flight request so foreground work can drain it once.
     // Failed settings remain visible; they never trigger a user-work retry.
     const pending = request('/api/preferences', values).then(
@@ -898,41 +896,87 @@ function prefs() {
     preferencePending = true;
     schedulePreferences();
 }
-let startupAppearance = null;
-function appearance(value, persist = true) {
-    S.appearance = ['system', 'light', 'dark'].includes(value) ? value : 'system';
+// The two buttons represent one session choice. Never use the settings
+// writer for navigation, OS theme changes or toggling an in-progress task.
+const systemDark = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function darkMode() {
+    return S.appearance === 'dark' || (S.appearance === 'system' && !!systemDark && systemDark.matches);
+}
+function showThemeAction() {
+    const dark = darkMode(), label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    for (const id of ['appearance', 'startup-appearance']) {
+        const control = $(id);
+        control.classList.toggle('show-sun', dark);
+        control.title = label; control.setAttribute('aria-label', label);
+    }
+}
+function appearance(value) {
+    S.appearance = ['dark', 'light'].includes(value) ? value : 'system';
     if (S.appearance === 'system') document.documentElement.removeAttribute('data-appearance');
     else document.documentElement.dataset.appearance = S.appearance;
-    $('appearance').value = $('startup-appearance').value = S.appearance;
-    if (persist) { appearancePending = true; prefs(); }
+    showThemeAction();
 }
-$('startup-appearance').onchange = () => { startupAppearance = $('startup-appearance').value; appearance(startupAppearance, false); };
+$('startup-appearance').onclick = $('appearance').onclick = () => appearance(darkMode() ? 'light' : 'dark');
+if (systemDark) {
+    if (systemDark.addEventListener) systemDark.addEventListener('change', showThemeAction);
+    else if (systemDark.addListener) systemDark.addListener(showThemeAction);
+}
+appearance('system');
+
+function setNavigation(open, restoreFocus = false) {
+    $('workflow').classList.toggle('open', open);
+    $('navigation-shade').hidden = !open;
+    $('navigation-toggle').setAttribute('aria-expanded', String(open));
+    if (open) ($('workflow').querySelector('[aria-current=page]') || $('navigation-close')).focus();
+    else if (restoreFocus) $('navigation-toggle').focus();
+}
+$('navigation-toggle').onclick = () => setNavigation(true);
+$('navigation-close').onclick = $('navigation-shade').onclick = () => setNavigation(false, true);
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('navigation-shade').hidden) {
+        event.preventDefault(); event.stopImmediatePropagation(); setNavigation(false, true);
+    }
+}, true);
+document.addEventListener('focusin', event => {
+    if (!$('navigation-shade').hidden && !$('workflow').contains(event.target)) setNavigation(false);
+});
+if (typeof window !== 'undefined' && window.matchMedia) {
+    const narrow = window.matchMedia('(max-width:940px)');
+    const closeNavigation = () => setNavigation(false);
+    if (narrow.addEventListener) narrow.addEventListener('change', closeNavigation);
+    else if (narrow.addListener) narrow.addListener(closeNavigation);
+}
 // Stage and Copy share the same records and review services. Keep their
 // presentation separate without inventing a second persisted workspace mode.
-let copyView = false;
-function view(name, persist = true) {
+let copyView = false, libraryView = false;
+function view(name) {
     if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return;
-    const copy = name === 'copy', screen = copy ? 'archive' : name;
-    const changed = S.view !== screen || copy !== copyView;
-    copyView = copy; S.view = screen;
+    const copy = name === 'copy', library = name === 'library', screen = copy || library ? 'archive' : name;
+    const changed = S.view !== screen || copy !== copyView || library !== libraryView;
+    copyView = copy; libraryView = library; S.view = screen;
+    $('view-archive').classList.toggle('library-view', library);
+    if (library) $('archive-catalogues').open = true;
     $('view-archive').classList.toggle('copy-view', copy);
     document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'view-' + screen);
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
     workflowGuidance();
     if (changed) { $('main').scrollTop = 0; if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
-    if (persist) prefs();
 }
-const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'copy', 'restore', 'media', 'jobs', 'settings'];
+const ROUTE_VIEWS = ['sources', 'plan', 'archive', 'copy', 'restore', 'library', 'media', 'jobs', 'settings'];
 function routeView() {
     if (typeof window === 'undefined' || !window.location) return null;
-    const match = /^#view=(sources|plan|archive|copy|restore|media|jobs|settings)$/.exec(window.location.hash || '');
+    const match = /^#view=(sources|plan|archive|copy|restore|library|media|jobs|settings)$/.exec(window.location.hash || '');
     return match && match[1];
 }
-async function navigateView(name, push = true, persist = true) {
+async function navigateView(name, push = true) {
     if (!ROUTE_VIEWS.includes(name)) return;
     if (dialogOpen() && surfaceKind === 'task') suspendTask();
     if (dialogOpen()) return;
-    view(name, persist);
+    const drawer = !$('navigation-shade').hidden;
+    if (drawer) setNavigation(false);
+    view(name);
+    if (drawer) $('main').focus();
     if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
         window.history.pushState(null, '', '#view=' + name);
     if (S.view === 'archive') await archiveView();
@@ -942,7 +986,6 @@ async function navigateView(name, push = true, persist = true) {
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(() => navigateView(b.dataset.view)));
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('popstate', safe(() => navigateView(routeView() || 'sources', false)));
-$('appearance').onchange = () => appearance($('appearance').value);
 function defaultOption(key) {
     const record = S.status && S.status.operational_settings;
     if (!record || !record.values || !Object.prototype.hasOwnProperty.call(record.values, key)) throw new Error('Reload workspace settings before starting new work.');
@@ -992,11 +1035,9 @@ async function openSettings(reload = false) {
             return;
         }
         // A clean form can follow a newer observed revision on re-entry.
-        // Never replace an edited draft merely because another client (or the
-        // shared appearance control) changed a saved default.
+        // Never replace a draft when a different client changes a saved default.
     }
     const ticket = beginRead('settings'); $('settings-state').textContent = 'Loading workspace settings…';
-    if (appearancePending && !preferenceWrite) savePreferences();
     if (preferenceWrite) await preferenceWrite;
     if (!currentRead('settings', ticket)) return;
     const results = await Promise.all([read('settings'), read('settings_schema')]);
@@ -1024,7 +1065,8 @@ async function saveSettings() {
         const result = await work('settings_update', { changes, expected_revision: revision });
         if (workspace !== workspaceVersion) return;
         settingsRecord = result; if (S.status) S.status.operational_settings = result;
-        appearance(result.values['interface.appearance'], false); renderSettings();
+        if ('interface.appearance' in changes) appearance(result.values['interface.appearance']);
+        renderSettings();
     } catch (error) {
         if (workspace === workspaceVersion) $('settings-state').textContent = error.message + ' Your draft is retained; reload saved settings to review a newer revision.';
         throw error;
@@ -1061,7 +1103,8 @@ function resetSettingsDialog() {
             const result = await work('settings_reset', { keys: selected, expected_revision: revision });
             if (workspace !== workspaceVersion) return;
             settingsRecord = result; if (S.status) S.status.operational_settings = result;
-            appearance(result.values['interface.appearance'], false); renderSettings();
+            if (selected.includes('interface.appearance')) appearance(result.values['interface.appearance']);
+            renderSettings();
         } finally {
             if (workspace === workspaceVersion) { settingsBusy = false; $('settings-reset').disabled = $('settings-reload').disabled = false; for (const control of settingsInputs.values()) control.input.disabled = false; }
         }
@@ -1341,7 +1384,6 @@ async function refresh() {
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
     if (!currentRead('refresh', ticket)) return;
     S.status = status; S.destinations = dest; renderSubmissionReceipts(); syncOperationChoices(); operationDetailsCurrent();
-    if (startupAppearance === null && !appearancePending && !preferenceWrite && status.operational_settings) appearance(status.operational_settings.values['interface.appearance'], false);
     if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
     $('workspace-name').textContent = status.workspace; $('workspace-name').title = status.workspace;
@@ -1354,7 +1396,10 @@ async function refresh() {
     if (S.view === 'jobs') await openJobs(jobOffset);
     planActions();
 }
-$('refresh').onclick = safe(refresh);
+$('refresh').onclick = safe(() => {
+    if (!$('navigation-shade').hidden) setNavigation(false, true);
+    return refresh();
+});
 function submissionWorkspace() { return S.status && S.status.workspace || ''; }
 function saveSubmissionReceipts() {
     if (typeof window === 'undefined') return false;
@@ -2078,7 +2123,7 @@ async function packages() { if (!S.plan)
         item.row.click(); highlightStorageRow(rows, item.row);
     });
     pager($('package-pages'), r.total, S.packageOffset, 100, async (n) => { S.packageOffset = n; await packages(); }); if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
-else if (!S.package) clearPackage(); planActions(); prefs(); }
+else if (!S.package) clearPackage(); planActions(); }
 async function members() { if (!S.package)
     return; const ticket = beginRead('members'), planId = S.plan, packageId = S.package, offset = S.memberOffset; const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]); if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return; $('package-name').textContent = packageId; $('package-reason').textContent = `${reasonText(p.reason)} Estimated archive budget: ${size(p.estimated_bytes)}. Not a compression forecast.`; const rows = clear($('member-rows')); for (const m of r.rows) {
     const tr = el('tr'), c = el('td'), box = el('input');
@@ -3638,7 +3683,6 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; S.destinations = [];
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
-        appearancePending = false;
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); buildRowViews.clear(); selectedReplicaHistory = selectedBuildEvidence = null; jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
@@ -3758,7 +3802,7 @@ $('cancel-task').onclick = safe(async () => {
 });
 $('show-activity').onclick = safe(async () => {
     const workspace = workspaceVersion, active = S.active;
-    await navigateView('jobs', true, !preferenceFailure);
+    await navigateView('jobs');
     if (workspace === workspaceVersion && S.view === 'jobs' && active) await showJob(active);
     if (preferenceFailure) notice('Interface settings were not saved: ' + preferenceFailure.message, true);
 });
@@ -3993,10 +4037,9 @@ async function start() {
     if (!session.workspace_approved) { showWorkspaceApproval(session); return; }
     const [doctor] = await Promise.all([read('doctor'), refresh()]); S.doctor = doctor; renderEnvironment();
     const pref = S.status.preferences;
-    const chosenAppearance = startupAppearance; startupAppearance = null;
-    appearance(chosenAppearance || pref.appearance || 'system', chosenAppearance !== null);
+    if (S.appearance === 'system' && pref.appearance) appearance(pref.appearance);
     S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;
-    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || pref.view || 'sources');
+    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || 'sources');
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
     if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }

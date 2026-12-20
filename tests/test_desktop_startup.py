@@ -252,6 +252,31 @@ class DesktopStartupTests(unittest.TestCase):
                 expect(page.locator("#app-shell")).to_be_visible(timeout=15000)
                 expect(page.locator("#workspace-onboarding")).to_be_hidden()
                 expect(page.locator("#view-sources")).to_be_visible()
+                rail = page.locator("#workflow")
+                expect(rail).to_be_visible()
+                self.assertAlmostEqual(rail.bounding_box()["width"], 188, delta=1)
+                self.assertLessEqual(
+                    rail.bounding_box()["x"] + rail.bounding_box()["width"],
+                    page.locator("#main").bounding_box()["x"],
+                )
+                toggle = page.locator("#appearance")
+                for system, action in (("dark", "light"), ("light", "dark")):
+                    page.emulate_media(color_scheme=system)
+                    expect(toggle).to_have_attribute("aria-label", f"Switch to {action} mode")
+                page.set_viewport_size({"width": 390, "height": 780})
+                expect(rail).to_be_hidden()
+                menu = page.get_by_role("button", name="Open navigation")
+                menu.click()
+                expect(rail.locator('[data-view="sources"]')).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(menu).to_be_focused()
+                menu.click()
+                rail.get_by_role("button", name="Archive library").click()
+                expect(page.locator("#archive-catalogues")).to_be_visible()
+                expect(page.locator("#archive-context")).to_be_hidden()
+                expect(rail).to_be_hidden()
+                page.go_back()
+                expect(page.locator("#view-sources")).to_be_visible()
                 page.locator("#new-scan").click()
                 page.locator("#dialog-body").get_by_role(
                     "textbox", name="Source directory", exact=True
@@ -259,6 +284,13 @@ class DesktopStartupTests(unittest.TestCase):
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("Review scan")
                 expect(page.locator("#dialog-body")).to_contain_text(str(self.media))
+                toggle.focus()
+                page.keyboard.press("Enter")
+                expect(toggle).to_be_focused()
+                expect(page.locator("html")).to_have_attribute("data-appearance", "dark")
+                expect(page.locator("#dialog-title")).to_have_text("Review scan")
+                expect(page.locator("#dialog-body")).to_contain_text(str(self.media))
+                self.assertFalse(any(url.endswith("/api/preferences") for _, url, _ in requests))
                 self.assertTrue(
                     any(
                         method == "GET" and "action=preflight_scan" in url

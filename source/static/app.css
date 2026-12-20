@@ -221,32 +221,6 @@ h2 {
   overflow-wrap:normal;
   gap:8px
 }
-.appearance select { margin-left:8px; }
-.workflow {
-  display:flex;
-  gap:5px;
-  padding:8px 22px;
-  background:#fff;
-  background:var(--surface);
-  border-bottom:1px solid #d3d9e0;
-  border-bottom:1px solid var(--rule);
-  position:sticky;
-  top:0;
-  z-index:5
-}
-.workflow button {
-  border-color:transparent;
-  background:transparent
-}
-.workflow button[aria-current=page] {
-  background:#e4effc;
-  background:var(--selection);
-  border-color:#d3d9e0;
-  border-color:var(--rule);
-  color:#175caa;
-  color:var(--accent);
-  font-weight:650
-}
 .end {
   margin-left:auto
 }
@@ -852,14 +826,6 @@ hr {
 .appearance {
   margin-left:auto
 }
-.workflow {
-  padding:6px 8px;
-  gap:1px
-}
-.workflow button {
-  padding:5px 7px;
-  font-size:.875rem
-}
 main {
   padding:16px 10px
 }
@@ -1028,7 +994,7 @@ dialog:not([open]) { display:none; }
 body.modal-open { overflow:hidden; }
 .workpair > * + * { margin-top:14px; }
 @supports(display:grid) { .workpair > * + * { margin-top:0; } }
-.workflow { flex-wrap:wrap; }
+
 .progress-scope { display:flex; flex-wrap:wrap; justify-content:space-between; margin-top:4px; }
 .progress-scope > span { margin-right:12px; }
 #task-overall-progress { height:7px; }
@@ -1039,14 +1005,14 @@ body.modal-open { overflow:hidden; }
 .medium-packages { max-height:100px; overflow:auto; }
 @media(max-width:860px) { .compatibility { margin:12px; padding:16px; } }
 /* Flexbox gap arrived later than the baseline engines. Child margins work in both. */
-.toolbar,.appbar,.workflow,.summary,.appearance,.pager,.view-head,.fit-title,.revision-note { gap:0; }
+.toolbar,.appbar,.summary,.appearance,.pager,.view-head,.fit-title,.revision-note { gap:0; }
 .toolbar > *, .summary > *, .revision-note > * { margin-right:9px; margin-bottom:5px; }
 .toolbar > :last-child,.summary > :last-child,.revision-note > :last-child { margin-right:0; }
 .appbar > * + * { margin-left:14px; }
-.workflow > * + * { margin-left:5px; }
+
 .appearance > * + *, .pager > * + *, .fit-title > * + * { margin-left:8px; }
 .view-head > * + * { margin-left:12px; }
-.toolbar > .end,.workflow > .end { margin-left:auto; }
+.toolbar > .end { margin-left:auto; }
 @media(max-width:700px) { .appbar > * + * { margin-left:8px; } .toolbar > .end { margin-left:0; } }
 
 /* Optional evidence tools stay readable without CSS Grid, flex gap or custom properties. */
@@ -1181,7 +1147,6 @@ details.row-actions-menu[open] > summary { margin-bottom:8px; }
 @media(max-width:700px) {
   .job-card { display:block; }
   .job-card .job-actions { justify-content:flex-start; margin-top:8px; }
-  .workflow > button { margin-bottom:4px; }
   button { white-space:normal; }
   .toolbar > .grow { min-width:0; }
   .view-head { align-items:flex-start; }
@@ -1195,17 +1160,14 @@ details.row-actions-menu[open] > summary { margin-bottom:8px; }
    Neither mode overlays the form or hides the last action under an activity dock. */
 @media (min-width:701px) and (min-height:640px) {
   #app-shell { height:100vh; min-height:0; overflow:hidden; }
-  .appbar,.workflow,.activity { flex-shrink:0; }
-  .workflow { position:static; }
+  .appbar,.activity { flex-shrink:0; }
   main { flex:1 1 auto; overflow:auto; }
   #notice-bar { max-height:18vh; overflow:auto; }
   .activity { max-height:26vh; overflow:auto; }
 }
 @media(max-width:700px),(max-height:639px) {
-  .workflow { position:static; }
   .appbar > * { min-width:0; }
   .menu > div { min-width:0; width:min(250px,85vw); }
-  .workflow > .end { margin-left:5px; }
   .view-head > * + * { margin-left:0; }
   .view-actions { width:100%; }
 }
@@ -1328,9 +1290,6 @@ body.task-open #workspace-import-receipt { display:none; }
 .operation-chooser .context-panel { max-width:32rem; padding:8px; margin-top:4px; }
 .context-content > [role=status]:empty { display:none; }
 @media(max-width:700px) and (min-height:640px) {
-  body.task-open .workflow { flex-wrap:nowrap; overflow-x:auto; padding:4px 6px; max-width:100%; align-items:center; }
-  body.task-open .workflow > * { flex:0 0 auto; }
-  body.task-open .workflow .operation-chooser > button { white-space:nowrap; }
   body.task-open .appbar { padding:5px 8px; gap:5px 8px; }
   #dialog.task-page header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; margin-bottom:8px; }
   #dialog.task-page header h2 { grid-column:1; grid-row:1; margin:0; }
@@ -1383,21 +1342,14 @@ tr.storage-focus > td:first-child { box-shadow:inset 4px 0 var(--accent); }
     --rule:#354551; --accent:#78e1c0; --accent-ink:#092b23; --selection:#183931;
   }
 }
-.appbar,.workflow { padding-inline:max(20px, calc((100vw - 1280px) / 2)); }
+.appbar { padding-inline:20px; }
 .appbar { padding-block:5px; min-height:46px; border-bottom:0; }
 .brand { display:inline-flex; gap:9px; align-items:center; letter-spacing:-.03em; }
 .appbar .brand { font-size:1.13rem; }
 .brand svg { color:var(--accent); }
 .development-tag { font-size:.77rem; color:var(--muted); font-weight:550; }
 .appbar .appearance,.appbar #connection-state { font-size:.82rem; }
-.appbar select { min-height:32px; }
-.workflow { align-items:center; padding-block:4px 6px; }
-.workflow button { font-size:.91rem; font-weight:550; color:var(--muted); }
-.workflow .operation-chooser > .context-panel {
-  position:absolute; right:max(12px,calc((100vw - 1280px)/2)); width:min(32rem,calc(100vw - 24px));
-  max-height:56vh; overflow:auto; margin-top:4px; box-shadow:0 8px 24px #0002; z-index:9;
-}
-.workflow .operation-chooser > .context-panel select { width:100%; }
+
 main { max-width:1328px; padding-top:18px; }
 #notice-bar { margin:0; border-width:0 0 1px; padding:4px max(20px,calc((100vw - 1280px)/2)); font-size:.875rem; }
 #notice-bar.error { border-left:3px solid var(--danger); }
@@ -1451,10 +1403,6 @@ button.primary { font-weight:650; }
 #dialog.task-page .directory-field > label { flex:1 1 200px; }
 #dialog-body input:not([type=checkbox]), #dialog-body select { min-width:0; width:100%; }
 @media(max-width:880px) {
-  .workflow { flex-wrap:nowrap; max-width:100%; overflow-x:auto; padding-inline:8px; }
-  .workflow > * { flex:none; }
-  .workflow button { white-space:nowrap; font-size:.88rem; padding:5px 8px; }
-  .workflow .operation-chooser .context-panel { position:fixed; top:110px; }
   .appbar { padding-inline:12px; }
   .view-head > * + * { margin-left:0; }
 }
@@ -1463,12 +1411,7 @@ button.primary { font-weight:650; }
   .brand svg { width:20px; }
   .appbar .development-tag,.appbar #connection-state,.appbar .workspace-name { display:none; }
   .appbar .appearance { margin-left:auto; }
-  .appbar .appearance select { margin-left:0; }
-  .appbar .appearance { font-size:0; }
-  .appbar .appearance select { font-size:.875rem; }
   .appbar #file-menu { margin-left:8px; }
-  .workflow > * + * { margin-left:2px; }
-  .workflow button { padding:4px 6px; font-size:.82rem; }
   #notice-bar { padding-inline:10px; }
   .view-head { margin-bottom:10px; }
   .view-head p { font-size:.88rem; }
@@ -1495,3 +1438,105 @@ button.primary { font-weight:650; }
 #live-text { background:#56c6b0; }
 #live-compressed { background:#74aceb; }
 #live-unknown { background:#efb655; }
+
+/* Single workflow landmark. The same controls move into a drawer as the
+   window narrows. Main and activity keep their own scrolling boundaries. */
+:root {
+  --rail:188px; --chrome:#142633; --chrome-line:#304652;
+  --chrome-hover:#233e4e; --chrome-active:#165449; --chrome-ink:#e5eff5;
+  --chrome-muted:#aec4d1; --chrome-highlight:#85ebcf;
+}
+body { font-variant-numeric:tabular-nums; }
+.appbar { background:var(--chrome); color:var(--chrome-ink); border-bottom:1px solid var(--chrome-line); min-height:52px; }
+.appbar .brand svg { color:var(--chrome-highlight); }
+.appbar .development-tag,.appbar #connection-state,.appbar .workspace-name { color:var(--chrome-muted); }
+.appbar .error { color:#ffb5b0; }
+.appbar .menu > summary { color:var(--chrome-ink); }
+.appbar .menu[open] > summary,.appbar .menu > summary:hover { background:var(--chrome-hover); border-color:var(--chrome-line); }
+.appbar .menu > div { color:var(--ink); }
+.appearance,.appbar #navigation-toggle {
+  align-items:center; justify-content:center; width:40px; height:40px; padding:0;
+}
+.appearance:not(.show-sun) .sun,.appearance.show-sun .moon { display:none; }
+.appbar .appearance,.appbar #navigation-toggle {
+  color:var(--chrome-ink); background:transparent; border:1px solid var(--chrome-line);
+}
+.appbar .appearance:hover,.appbar #navigation-toggle:hover { background:var(--chrome-hover); }
+#navigation-toggle,#navigation-close { display:none; }
+.workflow {
+  display:flex; flex-flow:column nowrap; background:var(--chrome); color:var(--chrome-ink);
+  padding:16px 12px; gap:3px; min-width:0; overflow:auto; overscroll-behavior:contain;
+}
+.workflow > * { flex:none; margin:0; }
+.workflow > button,.workflow .operation-chooser > button {
+  display:flex; align-items:center; justify-content:flex-start; width:100%; gap:11px;
+  padding:9px 12px; min-height:42px; color:var(--chrome-ink); background:transparent;
+  border:1px solid transparent; font-size:.9rem; font-weight:550; text-align:left;
+}
+.workflow > button:hover,.workflow .operation-chooser > button:hover { background:var(--chrome-hover); }
+.workflow > button[aria-current=page] { background:var(--chrome-active); color:white; border-color:#287867; }
+.workflow > button:focus-visible,.workflow .operation-chooser > button:focus-visible,
+.appbar > button:focus-visible,.appbar .menu > summary:focus-visible { outline:2px solid var(--chrome-highlight); outline-offset:1px; }
+.workflow .step {
+  display:inline-flex; justify-content:center; align-items:center; width:20px; height:20px; flex:none;
+  border-radius:6px; border:1px solid #718a99; font-size:.8rem; font-weight:650;
+}
+.workflow [aria-current=page] .step { color:#0a342a; background:var(--chrome-highlight); border-color:transparent; }
+.workflow .section-name {
+  margin:12px 12px 4px; text-transform:uppercase; font-size:.685rem; color:var(--chrome-muted);
+  font-weight:650; letter-spacing:.105em;
+}
+.workflow .section-name:first-of-type { margin-top:3px; }
+#refresh { margin-top:auto; }
+#refresh,.workflow .operation-chooser > button { min-height:36px; color:var(--chrome-muted); font-size:.835rem; }
+.workflow .operation-chooser > .context-panel {
+  position:fixed; bottom:16px; left:calc(var(--rail) + 10px); width:min(30rem,calc(100vw - 24px));
+  max-height:60vh; overflow:auto; color:var(--ink); background:var(--surface); box-shadow:0 8px 24px #0003; z-index:11;
+}
+.workflow .operation-chooser select { width:100%; }
+.library-view > :not(.view-head):not(#stage-sets):not(#stored-copies):not(#archive-catalogues):not(#archive-verification-result),
+.library-view .view-head .view-actions { display:none; }
+@media(min-width:941px) {
+  #app-shell {
+    display:grid; grid-template-columns:var(--rail) minmax(0,1fr);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  }
+  .appbar { grid-column:1/-1; grid-row:1; }
+  .workflow { grid-column:1; grid-row:2/6; }
+  #task-drafts,#notice-bar,main,.activity { grid-column:2; min-width:0; }
+  #task-drafts { grid-row:2; }
+  #notice-bar { grid-row:3; padding-inline:24px; }
+  main { grid-row:4; margin:0 auto; }
+  .activity { grid-row:5; }
+  .appbar .brand { width:calc(var(--rail) - 36px); }
+}
+@media(min-width:941px) and (max-width:1140px) {
+  :root { --rail:166px; }
+  .workflow { padding-inline:8px; }
+  .workflow > button { padding-inline:9px; gap:8px; }
+  main { padding-inline:16px; }
+  .source-pair,.package-pair { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:940px) {
+  #navigation-toggle,#navigation-close { display:flex; }
+  #navigation-shade { position:fixed; inset:0; z-index:20; background:rgba(0,10,20,.46); }
+  .workflow:not(.open) { display:none; }
+  .workflow.open {
+    position:fixed; inset:0 auto 0 0; width:min(280px,90vw); z-index:21;
+    box-shadow:0 0 28px #0004; padding:12px;
+  }
+  .workflow > button,.workflow .operation-chooser > button { min-height:44px; }
+  .workflow .operation-chooser > .context-panel { position:static; width:100%; max-height:none; margin:4px 0; }
+  .workflow .section-name:first-of-type { margin-top:12px; }
+  .appbar .menu > div { left:auto; right:0; }
+}
+@media(max-width:480px) {
+  .appbar { padding:5px 8px; }
+  .appbar .menu > div { position:fixed; top:52px; left:8px; right:8px; width:auto; max-height:75vh; overflow:auto; }
+  .appbar .brand { gap:6px; }
+  .appbar > * + * { margin-left:0; }
+}
+@media(forced-colors:active) {
+  .workflow [aria-current=page] { outline:2px solid Highlight; }
+  .workflow .step { border-color:ButtonText; }
+}
