@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .recovery import sha_text
 from .util import require
 
 FIELDS = (
@@ -84,7 +85,7 @@ def _content(before, after):
         return "not_comparable_regular_files"
     if before["size"] != after["size"]:
         return "recorded_size_differs"
-    if before["sha256"] and after["sha256"]:
+    if sha_text(before["sha256"]) and sha_text(after["sha256"]):
         return (
             "recorded_hash_equal"
             if before["sha256"] == after["sha256"]

@@ -575,6 +575,8 @@ def build_package(
     maximum_file=None,
 ):
     preservation_profiles.check_profile(preservation)
+    observation = store.need("snapshots", package["snapshot_id"])
+    hash_required = json.loads(observation["provenance"]).get("hash_files", False)
     capacity.require_readable_count(package["file_count"] + package["dir_count"])
     parity.check_options(parity_percent)
     if output_guard is not None:
@@ -685,6 +687,14 @@ def build_package(
                         else:
                             tar.addfile(t)
                     else:
+                        expected_hash = node["sha256"]
+                        if hash_required or expected_hash is not None:
+                            require(
+                                recovery.sha_text(expected_hash),
+                                "SCAN_HASH_EVIDENCE",
+                                "Missing or invalid scan digest. Review the observation before rebuilding.",
+                                path=relative,
+                            )
                         t.type = tarfile.REGTYPE
                         t.size = node["size"]
                         with regular_source(root, relative) as (stream, opened):
@@ -737,9 +747,9 @@ def build_package(
                                 "Source became shorter during packaging",
                                 path=relative,
                             )
-                            if node["sha256"]:
+                            if expected_hash is not None:
                                 require(
-                                    sha == node["sha256"],
+                                    sha == expected_hash,
                                     "SOURCE_HASH_CHANGED",
                                     "Content differs from the optional scan hash",
                                     path=relative,

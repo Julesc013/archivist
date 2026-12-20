@@ -553,6 +553,29 @@ class ArchiveTests(Fixture):
         self.assertEqual(json_read(self.base / "build" / "BUILD.json")["state"], "INTERRUPTED")
         self.assertTrue(list((self.base / "build").rglob("*.partial-*")))
 
+    def test_missing_or_malformed_scan_evidence_stops_before_payload_open(self):
+        from unittest.mock import patch
+
+        self.file("x")
+        for i, (hashed, corrupted) in enumerate(((True, None), (False, ""), (True, "z" * 64))):
+            with self.subTest(hashed=hashed, corrupted=corrupted):
+                sid = self.scan(hash_files=hashed)["snapshot_id"]
+                with Store(self.workspace) as store:
+                    store.db.execute(
+                        "UPDATE nodes SET sha256=? WHERE snapshot_id=? AND kind='file'",
+                        (corrupted, sid),
+                    )
+                    store.commit()
+                plan = self.plan(sid)
+                with patch.object(artifacts, "regular_source", side_effect=AssertionError("read")):
+                    with self.assertRaises(Problem) as caught:
+                        approved_call(
+                            self.app,
+                            "build",
+                            {"plan_id": plan["id"], "output": str(self.base / f"damaged-{i}")},
+                        )
+                self.assertEqual(caught.exception.code, "SCAN_HASH_EVIDENCE")
+
     def test_scanned_hash_detects_equal_size_restored_mtime(self):
         f = self.file("x", b"abcd")
         s = self.scan(hash_files=True)

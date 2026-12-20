@@ -21,6 +21,16 @@ class ObservationDiffTests(Fixture):
             },
         )
 
+    def test_invalid_or_one_sided_hash_does_not_establish_identity(self):
+        for left, right in ((None, "a" * 64), ("?", "?"), ("", "")):
+            self.assertEqual(
+                observation_diff._content(
+                    dict(kind="file", size=1, sha256=left),
+                    dict(kind="file", size=1, sha256=right),
+                ),
+                "contents_not_compared",
+            )
+
     def test_unchanged_unhashed_observations_do_not_claim_content_identity(self):
         self.file("entry", b"same recorded metadata")
         before = self.scan()
