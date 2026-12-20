@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import shutil
@@ -15,7 +16,7 @@ from unittest.mock import patch
 
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
 from approval_helpers import approved_call, reviewed_app  # noqa: E402
-from archivist import artifacts, recovery  # noqa: E402
+from archivist import artifacts, inventory, recovery  # noqa: E402
 from scripts.benchmark_v2 import rss, workspace_footprint  # noqa: E402
 from archivist.operations import approval_action  # noqa: E402
 
@@ -27,6 +28,14 @@ def main():
         "--many-small",
         action="store_true",
         help="2,000 small files instead of sixteen 8 MiB inputs",
+    )
+    parser.add_argument(
+        "--hash-scan", action="store_true", help="Read contents during inventory as well"
+    )
+    parser.add_argument(
+        "--compare-source",
+        action="store_true",
+        help="Time an independent reread against staged receipts on this generated fixture",
     )
     args = parser.parse_args()
     times, peaks, control = {}, {}, {}
@@ -71,8 +80,38 @@ def main():
             review = measure(key + "_review", app.call, prep, arguments)
             return measure(key, app.call, key, dict(arguments, approval=review["approval"]))
 
-        scanargs = {"root": str(src), "backend": "filesystem", "hash_files": False}
-        scan = measure("scan", approved_call, app, "scan", scanargs)
+        scanargs = dict(
+            root=str(src),
+            backend="filesystem",
+            hash_files=args.hash_scan,
+            cache_extensions=True,
+            cache_fingerprints=False,
+        )
+        scan_bytes = scan_opens = 0
+        open_source = inventory.regular_source
+
+        @contextmanager
+        def counted_source(*pos, **kw):
+            nonlocal scan_opens
+            with open_source(*pos, **kw) as (stream, opened):
+                scan_opens += 1
+
+                class Reader:
+                    def read(self, amount):
+                        nonlocal scan_bytes
+                        block = stream.read(amount)
+                        scan_bytes += len(block)
+                        return block
+
+                    def fileno(self):
+                        return stream.fileno()
+
+                yield Reader(), opened
+
+        with patch.object(inventory, "regular_source", counted_source):
+            scan = measure("scan", approved_call, app, "scan", scanargs)
+        if (scan_opens, scan_bytes) != (files * args.hash_scan, files * size * args.hash_scan):
+            raise RuntimeError((scan_opens, scan_bytes))
         if scan["counts"]["eligible_files"] != files or scan["counts"]["issues"]:
             raise RuntimeError(scan["counts"])
         spec = {
@@ -97,6 +136,33 @@ def main():
         idx = json.loads((stage / "ARCHIVE.json").read_text(encoding="utf-8"))
         namespace = idx["sources"][0]["namespace"]
         total = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file())
+
+        def compare():
+            # Only these generated, single-directory fixtures are supported here.
+            root, _, refs = recovery.inspect(stage)
+            matched = {}
+            amount = 0
+            for ref in refs:
+                _, _, manifest = recovery.validate_receipt(root, ref, hash_payload=False)
+                for row in recovery.manifest_rows(manifest):
+                    if row["kind"] != "file":
+                        continue
+                    name = row["name"].removeprefix(namespace + "/")
+                    if name not in expected or name in matched:
+                        raise RuntimeError(row["name"])
+                    with open_source(src, name) as (stream, _):
+                        digest = hashlib.sha256()
+                        while block := stream.read(1024 * 1024):
+                            digest.update(block)
+                            amount += len(block)
+                    matched[name] = digest.hexdigest()
+                    if row["sha256"] != matched[name]:
+                        raise RuntimeError("Staged member differs from fixture")
+            if matched != expected or amount != files * size:
+                raise RuntimeError("Incomplete source comparison")
+            return amount
+
+        compare_bytes = measure("compare_original", compare) if args.compare_source else None
         # Exercise the ordinary folder case only, never a physical disconnect.
         src.rename(base / "offline")
         medium = base / "target"
@@ -168,6 +234,10 @@ def main():
                         ["git", "rev-parse", "HEAD:source"], text=True
                     ).strip(),
                     matched=len(expected),
+                    hash_scan=args.hash_scan,
+                    scan_stream_bytes=scan_bytes,
+                    scan_opens=scan_opens,
+                    compare_stream_bytes=compare_bytes,
                     build_stream_bytes=read_bytes,
                     format=idx["format"],
                     retained_stage_bytes=total,
