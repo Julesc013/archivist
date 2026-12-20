@@ -8,6 +8,8 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Count folder name bytes as each inventory is built. Estimate workspace growth from both file and folder names and report the observed misses in the earlier scenarios.
+
 - Show the changed defaults before writing workspace settings. Bind both saves and resets to the reviewed revision, workspace, values and scope. Declining leaves saved settings unchanged.
 
 - Estimate ordinary TAR and ZIP checking and data-only recovery from [entry and payload trials](docs/validation/3.0-beta.1-index-options.md#ordinary-tar-and-zip). Include review and readback, apply reader ceilings and account for listing memory.

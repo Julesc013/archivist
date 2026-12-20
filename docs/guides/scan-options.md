@@ -30,7 +30,7 @@ For both actions, cancel to leave the source registry unchanged. If an input cha
 
 ### Estimate before touching a disk
 
-Expand **Estimate space, memory and time**. Give a file count or use **Rescan source…** with a previous observation. Include empty files. If known, add logical bytes, folders including the root, mean filename component length in bytes and an effective transfer rate. Leaving data size blank keeps payload-dependent results unknown. Zero is a real measurement. Toggle options to compare before pressing any write action.
+Expand **Estimate space, memory and time**. Give a file count or use **Rescan source…** with a previous observation. Include empty files. If known, add logical bytes, folders including the root, mean filename and folder component lengths in UTF-8 bytes and an effective transfer rate. Leaving data size blank keeps payload-dependent results unknown. Zero is a real measurement. Toggle options to compare before pressing any write action.
 
 - **Local after planning** estimates the incremental settled catalogue. **Working allowance** adds temporary headroom. The free-space warning also accounts for the workspace reserve. Neither predicts an exact peak or grants approval.
 - **Output** is additional logical space on the relevant medium. Stage and destination each need space when both sets are retained. Simultaneous use on one filesystem adds up. Restore needs separate free output space. Unknown control overhead is not zero.
@@ -44,7 +44,7 @@ For ordinary archives, count only explicit directory entries and give the decode
 The first three examples use no workspace and do not open a source. Combine switches freely. A corresponding `--no-…` switch overrides a saved choice. `--rate 100MB` means 100,000,000 bytes per second. Use global `--json` for integer counts and per-step values.
 
 ```sh
-python archivist.py forecast --files 100000 --directories 101 --name-bytes 42 --logical-bytes 1TB
+python archivist.py forecast --files 100000 --directories 101 --name-bytes 42 --directory-name-bytes 24 --logical-bytes 1TB
 python archivist.py --json forecast --files 100000 --logical-bytes 1TB --rate 100MB --hash-files --cache-fingerprints --cache-extensions --extension-bytes 3
 python archivist.py forecast --ordinary --files 2000 --logical-bytes 1GB
 ```

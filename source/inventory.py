@@ -177,7 +177,7 @@ class InventoryBuilder:
         self.s, self.p = store, progress
         self.cache_fingerprints = provenance.get("cache_fingerprints", True)
         self.cache_extensions = provenance.get("cache_extensions", True)
-        self.file_name_bytes = self.extension_bytes = 0
+        self.file_name_bytes = self.directory_name_bytes = self.extension_bytes = 0
         # Discovery must retain a reachable leaf even when the current archive
         # profile cannot publish it. Input formats keep their own smaller limit.
         self.path_limit = (
@@ -252,6 +252,7 @@ class InventoryBuilder:
                     "INSERT INTO nodes(snapshot_id,parent,name,kind,eligible,inferred) VALUES (?,?,?,'directory',1,1)",
                     (self.id, parent, name),
                 ).lastrowid
+                self.directory_name_bytes += len(name.encode("utf-8"))
         self.dirs[path] = parent
         return parent
 
@@ -365,6 +366,8 @@ class InventoryBuilder:
             self.file_name_bytes += len(name.encode("utf-8"))
             self.extension_bytes += len(ext.encode("utf-8"))
             self.p.observe_file(cls, size)
+        elif kind == "directory" and not prior:
+            self.directory_name_bytes += len(name.encode("utf-8"))
         self.observed_bytes += observed
         self.total_budget += cost
         for field, value in invalid_times:
@@ -536,7 +539,11 @@ class InventoryBuilder:
             (self.id,),
         )
         counts.update(self.counts)
-        counts.update(file_name_bytes=self.file_name_bytes, extension_bytes=self.extension_bytes)
+        counts.update(
+            file_name_bytes=self.file_name_bytes,
+            directory_name_bytes=self.directory_name_bytes,
+            extension_bytes=self.extension_bytes,
+        )
         counts["issues"] = self.s.db.execute(
             "SELECT COUNT(*) FROM issues WHERE snapshot_id=?", (self.id,)
         ).fetchone()[0]

@@ -99,6 +99,7 @@ function scanForecast(source, choices, changes) {
         ['logical_bytes', 'Total file data', 'Optional, e.g. 2TB'],
         ['directories', 'Folders including root', 'Optional'],
         ['name_bytes', 'Average filename bytes', '42'],
+        ['directory_name_bytes', 'Average folder name bytes', '24'],
         ['rate', 'Effective rate per second', 'Optional, e.g. 100MB']
     ].map(([key, title, placeholder]) => {
         const item = field(title);
@@ -114,7 +115,7 @@ function scanForecast(source, choices, changes) {
         const args = choices();
         for (const [key, input] of counts) if (input.value.trim()) args[key] = input.value.trim();
         if (args.files === undefined) {
-            if (!previous || args.logical_bytes || args.name_bytes || args.directories) return null;
+            if (!previous || args.logical_bytes || args.name_bytes || args.directory_name_bytes || args.directories) return null;
             args.snapshot_id = previous.id;
         }
         return args;

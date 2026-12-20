@@ -284,6 +284,11 @@ def parser():
     scope.add_argument("--plan", dest="plan_id", help="Stage, copy and recover this plan")
     scope.add_argument("--build", dest="build_id", help="Copy and recover this complete build")
     s.add_argument("--directories", type=int, help="Directory count including root")
+    s.add_argument(
+        "--directory-name-bytes",
+        type=int,
+        help="Mean folder component length in UTF-8 bytes, excluding the root",
+    )
     s.add_argument("--name-bytes", type=int, help="Mean filename component length in UTF-8 bytes")
     s.add_argument("--extension-bytes", type=int, help="Mean extension bytes when caching suffixes")
     s.add_argument("--logical-bytes", type=bytes_value, help="Total file data, e.g. 10TB")

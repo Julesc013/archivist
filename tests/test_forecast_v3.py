@@ -18,6 +18,7 @@ class ForecastTests(Fixture):
             directories=11,
             logical_bytes=10**12,
             name_bytes=42,
+            directory_name_bytes=37,
             rate=100000000,
             hash_files=True,
             cache_extensions=True,
@@ -35,6 +36,8 @@ class ForecastTests(Fixture):
                     "11",
                     "--logical-bytes",
                     "1TB",
+                    "--directory-name-bytes",
+                    "37",
                     "--name-bytes",
                     "42",
                     "--rate",
@@ -82,6 +85,7 @@ class ForecastTests(Fixture):
         for options in (
             {"directories": 10000},
             {"name_bytes": 200},
+            {"directory_name_bytes": 200},
             {"hash_files": True},
             {"cache_fingerprints": True},
             {"cache_extensions": True},
@@ -112,8 +116,40 @@ class ForecastTests(Fixture):
             self.assertNotIn("free_bytes", unknown)
             self.assertTrue(unknown["inputs"]["cache_extensions"])
 
+    def test_listing_counts_each_inferred_parent_only_once(self):
+        stamp = "133000000000000000"
+        saved = self.import_rows(
+            [
+                [r"D:\folder\sub\child", "1", stamp, "32"],
+                [r"D:\folder", "", stamp, "16"],
+                [r"D:\folder\sub", "", stamp, "16"],
+            ]
+        )
+        self.assertEqual(saved["counts"]["directories"], 3)
+        self.assertEqual(saved["counts"]["directory_name_bytes"], 9)
+        result = self.app.call("forecast", {"snapshot_id": saved["snapshot_id"]})
+        self.assertEqual(result["inputs"]["directory_name_bytes"], 5)
+
+    def test_folder_cost_counts_nonroot_components_and_requires_no_payload(self):
+        def model(length, directories):
+            return forecast.evaluate(
+                None,
+                dict(
+                    files=20000, directories=directories, directory_name_bytes=length, name_bytes=16
+                ),
+            )
+
+        self.assertEqual(
+            model(180, 1)["settled_control_bytes"], model(9, 1)["settled_control_bytes"]
+        )
+        short, long = model(9, 20001), model(180, 20001)
+        self.assertEqual(
+            long["settled_control_bytes"] - short["settled_control_bytes"], 5 * 171 * 20000
+        )
+        self.assertEqual(short["source_content_bytes"], long["source_content_bytes"])
+
     def test_saved_workflow_counts_are_available_with_every_payload_detached(self):
-        self.file("abc.txt", b"abc")
+        self.file("αβ/sub/abc.txt", b"abc")
         self.file("zero.dat", b"")
         scan = self.scan()
         plan = self.plan(scan["snapshot_id"])
@@ -133,6 +169,8 @@ class ForecastTests(Fixture):
                 self.assertEqual(data["inputs"]["logical_bytes"], 3)
                 if key == "snapshot_id":
                     self.assertEqual(data["inputs"]["name_bytes"], 8)
+                    # Two named folders, 4 + 3 bytes. Round the mean up and omit root.
+                    self.assertEqual(data["inputs"]["directory_name_bytes"], 4)
                 if key == "build_id":
                     self.assertGreater(data["inputs"]["archive_bytes"], 3)
         self.assertEqual(self.app.call("history"), before)
@@ -162,6 +200,7 @@ class ForecastTests(Fixture):
             {"files": 2, "garbage": "x"},
             {"files": 1, "snapshot_id": "x"},
             {"files": 2, "rate": 0},
+            {"files": 2, "directory_name_bytes": 0},
             {"files": 2, "name_bytes": 0},
             {"files": 2**63},
         ):

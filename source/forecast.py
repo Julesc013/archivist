@@ -14,7 +14,14 @@ from .util import require
 FORMAT = "ArchivistResourceForecast/1"
 MEGABYTE = 1_000_000
 MAX = (1 << 63) - 1
-COUNT_KEYS = ("files", "directories", "logical_bytes", "name_bytes", "extension_bytes")
+COUNT_KEYS = (
+    "files",
+    "directories",
+    "logical_bytes",
+    "name_bytes",
+    "directory_name_bytes",
+    "extension_bytes",
+)
 NUMBERS = (*COUNT_KEYS, "rate", "archive_bytes")
 SELECTORS = ("snapshot_id", "plan_id", "build_id")
 KEYS = (*NUMBERS, *SELECTORS, *settings.INDEX_OPTIONS, "ordinary")
@@ -38,7 +45,10 @@ def _number(value, key, minimum=0, maximum=MAX):
 
 
 def _mean(counts, key, fallback):
-    count = counts.get("files")
+    # The implicit root has an empty component and would bias small trees.
+    count = (
+        max(0, counts["directories"] - 1) if key == "directory_name_bytes" else counts.get("files")
+    )
     if count and key in counts:
         return (counts[key] + count - 1) // count
     return fallback
@@ -87,11 +97,14 @@ def _workload(store, values, notes):
             directories=c["directories"],
             logical_bytes=c["observed_bytes"],
             name_bytes=_mean(c, "file_name_bytes", 42),
+            directory_name_bytes=_mean(c, "directory_name_bytes", 24),
             extension_bytes=_mean(c, "extension_bytes", 3),
         )
         notes.append(
             "Rescan scenario uses all recorded files, including exclusions. Actual eligible data may be smaller."
         )
+        if "directory_name_bytes" not in c and c["directories"] > 1:
+            notes.append("Folder names were not measured. Assumed 24 bytes per component.")
         if record["backend"] != "filesystem":
             notes.append(
                 "An index can omit entries. This models a new direct walk of the recorded population only."
@@ -144,6 +157,9 @@ def _scenario(values, scope):
     n, d = values["files"], values["directories"]
     size = values.get("logical_bytes")
     names = _number(values.get("name_bytes", 42), "name_bytes", 1, 1048576)
+    folder_names = _number(
+        values.get("directory_name_bytes", 24), "directory_name_bytes", 1, 1048576
+    )
     suffix = _number(values.get("extension_bytes", min(3, names)), "extension_bytes", 0, 4194304)
     hashes, fp, ext = (values[key] for key in settings.INDEX_OPTIONS)
     steps = []
@@ -169,18 +185,19 @@ def _scenario(values, scope):
         archive = size + 1536 * count + 10240 * packages
     retained = None if archive is None else archive + 200000 + 160 * count + 4096 * packages
     unit = 190 + 4 * names + 68 * hashes + 34 * fp + (suffix if ext else 0)
-    scan = 450000 + n * unit + 760 * d
-    plan = 84 * n + 480 * d + 4096 * packages
+    folder_bytes = max(0, d - 1) * folder_names
+    scan = 450000 + n * unit + 380 * d + 4 * folder_bytes
+    plan = 84 * n + 320 * d + folder_bytes + 4096 * packages
     if scope in ("manual", "snapshot"):
         metadata = 0.02 + (n * (55 + max(0, names - 42) * 0.13 + 115 * hashes) + d * 230) / 1e6
         steps.append(
             _phase(
                 "scan",
                 "Scan",
-                duration("scan", metadata, size if hashes else 0, 100, 700),
+                duration("scan", metadata, size if hashes else 0, 100, 700, (0.7, 1.4)),
                 scan,
                 0,
-                (29, 46),
+                (29, 62),
                 "Metadata and all eligible contents" if hashes else "Filesystem metadata only",
             )
         )
@@ -188,10 +205,12 @@ def _scenario(values, scope):
             _phase(
                 "plan",
                 "Plan",
-                duration("plan", 0.016 + ((14 if fp else 19) * n + 105 * d) / 1e6, 0),
+                duration(
+                    "plan", 0.016 + ((14 if fp else 19) * n + 105 * d) / 1e6, 0, factors=(0.7, 2.4)
+                ),
                 plan,
                 0,
-                (29, 46),
+                (29, 62),
                 "Inventory only",
             )
         )
@@ -302,13 +321,17 @@ def evaluate(store, arguments):
         require(not values.get("logical_bytes"), "FORECAST_INPUT", "Zero files cannot contain data")
         values["logical_bytes"] = 0
     if scope in ("manual", "snapshot"):
+        if "directory_name_bytes" not in values and values["directories"] > 1:
+            notes.append("Assumed a 24-byte average folder name component.")
+        values.setdefault("directory_name_bytes", 24)
         values.setdefault("name_bytes", 42)
         values.setdefault("extension_bytes", min(3, values["name_bytes"]))
     if "logical_bytes" not in values:
         notes.append("Add logical bytes for content times, staging and restore space.")
     if (
         values["files"] > 1000000
-        or values["directories"] > 10001
+        or values["directories"] > 100001
+        or values.get("directory_name_bytes", 0) > 180
         or values.get("name_bytes", 0) > 240
     ):
         notes.append(

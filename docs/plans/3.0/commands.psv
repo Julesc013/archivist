@@ -17,7 +17,7 @@ project protect|Beta 1|write|--root PATH [--root PATH]...|Set source protection 
 project protection|Beta 1|read||Show path and backing protection independently.|source-media show
 source list|Beta 1|read|[--offline]|Show recorded source identities, paths and availability.|
 source bind|Beta 1|write|SOURCE PATH|Reconcile a moved source using current evidence.|bind
-forecast|Beta 1|read|--files N or --snapshot ID or --plan ID or --build ID [--ordinary] [--directories N] [--name-bytes N] [--extension-bytes N] [--logical-bytes SIZE] [--archive-bytes SIZE] [--rate SIZE] [scan choices]|Estimate control and output space, process memory and time from counts or recorded summaries.|forecast
+forecast|Beta 1|read|--files N or --snapshot ID or --plan ID or --build ID [--ordinary] [--directories N] [--name-bytes N] [--directory-name-bytes N] [--extension-bytes N] [--logical-bytes SIZE] [--archive-bytes SIZE] [--rate SIZE] [scan choices]|Estimate control and output space, process memory and time from counts or recorded summaries.|forecast
 scan|Beta 1|write|ROOT [--[no-]hash-files] [--[no-]cache-fingerprints] [--[no-]cache-extensions] [--backend filesystem,everything,auto] [--label TEXT] [--index-policy report,reconcile,require-complete] [--workspace-reserve SIZE]|Save an observation. Opt into a full content pass and independent metadata caches.|scan
 source import|Beta 1|write|FILE --root ROOT|Read an EFU listing and record its unproven coverage.|import-efu
 source export|Beta 1|write|OBS --out FILE|Export a closed observation for offline use.|export-inventory
