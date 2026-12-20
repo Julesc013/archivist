@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [20 December scale and recovery audit](3.0-beta.1-scale-review.md) covers real trees, a synthetic ten-million-file catalogue, time and space, independent recovery and open platform failures.
+
 - [3.0 Beta 1 development checkpoint](3.0-beta.1-development.md) records the portable desktop and overlong acquisition fixes, focused test results and remaining release gates. No beta has been published.
 
 - [3.0 workshop development](workshop-development.md) records the first changes, the packing correction, real browser tests, limits and open hardware work.
