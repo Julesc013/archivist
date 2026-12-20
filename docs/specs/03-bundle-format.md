@@ -7,9 +7,10 @@ The V2 product version does not rename stored formats: `AP20Archive/1`,
 remain recognizable. The internal journal identifier
 `ArchivePlannerKitTransaction/1` also remains unchanged. `.ap20` is an
 evidence-transfer suffix, not an archive
-payload format. SQLite retains application ID `0x41503230`; the current
-workspace schema uses `user_version=4`, with earlier supported workspace schemas
-handled by verified migration and import ([spec 13](13-workspace-evolution.md)).
+payload format. SQLite retains application ID `0x41503230`. The published
+2.5 candidate uses `user_version=4`. Development workspaces use
+`user_version=5` and `AP20Workspace/5`. See [spec 13](13-workspace-evolution.md)
+for verified migration, package ownership and import.
 Software versions, archive format identifiers and workspace schemas are distinct.
 Compatibility means accepting valid supported data, not continuing to accept
 contradictory or malformed data that an earlier validator missed.

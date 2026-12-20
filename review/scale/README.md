@@ -71,13 +71,16 @@ done
   fewer rows than the page limit cuts the page short.
 - `edits.py` uses independent copies of a fixture with at least two equal data groups of
   two or more members each. It saves one proposed delta, reopens it and compares against
-  the production full revision. The base is trusted for this experiment. A SQLite
+  the production revision. The base is trusted for this experiment. A SQLite
   authorizer denies candidate reads of members and nodes during a codec edit. Moves
   recompute the two touched package identities. Both stream all package descriptors.
   The counter reports the logical members rehashed, excluding setup and the independent
   oracle. No chained edits, split, recovery or approval is tested. Use three repetitions
-  for short, mixed and hashed and one for million. The candidate runs first. Timing
-  excludes the baseline copy, setup and subsequent full comparisons.
+  for each edit. The candidate runs first. Timing excludes the baseline copy,
+  setup and subsequent full comparisons. On schema five, `full_members` counts
+  all logical members and `new_physical_members` counts new assignment rows.
+  `full_s` and `full_growth` refer to the production implementation. The
+  candidate's serialized delta is a separate research measurement.
 - `ownership.py` checks interval splits, mistakes and rollbacks without enumerating the
   represented domain. It separately expands a million binary owner labels with different
   fragmentation. The raw tuple width, 17 bytes, is an illustration and differs from SQLite.

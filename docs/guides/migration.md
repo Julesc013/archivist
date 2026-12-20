@@ -1,5 +1,19 @@
 # Migrate evidence safely
 
+## Trying 3.0 development builds
+
+Use fresh control storage for testing. The development workspace is at
+**schema 5**. Published older versions cannot open it. If a recognised
+older default is offered for review, choose a separate folder to preserve
+the original. Automatic desktop startup never upgrades it. An explicitly
+approved upgrade retains a checked database backup under `migrations/`.
+Do not share one control directory between development and published builds.
+Keep an independent copy of the original before trying the upgrade.
+A plan revision can depend on other records in the same project. Use a full
+workspace export or a supported portable plan handoff for transfer.
+
+## Published V2 controls
+
 1. Keep the original V20 distribution and evidence unchanged. Stop its writer
    before exporting. Preserve the exported `.ap20` bundle and its digest.
 2. In V2, import into a **new** directory:

@@ -73,12 +73,28 @@ that download. Launch the GUI directly or use the following terminal shortcut.
 python3 archivist.py --workspace ./demo/control gui
 ```
 
+Use a fresh control directory for this walkthrough. Check the [schema 5
+upgrade notice](migration.md#trying-30-development-builds) before using an
+older workspace. On supported Linux and macOS configurations a validated
+private default can open directly. Windows still requires workspace review.
+The header button switches light and dark for the current session. A narrow
+window has an **Open navigation** button for the same sidebar. Escape closes
+the drawer. **Archive library** brings together recorded staged sets, stored
+copies and the offline catalogue.
+
 1. **Open control workspace.** Choose the local control directory. For the demo use the full path to `demo/control`. Review workspace permission and approve the workspace. Changing the path or protected roots invalidates the review. The workspace stores inventory, plans and operation evidence.
 2. **Source.** Choose **Scan a source**. Enter `demo/source` or browse to it. Leave the extra read for SHA-256 off. Choose **Scan** to review the observation that will be saved, then **Confirm scan**. Inspect counts, exclusions and errors. **Edit failed scan** reopens the failed inputs. A previous result must be selected explicitly after a failure.
 3. **Plan.** Choose **Create plan**. A single current observation is already selected. A fresh workspace uses plain PAX TAR. Review the size goals and **Confirm plan**. Select a bar segment or row to inspect its files. Open **Edit groups** only for manual changes. The minimum guides merging, the target is a preference, and the maximum counts TAR overhead. A tiny source can legitimately stay below the minimum. The directory metadata package is separate. Outer depth defaults to four and affects only the layout outside archives.
 4. **Stage.** Choose **Build this plan** and enter the new output path `demo/staging/archive-set`. Choose **Review build**, check the paths and available capacity, then **Confirm build**. **Back to edit** changes the draft. A partial build retains its completed packages. Use **Continue build** with the remaining attached disks, or **Reconnect staging** after a move.
 5. **Copy.** Open **4 Copy**, select the staged set and choose **Copy…**. If needed register `demo/replica` as a disk destination. Registration and copy require separate approvals. Choose **Review copy**, then **Confirm copy**. Inspect the separate readback result. Keep the stage. For mounted LTFS or experimental sequential transport, use the [workshop guide](workshop-first-archive.md) before any physical rehearsal.
 6. **Recover.** Choose **Recover** on the stored copy. Verify its contents, choose separate scratch and enter a new restore path. Review and confirm the restore. Compare the files and empty directories against the originals and test the independent recovery kit.
+
+Each archive must fit the independent reader's entry limit as well as
+the configured byte maximum. Very large groups can split on count alone.
+If planning reports `MEMBER_PATH_LIMIT`, the recorded source name plus
+its archive namespace exceeds 32,768 UTF-8 bytes. The scan remains in your
+workspace. Review the problem entry and select a narrower root when possible.
+Do not treat a retained observation as a recoverable archive.
 
 The folder picker uses the local desktop where the service runs. It needs Tk and an accessible display. Type or paste a path if the picker is unavailable. To create a new output, pick an existing parent and check or edit the proposed child name. Opening a picker never approves a write.
 

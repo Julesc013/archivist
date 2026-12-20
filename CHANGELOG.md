@@ -8,6 +8,11 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Open the live workflow from a dark sidebar or its narrow-window drawer. Switch theme without saving a workspace change. Inspect staged sets, copies and the offline catalogue in **Archive library**.
+- Use the numeric loopback address on desktop launch. Check the reviewed content of ordinary TAR and ZIP selections again before restore publication. Compare Windows path and handle timestamps within their own APIs.
+- Move control storage to [schema 5](docs/specs/13-workspace-evolution.md). Reuse immutable package membership on encoding changes and undo. Validate and copy only affected groups on a move or merge.
+- Bound reconciliation sorts, preserve long discovered names and reject output beyond the reader's namespaced path limit. Account for reader entry counts during grouping, editing and build. Accumulate LTFS fit costs per medium.
+
 - Scan, plan, stage, copy and recover from a task-oriented work area. Inspect measured and estimated sizes with labelled storage bars, review the command before saving a scan or plan and retry a failed scan without selecting stale data. A local folder dialog is available with Tk.
 - Fast metadata scans report observed counts and logical bytes. Guard numeric ranges, report out-of-range dates, and use checked directory handles on eligible Linux scans. Status and stop commands avoid loading archive writers.
 - New workspaces default to plain PAX TAR. Automatically group compatible small folders and root files towards the target, then place a fitting remainder under the maximum. Preserve original paths, historical revisions and separate directory metadata.

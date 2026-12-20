@@ -1,5 +1,15 @@
 # Operator workflow
 
+For the running 3.0 development interface use the [GUI walkthrough](quickstart.md#gui-walkthrough).
+
+The experimental ordinary TAR/ZIP reader is separate from sealed archive sets.
+Listing reads metadata. Reviewing a data-only restore also reads and hashes
+the selected regular files. Execution compares the bytes with the approved
+selection and independently reads back the output. Allow for that extra read
+on slow media. An interrupted or changed input can leave a partial output.
+A selection hash records what you reviewed. It cannot authenticate the
+original archive. Keep the original until independent verification.
+
 For the proposed 3.0 workflow use the [separate interactive reviews](../../review/workbench/README.md). Their new commands are design examples.
 
 Start with the [quickstart](quickstart.md) for installation and a complete small

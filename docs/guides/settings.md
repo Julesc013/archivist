@@ -54,8 +54,14 @@ Edits stay in a draft until **Save settings**. **Cancel edits** restores the sav
 values. A rejected or stale save retains the draft for review and never partially
 changes the workspace. Refresh/reopen the page to review a newer revision before
 saving again. Switching workspaces discards that workspace's draft and ignores
-late responses from it. Changes in the header's appearance selector are also
-settings changes and can invalidate an already-open draft's revision.
+late responses from it.
+
+On dev the sun or moon button switches the current session between light and
+dark immediately. It leaves the draft, review and workspace revision alone.
+A fresh session follows the operating system unless you explicitly saved a
+workspace appearance. Use **Settings** to change that saved default.
+Opening a screen does not save a navigation preference. Selecting a specific
+scan or plan can still save that selection.
 
 ## Scoped GUI reset and per-plan overrides
 

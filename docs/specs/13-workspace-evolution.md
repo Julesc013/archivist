@@ -1,8 +1,7 @@
 # 13 — Workspace evolution and durable local evidence
 
-Status: schema-four migration and evidence transfer are implemented for 2.4;
-workflow qualification is recorded separately. Archive payload identifiers remain
-independent of workspace schemas.
+The development workspace is at schema five. Published workspace formats
+and archive payload identifiers retain their distinct version contracts.
 
 ## Schema 5 on dev
 
@@ -19,6 +18,23 @@ resolves the logical membership of each plan. Imported databases contain
 no executable view definition. Validate the owner, snapshot and member
 identity before using inherited rows. Portable handoff exports the complete
 logical membership and needs no ancestral project to resolve a package.
+
+A new immutable revision copies the source and package descriptions. An
+encoding change or revert stores references directly to the original physical
+owners, even through many earlier revisions. Moving files or merging groups
+validates the original digest of each affected group before materialising
+its membership. Recompute affected digests and roll back the transaction on
+a mismatch. An edit checks descriptors and totals. Execution rechecks all
+groups against their actual observations and the reader budgets.
+
+Inventory reconciliation and aggregation read a snapshot's ID interval in
+opposite directions. Both retain the snapshot predicate. Name collision
+detection sorts small sibling sets in memory and uses an approved, disposable
+workspace index over 4,096 siblings. Temp storage exhaustion is an operation
+failure. A filesystem inventory can retain a path longer than the current
+archive format allows. Include the UTF-8 source namespace and separator in
+the independent reader's 32,768-byte limit when planning. A refused plan
+must leave the original inventory available for inspection.
 
 ## Schema 4 in published controls
 

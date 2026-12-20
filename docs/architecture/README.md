@@ -8,9 +8,14 @@ names and data contracts; those OPEN work packages have not changed this layout.
 V2 maintenance retains the current runtime and AP20 contracts, while V3 may
 replace them through deliberate implementation and independent qualification.
 
-One local application boundary and one authoritative recovery reader. Source
-modules remain directly under `source/`; a unique Python package namespace is
-mapped there by setuptools and the portable launcher. No generic global `core`
+On dev, `desktop.py` verifies the default control location before starting the
+same local service as the launcher. The sidebar and narrow drawer share one
+route list. The independent `foreign_archive.py` reader handles a restricted
+ordinary TAR/ZIP profile separately from the sealed archive recovery contract.
+It has no permission to adopt a workspace or register an archive set.
+
+Source modules remain directly under `source/`. Setuptools and the portable
+launcher map the same Python package namespace to that directory. No generic global `core`
 or `planner` Python package is installed.
 
 | Module | Responsibility |
@@ -141,5 +146,5 @@ records remain local lifecycle evidence; transferring a `.ap20` database does
 not convey ownership or cleanup authority over an external snapshot container.
 The workspace migration changes working evidence, not existing sealed archive
 bytes. Format-1/2 payload feature requirements and version-1 sequential transport
-are separate from workspace schema 4 and the product's semantic version.
+are separate from the product version and workspace schema (4 in the published control, 5 on dev).
 
