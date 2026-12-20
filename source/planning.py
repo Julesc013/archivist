@@ -715,7 +715,7 @@ def allocate(
     placements, each charged at its measured or estimated stored-object size.
     A group is added atomically only when all of its objects and kit fit.
     """
-    from .ltfs_publication import MAX_METADATA, metadata_budget
+    from .ltfs_publication import MAX_METADATA, MAX_OBJECTS, metadata_budget
 
     require(
         media and len({m["id"] for m in media}) == len(media),
@@ -806,8 +806,12 @@ def allocate(
     placed = set()
     selections = [set() for _ in bins]
 
+    # Only count new objects on this medium. A failed placement must not
+    # charge the next group or consume shared directory metadata twice.
+    retained_counts = [0] * len(bins)
+
     def place(group):
-        for medium, selected in zip(bins, selections):
+        for i, (medium, selected) in enumerate(zip(bins, selections)):
             if progress is not None:
                 progress.check()
             additions = group - selected
@@ -815,9 +819,10 @@ def allocate(
             required = additional + (0 if selected else set_cost)
             protocol = 0
             if medium["kind"] == "ltfs":
-                protocol = metadata_budget(
-                    sum(object_counts[ident] for ident in selected | additions) + 7
-                )
+                next_count = retained_counts[i] + sum(object_counts[ident] for ident in additions)
+                if next_count + 7 > MAX_OBJECTS:
+                    continue
+                protocol = metadata_budget(next_count + 7)
                 required += protocol - medium["protocol_metadata_bytes"]
             largest = max([set_largest_file_bytes] + [largest_files[ident] for ident in additions])
             if medium["kind"] == "ltfs":
@@ -827,6 +832,8 @@ def allocate(
             if not selected:
                 medium["set_allowance_bytes"] = set_allowance_bytes
                 medium["recovery_kit_bytes"] = recovery_kit_bytes
+            if medium["kind"] == "ltfs":
+                retained_counts[i] = next_count
             selected.update(additions)
             placed.update(additions)
             medium["used"] += required

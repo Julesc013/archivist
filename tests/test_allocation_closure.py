@@ -5,13 +5,40 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from unittest import mock
+
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import capacity, planning
+from archivist import capacity, planning, ltfs_publication
 from archivist.store import Store
 
 
 class AllocationClosureTests(Fixture):
+    def test_ltfs_object_limit_skips_one_medium_and_keeps_its_prior_counts(self):
+        packages = [
+            {"id": pid, "estimated_bytes": length, "stored_object_count": objects}
+            for pid, length, objects in (
+                ("a", 100, 4),
+                ("b", 80, 3),
+                ("c", 50, 1),
+                ("metadata", 10, 2),
+            )
+        ]
+        with mock.patch.object(ltfs_publication, "MAX_OBJECTS", 14):
+            result = planning.allocate(
+                packages,
+                [{"id": i, "kind": "ltfs", "capacity": 200000} for i in ("tape1", "tape2")],
+                dependencies={p: ["metadata"] for p in ("a", "b", "c")},
+                metadata_package_ids=["metadata"],
+            )
+        first, second = result["media"]
+        self.assertEqual(result["unallocated"], [])
+        self.assertEqual(first["packages"], ["a", "c", "metadata"])
+        self.assertEqual(first["used"], 160 + ltfs_publication.metadata_budget(14))
+        self.assertEqual(second["packages"], ["b", "metadata"])
+        self.assertEqual(second["used"], 90 + ltfs_publication.metadata_budget(12))
+        self.assertEqual(result["physical_replication"]["additional_metadata_copies"], 1)
+
     def test_measured_metadata_is_copied_and_charged_on_each_medium(self):
         self.file("A/file.bin", b"a" * 65536)
         self.file("B/file.bin", b"b" * 65536)
