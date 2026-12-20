@@ -470,14 +470,14 @@ async function loadList(kind, append = false) {
 }
 function field(title, value = '', type = 'text', hint = '') { const label = el('label', title); const input = el('input'); input.type = type; input.setAttribute('aria-label', title); if (type === 'number') input.step = 'any'; input.value = value; if (hint)
     input.title = hint; label.append(input); if (hint) label.append(el('span', hint, 'field-help')); return { label, input }; }
-function folderButton(input, child = '') {
-    const label = child ? 'Choose parent…' : 'Choose folder…';
+function folderButton(input, child = '', archive = false) {
+    const label = archive ? 'Choose file…' : child ? 'Choose parent…' : 'Choose folder…';
     const choose = button(label, async () => {
         if (input.disabled || choose.disabled) return;
         const workspace = workspaceVersion, opened = dialogVersion, original = input.value;
         choose.disabled = true; choose.textContent = 'Choosing…';
         try {
-            const result = await request('/api/choose-folder', {}, { passive: true, timeout: 125000 });
+            const result = await request(archive ? '/api/choose-archive' : '/api/choose-folder', {}, { passive: true, timeout: 125000 });
             if (!result.path || workspace !== workspaceVersion || opened !== dialogVersion ||
                 input.disabled || input.value !== original || !document.documentElement.contains(input)) return;
             const path = result.path;
@@ -494,7 +494,7 @@ function folderButton(input, child = '') {
             }
         } finally { choose.disabled = false; choose.textContent = label; }
     }, 'choose-folder');
-    choose.title = child ? 'Choose the parent folder. Edit the proposed new folder name before reviewing.' : 'Open the folder chooser on the computer running Archivist.';
+    choose.title = archive ? 'Choose a TAR or ZIP file on this computer.' : child ? 'Choose the parent folder. Edit the proposed new folder name before reviewing.' : 'Open the folder chooser on the computer running Archivist.';
     choose.setAttribute('aria-label', label + ' ' + input.getAttribute('aria-label'));
     return choose;
 }
@@ -3634,6 +3634,60 @@ function exportHandoffTask() {
     setDialogOperation('handoff_export', args);
 }
 $('export-handoff').onclick = safe(exportHandoffTask);
+function openOrdinaryArchive() {
+    const path = field('Archive file'), location = el('div', undefined, 'directory-field');
+    location.append(path.label, folderButton(path.input, '', true));
+    const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · unwrapped'], ['zip', 'ZIP · Store or Deflate']], 'auto');
+    const status = el('p', '', 'muted'), list = el('div'), navigation = el('div', undefined, 'pager');
+    status.setAttribute('role', 'status');
+    let position = null;
+    const args = () => {
+        const values = { input: path.input.value, format: format.input.value, limit: PAGE_SIZE };
+        if (position) values.cursor = position;
+        return values;
+    };
+    const reset = () => {
+        beginRead('ordinary-archive');
+        position = null; clear(status); clear(navigation); clear(list);
+        $('dialog-submit').textContent = 'List entries';
+        $('dialog-error').textContent = '';
+    };
+    async function load() {
+        const ticket = beginRead('ordinary-archive'), context = activeFormContext, request = args();
+        if (!request.input) throw new Error('Choose or enter an archive file.');
+        const current = () => currentRead('ordinary-archive', ticket) && context === activeFormContext &&
+            dialogOpen() && request.input === path.input.value && request.format === format.input.value;
+        clear(list); clear(navigation); $('dialog-error').textContent = '';
+        status.textContent = 'Checking the archive listing…';
+        let result;
+        try { result = await read('archive_open', request); }
+        catch (error) {
+            if (!current()) return;
+            reset(); throw error;
+        }
+        if (!current()) return;
+        const rows = result.entries, start = result.offset;
+        status.textContent = result.dialect + ' · ' + byteLabel(result.logical_bytes) + ' logical · ' +
+            (rows.length ? 'Entries ' + (start + 1) + '–' + (start + rows.length) + ' of ' + result.total : 'Empty archive');
+        const method = row => {
+            if (row.kind === 'directory') return '—';
+            if (result.container === 'tar') return 'Uncompressed';
+            return row.metadata.compression_method === 0 ? 'Store' : 'Deflate';
+        };
+        if (rows.length) list.append(reportTable(['Path', 'Type', 'Logical size', 'Compression', 'Recorded metadata'], rows.map(row =>
+            [row.path, row.kind, size(row.bytes), method(row), exactRecord({ original: row.raw_name, metadata: row.metadata }, 'Inspect')])));
+        if (start) navigation.append(button('First page', () => { reset(); return load(); }));
+        position = result.next_cursor;
+        $('dialog-submit').textContent = position ? 'Next entries' : 'Read again';
+        status.tabIndex = -1; status.focus();
+    }
+    taskPage('Open an archive', [location, format.label, el('p', 'Read a directory listing only. No extraction or content verification. Each page rechecks the archive.', 'muted'), status, navigation, list], 'List entries', load);
+    path.input.addEventListener('input', reset);
+    format.input.addEventListener('change', reset);
+    setDialogOperation('archive_open', args);
+}
+$('open-ordinary-archive').onclick = safe(openOrdinaryArchive);
+
 function handoffTask() {
     const path = field('Portable handoff file'), panel = el('div'), bind = button('Inspect portable file', async () => {
         const workspace = workspaceVersion, context = activeFormContext, value = path.input.value.trim();

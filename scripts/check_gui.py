@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2512,6 +2513,26 @@ def main():
                         passed(
                             "Missing real parity sidecar stays visible in replica completion and history"
                         )
+                    ordinary = base / "ordinary archive with spaces.zip"
+                    with zipfile.ZipFile(
+                        ordinary, "w", compression=zipfile.ZIP_DEFLATED
+                    ) as archive:
+                        for ordinal in range(101):
+                            archive.writestr(f"résumé-{ordinal:03d}.txt", b"ordinary data")
+                    page.locator('[data-view="library"]').click()
+                    page.locator("#open-ordinary-archive").click()
+                    entry = page.get_by_label("Archive file", exact=True)
+                    entry.fill(str(ordinary))
+                    page.get_by_role("button", name="List entries", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("résumé-000.txt")
+                    expect(page.locator("#dialog-body")).to_contain_text("Deflate")
+                    page.get_by_role("button", name="Next entries", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("résumé-100.txt")
+                    expect(page.locator("#dialog-body")).not_to_contain_text("résumé-000.txt")
+                    entry.fill(str(ordinary) + ".missing")
+                    expect(page.locator("#dialog-body")).not_to_contain_text("résumé-100.txt")
+                    page.keyboard.press("Escape")
+                    passed("Archive library reads and pages ordinary ZIP without extracting it")
                     # Native browser/API fleet workflow with real archive copies.
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.

@@ -145,6 +145,12 @@ for frozen copyable intent and separate redacted review summaries.
 
 ## Inspect an ordinary archive on dev
 
+In the Archive library choose **Open TAR or ZIP…**. Pick a local file or
+paste its path, then choose **List entries**. Inspect a member for its
+recorded name and format-specific metadata. **Next entries** rereads and
+checks the listing. Changing the path or format clears the old results.
+The same operation is available from a terminal.
+
 ```sh
 python3 archivist.py archive open ./samples/photos.zip
 python3 archivist.py --json archive open ./samples/records.tar --format tar --limit 25

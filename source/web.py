@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
-from .folder_picker import choose_folder
+from .folder_picker import choose_archive, choose_folder
 from .jobs import Coordinator
 from .store import default_workspace
 from .util import Problem, canonical, require
@@ -338,13 +338,17 @@ def make_server(
                 body = json.loads(raw)
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
-                if self.path == "/api/choose-folder":
+                if self.path in ("/api/choose-folder", "/api/choose-archive"):
                     require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
                     with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
                     require(picker.acquire(False), "BUSY", "A folder chooser is already open")
                     try:
-                        path = choose_folder()
+                        path = (
+                            choose_archive()
+                            if self.path == "/api/choose-archive"
+                            else choose_folder()
+                        )
                     finally:
                         picker.release()
                     # Never hold the workspace lock while waiting for a person.
