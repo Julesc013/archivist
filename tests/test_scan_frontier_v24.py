@@ -16,6 +16,34 @@ from archivist.util import Problem
 
 
 class FrontierTests(Fixture):
+    def test_source_prefix_is_outside_the_relative_path_budget(self):
+        with mock.patch("archivist.traversal.MAX_PATH_BYTES", 11):
+            with DirectoryFrontier(self.base) as frontier:
+                frontier.bind_root(self.source)
+                frontier.append(self.source)
+                frontier.append(self.source / "abcde" / "12345")
+                self.assertEqual(frontier.pop(), self.source / "abcde" / "12345")
+                self.assertEqual(frontier.pop(), self.source)
+                with self.assertRaises(Problem):
+                    frontier.append(self.source / "abcde" / "123456")
+                frontier.append(self.source / ".." / "sibling")
+                with self.assertRaisesRegex(Problem, "Invalid relative directory"):
+                    frontier.pop()
+
+    def test_out_of_space_queuing_child_fails_scan_instead_of_reporting_bad_source(self):
+        self.file("tree/leaf")
+        with mock.patch.object(
+            inventory,
+            "DirectoryFrontier",
+            side_effect=lambda root: DirectoryFrontier(root, memory_bytes=5),
+        ), mock.patch.object(DirectoryFrontier, "_spill", side_effect=OSError("full")):
+            with self.assertRaises(Problem) as failure:
+                self.scan()
+        self.assertEqual(failure.exception.code, "SCAN_FRONTIER")
+        with Store(self.workspace) as store:
+            self.assertEqual(store.one("SELECT state FROM snapshots")["state"], "FAILED")
+            self.assertEqual(store.rows("SELECT * FROM issues"), [])
+
     def test_spill_keeps_lifo_unicode_for_large_frontier(self):
         with DirectoryFrontier(self.base, memory_bytes=65536) as frontier:
             for index in range(20000):

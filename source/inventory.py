@@ -546,6 +546,7 @@ def scan_filesystem(
         root_parts = root.parts
         workspace_parts = store.root.parts
         with DirectoryFrontier(store.root) as queue, DirectoryCursor(not cross_mounts) as cursor:
+            queue.bind_root(root)
             queue.append(root)
             while queue:
                 directory = queue.pop()
@@ -607,7 +608,16 @@ def scan_filesystem(
                                     allowed = cross_mounts or st.st_dev == rootstat.st_dev
                                     ident = b.add(rel, "directory", eligible=allowed, **common)
                                     if allowed:
-                                        queue.append(path)
+                                        try:
+                                            queue.append(path)
+                                        except OSError as exc:
+                                            # Never misreport local scratch exhaustion as
+                                            # an unreadable source or a skipped entry.
+                                            raise Problem(
+                                                "SCAN_FRONTIER",
+                                                "Cannot store the pending directory queue",
+                                                reason=str(exc),
+                                            ) from exc
                                         b.counts["accepted_rows"] += 1
                                     else:
                                         b.issue(

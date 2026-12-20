@@ -30,6 +30,7 @@ class DirectoryFrontier:
             "Invalid frontier budget",
         )
         self.workspace = workspace
+        self.root = None
         self.stream = io.BytesIO()
         self._spill_context = None
         self.memory_bytes = memory_bytes
@@ -60,7 +61,14 @@ class DirectoryFrontier:
         self._spill_context = context
         self.spilled = True
 
+    def bind_root(self, root):
+        """Store only the relative bytes charged to the inventory path budget."""
+        require(self.root is None and not self.count, "SCAN_FRONTIER", "Already bound")
+        self.root = root
+
     def append(self, path):
+        if self.root is not None:
+            path = path.relative_to(self.root)
         encoded = os.fsencode(path)
         require(
             0 < len(encoded) <= MAX_PATH_BYTES,
@@ -103,7 +111,15 @@ class DirectoryFrontier:
         self.stream.truncate(start)
         self.bytes = start
         self.count -= 1
-        return Path(os.fsdecode(encoded))
+        path = Path(os.fsdecode(encoded))
+        if self.root is not None:
+            require(
+                not path.anchor and ".." not in path.parts,
+                "SCAN_FRONTIER",
+                "Invalid relative directory in scan queue",
+            )
+            return self.root / path
+        return path
 
     def metrics(self):
         return {
