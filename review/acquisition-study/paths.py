@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path.cwd()))
 from archivist.application import Application  # noqa: E402
+from scripts.qualified_operations import approved_call  # noqa: E402
 
 
 def observe(home, depth, width):
@@ -54,8 +55,8 @@ def observe(home, depth, width):
 
         start = time.perf_counter()
         with patch.object(Path, "lstat", counted):
-            scan = app.call(
-                "scan", {"root": str(source), "backend": "filesystem", "hash_files": False}
+            scan = approved_call(
+                app, "scan", {"root": str(source), "backend": "filesystem", "hash_files": False}
             )
         elapsed = time.perf_counter() - start
         db = sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)

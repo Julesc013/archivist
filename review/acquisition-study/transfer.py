@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
-from approval_helpers import reviewed_app  # noqa: E402
+from approval_helpers import approved_call, reviewed_app  # noqa: E402
 from archivist import artifacts, recovery  # noqa: E402
 from archivist.operations import approval_action  # noqa: E402
 
@@ -61,7 +61,7 @@ def main():
             return measure(key, app.call, key, dict(arguments, approval=review["approval"]))
 
         scanargs = {"root": str(src), "backend": "filesystem", "hash_files": False}
-        scan = measure("scan", app.call, "scan", scanargs)
+        scan = measure("scan", approved_call, app, "scan", scanargs)
         if scan["counts"]["eligible_files"] != 16 or scan["counts"]["issues"]:
             raise RuntimeError(scan["counts"])
         spec = {
@@ -134,7 +134,8 @@ def main():
         hashed = reviewed_app(base / "hash-work")
         hashed_result = measure(
             "extra_hash_scan",
-            hashed.call,
+            approved_call,
+            hashed,
             "scan",
             dict(scanargs, root=str(base / "offline"), hash_files=True),
         )

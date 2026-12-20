@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
 from archivist.application import Application  # noqa: E402
+from scripts.qualified_operations import approved_call  # noqa: E402
 from archivist.progress import Progress  # noqa: E402
 
 
@@ -60,7 +61,10 @@ class Monitor:
         def observe(state):
             phases.setdefault(state["phase"], round(time.perf_counter() - start, 6))
 
-        result = app.call(action, params, Progress(observe))
+        if action == "scan":
+            result = approved_call(app, action, params, Progress(observe))
+        else:
+            result = app.call(action, params, Progress(observe))
         elapsed = round(time.perf_counter() - start, 6)
         return result, dict(
             seconds=elapsed,

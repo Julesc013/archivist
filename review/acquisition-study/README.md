@@ -4,6 +4,17 @@
 
 Use a clean checkout, a trusted private parent with at least 5 GB available, enough free inodes for 51,000 files, sparse file support and working Zstandard. The logical-size tests create sparse files with up to 10 TB aggregate apparent size. Do not copy them or let another service materialize them. Exact baseline reproduction requires placing these three probe scripts in an otherwise clean checkout at the recorded commit. Confirm git status and runtime tree first. A changed revision is a separate result. Save output separately, never append a candidate to these records.
 
+## Current run versus historical data
+
+The controls use the reviewed scan path for both metadata and SHA-256 scans.
+Only the disposable fixtures created by these scripts are approved. The scan
+timer includes the current preflight. The historical JSONL files remain
+unchanged and refer to the original source, timing and approval contract.
+See [development measurements](../../docs/validation/3.0-beta.1-implementation.md)
+for the new scan and plan results. For a transfer use the same volume for the
+private fixture only. The scripts check logical readback and retained-stage
+recovery without asserting physical device isolation or tape behaviour.
+
 ## Original sequence
 
 Each invocation prints a single JSON record. Use Bash with immediate error exit. Run each loop sequentially with no simultaneous trials. The names efu and efu-long read generated EFU text. The matched efu-small variants have the same name and size recipe as the small filesystem variants.
