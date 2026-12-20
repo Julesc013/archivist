@@ -150,3 +150,14 @@ plus empty directory coverage, SQLite consistency and foreign keys. Compare the
 digest of the ordered membership stream between runs. RSS is a process high-water
 mark across runs. Sampled control files exclude other scratch. Cache state is
 uncontrolled. This is a storage comparison, with no delivery or restore claim.
+
+## Numeric, path and ancestry boundaries
+
+Run `python review/scale/axes.py "$scratch" --depth 1048576` for the extended
+synthetic trial. It exercises signed SQLite binds and the desktop response
+conversion, then exact path parsing or explicit refusal around byte boundaries
+through 16 MiB. It inserts synthetic parent records in bounded transactions,
+checks every link independently and tests the separate path-rendering outcome.
+The reported process peak includes the earlier string probes. A million parents
+do not imply the OS created a million nested directories. Use the chain probe
+above for actual filesystem calls.
