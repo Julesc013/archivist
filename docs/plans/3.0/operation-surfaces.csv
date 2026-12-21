@@ -23,6 +23,7 @@ catalogue_packages,read,catalogue,,Recover / Catalogue,Contextual inspection
 catalogues,read,catalogue,,Recover / Catalogue,Contextual inspection
 collection_allocate,read,plan,,Plan / Capacity,Contextual inspection
 collection_restore,write,restore,preflight_collection_restore,Recover / Restore,Explicit contextual action
+compare_source,write,readback,preflight_compare_source,Stage / Verify,Optional additional original read
 copy,write,copy,preflight_copy,Copy / Transfer,Primary when eligible
 destination,write,destination,preflight_destination,Copy / Destination,Explicit contextual action
 destination_repair,write,destination,preflight_destination_repair,Copy / Destination,Explicit contextual action
@@ -78,6 +79,7 @@ preflight_batch_copy,read,copy,,Copy / Transfer,Current review for batch_copy
 preflight_bind,read,control,,Source / Inventory,Current review for bind
 preflight_build,read,build,,Stage / Build,Current review for build
 preflight_collection_restore,read,restore,,Recover / Restore,Current review for collection_restore
+preflight_compare_source,read,readback,,Stage / Verify,Compare source read costs and evidence
 preflight_copy,read,copy,,Copy / Transfer,Current review for copy
 preflight_destination,read,destination,,Copy / Destination,Current review for destination
 preflight_destination_repair,read,destination,,Copy / Destination,Current review for destination_repair
@@ -129,6 +131,9 @@ scan,write,acquire,preflight_scan,Source / Inventory,Primary when eligible
 scan_diff,read,catalogue,,Source / Inventory,Contextual inspection
 scans,read,catalogue,,Source / Inventory,Contextual inspection
 sealed_copy_manifest,write,export,preflight_sealed_copy_manifest,Copy / Destination,Explicit contextual action
+service_activity,lifecycle,,,Jobs / Activity,Lifecycle description and independent instructions
+service_start,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions
+service_stop,lifecycle,,,Workspace / File,Lifecycle description and independent instructions
 set_preferences,write,control,,Workspace / Settings,Context or supporting service
 settings,read,catalogue,,Workspace / Settings,Contextual inspection
 settings_check,read,tools,,Workspace / Setup,Contextual inspection
@@ -148,6 +153,9 @@ staging_pools,read,catalogue,,Stage / Storage,Contextual inspection
 staging_release,write,control,,Stage / Storage,Explicit contextual action
 staging_reservations,read,catalogue,,Stage / Storage,Contextual inspection
 staging_retire,write,retention,preflight_staging_retire,Stage / Retention,Explicit contextual action
+standalone_native_capture,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
+standalone_restore,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
+standalone_transport,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
 status,read,catalogue,,Workspace / Setup,Context or supporting service
 storage_inspect,read,lookup,,Tools / Devices,Contextual inspection
 tape_capture,write,tape,preflight_tape_capture,Recover / Restore,Explicit contextual action
@@ -160,11 +168,5 @@ types,read,catalogue,,Source / Inventory,Contextual inspection
 verify,write,readback,,Recover / Verify,Primary when eligible
 volume_history,read,catalogue,,Tools / Devices,Contextual inspection
 volumes,read,catalogue,,Tools / Devices,Contextual inspection
-service_activity,lifecycle,,,Jobs / Activity,Lifecycle description and independent instructions
-service_start,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions
-service_stop,lifecycle,,,Workspace / File,Lifecycle description and independent instructions
-standalone_native_capture,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
-standalone_restore,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
-standalone_transport,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
 workspace,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions
 workspace_open,lifecycle,,,Workspace / Setup,Lifecycle description and independent instructions

@@ -38,7 +38,7 @@ GROUPS = {
     "acquire": "scan import_efu handoff_bind".split(),
     "build": ["build", "staging_build"],
     "copy": ["copy", "batch_copy"],
-    "readback": "verify replica_verify calibrate register_artifacts catalogue_adopt".split(),
+    "readback": "verify compare_source replica_verify calibrate register_artifacts catalogue_adopt".split(),
     "restore": ["restore", "collection_restore", "archive_restore"],
     "export": "export export_inventory export_review export_diagnostics export_intent handoff_export sealed_copy_manifest".split(),
     "import": ["import", "migrate"],
@@ -196,6 +196,7 @@ _arguments(
 )
 _arguments("copy", "bundle destination packages expected_plan_id selection", "bundle destination")
 _arguments("verify", "bundle packages", "bundle")
+_arguments("compare_source", "build_id packages resume_from", "build_id")
 _arguments("calibrate", "bundle", "bundle")
 _arguments("register_artifacts", "bundle packages", "bundle")
 _arguments("catalogue_adopt", "bundle label", "bundle", label="")
@@ -1153,6 +1154,8 @@ def _effects(action, arguments):
         result -= {"scratch_write", "metadata_write"}
         if action.startswith("preflight_"):
             result.discard("owned_cleanup")
+    if base == "compare_source":
+        result -= {"owned_cleanup", "scratch_write"}
     if base == "forecast":
         result.add("metadata_read")
     if base == "settings_resolve":
@@ -1495,7 +1498,7 @@ def _parameters(action, arguments, supplied, resolved):
 
 
 SELECTION_ACTIONS = frozenset(
-    "build staging_build staging_allocate copy verify restore collection_restore register_artifacts allocate collection_allocate freeze_allocation plan_review duplicates package_selection".split()
+    "build staging_build staging_allocate copy verify compare_source restore collection_restore register_artifacts allocate collection_allocate freeze_allocation plan_review duplicates package_selection".split()
 )
 
 
@@ -2286,6 +2289,21 @@ def describe(
         {"id": "step-" + str(index + 1), "title": title_, "detail": detail, "condition": None}
         for index, (title_, detail) in enumerate(PROCEDURES[GROUP[base]])
     ]
+    if base == "compare_source":
+        procedure = [
+            {
+                "id": "stage",
+                "title": "Check recorded staging evidence",
+                "detail": "Check the current generation, seals, selected manifests and source bindings. Review the extra planned reads per source.",
+                "condition": None,
+            },
+            {
+                "id": "compare",
+                "title": "Read current originals",
+                "detail": "Compare current file contents with staged SHA-256 and save coverage in the workspace. No archive payload verification, metadata check or search for additions.",
+                "condition": None,
+            },
+        ]
     if base in ("archive_verify", "archive_restore"):
         procedure = [
             {

@@ -17,6 +17,7 @@ different capacity, packing or recovery semantics.
 | allocate | plan_id, media, optional bundle | Placements, unallocated IDs, footprints, measurement basis and per-medium metadata dependencies |
 | replicas | optional build_id/destination_id | Paged records; not proof of media currently online |
 | recovery_find | bundle, query | Bounded manifest matches and whole-package selection; payload_verified=false |
+| preflight_compare_source / compare_source | build_id, optional nonempty packages, optional resume_from operation ID, fresh approval for execution | Development only. Compare original regular-file bytes with checked staged member digests. Save a separate timed result and cursor. No payload verification of the archive or search for new files. |
 | preflight_build/copy/restore | Operation paths/IDs | Read-only review and bound approval digest |
 | build/copy/restore | Same plus approval | Validated execution or structured failure and retained partial |
 | plan_review | plan_id; optional media, bundle, preservation, limit, offset | Bounded decisions, advisory estimates, media cost and exact displayed selection; payload_verified=false |

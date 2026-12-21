@@ -43,6 +43,7 @@ APPROVALS = {
         "rebind_build",
         "rebase_rebind",
         "replica_verify",
+        "compare_source",
         "replica_finalize",
         "snapshot_create",
         "snapshot_remove",

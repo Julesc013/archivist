@@ -42,6 +42,7 @@ from . import (
     linux_tape,
     transport_reader,
     observation_diff,
+    source_compare,
     operations,
     ordinary,
     operation_explanation,
@@ -135,6 +136,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "preflight_snapshot_create",
         "preflight_snapshot_remove",
         "preflight_replica_verify",
+        "preflight_compare_source",
         "preflight_replica_finalize",
         "recovery_find",
         "history",
@@ -210,6 +212,7 @@ WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
         "tape_capture",
         "verify",
         "replica_verify",
+        "compare_source",
         "replica_finalize",
         "replica_detached",
         "export_review",
@@ -244,6 +247,7 @@ HEAVY_READ_ACTIONS = frozenset(
         "archive_verify",
         "handoff_inspect",
         "preflight_handoff_bind",
+        "preflight_compare_source",
         "preflight_handoff_export",
         "history_review",
         "history_inspect",
@@ -630,6 +634,8 @@ class Application:
                                 if action in operations.SOURCE_WRITES:
                                     execution = dict(raw["arguments"])
                                     execution["_checked_source"] = raw["source_identity"]
+                                if action == "compare_source":
+                                    execution = {"review": raw}
                                 if action == "sealed_copy_manifest":
                                     execution["_checked_closure"] = raw["closure"]
                                 if action == "handoff_export":
@@ -676,7 +682,9 @@ class Application:
                         error["kit_recovery_error"] = exc.kit_recovery_error
                     error["events"] = list(p.events)[-50:]
                     try:
-                        s.finish(op, error=error)
+                        s.finish(
+                            op, result=getattr(exc, "comparison_checkpoint", None), error=error
+                        )
                     except Exception as journal:
                         secondary.append({"step": "journal", "error": str(journal)})
                     if secondary:
@@ -738,6 +746,8 @@ class Application:
             return self._scan_review(s, a, p)
         if action in ("preflight_bind", "preflight_import_efu"):
             return self._source_update_review(s, action[10:], a)
+        if action == "preflight_compare_source":
+            return source_compare.review(s, p, **a)
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
@@ -1498,6 +1508,8 @@ class Application:
             return recovery.run(
                 a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
             )
+        if action == "compare_source":
+            return source_compare.execute(s, a["review"], p)
         if action == "replica_verify":
             return replicas.verify(s, progress=p, **a)
         if action == "replica_finalize":
