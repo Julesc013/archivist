@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Measure blind and sampled projections against actual decoded, sealed builds."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from archivist import compression, recovery
+from archivist.application import Application
+from archivist.operations import approval_action
+
+LIMIT = 98304
+
+
+def inputs():
+    opaque = hashlib.shake_256(b"Archivist blind holdout 1").digest(1572864)
+    records = "".join(
+        f"{n:07},{n % 19},camera{n % 11},saved,{n * 31 % 5309}\n" for n in range(45000)
+    ).encode()
+    yield "structured", {"records.csv": records}
+    yield (
+        "mixed",
+        {
+            "photo.jpg": opaque[:632000],
+            "tables.csv": records,
+            "unknown": opaque[632000:],
+            "notes.txt": b"abc" * 2000,
+        },
+    )
+    yield "mislabelled", {"notes.txt": opaque}
+    yield "tiny", {f"log-{n:04}.txt": records[n * 73 : (n + 1) * 73] for n in range(130)}
+    # Independent stress case. Deliberately surround opaque data with long
+    # low-entropy spans at the ends and in the middle.
+    edge = bytes(65536)
+    yield (
+        "hidden-entropy",
+        {"backup.raw": edge + opaque[:700000] + edge + opaque[700000:1400000] + edge},
+    )
+
+
+def reviewed(app, action, **args):
+    review = app.call(approval_action(action), args)
+    return app.call(action, dict(args, approval=review["approval"]))
+
+
+def measure(root, workload, files, codec):
+    src = root / "source"
+    src.mkdir()
+    for name, data in files.items():
+        path = src / name
+        path.write_bytes(data)
+        os.utime(path, ns=(1700000000123456789,) * 2)
+    workspace = root / "workspace"
+    app = Application(
+        workspace, workspace_approval=Application.review_workspace(workspace)["approval"]
+    )
+    snapshot = reviewed(app, "scan", root=str(src), backend="filesystem", cache_extensions=True)
+    plan = reviewed(
+        app,
+        "plan",
+        snapshots=[snapshot["snapshot_id"]],
+        policy=dict(codec=codec, minimum=0, target=8000000, maximum=10000000),
+    )
+    args = {"plan_id": plan["id"]}
+    packages = app.call("packages", dict(args, kind="data"))["packages"]
+    if len(packages) != 1:
+        raise RuntimeError("Expected one payload")
+    package = packages[0]["id"]
+
+    def estimate():
+        return next(v for v in app.call("estimates", args)["rows"] if v["package_id"] == package)
+
+    cold = estimate()
+    sample = reviewed(app, "sample", **args, package_id=package, max_bytes=LIMIT)
+    trial = estimate()
+    if (
+        trial["basis"] != "SAMPLED"
+        or cold["basis"] != "HEURISTIC"
+        or sample["sample_bytes"] > LIMIT
+    ):
+        raise RuntimeError("Evidence leaked or budget exceeded")
+    build = reviewed(app, "build", **args, output=str(root / "stage"))
+    archive, _, refs = recovery.inspect(build["path"])
+    ref = next(r for r in refs if r["package_id"] == package)
+    receipt, path, _ = recovery.validate_receipt(archive, ref)
+    actual = path.stat().st_size
+    if (
+        build["state"] != "COMPLETE"
+        or receipt["artifact_bytes"] != actual
+        or estimate()["forecast_encoded_bytes"] != actual
+    ):
+        raise RuntimeError("Mismatch between measured bytes, receipt and advice")
+    if (
+        actual > trial["estimated_artifact_bytes"]
+        or trial["estimated_artifact_bytes"] != cold["estimated_artifact_bytes"]
+    ):
+        raise RuntimeError("Budget violation")
+    return dict(
+        case=workload,
+        codec=codec,
+        level=packages[0]["level"],
+        files=len(files),
+        logical=sum(map(len, files.values())),
+        read=sample["sample_bytes"],
+        cold=cold["forecast_encoded_bytes"],
+        sampled=trial["forecast_encoded_bytes"],
+        budget=trial["estimated_artifact_bytes"],
+        actual=actual,
+    )
+
+
+def main():
+    if not shutil.which("zstd"):
+        raise SystemExit("Install zstd to measure all recipes")
+    rows = []
+    for workload, files in inputs():
+        for codec in compression.PROFILES:
+            if codec == "auto":
+                continue
+            with tempfile.TemporaryDirectory(prefix="archivist-projection-") as folder:
+                row = measure(Path(folder).resolve(), workload, files, codec)
+                print(workload, codec, row["sampled"], row["actual"], file=sys.stderr, flush=True)
+                rows.append(row)
+    print(
+        json.dumps(
+            dict(
+                python=platform.python_version(),
+                platform=sys.platform,
+                sqlite=sqlite3.sqlite_version,
+                zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
+                sample_limit=LIMIT,
+                rows=rows,
+            ),
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
