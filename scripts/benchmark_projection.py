@@ -195,16 +195,41 @@ def validation():
     )
 
 
+def skew():
+    # Within each pair the size distribution and file extensions are identical.
+    # Exchange which files contain opaque data without changing the review budget.
+    raw = hashlib.shake_256(b"same-band imbalance").digest(4500000)
+    for band, big, size, count in [
+        ("medium", 1030000, 65536, 56),
+        ("small", 61440, 384, 154),
+    ]:
+        for opaque in (True, False):
+            files = {"0000.dat": raw[:big] if opaque else bytes(big)}
+            for i in range(count):
+                start = i * size
+                files[f"{i + 1:04}.dat"] = bytes(size) if opaque else raw[start : start + size]
+            yield band + ("-opaque" if opaque else "-blank"), files
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     series = parser.add_mutually_exclusive_group()
     series.add_argument("--holdout", action="store_true")
     series.add_argument("--validation", action="store_true")
+    series.add_argument("--skew", action="store_true")
     options = parser.parse_args()
     if not shutil.which("zstd"):
         raise SystemExit("Install zstd to measure all recipes")
     rows = []
-    fixtures = validation if options.validation else holdout if options.holdout else inputs
+    fixtures = (
+        skew
+        if options.skew
+        else validation
+        if options.validation
+        else holdout
+        if options.holdout
+        else inputs
+    )
     for workload, files in fixtures():
         for codec in compression.PROFILES:
             if codec == "auto":
