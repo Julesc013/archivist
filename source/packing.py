@@ -27,7 +27,12 @@ def _candidate(db, item, kind, target, limit, *, siblings=False):
         return None
     for local in (True,) if siblings else (True, False):
         where = "kind=? AND codec=? AND level=? AND members<=?"
-        args = (kind, item["codec"], item["level"], recovery.MAX_MEMBERS - item["members"])
+        args = (
+            kind,
+            item["codec"],
+            item["level"],
+            recovery.payload_member_limit(item["codec"]) - item["members"],
+        )
         if local:
             where += " AND parent=?"
             args += (item["parent"],)

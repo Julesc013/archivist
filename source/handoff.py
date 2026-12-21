@@ -444,9 +444,10 @@ class Validator:
                 and p["id"] > self.previous_package
                 and p["namespace"] == self.sources[sid]["namespace"]
                 and p["kind"] in ("data", "directories")
-                and p["codec"] in ("none", "gzip", "zstd")
+                and p["codec"] in ("none", "gzip", "zstd") + tuple(recovery.ZIP_METHODS)
+                and (p["kind"] == "data" or p["codec"] == "none")
                 and type(p["level"]) is int
-                and 1 <= p["level"] <= (9 if p["codec"] == "gzip" else 19)
+                and 1 <= p["level"] <= (9 if p["codec"] in ("gzip", "zip-deflate") else 19)
                 and _string(p["anchor"], 32768)
                 and _string(p["reason"])
                 and _identifier(p["status"])
@@ -455,7 +456,9 @@ class Validator:
                     _uint(p[k])
                     for k in ("logical_bytes", "estimated_bytes", "file_count", "dir_count")
                 )
-                and 0 < p["file_count"] + p["dir_count"] <= recovery.MAX_MEMBERS
+                and 0
+                < p["file_count"] + p["dir_count"]
+                <= recovery.payload_member_limit(p["codec"])
                 and type(p["selected"]) is bool,
                 "Invalid or out-of-order package",
             )

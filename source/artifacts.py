@@ -1,4 +1,4 @@
-"""Stream PAX archives, commit verified packages, and publish portable catalogues."""
+"""Stream PAX and ZIP archives, commit verified packages, and publish portable catalogues."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import subprocess
 import tarfile
 import threading
 import uuid
+import zipfile
 from decimal import Decimal
 from pathlib import Path
 from . import (
@@ -49,7 +50,12 @@ from .util import (
     within,
 )
 
-EXTENSIONS = {"none": ".tar", "gzip": ".tar.gz", "zstd": ".tar.zst"}
+EXTENSIONS = {
+    "none": ".tar",
+    "gzip": ".tar.gz",
+    "zstd": ".tar.zst",
+    **dict.fromkeys(recovery.ZIP_METHODS, ".zip"),
+}
 
 
 def staging_location(path):
@@ -86,7 +92,9 @@ class CountWriter:
 
 @contextlib.contextmanager
 def encoded_writer(path, codec, level, progress=None):
-    require(codec in EXTENSIONS, "CODEC", "Unsupported encoder")
+    require(
+        codec in EXTENSIONS and codec not in recovery.ZIP_METHODS, "CODEC", "Unsupported encoder"
+    )
     proc = None
     stop_monitor = threading.Event()
     monitor = None
@@ -292,6 +300,12 @@ def preflight_build(
     staging_rebind_id = None
     requested = set(packages or [])
     all_packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan_id,))
+    require(
+        preservation == preservation_profiles.BASE
+        or not any(p["codec"] in recovery.ZIP_METHODS for p in all_packages),
+        "ZIP_PROFILE",
+        "ZIP packages require ordinary files and paths. Choose PAX for extended or native metadata.",
+    )
     known = {p["id"] for p in all_packages}
     require(
         not requested - known,
@@ -559,6 +573,42 @@ def preflight_build(
     return summary
 
 
+@contextlib.contextmanager
+def _payload_writer(path, package, progress):
+    if package["codec"] in recovery.ZIP_METHODS:
+        with path.open("xb") as raw:
+            with zipfile.ZipFile(raw, "w", allowZip64=True) as archive:
+                yield archive, None
+            raw.flush()
+            os.fsync(raw.fileno())
+        return
+    with encoded_writer(path, package["codec"], package["level"], progress) as encoded:
+        with tarfile.open(
+            fileobj=encoded, mode="w|", format=tarfile.PAX_FORMAT, bufsize=CHUNK
+        ) as tar:
+            tar.copybufsize = CHUNK
+            yield tar, encoded
+
+
+def _zip_file(archive, package, record, reader):
+    info = zipfile.ZipInfo(record["name"], recovery.zip_time(record["mtime_ns"]))
+    info.create_system = 3
+    info.external_attr = (stat.S_IFREG | record["mode"]) << 16
+    info.compress_type = recovery.ZIP_METHODS[package["codec"]]
+    if info.compress_type == zipfile.ZIP_DEFLATED:
+        if hasattr(info, "compress_level"):
+            info.compress_level = package["level"]
+        else:
+            # Python 3.8–3.12 expose the per-entry level under its former name.
+            info._compresslevel = package["level"]
+    info.file_size = record["size"]
+    with archive.open(info, "w", force_zip64=info.file_size >= zipfile.ZIP64_LIMIT) as output:
+        while reader.done < record["size"]:
+            data = reader.read(min(CHUNK, record["size"] - reader.done))
+            require(data, "SOURCE_SHORT", "Source became shorter during ZIP packaging")
+            output.write(data)
+
+
 def build_package(
     store,
     plan_id,
@@ -576,6 +626,15 @@ def build_package(
     maximum_file=None,
 ):
     preservation_profiles.check_profile(preservation)
+    zipped = package["codec"] in recovery.ZIP_METHODS
+    if zipped:
+        require(
+            preservation == preservation_profiles.BASE
+            and package["kind"] == "data"
+            and 0 < package["file_count"] <= recovery.payload_member_limit(package["codec"]),
+            "ZIP_PROFILE",
+            "Unsupported ZIP package or preservation policy",
+        )
     observation = store.need("snapshots", package["snapshot_id"])
     hash_required = json.loads(observation["provenance"]).get("hash_files", False)
     capacity.require_readable_count(package["file_count"] + package["dir_count"])
@@ -603,13 +662,7 @@ def build_package(
             rows = stack.enter_context(
                 gzip.GzipFile(filename="", fileobj=raw_manifest, mode="wb", mtime=0)
             )
-            encoded = stack.enter_context(
-                encoded_writer(artifact, package["codec"], package["level"], progress)
-            )
-            with tarfile.open(
-                fileobj=encoded, mode="w|", format=tarfile.PAX_FORMAT, bufsize=CHUNK
-            ) as tar:
-                tar.copybufsize = CHUNK
+            with _payload_writer(artifact, package, progress) as (archive, encoded):
                 with membership.ordered(store, plan_id, package["id"]) as member_rows:
                     for row in member_rows:
                         node = dict(row)
@@ -672,7 +725,7 @@ def build_package(
                                         captured = preservation_profiles.native_begin(
                                             source, fd, preservation
                                         )
-                                    tar.addfile(t)
+                                    archive.addfile(t)
                                     if preservation == preservation_profiles.XATTRS:
                                         preservation_profiles.unchanged(fd, captured)
                                     else:
@@ -688,7 +741,7 @@ def build_package(
                                             )
                                         )
                             else:
-                                tar.addfile(t)
+                                archive.addfile(t)
                         else:
                             expected_hash = node["sha256"]
                             if hash_required or expected_hash is not None:
@@ -712,7 +765,10 @@ def build_package(
                                         source, stream.fileno(), preservation
                                     )
                                 reader = HashReader(stream, progress, relative)
-                                tar.addfile(t, reader)
+                                if zipped:
+                                    _zip_file(archive, package, record, reader)
+                                else:
+                                    archive.addfile(t, reader)
                                 if preservation == preservation_profiles.XATTRS:
                                     preservation_profiles.unchanged(stream.fileno(), captured)
                                 elif preservation in preservation_profiles.NATIVE:
@@ -771,8 +827,8 @@ def build_package(
                         rows.write(encoded_record)
                         member_count += 1
                         # tarfile's writer also retains TarInfo entries unless cleared.
-                        tar.members.clear()
-            tar_bytes = encoded.done
+                        if not zipped:
+                            archive.members.clear()
             if native_sink is not None:
                 native_sink.flush()
                 os.fsync(native_sink.fileno())
@@ -805,6 +861,8 @@ def build_package(
     features = preservation_profiles.features(preservation) + (
         ["par2-sidecars-v1"] if parity_percent else []
     )
+    if zipped:
+        features.append(recovery.ZIP_FEATURE)
     receipt = {
         "format": "AP20Package/2" if features else "AP20Package/1",
         "package_id": package["id"],
@@ -819,7 +877,7 @@ def build_package(
         "manifest": relative_folder + "/" + manifest.name,
         "manifest_bytes": manifest.stat().st_size,
         "manifest_sha256": hash_file(manifest),
-        "tar_bytes": tar_bytes,
+        **({"tar_bytes": encoded.done} if not zipped else {}),
         "logical_bytes": logical_bytes,
         "member_count": member_count,
         "preservation": preservation,
@@ -1197,14 +1255,18 @@ def publish_bundle(
             return
     expected = json.loads(plan["counts"])["packages"]
     all_packages = store.rows(
-        "SELECT id,snapshot_id,kind FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
+        "SELECT id,snapshot_id,kind,codec FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
     )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     consistency = source_consistency(store, sources.values(), progress, validate=False)
     features = preservation_profiles.features(preservation) + (
         ["par2-sidecars-v1"] if parity_percent else []
     )
+    zipped = any(p["codec"] in recovery.ZIP_METHODS for p in all_packages)
+    if zipped:
+        features.append(recovery.ZIP_FEATURE)
     index = {
+        **({"zip_payloads": True} if zipped else {}),
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
         "collection_id": store.db.execute(
@@ -1241,6 +1303,7 @@ def publish_bundle(
         index["helper_capabilities"] = [
             "exclusive-copy-v1",
             recovery.NATIVE_FEATURE,
+            recovery.ZIP_FEATURE,
             recovery.WRITE_APPROVAL_CAPABILITY,
         ]
     elif (output / "ARCHIVE.json").is_file():
@@ -1251,6 +1314,11 @@ def publish_bundle(
         # Updating the application does not silently upgrade that helper's bytes.
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
+    require(
+        not zipped or recovery.ZIP_FEATURE in index.get("helper_capabilities", []),
+        "ZIP_HELPER",
+        "This recovery helper cannot read ZIP. Build into a new stage.",
+    )
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (
@@ -1276,7 +1344,7 @@ def publish_bundle(
         "   may retain an older RESTORE.py with its original Python requirement.\n"
         "   Follow this included helper's --help; do not replace sealed reader bytes.\n"
         "   .tar.zst requires the zstd command.\n"
-        "5. Without this script: decode zstd/gzip if necessary, then extract PAX TAR\n"
+        "5. Without this script: open ZIP directly or decode zstd/gzip and extract PAX TAR\n"
         "   into one destination; members are source-namespaced relative paths.\n"
         "   Directory-metadata packages follow payloads to restore directory times.\n\n"
         "SHA256SUMS covers receipts and metadata. Receipts hash payloads and gzip\n"

@@ -1,0 +1,166 @@
+"""A retained mixed generation must survive loss of the entire working host."""
+
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import test_recovery_v2 as legacy
+from approval_helpers import approved_arguments, approved_call
+from test_core import Fixture
+from archivist import recovery
+
+
+class MixedWriterTests(Fixture):
+    def data(self, plan):
+        return {
+            p["anchor"]: p
+            for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            if p["kind"] == "data"
+        }
+
+    def test_reprice_move_extend_compare_interrupt_and_restore_away_from_originals(self):
+        self.file("Images/a.bin", os.urandom(19041))
+        self.file("Text/notes.txt", b"repeat me " * 6000)
+        self.file("More/zero", b"")
+        self.file("More/café.txt", b"unicode")
+        (self.source / "Empty").mkdir()
+        expected = {
+            p.relative_to(self.source).as_posix(): p.read_bytes() if p.is_file() else None
+            for p in self.source.rglob("*")
+        }
+        initial = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        packages = self.data(initial)
+        src, dst = packages["More"]["id"], packages["Text"]["id"]
+        member = self.app.call("members", {"plan_id": initial["id"], "package_id": src})["rows"][0]
+        image = packages["Images"]["id"]
+        plan = approved_call(
+            self.app,
+            "revise",
+            {
+                "plan_id": initial["id"],
+                "codec_changes": {
+                    image: {"codec": "zip-store"},
+                    dst: {"codec": "zip-deflate", "level": 9},
+                },
+                "move": {"node_ids": [member["id"]], "target": dst},
+            },
+        )
+        self.assertTrue(plan["counts"]["exact_once"])
+        self.assertEqual(self.data(initial), packages)
+        self.assertEqual(self.build(plan, packages=[image])["state"], "PARTIAL_PLAN")
+        result = self.build(plan)
+        self.assertEqual(result["state"], "COMPLETE")
+        stage = Path(result["path"])
+        index = recovery.validate_kit(stage)["index"]
+        ns = index["sources"][0]["namespace"]
+        codecs = []
+        for ref in index["packages"]:
+            receipt, artifact, _ = recovery.validate_receipt(stage, ref)
+            codecs.append(receipt["codec"])
+            if artifact.suffix == ".zip":
+                self.assertNotIn("tar_bytes", receipt)
+                with zipfile.ZipFile(artifact) as z:
+                    self.assertIsNone(z.testzip())
+                    for filename in z.namelist():
+                        self.assertEqual(z.read(filename), expected[filename[len(ns) + 1 :]])
+                if shutil.which("unzip"):
+                    subprocess.run(
+                        ["unzip", "-tqq", str(artifact)],
+                        check=True,
+                        capture_output=True,
+                        timeout=30,
+                    )
+        self.assertCountEqual(codecs, ["none", "none", "zip-deflate", "zip-store"])
+        self.assertEqual(
+            approved_call(self.app, "compare_source", {"build_id": result["build_id"]})["state"],
+            "SOURCE_MATCH",
+        )
+        self.source.rename(self.base / "offline-source")
+        args = approved_arguments(self.app, "copy", legacy.RecoveryV2Tests.copy_args(self, stage))
+        original = recovery.publish_new
+
+        def interrupted(source, target):
+            original(source, target)
+            if Path(target).name.startswith("replica-"):
+                raise OSError("Interrupted after publication")
+
+        with mock.patch.object(recovery, "publish_new", side_effect=interrupted):
+            with self.assertRaisesRegex(OSError, "Interrupted after publication"):
+                self.app.call("copy", args)
+        self.assertEqual(self.app.call("status")["counts"]["replicas"], 0)
+        copied = self.app.call("copy", args)
+        self.assertTrue(copied["catalogue_reconciled"] and copied["reused"])
+        replica = Path(copied["path"])
+        stage.rename(self.base / "offline-stage")
+        self.workspace.rename(self.base / "offline-control")
+        target = self.base / "restored"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(replica / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(replica),
+                "--to",
+                str(target),
+            ],
+            cwd=self.base,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        root = target / ns
+        self.assertEqual(
+            {
+                p.relative_to(root).as_posix(): p.read_bytes() if p.is_file() else None
+                for p in root.rglob("*")
+            },
+            expected,
+        )
+
+    def test_split_limit_before_read_and_reject_oversized_merge(self):
+        for i in range(5):
+            self.file(str(i), b"")
+        with mock.patch.object(recovery, "MAX_ZIP_MEMBERS", 3):
+            plan = self.plan(codec="zip-store")
+            packages = [
+                p
+                for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+                if p["kind"] == "data"
+            ]
+            self.assertEqual(sorted(p["file_count"] for p in packages), [2, 3])
+            self.assert_approved_problem(
+                "ZIP_LIMIT", "revise", {"plan_id": plan["id"], "merge": [p["id"] for p in packages]}
+            )
+            self.assertEqual(self.build(plan)["state"], "COMPLETE")
+
+    def test_refuse_central_limit_bad_level_and_native_capture_before_publication(self):
+        self.file("large-name.txt")
+        sid = self.scan()["snapshot_id"]
+        with mock.patch.object(recovery, "MAX_ZIP_CENTRAL", 30):
+            self.assert_approved_problem(
+                "ZIP_LIMIT", "plan", {"snapshots": [sid], "policy": {"codec": "zip-store"}}
+            )
+        self.assert_approved_problem(
+            "CODEC_LEVEL",
+            "plan",
+            {"snapshots": [sid], "policy": {"codec": "zip-deflate", "level": 10}},
+        )
+        plan = self.plan(sid, codec="zip-deflate")
+        self.assert_problem(
+            "ZIP_PROFILE",
+            "preflight_build",
+            {
+                "plan_id": plan["id"],
+                "output": str(self.base / "build"),
+                "preservation": recovery.XATTR_PROFILE,
+            },
+        )
+        self.assertFalse((self.base / "build").exists())

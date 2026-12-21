@@ -60,12 +60,13 @@ class Policy:
             "Require minimum <= target <= maximum; maximum must be 16 KiB to 256 TiB",
         )
         require(
-            self.codec in ("auto", "none", "zstd", "gzip"),
+            self.codec in ("auto", "none", "zstd", "gzip") + tuple(recovery.ZIP_METHODS),
             "CODEC",
-            "Supported choices: auto, none, zstd, gzip",
+            "Supported choices: auto, none, zstd, gzip, zip-store, zip-deflate",
         )
         require(
-            type(self.level) is int and 1 <= self.level <= (9 if self.codec == "gzip" else 19),
+            type(self.level) is int
+            and 1 <= self.level <= (9 if self.codec in ("gzip", "zip-deflate") else 19),
             "CODEC_LEVEL",
             "Compression level outside supported range",
         )
@@ -192,6 +193,7 @@ def review_change(store, action, arguments):
 class Planner:
     def __init__(self, store, policy, progress, label, snapshots, origin=None):
         self.s, self.policy, self.p = store, policy.validate(), progress
+        self.file_limit = recovery.payload_member_limit(policy.codec)
         self.id = uid("plan")
         self.seq = 0
         self.draft = membership.Draft(store, self.id)
@@ -260,7 +262,7 @@ class Planner:
         cursor = ""
         while remaining:
             self.p.check()
-            groups = (remaining + recovery.MAX_MEMBERS - 1) // recovery.MAX_MEMBERS
+            groups = (remaining + self.file_limit - 1) // self.file_limit
             take = (remaining + groups - 1) // groups
             pid = self.new_package(
                 node["snapshot_id"], "data", anchor, "READER_MEMBER_LIMIT", "none"
@@ -317,7 +319,7 @@ class Planner:
             min(policy.keep_whole or policy.maximum, policy.maximum) if root else policy.target
         )
         if row["cost"] + PACKAGE_OVERHEAD <= together_limit:
-            if row["count"] > recovery.MAX_MEMBERS:
+            if row["count"] > self.file_limit:
                 self.split_by_count(node, anchor, row["count"])
                 return
             pid = self.new_package(
@@ -356,7 +358,7 @@ class Planner:
                 self.p.check()
                 if (
                     pid is None
-                    or member_count >= recovery.MAX_MEMBERS
+                    or member_count >= self.file_limit
                     or (cost + r["total_cost"] > policy.target and cost > PACKAGE_OVERHEAD)
                 ):
                     if pid:
@@ -409,7 +411,7 @@ class Planner:
                 if (
                     depth + 1 < policy.group_depth
                     or child["total_cost"] + PACKAGE_OVERHEAD > intact
-                    or child["total_files"] > recovery.MAX_MEMBERS
+                    or child["total_files"] > self.file_limit
                 ):
                     todo.append((child["id"], depth + 1))
                     continue
@@ -491,6 +493,8 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
     prefix_size = len(source["namespace"].encode("utf-8"))
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
+    zipped = package["codec"] in recovery.ZIP_METHODS
+    central = 0
     size = files = dirs = 0
     with membership.ordered(store, plan_id, package["id"]) as member_rows:
         for row in member_rows:
@@ -522,9 +526,29 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
                     maximum=recovery.MAX_MEMBER_PATH_BYTES,
                 )
             ph.update(canonical([path, node_digest(r).hex()]))
-            budget += (
-                r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
-            )
+            if zipped:
+                name_bytes = prefix_size + 1 + len(path.encode("utf-8"))
+                # Central header, name and maximum ZIP64 size/offset extra field.
+                central += 46 + name_bytes + 28
+                require(
+                    package["kind"] == "data"
+                    and files < recovery.payload_member_limit(package["codec"])
+                    and central <= recovery.MAX_ZIP_CENTRAL,
+                    "ZIP_LIMIT",
+                    "ZIP payload exceeds the independent reader count or directory budget. Split this package or select PAX.",
+                    package=package["id"],
+                    central_bytes=central,
+                    files=files + 1,
+                )
+                # Allow two copies of the name, local and central headers, ZIP64
+                # fields and worst-case Deflate expansion. Never assume savings.
+                budget += r["size"] + 2 * name_bytes + 192
+                if package["codec"] == "zip-deflate":
+                    budget += r["size"] // 100 + 64
+            else:
+                budget += (
+                    r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
+                )
             size += r["size"] if r["kind"] == "file" else 0
             files += int(r["kind"] == "file")
             dirs += int(r["kind"] == "directory")
@@ -798,7 +822,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             level = setting.get("level", 3)
             Policy(codec=codec, level=level).validate()
             require(
-                codec != "auto", "EDIT_CODEC", "A package override must select none, zstd or gzip"
+                codec != "auto", "EDIT_CODEC", "A package override must select an explicit encoding"
             )
             row = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (new, pid))
             require(row is not None, "PACKAGE", "Unknown package")
@@ -807,6 +831,26 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "DIRECTORY_CODEC",
                 "Directory metadata stays uncompressed",
             )
+            if codec != row["codec"] and (
+                codec in recovery.ZIP_METHODS or row["codec"] in recovery.ZIP_METHODS
+            ):
+                # Reprice the changed container against its original immutable
+                # member stream. No copying or rewriting of inherited ranges.
+                lid, size, budget, files, dirs = _measure_group(
+                    store, new, {**dict(row), "codec": codec}, progress
+                )
+                require(
+                    (lid, size, files, dirs)
+                    == tuple(
+                        row[k] for k in ("logical_id", "logical_bytes", "file_count", "dir_count")
+                    ),
+                    "PLAN_CHANGED",
+                    "Membership changed before container edit",
+                )
+                store.db.execute(
+                    "UPDATE packages SET estimated_bytes=? WHERE plan_id=? AND id=?",
+                    (budget, new, pid),
+                )
             # Encoding changes do not change why files were grouped together.
             store.db.execute(
                 "UPDATE packages SET codec=?,level=? WHERE plan_id=? AND id=?",

@@ -170,7 +170,7 @@ def _checked_build(store: Store, bundle: str, progress: Progress):
 def _record(
     store: Store, root, index: dict, refs: list, progress: Progress, *, verify: bool
 ) -> dict[str, Any]:
-    recorded = reused = ignored = 0
+    recorded = reused = ignored = ignored_zip = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
         # Reserve the writer before reading a snapshot. Payload verification
@@ -205,6 +205,11 @@ def _record(
                     "MEASUREMENT_BUILD",
                     "Fresh build receipt is not decode verified",
                 )
+            if receipt["codec"] in recovery.ZIP_METHODS:
+                # An ordinary ZIP has no decoded TAR length. Keep this out of
+                # the TAR-only calibration model even after a full verification.
+                ignored_zip += 1
+                continue
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
                 continue
@@ -256,6 +261,7 @@ def _record(
         "recorded": recorded,
         "already_recorded": reused,
         "ignored_metadata_or_empty": ignored,
+        "ignored_zip_packages": ignored_zip,
         "payload_verified": True,
         **recovery.selection_evidence(index, refs),
         "verified_package_ids": [ref["package_id"] for ref in refs],

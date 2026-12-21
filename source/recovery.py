@@ -3334,6 +3334,10 @@ class MetadataBudget:
         return self.raw.seekable()
 
 
+def payload_member_limit(codec):
+    return min(MAX_MEMBERS, MAX_ZIP_MEMBERS) if codec in ZIP_METHODS else MAX_MEMBERS
+
+
 def zip_time(ns):
     """The ZIP header has two-second UTC precision. Manifest nanoseconds are authoritative."""
     stamp = datetime(1970, 1, 1) + timedelta(seconds=ns // 1_000_000_000)
