@@ -151,7 +151,7 @@ def review_change(store, action, arguments):
     """Bind a proposed workspace write to immutable evidence without walking members."""
     fields = {
         "plan": {"snapshots", "label", "policy", "workspace_reserve"},
-        "revise": {"plan_id", "codec_changes", "merge", "move"},
+        "revise": {"plan_id", "compression", "codec_changes", "merge", "move"},
         "revert": {"plan_id", "target_plan_id"},
     }
     require(
@@ -186,6 +186,15 @@ def review_change(store, action, arguments):
         "arguments": args,
         "effect": effect,
     }
+    if action == "revise" and ("compression" in args or "codec_changes" in args):
+        require(
+            "compression" not in args or isinstance(args["compression"], dict),
+            "EDIT_CODEC",
+            "Compression must be an object",
+        )
+        value["encoding"] = _encoding_review(
+            store, args["plan_id"], args.get("compression"), args.get("codec_changes")
+        )
     return {**value, "approval": digest(value)}
 
 
@@ -255,6 +264,13 @@ class Planner:
             self.p,
         )
 
+    def finish_split(self, pid, amount, text):
+        codec, level = compression.recipe(codec_for(self.policy, amount, text), self.policy.level)
+        self.s.db.execute(
+            "UPDATE packages SET codec=?,level=? WHERE plan_id=? AND id=?",
+            (codec, level, self.id, pid),
+        )
+
     def split_by_count(self, node, anchor, remaining):
         # All bytes already fit. Balance each name range, keeping a one-file
         # tail out of the limit+1 case. Never materialize the range in Python.
@@ -295,10 +311,7 @@ class Planner:
                 cursor = row["last"]
                 remaining -= batch
                 take -= batch
-            self.s.db.execute(
-                "UPDATE packages SET codec=? WHERE plan_id=? AND id=?",
-                (codec_for(self.policy, amount, text), self.id, pid),
-            )
+            self.finish_split(pid, amount, text)
 
     def direct(self, node, *, root):
         s = self.s
@@ -361,11 +374,7 @@ class Planner:
                     or (cost + r["total_cost"] > policy.target and cost > PACKAGE_OVERHEAD)
                 ):
                     if pid:
-                        c = codec_for(policy, amount, text)
-                        s.db.execute(
-                            "UPDATE packages SET codec=? WHERE plan_id=? AND id=?",
-                            (c, self.id, pid),
-                        )
+                        self.finish_split(pid, amount, text)
                     pid = self.new_package(
                         node["snapshot_id"], "data", anchor, "LOOSE_FILES_SPLIT_LOCALLY", "none"
                     )
@@ -378,10 +387,7 @@ class Planner:
                 amount += r["size"]
                 text += r["text_bytes"]
             if pid:
-                s.db.execute(
-                    "UPDATE packages SET codec=? WHERE plan_id=? AND id=?",
-                    (codec_for(policy, amount, text), self.id, pid),
-                )
+                self.finish_split(pid, amount, text)
 
     def source(self, snapshot):
         policy = self.policy
@@ -813,25 +819,77 @@ def _detach(store, plan_id, pid, progress):
     store.db.execute("DELETE FROM shared_packages WHERE plan_id=? AND package_id=?", (plan_id, pid))
 
 
-def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=None):
+def _encoding_edits(store, plan_id, batch, overrides):
+    """Yield each payload once, including off-page selections, without expanding membership."""
+    if overrides is None:
+        overrides = {}
+    require(isinstance(overrides, dict), "EDIT_CODEC", "Package overrides must be an object")
+
+    def package(pid):
+        require(isinstance(pid, str) and pid, "PACKAGE", "Invalid package ID")
+        row = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
+        require(row is not None, "PACKAGE", "Unknown package", package=pid)
+        require(row["kind"] == "data", "DIRECTORY_CODEC", "Directory metadata stays uncompressed")
+        return row
+
+    if batch is not None:
+        require(
+            isinstance(batch, dict) and "packages" in batch, "EDIT_CODEC", "Choose packages or all"
+        )
+        scope = batch["packages"]
+        setting = {k: v for k, v in batch.items() if k != "packages"}
+        if scope == "all":
+            rows = (r for r in _package_pages(store, plan_id) if r["kind"] == "data")
+        else:
+            require(
+                isinstance(scope, list)
+                and scope
+                and all(isinstance(pid, str) and pid for pid in scope)
+                and len(set(scope)) == len(scope),
+                "PACKAGE",
+                "Choose distinct payload packages",
+            )
+            rows = (package(pid) for pid in scope)
+        matched = False
+        for row in rows:
+            matched = True
+            if row["id"] not in overrides:
+                yield row, *compression.replacement(row, setting)
+        require(matched, "PACKAGE", "Plan contains no payload packages")
+    for pid, setting in overrides.items():
+        row = package(pid)
+        yield row, *compression.replacement(row, setting)
+
+
+def _encoding_review(store, plan_id, batch, overrides):
+    # Bounded by the number of methods and levels, even for an all-plan edit.
+    counts = {}
+    changed = total = files = 0
+    for row, codec, level in _encoding_edits(store, plan_id, batch, overrides):
+        total += 1
+        files += row["file_count"]
+        changed += (row["codec"], row["level"]) != (codec, level)
+        counts[codec, level] = counts.get((codec, level), 0) + 1
+    return {
+        "packages": total,
+        "files": files,
+        "changed": changed,
+        "recipes": [
+            {"codec": codec, "level": level, "packages": n}
+            for (codec, level), n in sorted(counts.items())
+        ],
+    }
+
+
+def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=None, batch=None):
     """Create a new immutable revision. Never mutate a saved plan used by a build."""
     old = store.need("plans", plan_id)
     policy = Policy(**json.loads(old["policy"]))
     try:
         new = _clone_plan(store, plan_id, plan_id, progress)
-        for pid, setting in (codec_changes or {}).items():
-            require(isinstance(setting, dict), "EDIT_CODEC", "Codec setting must be an object")
-            codec, level = compression.recipe(setting.get("codec"), setting.get("level"))
-            require(
-                codec != "auto", "EDIT_CODEC", "A package override must select an explicit encoding"
-            )
-            row = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (new, pid))
-            require(row is not None, "PACKAGE", "Unknown package")
-            require(
-                row["kind"] == "data" or codec == "none",
-                "DIRECTORY_CODEC",
-                "Directory metadata stays uncompressed",
-            )
+        for row, codec, level in _encoding_edits(store, new, batch, codec_changes):
+            progress.check()
+            pid = row["id"]
             if codec != row["codec"] and (
                 codec in recovery.ZIP_METHODS or row["codec"] in recovery.ZIP_METHODS
             ):
@@ -935,7 +993,12 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             new,
             policy,
             progress,
-            {"revision_of": plan_id, "manual_edit": True, "codec_changes": codec_changes or {}},
+            {
+                "revision_of": plan_id,
+                "manual_edit": True,
+                "codec_changes": codec_changes or {},
+                **({"compression": batch} if batch is not None else {}),
+            },
             inherited_dirs=json.loads(old["counts"])["directories"],
         )
     except BaseException:

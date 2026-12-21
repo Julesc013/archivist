@@ -290,3 +290,29 @@ readback and check that the restored names are usable on the intended host.
   for explicitly experimental tape operations. Do not infer physical support
   from a passing software fixture.
 - [Validation](../validation/README.md) for exact release evidence and limits.
+
+### Change compression without rescanning
+
+A new workspace uses Zstandard at level 3. Gzip and ZIP Deflate start at 6.
+Zstandard accepts levels 1–22. Levels 20–22 trade additional time and memory
+for a possible reduction in size. Gzip and ZIP Deflate accept 1–9. Level zero
+selects plain PAX or ZIP Store in the same container. Automatic is an optional
+planning rule based on recorded file classes. A missing encoder stops the
+build. Replan or revise before proceeding. Keep the decoder available on the
+recovery host.
+
+Use `edit PLAN_ID --changes recipes.json` with one of these objects.
+
+| Intended change | Contents of recipes.json |
+| --- | --- |
+| All data packages, including every page | `{"compression":{"packages":"all","codec":"zstd","level":3}}` |
+| Change method and retain each compatible level | `{"compression":{"packages":["P000001","P000003"],"codec":"gzip","keep_level":true}}` |
+| Level only, retaining mixed methods | `{"compression":{"packages":"all","level":5}}` |
+| Turn off compression across TAR and ZIP | `{"compression":{"packages":"all","level":0}}` |
+| All gzip with one exception | `{"compression":{"packages":"all","codec":"gzip"},"codec_changes":{"P000003":{"codec":"zip-store"}}}` |
+
+A method alone uses its own default. Keeping levels when a previously uncompressed
+package gains a compressor uses that compressor's default. A positive level alone
+leaves uncompressed packages alone. An incompatible level rejects the entire
+edit. Directory metadata remains uncompressed. Check parent and child using
+the revision comparison. Existing staged bytes are unaffected.

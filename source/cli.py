@@ -394,7 +394,9 @@ def parser():
     s = sub.add_parser("edit", help="Create a revision from codec/merge/move JSON")
     s.add_argument("plan_id")
     s.add_argument(
-        "--changes", required=True, help="JSON file with codec_changes, merge and/or move"
+        "--changes",
+        required=True,
+        help="JSON file with compression (packages, codec or level), codec_changes, merge and/or move",
     )
     s = sub.add_parser("allocate", help="Read-only first-fit allocation")
     s.add_argument(
@@ -1690,7 +1692,11 @@ def execute(argv, *, session_app=None):
     elif command == "edit":
         changes = json_read(Path(args.pop("changes")))
         require(isinstance(changes, dict), "CHANGES", "Changes must be a JSON object")
-        require(set(changes) <= {"codec_changes", "merge", "move"}, "CHANGES", "Unknown edit field")
+        require(
+            set(changes) <= {"compression", "codec_changes", "merge", "move"},
+            "CHANGES",
+            "Unknown edit field",
+        )
         args.update(changes)
         command = "revise"
     elif command in ("allocate", "allocate-collection"):

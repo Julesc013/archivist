@@ -38,6 +38,15 @@ class Recipes(Fixture):
             )
         self.assertEqual(self.app.call("status")["compression_profiles"], compression.PROFILES)
 
+    def test_split_group_receives_requested_level_after_membership_is_known(self):
+        for n in range(4):
+            self.file(str(n), b"x" * 13000)
+        plan = self.plan(target=27000, maximum=34000, codec="gzip", level=8)
+        packages = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})["packages"]
+        self.assertGreater(len(packages), 1)
+        self.assertTrue(all((p["codec"], p["level"]) == ("gzip", 8) for p in packages))
+        self.assertEqual(self.build(plan)["state"], "COMPLETE")
+
     def test_default_requires_provider_without_changing_members_or_recipe(self):
         self.file("photo.jpg")
         plan = approved_call(self.app, "plan", {"snapshots": [self.scan()["snapshot_id"]]})
@@ -52,3 +61,88 @@ class Recipes(Fixture):
             )
         self.assertEqual(before, self.app.call("packages", args)["packages"])
         self.assertFalse((self.base / "staged").exists())
+
+    def test_paged_bulk_edits_reuse_frozen_owners_without_source_or_member_reads(self):
+        for i in range(261):
+            self.file(f"folder-{i:03}/leaf")
+        parent = self.plan(codec="gzip", level=5)
+        args = {"plan_id": parent["id"]}
+        self.source.rename(self.base / "offline")
+        data = self.app.call("packages", {**args, "kind": "data", "limit": 1000})["packages"]
+        self.assertEqual(len(data), 261)
+        chosen = [data[0]["id"], data[-1]["id"]]
+        edit = {
+            **args,
+            "compression": {"packages": "all", "codec": "zstd", "keep_level": True},
+            "codec_changes": {chosen[0]: {"codec": "gzip"}},
+        }
+        with mock.patch(
+            "archivist.planning._measure_group", side_effect=AssertionError("membership replay")
+        ):
+            review = self.app.call("preflight_revise", edit)
+            self.assertEqual(
+                review["encoding"],
+                {
+                    "packages": 261,
+                    "files": 261,
+                    "changed": 261,
+                    "recipes": [
+                        {"codec": "gzip", "level": 6, "packages": 1},
+                        {"codec": "zstd", "level": 5, "packages": 260},
+                    ],
+                },
+            )
+            self.assert_problem(
+                "APPROVAL",
+                "revise",
+                {
+                    **edit,
+                    "compression": {"packages": chosen, "codec": "gzip"},
+                    "approval": review["approval"],
+                },
+            )
+            child = self.app.call("revise", {**edit, "approval": review["approval"]})
+            grandchild = approved_call(
+                self.app,
+                "revise",
+                {"plan_id": child["id"], "compression": {"packages": chosen, "level": 7}},
+            )
+        rows = self.app.call("packages", {"plan_id": grandchild["id"], "limit": 1000})["packages"]
+        self.assertEqual(
+            [(r["codec"], r["level"]) for r in rows if r["id"] in chosen],
+            [("gzip", 7), ("zstd", 7)],
+        )
+        self.assertEqual(sum(r["level"] == 5 for r in rows), 259)
+        self.assertTrue(all(r["codec"] == "none" for r in rows if r["kind"] == "directories"))
+        self.assertEqual(
+            data, self.app.call("packages", {**args, "kind": "data", "limit": 1000})["packages"]
+        )
+        self.assertTrue(grandchild["counts"]["exact_once"])
+
+    def test_level_only_store_keeps_containers_and_rejects_bad_mixed_scope_atomically(self):
+        self.file("A/file")
+        self.file("B/file")
+        initial = self.plan(codec="gzip")
+        a, b = self.app.call("packages", {"plan_id": initial["id"], "kind": "data"})["packages"]
+        parent = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": initial["id"], "codec_changes": {b["id"]: {"codec": "zip-deflate"}}},
+        )
+        args = {"plan_id": parent["id"]}
+        for code, patch in [
+            ("CODEC_LEVEL", {"packages": "all", "level": 10}),
+            ("EDIT_CODEC", {"packages": "all", "level": True}),
+            ("EDIT_CODEC", {"packages": "all", "codec": "auto"}),
+            ("EDIT_CODEC", {"packages": "all", "codec": "gzip", "keep_level": True, "level": 3}),
+            ("PACKAGE", {"packages": [a["id"], "missing"], "codec": "gzip"}),
+            ("PACKAGE", {"packages": [a["id"], a["id"]], "codec": "none"}),
+        ]:
+            self.assert_problem(code, "preflight_revise", {**args, "compression": patch})
+        self.assertEqual(len(self.app.call("plans")), 2)
+        result = approved_call(
+            self.app, "revise", {**args, "compression": {"packages": "all", "level": 0}}
+        )
+        rows = self.app.call("packages", {"plan_id": result["id"], "kind": "data"})["packages"]
+        self.assertEqual([(r["codec"], r["level"]) for r in rows], [("none", 0), ("zip-store", 0)])
+        self.assertEqual(self.build(result)["state"], "COMPLETE")

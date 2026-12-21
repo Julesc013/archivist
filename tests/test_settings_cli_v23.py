@@ -129,6 +129,28 @@ class SettingsCliTests(Fixture):
         self.assertEqual(plan["policy"]["maximum"], 30000)
         self.assertEqual(plan["policy"]["codec"], "none")
 
+    def test_bulk_recipe_cli_preserves_overrides_and_parent(self):
+        for folder in ("a", "b"):
+            self.file(folder + "/file")
+        sid = self.scan()["snapshot_id"]
+        plan = self.cli("plan", sid, "--minimum", "0", "--codec", "gzip")
+        self.assertEqual(plan["policy"]["level"], 6)
+        path = self.base / "recipes.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "compression": {"packages": "all", "codec": "zip-deflate"},
+                    "codec_changes": {"P000001": {"codec": "none"}},
+                }
+            )
+        )
+        saved = self.cli("edit", plan["id"], "--changes", str(path))
+        rows = self.cli("packages", saved["id"], "--kind", "data")["packages"]
+        self.assertEqual(
+            [(r["codec"], r["level"]) for r in rows], [("none", 0), ("zip-deflate", 6)]
+        )
+        self.assertEqual(saved["parent_plan"], plan["id"])
+
     def test_reset_schema_and_no_ambiguous_duplicate_keys(self):
         schema = self.cli("settings", "schema")
         self.assertTrue(any(field["key"] == "defaults.scan.backend" for field in schema["fields"]))

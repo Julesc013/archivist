@@ -1443,6 +1443,7 @@ class Application:
                 a["plan_id"],
                 p,
                 codec_changes=a.get("codec_changes"),
+                batch=a.get("compression"),
                 merge=a.get("merge"),
                 move=a.get("move"),
             )

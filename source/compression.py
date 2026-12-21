@@ -34,7 +34,7 @@ def recipe(codec, level=None):
     profile = PROFILES[codec]
     if level is None:
         level = profile["default"]
-    if type(level) is int and level == 0:
+    if type(level) is int and (level == 0 or (not profile["maximum"] and 1 <= level <= 22)):
         return profile["store"], 0
     require(
         valid_level(codec, level),
@@ -44,3 +44,34 @@ def recipe(codec, level=None):
         level=level,
     )
     return codec, level if profile["maximum"] else 0
+
+
+def replacement(row, setting):
+    """Resolve exactly one explicit edit. Never clamp a mixed selection."""
+    require(
+        isinstance(setting, dict) and setting and set(setting) <= {"codec", "level", "keep_level"},
+        "EDIT_CODEC",
+        "Choose a method or a level",
+    )
+    codec = setting.get("codec", row["codec"])
+    require(
+        isinstance(codec, str) and codec in PROFILES and codec != "auto",
+        "EDIT_CODEC",
+        "A package override must select an explicit encoding",
+    )
+    keep = setting.get("keep_level", False)
+    require(
+        type(keep) is bool
+        and ("codec" in setting or "level" in setting)
+        and not (keep and ("level" in setting or "codec" not in setting))
+        and ("level" not in setting or type(setting["level"]) is int),
+        "EDIT_CODEC",
+        "Supply a whole level or keep existing levels when changing method",
+    )
+    if "codec" not in setting and not PROFILES[codec]["maximum"]:
+        require(0 <= setting["level"] <= 22, "CODEC_LEVEL", "Invalid level")
+        return row["codec"], row["level"]
+    level = setting.get("level")
+    if keep and PROFILES[row["codec"]]["maximum"] and PROFILES[codec]["maximum"]:
+        level = row["level"]
+    return recipe(codec, level)
