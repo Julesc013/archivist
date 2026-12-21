@@ -421,7 +421,7 @@ async function check(name, fn) {
         Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
         h.respond(url => {
             if (readAction(url) !== 'preflight_sample') return baseRead(url);
-            return { operation: 'sample', arguments: readArgs(url), write_targets: [], approval: 'sample-approval', files: 2, read_bytes: 8000, source: '/source/projects', experiments: [{codec: 'gzip',level:5}], effect: 'Read sample' };
+            return { operation: 'sample', arguments: readArgs(url), selection_sha256: 'a'.repeat(64), write_targets: [], approval: 'sample-approval', files: 2, read_bytes: 8000, source: '/source/projects', experiments: [{codec: 'gzip',level:5}], effect: 'Read sample' };
         });
         h.respondWork(() => { throw new Error('Not confirmed'); });
         await h.node('sample-codec').onclick();
@@ -440,7 +440,7 @@ async function check(name, fn) {
             if (readAction(url) !== 'preflight_sample') return baseRead(url);
             const args = readArgs(url);
             assert.deepEqual(args.trial, {codec: 'gzip', level: 4});
-            return { operation: 'sample', arguments: args, write_targets: [], approval: 'reviewed', files: 1, read_bytes: 2048, source: '/projects', experiments: [args.trial] };
+            return { operation: 'sample', arguments: args, selection_sha256: 'a'.repeat(64), write_targets: [], approval: 'reviewed', files: 1, read_bytes: 2048, source: '/projects', experiments: [args.trial] };
         });
         h.respondWork(() => ({ sample_bytes: 2048, basis: 'Measured', results: [
             {codec: 'gzip',level: 4,output_bytes: 400,encoded_input_ratio: 0.195,encode_seconds: 0.002,decode_seconds: 0.001,trial: true}

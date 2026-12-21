@@ -211,6 +211,8 @@ class Recipes(Fixture):
         review = self.app.call("preflight_sample", args)
         self.assertEqual(review["read_bytes"], len(payload))
         self.assertEqual(review["files"], 1)
+        self.assertNotIn("selection", review)
+        self.assertRegex(review["selection_sha256"], "^[a-f0-9]{64}$")
         self.assertEqual(review["write_targets"], [])
         self.assertIn({"codec": "zip-deflate", "level": 9}, review["experiments"])
         self.assert_problem("APPROVAL_REQUIRED", "sample", args)

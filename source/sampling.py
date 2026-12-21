@@ -155,7 +155,7 @@ def review(store, args):
         "source_identity": digest(src["identity"]),
         "files": len(windows),
         "read_bytes": sum(n for _, regions in windows for _, n in regions),
-        "selection": digest(
+        "selection_sha256": digest(
             [[row["id"], store.path(row["id"]), regions] for row, regions in windows]
         ),
         "zstd": exe,
