@@ -29,7 +29,11 @@ class CompareTests(Fixture):
         b = approved_call(
             self.app, "scan", {"backend": "filesystem", "hash_files": False, "root": str(second)}
         )
-        plan = approved_call(self.app, "plan", {"snapshots": [a["snapshot_id"], b["snapshot_id"]]})
+        plan = approved_call(
+            self.app,
+            "plan",
+            {"snapshots": [a["snapshot_id"], b["snapshot_id"]], "policy": {"codec": "none"}},
+        )
         built = self.build(plan)
         args = {"build_id": built["build_id"]}
         with patch.object(
