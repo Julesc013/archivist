@@ -396,7 +396,7 @@ def _sample(store, package, basis, dialect):
             and report.get("logical_id") == package["logical_id"]
             and report.get("namespace") == namespace
             and report.get("tar_format") == dialect
-            and report.get("population") == basis
+            and composition.same_population(report.get("population"), basis)
             and report.get("logical_bytes") == package["logical_bytes"],
             "MEASUREMENT",
             "Saved sample does not match the package population",
@@ -412,14 +412,16 @@ def _sample(store, package, basis, dialect):
                     key in result["bands"]
                     and 0 < result["bands"][key]["input_bytes"] <= group["bytes"]
                     and result["bands"][key]["encoded_payload_bytes"] > 0
-                    for key, group in basis["groups"].items()
+                    for key, group in report["population"]["groups"].items()
                     if group["bytes"]
                 ),
                 "MEASUREMENT",
                 "Saved sample has incomplete coverage",
             )
             return {
-                **composition.project(basis, package["codec"], dialect, result["bands"]),
+                **composition.project(
+                    report["population"], package["codec"], dialect, result["bands"]
+                ),
                 "basis": "SAMPLED",
                 "reason": "Reviewed sample of the same frozen membership and recipe. Unread regions and framing can differ.",
                 "sample_id": report["id"],

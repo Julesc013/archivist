@@ -85,13 +85,17 @@ def population(store, plan_id, package_id, progress=None, *, select=False):
             priority = int.from_bytes(
                 hashlib.blake2b(node.to_bytes(8, "big"), digest_size=8).digest(), "big"
             )
-            heap = candidates.setdefault(key, [])
-            item = (-priority, node, size)
-            if len(heap) < MAX_FILES:
-                heapq.heappush(heap, item)
-            else:
-                heapq.heappushpop(heap, item)
+            uniform, largest = candidates.setdefault(key, ([], []))
+            _retain(uniform, (-priority, node, size))
+            _retain(largest, (size, node))
     return describe(groups), candidates
+
+
+def _retain(heap, item):
+    if len(heap) < MAX_FILES:
+        heapq.heappush(heap, item)
+    elif item > heap[0]:
+        heapq.heapreplace(heap, item)
 
 
 def describe(groups):
@@ -153,6 +157,80 @@ def _regions(size, count):
     return [(0, edge), ((size - middle) // 2, middle), (size - edge, edge)]
 
 
+LARGEST = " (largest)"
+
+
+def _choose(groups, candidates, counts):
+    """Include files larger than their share of one slot, then draw from the rest."""
+    chosen = {}
+    for key, count in counts.items():
+        uniform, largest = candidates[key]
+        group = groups[key]
+        remaining = group["bytes"]
+        certain = {}
+        if group["files"] > count:
+            for size, node in sorted(largest, reverse=True):
+                slots = count - len(certain)
+                # Always keep one slot for the rest when a split is possible.
+                if slots == 1 or size * slots <= remaining:
+                    break
+                certain[node] = size
+                remaining -= size
+        if count == 1:
+            size, node = max(largest)
+            if size * 2 > remaining:
+                chosen[key] = {node: size}
+                continue
+        if certain:
+            # Keep this separate even if we can read a whole large file. Its
+            # ratio should only apply to the bytes it actually represents.
+            totals = dict(
+                files=len(certain),
+                bytes=sum(certain.values()),
+                padding=sum((-n) % 512 for n in certain.values()),
+            )
+            groups[key + LARGEST] = totals
+            chosen[key + LARGEST] = certain
+            groups[key] = {k: group[k] - v for k, v in totals.items()}
+        rest = {}
+        for _, node, size in sorted(uniform, reverse=True):
+            if node not in certain:
+                rest[node] = size
+            if len(rest) + len(certain) == count:
+                break
+        chosen[key] = rest
+    return chosen
+
+
+def same_population(sampled, basis):
+    """Reconcile the optional sample subdivisions with the frozen offline totals."""
+    if sampled == basis:
+        return True
+    if not isinstance(sampled, dict) or not isinstance(sampled.get("groups"), dict):
+        return False
+    groups = dict(sampled["groups"])
+    for key in list(groups):
+        if not key.endswith(LARGEST):
+            continue
+        base = key[: -len(LARGEST)]
+        if base not in basis["groups"]:
+            return False
+        large = groups.pop(key)
+        rest = groups.get(base)
+        fields = {"files", "bytes", "padding"}
+        for part in (large, rest):
+            if (
+                not isinstance(part, dict)
+                or part.keys() != fields
+                or any(type(v) is not int or v < 0 for v in part.values())
+                or not part["files"]
+                or not part["bytes"]
+            ):
+                return False
+        groups[base] = {k: rest[k] + large[k] for k in fields}
+    return dict(sampled, groups=groups) == basis
+
+
 def selection(store, plan_id, package_id, maximum, progress=None):
     """Cover each nonempty band, then favour bands holding more of the data."""
     basis, candidates = population(store, plan_id, package_id, progress, select=True)
@@ -160,11 +238,9 @@ def selection(store, plan_id, package_id, maximum, progress=None):
     if not weights:
         return basis, []
     slots = min(MAX_FILES, max(len(weights), maximum // 4096))
-    counts = _shares(weights, {k: len(candidates[k]) for k in weights}, slots)
-    chosen = {
-        key: {node: size for _, node, size in sorted(candidates[key], reverse=True)[: counts[key]]}
-        for key in weights
-    }
+    counts = _shares(weights, {k: len(candidates[k][0]) for k in weights}, slots)
+    chosen = _choose(basis["groups"], candidates, counts)
+    weights = {k: basis["groups"][k]["bytes"] for k in chosen}
     budgets = _shares(
         weights,
         {k: sum(files.values()) for k, files in chosen.items()},

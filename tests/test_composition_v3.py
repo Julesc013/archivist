@@ -16,6 +16,34 @@ class Distribution(unittest.TestCase):
         self.assertEqual(composition._shares(weights, weights, 10**17), weights)
         self.assertEqual(composition._shares({1: 100, 2: 1}, {1: 3, 2: 20}, 17), {1: 3, 2: 14})
 
+    def test_certainty_selection_reconciles_multiple_dominant_files_and_a_single_slot(self):
+        key = "unknown/large"
+        sizes = [10**12, 10**10] + [2**20] * 90
+        groups = {}
+        uniform, largest = [], []
+        for node, size in enumerate(sizes):
+            composition.include(groups, size, "unknown", None, "object")
+            composition._retain(uniform, (node, node, size))
+            composition._retain(largest, (size, node))
+        self.assertEqual(len(uniform), composition.MAX_FILES)
+        self.assertEqual(len(largest), composition.MAX_FILES)
+        candidates = {key: (uniform, largest)}
+        original = composition.describe(groups)
+        single = composition._choose(dict(groups), candidates, {key: 1})
+        self.assertEqual(single[key], {0: sizes[0]})
+        chosen = composition._choose(groups, candidates, {key: 5})
+        self.assertEqual(chosen[key + composition.LARGEST], {0: sizes[0], 1: sizes[1]})
+        self.assertEqual(len(chosen[key]), 3)
+        self.assertFalse(set(chosen[key]).intersection(chosen[key + composition.LARGEST]))
+        sampled = composition.describe(groups)
+        self.assertTrue(composition.same_population(sampled, original))
+        for field in ("padding", "bytes", "files"):
+            groups[key][field] += 1
+            self.assertFalse(composition.same_population(sampled, original))
+            groups[key][field] -= 1
+        del sampled["groups"][key]
+        self.assertFalse(composition.same_population(sampled, original))
+
     def test_spread_windows_cover_interiors_with_no_extra_reads(self):
         for count in range(24576, 24590):
             for size in (count + 1, count + 2, count * 50):
@@ -66,6 +94,33 @@ class SampleMix(Fixture):
         self.assertEqual(
             a["population"]["class_bytes"], {"compressed": 4200080, "text": 400, "unknown": 20}
         )
+
+    def test_dominant_file_and_small_neighbours_have_separate_population_weights(self):
+        import hashlib
+
+        raw = hashlib.shake_256(b"single size band").digest(65536)
+        self.file("0000.dat", raw[:61440])
+        for i in range(154):
+            self.file(f"{i + 1:04}.dat", bytes(384))
+        plan = self.plan(codec="gzip")
+        args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=98304)
+        reviewed = self.app.call("preflight_sample", args)
+        self.assertEqual(reviewed["files"], 24)
+        self.assertLessEqual(reviewed["read_bytes"], 98304)
+        result = approved_call(self.app, "sample", args)
+        self.assertEqual(result["population"], reviewed["population"])
+        self.assertEqual(result["sample_bytes"], reviewed["read_bytes"])
+        self.assertEqual(
+            sorted((g["files"], g["bytes"]) for g in result["population"]["groups"].values()),
+            [(1, 61440), (154, 154 * 384)],
+        )
+        choice = next(r for r in result["results"] if r["planned"])
+        self.assertTrue(60000 < choice["forecast_encoded_bytes"] < 80000)
+        self.source.rename(self.base / "offline")
+        advice = self.app.call("estimates", {"plan_id": plan["id"]})
+        row = next(item for item in advice["rows"] if item["package_id"] == "P000001")
+        self.assertEqual(row["basis"], "SAMPLED")
+        self.assertEqual(row["forecast_encoded_bytes"], choice["forecast_encoded_bytes"])
 
     def test_shortening_distant_repetitions_cannot_invent_gzip_dictionary_matches(self):
         import hashlib
