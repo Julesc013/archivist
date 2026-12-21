@@ -72,6 +72,9 @@ def account(path):
             "package_members",
         )
         detail = {key: trees.pop(key) for key in focus}
+        for name in list(trees):
+            if any(key in name for key in ("plan_keys", "owner_keys", "observation_keys")):
+                detail[name] = trees.pop(name)
         detail["other"] = [sum(group) for group in zip(*trees.values())]
         return dict(
             columns=columns,

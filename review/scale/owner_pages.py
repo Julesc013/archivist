@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from fixture import ROOT, emit
+from fixture import physical_owners, ROOT, emit
 
 PAGE = 512
 
@@ -140,6 +140,7 @@ def main():
         with closing(
             sqlite3.connect((work / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
+            physical_owners(db)
             labels = [name for (name,) in db.execute("SELECT id FROM packages ORDER BY id")]
             data = [
                 name
@@ -149,7 +150,7 @@ def main():
             code = {name: i for i, name in enumerate(labels)}
             original = bytearray()
             for node, package in db.execute(
-                "SELECT node_id,package_id FROM members ORDER BY node_id"
+                "SELECT node_id,package_id FROM owned_members ORDER BY node_id"
             ):
                 require(node == len(original) + 1)
                 original.append(code[package])

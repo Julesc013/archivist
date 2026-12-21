@@ -23,6 +23,19 @@ from scripts.benchmark_v2 import filesystem_facts, rss, workspace_footprint  # n
 from scripts.qualified_operations import approved_call  # noqa: E402
 
 
+def physical_owners(db):
+    """Decode raw fixture ownership independently of the logical reader."""
+    if db.execute("PRAGMA user_version").fetchone()[0] < 7:
+        db.execute("CREATE TEMP VIEW owned_members AS SELECT * FROM main.members")
+    else:
+        db.execute("""
+            CREATE TEMP VIEW owned_members AS
+            SELECT pk.plan_id,m.node_id,k.package_id FROM members m
+            JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
+            JOIN plan_keys pk ON pk.id=m.plan_key AND pk.plan_id=k.plan_id
+        """)
+
+
 def emit(**values):
     print(json.dumps(values, sort_keys=True), flush=True)
 
@@ -178,7 +191,7 @@ def fixture(
                 db.execute(
                     "SELECT name,sum(pgsize) FROM dbstat "
                     "WHERE name IN (SELECT name FROM sqlite_master WHERE tbl_name IN "
-                    "('nodes','members','packages','plans','plan_sources','issues')) GROUP BY name"
+                    "('nodes','observation_keys','plan_keys','owner_keys','members','packages','plans','plan_sources','issues')) GROUP BY name"
                 )
             ),
         )

@@ -150,7 +150,7 @@ def run(work, n, size, policies):
                 )
                 missing = db.execute(
                     """SELECT 1 FROM nodes n WHERE NOT EXISTS
-                    (SELECT 1 FROM members m WHERE m.plan_id=? AND m.node_id=n.id) LIMIT 1""",
+                    (SELECT 1 FROM owned_members m WHERE m.plan_id=? AND m.node_id=n.id) LIMIT 1""",
                     (plan["id"],),
                 ).fetchone()
                 check(missing is None, "node missing from the plan")

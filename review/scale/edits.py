@@ -50,7 +50,7 @@ def edit_summary(store, base, kind, origin, destination, node):
             changed[pid] = p
         if kind == "move" and pid in (origin, destination):
             members = db.execute(
-                """SELECT node_id FROM members
+                """SELECT node_id FROM owned_members
                 WHERE plan_id=? AND package_id=? AND node_id<>? ORDER BY node_id""",
                 (base, pid, node),
             )
@@ -114,7 +114,7 @@ def trial(base, kind, rep):
             )
             a, b = first[0], second[0]
             node = db.execute(
-                "SELECT min(node_id) FROM members WHERE plan_id=? AND package_id=?", (pid, a)
+                "SELECT min(node_id) FROM owned_members WHERE plan_id=? AND package_id=?", (pid, a)
             ).fetchone()[0]
             request = (
                 dict(codec_changes={a: {"codec": "gzip"}})
@@ -166,7 +166,7 @@ def trial(base, kind, rep):
             seen = bytearray(expected_count + 1)
             for pair in db.execute(
                 """SELECT r.node_id,m.package_id,r.package_id FROM plan_members r
-                LEFT JOIN members m ON m.node_id=r.node_id AND m.plan_id=? WHERE r.plan_id=?""",
+                LEFT JOIN owned_members m ON m.node_id=r.node_id AND m.plan_id=? WHERE r.plan_id=?""",
                 (pid, actual["id"]),
             ):
                 check(
@@ -179,7 +179,7 @@ def trial(base, kind, rep):
                 check(expected == pair[2], "owner mismatch")
                 diff += int(pair[1] != pair[2])
             copied = db.execute(
-                "SELECT count(*) FROM members WHERE plan_id=?", (actual["id"],)
+                "SELECT count(*) FROM owned_members WHERE plan_id=?", (actual["id"],)
             ).fetchone()[0]
             check(
                 logical == expected_count

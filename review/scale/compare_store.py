@@ -20,6 +20,7 @@ import time
 from unittest.mock import patch
 
 from fixture import (
+    physical_owners,
     Application,
     ROOT,
     approved_call,
@@ -68,7 +69,7 @@ def verify(db, args, plan_id, sid):
             ).fetchone()[0]
         row = db.execute(
             "SELECT n.size,CASE WHEN n.sha256 IS NOT NULL THEN lower(hex(n.sha256)) END,m.package_id "
-            "FROM nodes n JOIN members m ON m.node_id=n.id JOIN observation_keys k ON k.id=n.snapshot_key "
+            "FROM nodes n JOIN owned_members m ON m.node_id=n.id JOIN observation_keys k ON k.id=n.snapshot_key "
             "WHERE k.snapshot_id=? AND n.parent=? AND n.name=? AND n.kind='file' AND m.plan_id=?",
             (sid, parent_id, name, plan_id),
         ).fetchone()
@@ -84,7 +85,7 @@ def verify(db, args, plan_id, sid):
     ):
         raise ValueError("Coverage differs")
     if not db.execute(
-        "SELECT 1 FROM nodes n JOIN members m ON n.id=m.node_id WHERE n.name='empty' AND n.kind='directory' AND m.plan_id=?",
+        "SELECT 1 FROM nodes n JOIN owned_members m ON n.id=m.node_id WHERE n.name='empty' AND n.kind='directory' AND m.plan_id=?",
         (plan_id,),
     ).fetchone():
         raise ValueError("Missing empty directory")
@@ -121,6 +122,7 @@ def measure(work, source, args, compact, attempt):
         with closing(
             sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
+            physical_owners(db)
             digest = verify(db, args, plan["id"], scan["snapshot_id"])
             membership = dict(
                 db.execute(

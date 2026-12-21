@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 import tempfile
 
-from fixture import Application, approved_call, emit
+from fixture import physical_owners, Application, approved_call, emit
 
 
 def main():
@@ -39,8 +39,9 @@ def main():
             with closing(
                 sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)
             ) as db:
+                physical_owners(db)
                 owners = db.execute(
-                    "SELECT node_id,package_id FROM members WHERE plan_id=? ORDER BY node_id",
+                    "SELECT node_id,package_id FROM owned_members WHERE plan_id=? ORDER BY node_id",
                     (plan["id"],),
                 ).fetchall()
                 anchors = db.execute(

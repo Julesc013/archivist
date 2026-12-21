@@ -12,12 +12,12 @@ import subprocess
 import sys
 import time
 
-from fixture import emit, rss
+from fixture import physical_owners, emit, rss
 from archivist.compat import configure_sqlite
 from archivist.util import canonical
 
 CURRENT = """SELECT p.id,p.anchor,p.reason,p.codec,p.level,SUM(n.size) size,SUM(n.total_cost) cost
-               FROM packages p JOIN members m ON m.plan_id=p.plan_id AND m.package_id=p.id
+               FROM packages p JOIN owned_members m ON m.plan_id=p.plan_id AND m.package_id=p.id
                JOIN nodes n ON n.id=m.node_id
                WHERE p.plan_id=? AND p.snapshot_id=? AND p.kind='data' GROUP BY p.id"""
 # Keep p on the outside of the nested loops. The package-members index covers the next key.
@@ -29,6 +29,7 @@ def sample(path, mode):
     with closing(
         sqlite3.connect((path / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
     ) as db:
+        physical_owners(db)
         configure_sqlite(db, read_only=True)
         db.execute("PRAGMA cache_size=-8192")
         (params,) = db.execute("SELECT plan_id,snapshot_id FROM plan_sources")

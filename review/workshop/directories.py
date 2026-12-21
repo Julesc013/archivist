@@ -48,7 +48,7 @@ def run(home):
                 counts[group["file_count"]] += 1
                 assert group["file_count"] * 10**9 == group["logical_bytes"]
         for row in store.db.execute(
-            "SELECT parent.name, n.name FROM members m JOIN nodes n ON m.node_id=n.id "
+            "SELECT parent.name, n.name FROM owned_members m JOIN nodes n ON m.node_id=n.id "
             "JOIN nodes parent ON parent.id=n.parent WHERE m.plan_id=? AND n.kind='file'",
             (first["id"],),
         ):

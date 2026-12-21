@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from fixture import ROOT, emit, file_data
+from fixture import physical_owners, ROOT, emit, file_data
 
 
 def cases(maximum):
@@ -34,12 +34,13 @@ def check_saved(work, count, fanout, shape, hashed, folder_bytes=9):
     """Regenerate each expected name, parent and file hash outside timed work."""
     db = sqlite3.connect((work / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
     try:
+        physical_owners(db)
         directories = (count + fanout - 1) // fanout + 1
         total = count + directories
         if db.execute("SELECT count(*) FROM nodes").fetchone() != (total,):
             raise ValueError("Unexpected observed population")
         actual = db.execute(
-            "SELECT count(*) FROM members m JOIN nodes n ON m.node_id=n.id "
+            "SELECT count(*) FROM owned_members m JOIN nodes n ON m.node_id=n.id "
             "JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id "
             "JOIN observation_keys k ON k.id=n.snapshot_key WHERE p.snapshot_id=k.snapshot_id"
         ).fetchone()
@@ -63,7 +64,7 @@ def check_saved(work, count, fanout, shape, hashed, folder_bytes=9):
             if observed != [(len(payload), expected)]:
                 raise ValueError("Unexpected name, size or hash at ordinal %s" % i)
         if db.execute(
-            "SELECT 1 FROM nodes n LEFT JOIN members m ON n.id=m.node_id "
+            "SELECT 1 FROM nodes n LEFT JOIN owned_members m ON n.id=m.node_id "
             "WHERE m.node_id IS NULL LIMIT 1"
         ).fetchone():
             raise ValueError("Unassigned observation")

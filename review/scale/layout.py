@@ -17,7 +17,7 @@ import tempfile
 import time
 import zlib
 
-from fixture import emit, rss
+from fixture import physical_owners, emit, rss
 from archivist.inventory import classify, node_digest, tar_cost
 from archivist.util import canonical
 from archivist.node_schema import VIEW
@@ -71,7 +71,7 @@ def codec(name):
 
 def ranges(source):
     start = last = owner = None
-    for node, group in source.execute("SELECT node_id,package_id FROM members ORDER BY node_id"):
+    for node, group in source.execute("SELECT node_id,package_id FROM owned_members ORDER BY node_id"):
         if start is not None and (node != last + 1 or owner != group):
             yield start, last, int(owner[1:])
             start = None
@@ -254,7 +254,7 @@ def verify(db, source, mode, library):
         check(cursor == count + 1, "unexpected membership count")
 
     for actual, expected in itertools.zip_longest(
-        expanded(), source.execute("SELECT * FROM members ORDER BY node_id")
+        expanded(), source.execute("SELECT * FROM owned_members ORDER BY node_id")
     ):
         check(actual == expected, "membership differs")
     if source.execute("SELECT count(*) FROM issues").fetchone()[0]:
@@ -301,6 +301,7 @@ def probes(db, source, mode, library):
 
 def trial(base, mode, limit):
     source = sqlite3.connect((base / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
+    physical_owners(source)
     source.execute(VIEW)
     library, version = codec(mode)
     with tempfile.TemporaryDirectory(dir=base) as tmp:
