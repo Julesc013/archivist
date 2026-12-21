@@ -254,9 +254,11 @@ def _compare_file(root, relative, entry, progress, report):
     except OSError as exc:
         return "inaccessible", type(exc).__name__
     except Problem as exc:
-        if exc.code not in ("LINK_PATH", "NOT_REGULAR", "MISSING_PATH"):
+        if exc.code == "MISSING_PATH":
+            return "missing", "NOT_FOUND"
+        if exc.code not in ("LINK_PATH", "NOT_REGULAR"):
             raise
-        return ("missing" if exc.code == "MISSING_PATH" else "inaccessible"), exc.code
+        return "inaccessible", exc.code
 
 
 def _members(store, review, package_id):
