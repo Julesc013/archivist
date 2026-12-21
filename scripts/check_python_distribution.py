@@ -195,6 +195,8 @@ def extract_sdist(path, destination):
     root = destination / roots.pop()
     for name in (
         "archivist.py",
+        "install.py",
+        "source/installation.py",
         "pyproject.toml",
         "MANIFEST.in",
         "launchers/CLI.sh",
@@ -426,6 +428,9 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             [sys.executable, "-I", sdist_root / "archivist.py", "--version"], unrelated
         ).stdout.strip()
         check(source_version == version, "Source-distribution launcher version differs")
+        from scripts.check_release import check_installer
+
+        check_installer(sdist_root, unrelated, version)
         launcher_check = "NOT_RUN_NON_POSIX"
         if os.name != "nt":
             env = clean_environment()

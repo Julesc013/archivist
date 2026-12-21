@@ -28,6 +28,31 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def check_installer(root, work, version):
+    """Exercise the actual sealed kit from a different working directory."""
+    prefix = work / "installed app"
+    for action in ("install", "validate", "uninstall"):
+        command = [
+            sys.executable,
+            "-I",
+            str(root / "install.py"),
+            action,
+            "--prefix",
+            str(prefix),
+            "--json",
+        ]
+        if action != "validate":
+            command.append("--yes")
+        result = subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=90)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+        record = json.loads(result.stdout)
+        if action != "uninstall" and record["version"] != version:
+            raise ValueError("Installed product version differs")
+    if prefix.exists():
+        raise ValueError("Installation left files behind")
+
+
 def verify(archive: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="archivist-release-") as temp:
         work = Path(temp)
@@ -99,6 +124,8 @@ def verify(archive: Path) -> dict:
         if run.returncode:
             raise RuntimeError(run.stdout + run.stderr)
         doctor = json.loads(run.stdout)
+        if "install.py" in sealed:
+            check_installer(root, work, doctor["version"])
         if os.name != "nt":
             shell = subprocess.run(
                 [str(root / "launchers/CLI.sh"), "--help"],
@@ -118,6 +145,7 @@ def verify(archive: Path) -> dict:
             "product_version": doctor["version"],
             "source_commit": os.environ.get("GITHUB_SHA"),
             "isolated_launcher": "PASS",
+            "installer": "PASS" if "install.py" in sealed else "absent from legacy kit",
             "unix_launcher": "PASS" if os.name != "nt" else "not run",
             "native_windows_macos_ltfs_qualification": False,
         }
