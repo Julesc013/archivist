@@ -1,0 +1,3449 @@
+{
+  "date": "2026-12-21",
+  "zone": "AEDT",
+  "environment": "Virtual Linux host, ext4, Python 3.12.16, SQLite 3.55.0. Decimal storage unless explicitly binary. Source identities include local measurement commits and the tree-equivalent GitHub commits.",
+  "phase": "development",
+  "physical_media_qualified": false,
+  "million": {
+    "7": {
+      "source": {
+        "local": "59f3989e08791d6ffede5f3e43e2cb28a0cde567",
+        "github": "59f3989e08791d6ffede5f3e43e2cb28a0cde567",
+        "tree": "1e928b8287cf0572992d59c60d885281389c2e4a",
+        "runtime_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c"
+      },
+      "run": [
+        {
+          "baseline": "59f3989e08791d6ffede5f3e43e2cb28a0cde567",
+          "cache_extensions": true,
+          "cache_fingerprints": false,
+          "count": 1000000,
+          "fanout": 10000,
+          "filesystem": "ext4",
+          "folder_bytes": 9,
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "spread",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1000100,
+            "directories": 101,
+            "directory_name_bytes": 900,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "extension_bytes": 3000000,
+            "file_name_bytes": 42290284,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 1300,
+            "frontier_peak_entries": 100,
+            "frontier_spilled": 0,
+            "input_rows": 1000100,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1000101,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 61.295556297,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 202424320,
+            "logical_bytes": 202416130
+          },
+          "memory": {
+            "current_rss_bytes": 40046592,
+            "peak_rss_bytes": 39727104
+          },
+          "phase": "scan",
+          "sampled_catalogue_bytes": 206491256,
+          "wall": 62.48480451699993
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 101,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 101,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 20.626461412000012,
+          "footprint": {
+            "allocated_bytes": 226807808,
+            "logical_bytes": 226799618
+          },
+          "memory": {
+            "current_rss_bytes": 40108032,
+            "peak_rss_bytes": 39727104
+          },
+          "phase": "plan",
+          "sampled_catalogue_bytes": 251465704,
+          "wall": 20.656288658999983
+        },
+        {
+          "phase": "types",
+          "wall": 1.0151164820001668
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 12251136,
+            "node_children": 4096,
+            "node_name": 61468672,
+            "node_root": 4096,
+            "node_scan": 17195008,
+            "nodes": 123277312,
+            "observation_keys": 4096,
+            "owner_keys": 4096,
+            "package_members": 12120064,
+            "packages": 24576,
+            "plan_keys": 4096,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_observation_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_packages_1": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "independent_regeneration_passed": true,
+      "replan_source": {
+        "local": "59f3989e08791d6ffede5f3e43e2cb28a0cde567",
+        "github": "59f3989e08791d6ffede5f3e43e2cb28a0cde567",
+        "tree": "1e928b8287cf0572992d59c60d885281389c2e4a",
+        "runtime_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c"
+      },
+      "replans": [
+        {
+          "encoding": 7,
+          "trial": 1,
+          "wall": 23.30709593199981,
+          "cpu": 23.167097767999998,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 1000101
+        },
+        {
+          "encoding": 7,
+          "trial": 2,
+          "wall": 28.353086304000044,
+          "cpu": 28.173551673000002,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 1000101
+        },
+        {
+          "encoding": 7,
+          "trial": 3,
+          "wall": 26.186789632,
+          "cpu": 26.141753369999996,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 1000101
+        }
+      ]
+    },
+    "8": {
+      "source": {
+        "local": "8ccee9aff0214bcd444a03f88c93049af9fd2be9",
+        "github": "bc922acc0b7b10d7110e19b29033d8fbc4505fc0",
+        "tree": "5623d4e5b4b2a92e325bb5f73eef408b2a918e6e",
+        "runtime_tree": "f146594bf8405f641432c27d47d9b7cbc0d743ac"
+      },
+      "run": [
+        {
+          "baseline": "8ccee9aff0214bcd444a03f88c93049af9fd2be9",
+          "cache_extensions": true,
+          "cache_fingerprints": false,
+          "count": 1000000,
+          "fanout": 10000,
+          "filesystem": "ext4",
+          "folder_bytes": 9,
+          "hashed": false,
+          "phase": "environment",
+          "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "python": "3.12.16",
+          "shape": "spread",
+          "sqlite": "3.55.0"
+        },
+        {
+          "counts": {
+            "accepted_rows": 1000100,
+            "directories": 101,
+            "directory_name_bytes": 900,
+            "eligible_bytes": 128493856,
+            "eligible_files": 1000000,
+            "errors": 0,
+            "excluded": 0,
+            "excluded_rows": 0,
+            "extension_bytes": 3000000,
+            "file_name_bytes": 42290284,
+            "files": 1000000,
+            "frontier_memory_budget": 1048576,
+            "frontier_peak_bytes": 1300,
+            "frontier_peak_entries": 100,
+            "frontier_spilled": 0,
+            "input_rows": 1000100,
+            "invalid_rows": 0,
+            "issues": 0,
+            "observations": 1000101,
+            "observed_bytes": 128493856,
+            "outside_root_rows": 0
+          },
+          "cpu": 82.07311569999999,
+          "file_name_bytes": 42290284,
+          "footprint": {
+            "allocated_bytes": 202313728,
+            "logical_bytes": 202301442
+          },
+          "memory": {
+            "current_rss_bytes": 41029632,
+            "peak_rss_bytes": 40689664
+          },
+          "phase": "scan",
+          "sampled_catalogue_bytes": 206376544,
+          "wall": 83.61296943700017
+        },
+        {
+          "counts": {
+            "blocked_packages": 0,
+            "directories": 101,
+            "exact_once": true,
+            "excluded_observations": 0,
+            "files": 1000000,
+            "logical_bytes": 128493856,
+            "packages": 101,
+            "small_packages": 0,
+            "source_errors": 0
+          },
+          "cpu": 22.508856133999984,
+          "footprint": {
+            "allocated_bytes": 202334208,
+            "logical_bytes": 202321922
+          },
+          "memory": {
+            "current_rss_bytes": 41086976,
+            "peak_rss_bytes": 40689664
+          },
+          "phase": "plan",
+          "sampled_catalogue_bytes": 202429000,
+          "wall": 22.5797298020002
+        },
+        {
+          "phase": "types",
+          "wall": 1.5095127989998218
+        },
+        {
+          "bytes": {
+            "issue_scan": 4096,
+            "issues": 4096,
+            "members": 4096,
+            "node_children": 4096,
+            "node_name": 61468672,
+            "node_root": 4096,
+            "node_scan": 17195008,
+            "nodes": 123162624,
+            "observation_keys": 4096,
+            "owner_keys": 4096,
+            "package_members": 4096,
+            "packages": 24576,
+            "plan_keys": 4096,
+            "plan_sources": 4096,
+            "plans": 4096,
+            "sqlite_autoindex_observation_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_packages_1": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096,
+            "sqlite_autoindex_plan_sources_1": 4096,
+            "sqlite_autoindex_plan_sources_2": 4096,
+            "sqlite_autoindex_plans_1": 4096
+          },
+          "phase": "btree"
+        }
+      ],
+      "independent_regeneration_passed": true,
+      "replan_source": {
+        "local": "f4e1e0564bb4dd97d2f844bbb808ebb5e246635a",
+        "github": "d2bc72dc2e3a316ccbaefa529f8fcc53018f5a71",
+        "tree": "91c9f9fe242ec57267dcf2ac02265ff7f96d40ea",
+        "runtime_tree": "f64fda05ff832a1fb3b736fc5f875629343edf18"
+      },
+      "replans": [
+        {
+          "encoding": 8,
+          "trial": 1,
+          "wall": 22.61432420400024,
+          "cpu": 22.437594022,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 301
+        },
+        {
+          "encoding": 8,
+          "trial": 2,
+          "wall": 24.729005788999984,
+          "cpu": 24.645069301,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 301
+        },
+        {
+          "encoding": 8,
+          "trial": 3,
+          "wall": 20.54698082999994,
+          "cpu": 20.451336120999997,
+          "fp": "07e6fe557108f4e7cb8b1cd228d51ab7360d16529deaa5b65903eba29d080ace",
+          "counts": {
+            "packages": 101,
+            "logical_bytes": 128493856,
+            "files": 1000000,
+            "directories": 101,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "same": true,
+          "rows": 301
+        }
+      ]
+    }
+  },
+  "limits": {
+    "source": {
+      "local": "aa059237c40b63962d206b2758bb2f02287c0a27",
+      "github": "683ebd2cc8a6d206d26748d945ae3d6f9bd417fd",
+      "tree": "0771dbfd239211c62645748bbffd9910b6540c58",
+      "runtime_tree": "ea89e52a9c466ab76daa5cd694ea3eae2f16b2fd"
+    },
+    "run": [
+      {
+        "baseline": "aa059237c40b63962d206b2758bb2f02287c0a27",
+        "handoff_bytes": 17179869184,
+        "handoff_records": 20000000,
+        "phase": "limits",
+        "reader_members": 20000000,
+        "sqlite": "3.55.0"
+      },
+      {
+        "members": 20000001,
+        "phase": "receipt",
+        "refused": "Too many members"
+      },
+      {
+        "bytes": 520192,
+        "header_bytes": 1536,
+        "load_s": 0.004271965000043565,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 100000000000000,
+        "synthetic_rows": 1
+      },
+      {
+        "bytes": 582024,
+        "cpu_s": 0.009951986999999995,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 30277632,
+          "peak_rss_bytes": 30199808
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "physical_rows": 2,
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.04011784400017859
+      },
+      {
+        "bytes": 643824,
+        "cpu_s": 0.00744640299999999,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000000000000,
+        "memory": {
+          "current_rss_bytes": 30302208,
+          "peak_rss_bytes": 30199808
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "physical_rows": 2,
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "BLOCKED",
+        "wall_s": 0.03601490000028207
+      },
+      {
+        "bytes": 705624,
+        "cpu_s": 0.006971433000000027,
+        "data_estimate": 100000000012800,
+        "files": 1,
+        "maximum": 100000001048576,
+        "memory": {
+          "current_rss_bytes": 30302208,
+          "peak_rss_bytes": 30199808
+        },
+        "package_counts": [
+          1
+        ],
+        "phase": "planner",
+        "physical_rows": 2,
+        "reader_count_exceeded": false,
+        "size": 100000000000000,
+        "state": "READY",
+        "wall_s": 0.029082040999583114
+      },
+      {
+        "bytes": 487424,
+        "memory": {
+          "current_rss_bytes": 30269440,
+          "peak_rss_bytes": 30199808
+        },
+        "phase": "closed"
+      },
+      {
+        "bytes": 3523704,
+        "memory": {
+          "current_rss_bytes": 30302208,
+          "peak_rss_bytes": 30199808
+        },
+        "phase": "load",
+        "rows": 20000
+      },
+      {
+        "bytes": 754736416,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "load",
+        "rows": 5020000
+      },
+      {
+        "bytes": 1506545528,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "load",
+        "rows": 10020000
+      },
+      {
+        "bytes": 2265669496,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "load",
+        "rows": 15020000
+      },
+      {
+        "bytes": 3024801656,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "load",
+        "rows": 20000001
+      },
+      {
+        "bytes": 3018502144,
+        "header_bytes": 1536,
+        "load_s": 82.57715155899996,
+        "metadata_charge": 2560,
+        "phase": "catalogue",
+        "size": 0,
+        "synthetic_rows": 20000001
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 30.009440904000257,
+        "memory": {
+          "current_rss_bytes": 35348480,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 60.04224273200043,
+        "memory": {
+          "current_rss_bytes": 35352576,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 90.48754178300032,
+        "memory": {
+          "current_rss_bytes": 35356672,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 120.83300125800042,
+        "memory": {
+          "current_rss_bytes": 35356672,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 150.8994357810002,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 181.32953332200032,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 211.6922029860002,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 241.89561339600004,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "activity": "Check coverage",
+        "bytes": 3018502144,
+        "elapsed_s": 272.33401840000033,
+        "memory": {
+          "current_rss_bytes": 35340288,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "progress"
+      },
+      {
+        "bytes": 3018642256,
+        "cpu_s": 278.90674848099997,
+        "data_estimate": 51200023040,
+        "files": 20000001,
+        "maximum": 200000000000,
+        "memory": {
+          "current_rss_bytes": 35356672,
+          "peak_rss_bytes": 35311616
+        },
+        "package_counts": [
+          10000000,
+          10000001
+        ],
+        "phase": "planner",
+        "physical_rows": 2443,
+        "reader_count_exceeded": false,
+        "size": 0,
+        "state": "READY",
+        "wall_s": 280.91259271000035
+      },
+      {
+        "bytes": 3018543104,
+        "memory": {
+          "current_rss_bytes": 35323904,
+          "peak_rss_bytes": 35311616
+        },
+        "phase": "closed"
+      }
+    ]
+  },
+  "fragmentation": {
+    "source": {
+      "local": "4213006f0557d830741700624ea11d6d023c9a00",
+      "github": "6b7a10df904050103547b91ff4d4003bfe928abd",
+      "tree": "0efed7898a0006ad1c0aad9034206f2b0dad7a00",
+      "runtime_tree": "10261e731f45c617479ab1be5a2ebe9cae438915"
+    },
+    "harness": {
+      "local": "908054f6d48eb45be40b7a87a679387000be2d83",
+      "github": "e3e67839dc9ba093889e003f043a3ceb6737a233",
+      "tree": "c7d1c001f291faf75ab7d2365dbd2e645025399a",
+      "runtime_tree": "10261e731f45c617479ab1be5a2ebe9cae438915"
+    },
+    "run": {
+      "baseline": "4213006f0557d830741700624ea11d6d023c9a00",
+      "sqlite": "3.55.0",
+      "cases": [
+        {
+          "logical": 1000000,
+          "run": 500000,
+          "physical": 124,
+          "trees": {
+            "members": 4096,
+            "owner_keys": 4096,
+            "package_members": 4096,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 8192,
+          "including_keys": 32768
+        },
+        {
+          "logical": 1000000,
+          "run": 8192,
+          "physical": 123,
+          "trees": {
+            "members": 4096,
+            "owner_keys": 4096,
+            "package_members": 4096,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 8192,
+          "including_keys": 32768
+        },
+        {
+          "logical": 1000000,
+          "run": 128,
+          "physical": 7813,
+          "trees": {
+            "members": 118784,
+            "owner_keys": 4096,
+            "package_members": 98304,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 217088,
+          "including_keys": 241664
+        },
+        {
+          "logical": 1000000,
+          "run": 16,
+          "physical": 62500,
+          "trees": {
+            "members": 856064,
+            "owner_keys": 4096,
+            "package_members": 753664,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 1609728,
+          "including_keys": 1634304
+        },
+        {
+          "logical": 1000000,
+          "run": 4,
+          "physical": 250000,
+          "trees": {
+            "members": 3436544,
+            "owner_keys": 4096,
+            "package_members": 3006464,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 6443008,
+          "including_keys": 6467584
+        },
+        {
+          "logical": 1000000,
+          "run": 2,
+          "physical": 500000,
+          "trees": {
+            "members": 6868992,
+            "owner_keys": 4096,
+            "package_members": 6012928,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 12881920,
+          "including_keys": 12906496
+        },
+        {
+          "logical": 1000000,
+          "run": 1,
+          "physical": 1000000,
+          "trees": {
+            "members": 12587008,
+            "owner_keys": 4096,
+            "package_members": 12017664,
+            "plan_keys": 4096,
+            "sqlite_autoindex_owner_keys_1": 4096,
+            "sqlite_autoindex_owner_keys_2": 4096,
+            "sqlite_autoindex_plan_keys_1": 4096,
+            "sqlite_autoindex_plan_keys_2": 4096
+          },
+          "members_and_index": 24604672,
+          "including_keys": 24629248
+        }
+      ]
+    }
+  },
+  "ledger": {
+    "source": {
+      "local": "0c19573980bdc3b250b9e5296b682691b79377c8",
+      "github": "35f31aadea092a8d9c022074b6da382ebeddea5b",
+      "tree": "e4f53a9324761e64f038c70fd1724e8e897c3b36",
+      "runtime_tree": "db971e9b4c5a5408eadfbdad31ec63f34674d169"
+    },
+    "run": {
+      "environment": {
+        "baseline": "0c19573980bdc3b250b9e5296b682691b79377c8",
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "filesystem": "ext4",
+        "count": 10000,
+        "shape": "spread",
+        "fanout": 1000,
+        "folder_bytes": 9
+      },
+      "cases": {
+        "0": {
+          "scan": {
+            "allocated_bytes": 2502656,
+            "logical_bytes": 2494466
+          },
+          "plan": {
+            "allocated_bytes": 2502656,
+            "logical_bytes": 2494466
+          },
+          "type_seconds": 0.032388884000283724,
+          "scan_seconds": 0.8745504869998513,
+          "plan_seconds": 0.29216073299994605,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                0,
+                70000,
+                0,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                0
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1196032,
+              1115207,
+              25039,
+              55786
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26281,
+              398085,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2494464
+        },
+        "1": {
+          "scan": {
+            "allocated_bytes": 2535424,
+            "logical_bytes": 2527234
+          },
+          "plan": {
+            "allocated_bytes": 2535424,
+            "logical_bytes": 2527234
+          },
+          "type_seconds": 0.03134149800007435,
+          "scan_seconds": 0.9221899000003759,
+          "plan_seconds": 0.25620697300018946,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                30000,
+                70000,
+                0,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                0
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1228800,
+              1145207,
+              27187,
+              56406
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26279,
+              398087,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2527232
+        },
+        "2": {
+          "scan": {
+            "allocated_bytes": 2842624,
+            "logical_bytes": 2834434
+          },
+          "plan": {
+            "allocated_bytes": 2842624,
+            "logical_bytes": 2834434
+          },
+          "type_seconds": 0.033903548999660416,
+          "scan_seconds": 0.9010949810003694,
+          "plan_seconds": 0.31519922899997255,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                0,
+                70000,
+                0,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                320000
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1536000,
+              1435207,
+              36095,
+              64698
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26279,
+              398087,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2834432
+        },
+        "3": {
+          "scan": {
+            "allocated_bytes": 2871296,
+            "logical_bytes": 2863106
+          },
+          "plan": {
+            "allocated_bytes": 2871296,
+            "logical_bytes": 2863106
+          },
+          "type_seconds": 0.01675517299963758,
+          "scan_seconds": 1.0392669180000667,
+          "plan_seconds": 0.1576639269997031,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                30000,
+                70000,
+                0,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                320000
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1564672,
+              1465207,
+              34286,
+              65179
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26278,
+              398088,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2863104
+        },
+        "4": {
+          "scan": {
+            "allocated_bytes": 2842624,
+            "logical_bytes": 2834434
+          },
+          "plan": {
+            "allocated_bytes": 2842624,
+            "logical_bytes": 2834434
+          },
+          "type_seconds": 0.02510120100032509,
+          "scan_seconds": 2.2631096539998907,
+          "plan_seconds": 0.25571748599986677,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                0,
+                70000,
+                320000,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                0
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1536000,
+              1435207,
+              36095,
+              64698
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26280,
+              398086,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2834432
+        },
+        "5": {
+          "scan": {
+            "allocated_bytes": 2871296,
+            "logical_bytes": 2863106
+          },
+          "plan": {
+            "allocated_bytes": 2871296,
+            "logical_bytes": 2863106
+          },
+          "type_seconds": 0.015278750000106811,
+          "scan_seconds": 2.2028058650003004,
+          "plan_seconds": 0.26484079900001234,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                30000,
+                70000,
+                320000,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                0
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1564672,
+              1465207,
+              34286,
+              65179
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26278,
+              398088,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 2863104
+        },
+        "6": {
+          "scan": {
+            "allocated_bytes": 3174400,
+            "logical_bytes": 3166210
+          },
+          "plan": {
+            "allocated_bytes": 3174400,
+            "logical_bytes": 3166210
+          },
+          "type_seconds": 0.021038608999788266,
+          "scan_seconds": 2.205933716000345,
+          "plan_seconds": 0.17164505299979282,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                0,
+                70000,
+                320000,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                320000
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1867776,
+              1755207,
+              45363,
+              67206
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26278,
+              398088,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 3166208
+        },
+        "7": {
+          "scan": {
+            "allocated_bytes": 3203072,
+            "logical_bytes": 3194882
+          },
+          "plan": {
+            "allocated_bytes": 3203072,
+            "logical_bytes": 3194882
+          },
+          "type_seconds": 0.024336543000117672,
+          "scan_seconds": 2.5742475879997073,
+          "plan_seconds": 0.20088598499978616,
+          "columns": [
+            "id",
+            "snapshot_key",
+            "parent",
+            "name",
+            "kind",
+            "size",
+            "mtime_ns",
+            "ctime_ns",
+            "mode",
+            "device",
+            "inode",
+            "attributes",
+            "eligible",
+            "extension",
+            "class",
+            "sha256",
+            "inferred",
+            "total_bytes",
+            "total_files",
+            "total_cost",
+            "text_bytes",
+            "digest"
+          ],
+          "page_size": 4096,
+          "counts": {
+            "directory": 11,
+            "file": 10000
+          },
+          "fields": {
+            "directory": [
+              [
+                0,
+                0,
+                0,
+                90,
+                99,
+                0,
+                88,
+                80,
+                22,
+                55,
+                66,
+                0,
+                0,
+                0,
+                77,
+                0,
+                0,
+                33,
+                22,
+                34,
+                0,
+                352
+              ],
+              [
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11,
+                11
+              ]
+            ],
+            "file": [
+              [
+                0,
+                0,
+                10000,
+                422748,
+                40000,
+                14991,
+                80000,
+                80000,
+                20000,
+                50000,
+                60000,
+                0,
+                0,
+                30000,
+                70000,
+                320000,
+                0,
+                14991,
+                0,
+                20000,
+                0,
+                320000
+              ],
+              [
+                10000,
+                10000,
+                10000,
+                11206,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000,
+                10000
+              ]
+            ]
+          },
+          "trees": {
+            "nodes": [
+              1896448,
+              1785207,
+              43923,
+              67318
+            ],
+            "node_name": [
+              659456,
+              493982,
+              133513,
+              31961
+            ],
+            "node_scan": [
+              163840,
+              110048,
+              23283,
+              30509
+            ],
+            "node_children": [
+              4096,
+              144,
+              3911,
+              41
+            ],
+            "node_root": [
+              4096,
+              3,
+              4082,
+              11
+            ],
+            "members": [
+              4096,
+              174,
+              3851,
+              71
+            ],
+            "package_members": [
+              4096,
+              133,
+              3892,
+              71
+            ],
+            "observation_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "owner_keys": [
+              4096,
+              363,
+              3681,
+              52
+            ],
+            "plan_keys": [
+              4096,
+              24,
+              4060,
+              12
+            ],
+            "sqlite_autoindex_observation_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_owner_keys_1": [
+              4096,
+              362,
+              3693,
+              41
+            ],
+            "sqlite_autoindex_owner_keys_2": [
+              4096,
+              64,
+              3991,
+              41
+            ],
+            "sqlite_autoindex_plan_keys_1": [
+              4096,
+              24,
+              4061,
+              11
+            ],
+            "sqlite_autoindex_plan_keys_2": [
+              4096,
+              25,
+              4060,
+              11
+            ],
+            "other": [
+              425984,
+              26277,
+              398089,
+              1618
+            ]
+          },
+          "free": 0,
+          "database": 3194880
+        }
+      }
+    }
+  },
+  "zip": {
+    "source": {
+      "local": "541f3bf38d24f7237599b25c6ff8fda9a8c5dbfd",
+      "github": "6dec21bf8c247a21efba56af675afb11557081f2",
+      "tree": "eabc1f617df8d7a7832f8ba79f3145a3e4cbc1f7",
+      "runtime_tree": "16b4b2ed2d4af4bd6aed396e523f464a596233ea"
+    },
+    "harness": {
+      "local": "02dc9126f6664581ee77fb4b5161691eb1108222",
+      "github": "3ca2ddf50413b26fe85434fe9b563bd8b86759f9",
+      "tree": "a66117f1e13be927ad196103666d7e7105535ddf",
+      "runtime_tree": "16b4b2ed2d4af4bd6aed396e523f464a596233ea"
+    },
+    "unzip": "Info-ZIP UnZip 6.00",
+    "counts": [
+      {
+        "baseline": "541f3bf38d24f7237599b25c6ff8fda9a8c5dbfd",
+        "phase": "environment",
+        "python": "3.12.16",
+        "sqlite": "3.55.0"
+      },
+      {
+        "allocated_input_bytes": null,
+        "artifact_bytes": 7733152,
+        "bytes": 0,
+        "codec": "zip-store",
+        "files": 65535,
+        "groups": [
+          65535
+        ],
+        "phase": "checked",
+        "reader": "CONTENTS_VERIFIED",
+        "sha256": null,
+        "unzip": true,
+        "wall_s": 28.334504403999745
+      },
+      {
+        "allocated_input_bytes": null,
+        "artifact_bytes": 7733346,
+        "bytes": 0,
+        "codec": "zip-store",
+        "files": 65536,
+        "groups": [
+          65536
+        ],
+        "phase": "checked",
+        "reader": "CONTENTS_VERIFIED",
+        "sha256": null,
+        "unzip": true,
+        "wall_s": 31.718015752000156
+      },
+      {
+        "allocated_input_bytes": null,
+        "artifact_bytes": 7733410,
+        "bytes": 0,
+        "codec": "zip-store",
+        "files": 65537,
+        "groups": [
+          32768,
+          32769
+        ],
+        "phase": "checked",
+        "reader": "CONTENTS_VERIFIED",
+        "sha256": null,
+        "unzip": true,
+        "wall_s": 29.81562953799994
+      }
+    ],
+    "sizes": [
+      {
+        "baseline": "541f3bf38d24f7237599b25c6ff8fda9a8c5dbfd",
+        "phase": "environment",
+        "python": "3.12.16",
+        "sqlite": "3.55.0"
+      },
+      {
+        "allocated_input_bytes": 4294971392,
+        "artifact_bytes": 32137571,
+        "bytes": 4294967295,
+        "codec": "zip-deflate",
+        "files": 1,
+        "groups": [
+          1
+        ],
+        "phase": "checked",
+        "reader": "RESTORED_VERIFIED",
+        "sha256": "adcaa7f2d53aeea8080d6bf67a895b0835349588053cae93285f1da1167b6f6e",
+        "unzip": true,
+        "wall_s": 54.79291926199994
+      },
+      {
+        "allocated_input_bytes": 4294971392,
+        "artifact_bytes": 32137572,
+        "bytes": 4294967296,
+        "codec": "zip-deflate",
+        "files": 1,
+        "groups": [
+          1
+        ],
+        "phase": "checked",
+        "reader": "RESTORED_VERIFIED",
+        "sha256": "b945f2e8c2b92e73f73b1ad9697b11afa8a251d9c4b85ef95b3bccc8ab9cea2f",
+        "unzip": true,
+        "wall_s": 54.93961778399989
+      },
+      {
+        "allocated_input_bytes": 4294975488,
+        "artifact_bytes": 32137573,
+        "bytes": 4294967297,
+        "codec": "zip-deflate",
+        "files": 1,
+        "groups": [
+          1
+        ],
+        "phase": "checked",
+        "reader": "RESTORED_VERIFIED",
+        "sha256": "86252c0b67c869690c7a05209449eac0d3f03320ac6299775f98f9dc95b15055",
+        "unzip": true,
+        "wall_s": 60.88454824400014
+      }
+    ]
+  },
+  "tests_before_helper_fix": {
+    "source": {
+      "local": "0c19573980bdc3b250b9e5296b682691b79377c8",
+      "github": "35f31aadea092a8d9c022074b6da382ebeddea5b",
+      "tree": "e4f53a9324761e64f038c70fd1724e8e897c3b36",
+      "runtime_tree": "db971e9b4c5a5408eadfbdad31ec63f34674d169"
+    },
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "sqlite": "3.55.0",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "seconds": 375.99264399899994,
+    "run": 1555,
+    "failed": 5,
+    "passed": 1529,
+    "errors": 0,
+    "skipped": 21,
+    "skips": [
+      [
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client",
+        "Optional actual Chromium check"
+      ],
+      [
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan",
+        "Optional actual Chromium check"
+      ],
+      [
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+        "Requires actual macOS resource-fork APIs"
+      ],
+      [
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+        "Requires actual Windows ADS APIs"
+      ],
+      [
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+        "Requires a native macOS mounted volume"
+      ],
+      [
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+        "Directory data streams require Windows"
+      ],
+      [
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+        "Native streams require their host OS"
+      ],
+      [
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+        "Native PowerShell qualification runs on Windows"
+      ],
+      [
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+        "Native PowerShell qualification runs on Windows"
+      ],
+      [
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+        "Native Windows launcher execution requires Windows"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+        "Required native backing is unavailable: Cannot establish native source-media separation"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+        "Darwin header ABI oracle requires macOS"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+        "Darwin volume capabilities require macOS"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+        "Darwin header ABI oracle requires macOS"
+      ],
+      [
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+        "Requires actual Windows junction/reparse semantics"
+      ]
+    ],
+    "failures": [
+      "test_copy_commit_reader.HelperCapabilityTests.test_catalogue_keeps_preserved_reader_command_interface",
+      "test_copy_commit_reader.HelperCapabilityTests.test_current_kit_instructions_execute_with_explicit_scratch_and_approval",
+      "test_recovery_commands_v242.RecoveryCommandTests.test_current_review_commands_verify_and_restore_without_originals",
+      "test_recovery_commands_v242.RecoveryCommandTests.test_frozen_240_reader_keeps_original_interface_and_bytes",
+      "test_recovery_commands_v242.RecoveryCommandTests.test_validated_archive_metadata_never_executes_the_supplied_helper"
+    ]
+  },
+  "tests_after_helper_fix": {
+    "source": {
+      "local": "2e4b77d3baddb16a04af68fede7c0952777a92ec",
+      "github": "edb26d74872ccd21ba9be923d145c21e99bbf200",
+      "tree": "f1b14074a405ce36e032bc1068ebda7e6af3b860",
+      "runtime_tree": "16b4b2ed2d4af4bd6aed396e523f464a596233ea"
+    },
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "sqlite": "3.55.0",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "seconds": 371.12266510200016,
+    "run": 1556,
+    "failed": 0,
+    "passed": 1535,
+    "errors": 0,
+    "skipped": 21,
+    "skips": [
+      [
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client",
+        "Optional actual Chromium check"
+      ],
+      [
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan",
+        "Optional actual Chromium check"
+      ],
+      [
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+        "Requires actual macOS resource-fork APIs"
+      ],
+      [
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+        "Requires actual Windows ADS APIs"
+      ],
+      [
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+        "Requires a native macOS mounted volume"
+      ],
+      [
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+        "Directory data streams require Windows"
+      ],
+      [
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+        "Native streams require their host OS"
+      ],
+      [
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+        "Native PowerShell qualification runs on Windows"
+      ],
+      [
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+        "Native PowerShell qualification runs on Windows"
+      ],
+      [
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+        "Native Windows launcher execution requires Windows"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+        "The owned fixture filesystem is case-sensitive"
+      ],
+      [
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+        "Required native backing is unavailable: Cannot establish native source-media separation"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+        "Darwin header ABI oracle requires macOS"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+        "Darwin volume capabilities require macOS"
+      ],
+      [
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+        "Darwin header ABI oracle requires macOS"
+      ],
+      [
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+        "Requires actual Windows junction/reparse semantics"
+      ]
+    ],
+    "failures": []
+  },
+  "browser": {
+    "source": {
+      "local": "53cc9b0a0e02be19fa07b6259e7eead606d9e7b5",
+      "github": "8d8591b2b353f9d938ab6c6efe24bf0a402c0a04",
+      "tree": "3a0b7745be3123adce9d69b4346dcf0f3d15c4c9",
+      "runtime_tree": "16b4b2ed2d4af4bd6aed396e523f464a596233ea"
+    },
+    "status": "PASS",
+    "browser": "chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_version": "1.65.2",
+    "python": "3.12.16",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "count": 69,
+    "parity_percent": 5,
+    "mixed_zip_requested": true,
+    "user_xattrs_requested": false,
+    "javascript_errors": [],
+    "checks": [
+      {
+        "check": "Read-only GUI startup and workspace review precede the first explicitly approved database or job-journal write",
+        "result": "PASS"
+      },
+      {
+        "check": "Rendered theme contrast and constrained-window first-use archive, copy and recovery",
+        "result": "PASS"
+      },
+      {
+        "check": "Native localhost navigation and capability bootstrap under the server CSP",
+        "result": "PASS"
+      },
+      {
+        "check": "Real Settings Save/Cancel, atomic invalid-batch refusal and stale-revision rejection",
+        "result": "PASS"
+      },
+      {
+        "check": "Snapshot controls expose the native boundary and list actual workspace records",
+        "result": "PASS"
+      },
+      {
+        "check": "Task navigation retains unsubmitted draft without submission",
+        "result": "PASS"
+      },
+      {
+        "check": "Modal keyboard focus cycle, Escape dismissal and focus return using native dialog",
+        "result": "PASS"
+      },
+      {
+        "check": "Index choices update advisory resources and preserve exact counts without submitting work",
+        "result": "PASS"
+      },
+      {
+        "check": "Passive operation details preserve exact inputs, source bytes, guarded copy, redaction, clipboard fallback, keyboard focus and narrow/zoom layout",
+        "result": "PASS"
+      },
+      {
+        "check": "Named source storage inspection reports observed filesystem evidence",
+        "result": "PASS"
+      },
+      {
+        "check": "100 real status polls retain focused controls, text selection, open evidence and scroll while an older active job remains beyond 150 synthetic history rows",
+        "result": "PASS"
+      },
+      {
+        "check": "Dropped accepted POST acknowledgement resolves through read-only lookup; stalled HTTP headers and JSON bodies expire and reconnect without replay",
+        "result": "PASS"
+      },
+      {
+        "check": "Actual worker pause through durable control, explicit recovery review and verified second attempt",
+        "result": "PASS"
+      },
+      {
+        "check": "Real diagnostic preview and exported JSON retain selected job scope, redact paths/tokens and match the published digest",
+        "result": "PASS"
+      },
+      {
+        "check": "Retried filesystem scan via GUI calls the actual acquisition code",
+        "result": "PASS"
+      },
+      {
+        "check": "Rescan keeps one SourceID and an unchanged prior observation",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI observation diff uses immutable records and exposes content-evidence limits",
+        "result": "PASS"
+      },
+      {
+        "check": "Directory-first plan created and package table populated",
+        "result": "PASS"
+      },
+      {
+        "check": "Preference saves finish before task submission without retrying user work",
+        "result": "PASS"
+      },
+      {
+        "check": "Queued plan review, offline HTML export, duplicate coverage and conservative estimates",
+        "result": "PASS"
+      },
+      {
+        "check": "Package inspector retrieves actual recorded file members",
+        "result": "PASS"
+      },
+      {
+        "check": "One dark/light appearance setting; no theme framework",
+        "result": "PASS"
+      },
+      {
+        "check": "Codec edit saves a separate plan revision",
+        "result": "PASS"
+      },
+      {
+        "check": "Capacity allocation reconciled through the same planner boundary",
+        "result": "PASS"
+      },
+      {
+        "check": "Allocation adapter selection charges LTFS publication overhead separately from native capacity",
+        "result": "PASS"
+      },
+      {
+        "check": "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator",
+        "result": "PASS"
+      },
+      {
+        "check": "New staging path inspection distinguishes its existing ancestor",
+        "result": "PASS"
+      },
+      {
+        "check": "Explicit first-source build succeeds while the other source is offline",
+        "result": "PASS"
+      },
+      {
+        "check": "Explicit staging reconnect verifies a relocated partial set before continuation",
+        "result": "PASS"
+      },
+      {
+        "check": "Continue build retains metadata options and completes one staging set from another disk",
+        "result": "PASS"
+      },
+      {
+        "check": "Desktop saved and verified PAX metadata, ZIP Store and ZIP Deflate in one generation",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI selected PAR2 creation and sealed the actual generated sidecars",
+        "result": "PASS"
+      },
+      {
+        "check": "Only a confirmed original comparison reads selected files against the staged manifests",
+        "result": "PASS"
+      },
+      {
+        "check": "Explicit GUI calibration decodes the existing build and reports reused measurements",
+        "result": "PASS"
+      },
+      {
+        "check": "Measured media selection reaches copy with every package and its original plan binding",
+        "result": "PASS"
+      },
+      {
+        "check": "Destination registration, identity review, copy and decoded readback",
+        "result": "PASS"
+      },
+      {
+        "check": "LTFS lifecycle controls expose explicit steps and native observation refuses an incompatible disk registration before index sync",
+        "result": "PASS"
+      },
+      {
+        "check": "Reviewed replica readback records declared context and a separate paginated history event",
+        "result": "PASS"
+      },
+      {
+        "check": "Explicit nonexistent-device health query reports absence/error without inventing a health pass",
+        "result": "PASS"
+      },
+      {
+        "check": "Filtered queued manifest search proposes explicit whole-package recovery selection",
+        "result": "PASS"
+      },
+      {
+        "check": "Filter-only recovery search shows matched and whole-package extraction totals",
+        "result": "PASS"
+      },
+      {
+        "check": "Recovery from copied artifacts through GUI; no original DB required by reader",
+        "result": "PASS"
+      },
+      {
+        "check": "Independent comparison: original file paths/bytes and empty directory restored",
+        "result": "PASS"
+      },
+      {
+        "check": "Actual pool create/edit, shared-domain review, offline-member partial builds and nondestructive reservation release",
+        "result": "PASS"
+      },
+      {
+        "check": "Existing archive registration performs actual readback and records explicit locations",
+        "result": "PASS"
+      },
+      {
+        "check": "Actual medium attachment history exposes its historical and physical-qualification boundary",
+        "result": "PASS"
+      },
+      {
+        "check": "Backend preservation choices and explicit restore policy remain bound through collection continuation",
+        "result": "PASS"
+      },
+      {
+        "check": "Actual collection restore waits for another set, preserves session intent and verifies all bytes with original sources offline",
+        "result": "PASS"
+      },
+      {
+        "check": "Actual sequential image creation, inspection and group extraction pass decoded archive verification",
+        "result": "PASS"
+      },
+      {
+        "check": "Native controls require explicit opt-ins and refuse a nonexistent fixture device before any write",
+        "result": "PASS"
+      },
+      {
+        "check": "Retention review refuses same-filesystem replica independence without moving or deleting staging",
+        "result": "PASS"
+      },
+      {
+        "check": "Missing real parity sidecar stays visible in replica completion and history",
+        "result": "PASS"
+      },
+      {
+        "check": "Archive library lists ZIP and checks selected contents across pages",
+        "result": "PASS"
+      },
+      {
+        "check": "Reviewed ordinary ZIP restore publishes only the selected file after readback",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI external catalogue, offline lookup and immutable two-target migration preserve partial success and resume through fresh readback",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI history maintenance reviews and verifies its private export while preserving authoritative job evidence",
+        "result": "PASS"
+      },
+      {
+        "check": "Narrow screen stacks panels without page-level horizontal overflow",
+        "result": "PASS"
+      },
+      {
+        "check": "Narrow archive and collection controls preserve page width, readable tables and task focus return",
+        "result": "PASS"
+      },
+      {
+        "check": "Narrow Jobs and diagnostic controls retain keyboard focus and respect the reduced-motion preference",
+        "result": "PASS"
+      },
+      {
+        "check": "Unified File export produces a real portable workspace bundle",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI workspace import retains the outcome and never implicitly activates the new workspace",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI portable plan export and reconciliation preserves complete membership; saved intent runs only through fresh CLI approval",
+        "result": "PASS"
+      },
+      {
+        "check": "GUI sealed checksum export matches stored objects and the new handoff set independently restores with original source paths absent",
+        "result": "PASS"
+      },
+      {
+        "check": "Media observations retain inputs and results; Activity opens durable Jobs without dropping or submitting the current draft",
+        "result": "PASS"
+      },
+      {
+        "check": "No JavaScript runtime errors observed in tested workflow",
+        "result": "PASS"
+      },
+      {
+        "check": "CSP rejects a deliberately injected inline script",
+        "result": "PASS"
+      },
+      {
+        "check": "JavaScript-disabled page shows readable recovery and CLI guidance",
+        "result": "PASS"
+      },
+      {
+        "check": "Missing browser capability blocks the app before API submission",
+        "result": "PASS"
+      },
+      {
+        "check": "Workspace generation rejects stale-tab writes after another tab switches",
+        "result": "PASS"
+      }
+    ],
+    "two_optional_extracted_startup_tests_separately_passed": true
+  },
+  "portable_cli": {
+    "source": {
+      "local": "541f3bf38d24f7237599b25c6ff8fda9a8c5dbfd",
+      "github": "6dec21bf8c247a21efba56af675afb11557081f2",
+      "tree": "eabc1f617df8d7a7832f8ba79f3145a3e4cbc1f7",
+      "runtime_tree": "16b4b2ed2d4af4bd6aed396e523f464a596233ea"
+    },
+    "receipt": {
+      "version": "2.5.0-rc.1",
+      "product_version": "2.5.0-rc.1",
+      "source_commit": null,
+      "source_date_epoch": 1796169600,
+      "source_files": 506,
+      "input_sha256": "1751b577a6e155ebd31c6cda8aa1bd3f58faeb94dd8e03e68da3d4c58b2b8a35",
+      "artifacts": [
+        {
+          "file": "archivist-2.5.0-rc.1.zip",
+          "bytes": 2392546,
+          "sha256": "bd0a0f300ac10cfa5e6db1ef0037cda3347d8ea0929894f1d3211957b3fc888e"
+        },
+        {
+          "file": "archivist-2.5.0-rc.1.tar.gz",
+          "bytes": 2062845,
+          "sha256": "a8b9eafeb4fda94fe129513e491b9a09d06e6ca54b2b8167fa54c24a9dfd7e5f"
+        }
+      ],
+      "reproducibility": "Byte-identical for identical inputs, epoch and build toolchain"
+    },
+    "payload_codecs": [
+      "zip-store",
+      "zip-deflate",
+      "none"
+    ],
+    "directory_codec": "none",
+    "compared_bytes": 10003,
+    "verification": "CONTENTS_VERIFIED",
+    "copy": "COPY_READBACK",
+    "standalone": "RESTORED_VERIFIED",
+    "entries_checked": 7
+  }
+}

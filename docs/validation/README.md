@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Catalogue ranges and mixed archives](3.0-beta.1-range-workflow.md) covers schema 8, one million real files, 20,000,001 synthetic rows, explicit source comparison, ZIP64 boundaries and independently restored mixed sets.
+
 - [Integrated compact storage and verification](3.0-beta.1-compact-runtime.md) records schema 7, the 750,000-file check, all eight indexing choices, forecast errors and twelve source-offline restores.
 
 - [Outer depth and membership experiments](3.0-beta.1-owner-pages.md) compare offline plans for a 256-level tree and forward and reverse indexes for 100,101 assignments.
