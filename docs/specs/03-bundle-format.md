@@ -63,11 +63,32 @@ bounded integer and must be at least the number present. COMPLETE_PLAN means
 present count equals planned count; PARTIAL_PLAN means it is smaller. Claims
 contradicting those counts MUST fail.
 
-**FMT-04.** A package contains ordinary PAX TAR, optionally gzip or zstd encoded.
+**FMT-04.** The default payload is ordinary PAX TAR, optionally gzip or zstd encoded.
 Its receipt records encoded/manifest/decoded lengths, hashes, logical byte and
 member counts, codec and identities. The member manifest is gzip JSONL, with
 bounded line/member sizes and explicit kind, path, length, mtime, mode and file
 hash. Unsupported codecs/types are rejected, not guessed.
+
+**Development extension · ZIP payloads.** A plan using ZIP requires
+`AP20Archive/2`, `zip_payloads: true` and `zip-payload-v1` in both
+`required_features` and the sealed helper capabilities. This plan-level
+declaration persists for partial sets. PAX receipts retain their existing
+contracts. ZIP receipts use `AP20Package/2`, require `zip-payload-v1` and
+omit `tar_bytes`. The method is `zip-store` or `zip-deflate` for every entry
+in that payload. Only regular files under `logical-files-v1` are supported.
+Directory metadata stays in separate PAX packages. PAR2 remains independent.
+
+The writer emits a seekable ZIP, enables ZIP64 on demand and records the exact
+timestamp in the manifest. DOS headers use UTC truncated to even seconds,
+clamped to 1980 through 2107. Unix mode bits identify ordinary files. The
+reader checks the manifest sequence, names, method, mode, declared lengths,
+coarse timestamps and content SHA-256, with CRC validation by the ZIP decoder.
+The count must be in 1–65,536. Planning allows 46 bytes, the UTF-8 path and
+28 bytes for ZIP64 fields per central record, together at most 8 MiB. The
+independent reader limits each metadata read to 8 MiB and aggregate central
+directory parsing reads to 8 MiB plus 128 KiB. The Python library retains
+the central directory in memory. This contract covers generated packages.
+It does not qualify every interpretation of foreign ZIP metadata.
 
 **FMT-05.** Decoded TAR has one supported interpretation: manifest and TAR member
 order, names, types, lengths, ordinary modes and timestamps MUST agree. After

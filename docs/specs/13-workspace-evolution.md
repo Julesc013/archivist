@@ -6,8 +6,8 @@ and archive payload identifiers retain their distinct version contracts.
 ## Schema 8 on dev
 
 The 3.0 development workspace uses `user_version=8` and exports
-`AP20Workspace/8`. Earlier programs cannot open it. Its archive reader and
-physical payload identifiers are unchanged. An explicitly approved upgrade
+`AP20Workspace/8`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
+See [the separate ZIP contract](03-bundle-format.md) for new builds. An explicitly approved upgrade
 retains a verified backup of the prior schema under `migrations/`. Versions
 1–5 convert both the inventory and ownership. Version 6 already has the
 new inventory and converts ownership only. Version 7 retains its integer keys
