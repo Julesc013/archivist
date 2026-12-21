@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from archivist import planning, recovery
+from archivist import membership, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 
@@ -21,12 +21,12 @@ class PreviousOrdering:
         return getattr(self.connection, name)
 
     def execute(self, sql, *arguments):
-        if (
-            "plan_members m JOIN observed_nodes n ON n.id=m.node_id" in sql
-            and "ORDER BY m.node_id" in sql
-        ):
-            sql = sql.replace("FROM plan_members m", "FROM owned_members m")
-            sql = sql.replace("ORDER BY m.node_id", "ORDER BY n.id")
+        if membership._PACKAGE + membership._ORDER in sql:
+            sql = sql.replace(
+                membership._PACKAGE + membership._ORDER,
+                " FROM owned_members m JOIN observed_nodes n ON n.id=m.node_id "
+                "WHERE m.plan_id=? AND m.package_id=? ORDER BY n.id",
+            )
             self.replacements += 1
         return self.connection.execute(sql, *arguments)
 

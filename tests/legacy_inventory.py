@@ -16,7 +16,8 @@ def legacy_nodes(db, version):
             db.execute(statement)
     db.execute("""
         INSERT INTO members
-        SELECT k.plan_id,m.node_id,k.package_id FROM current_members m
+        SELECT k.plan_id,n.id,k.package_id FROM current_members m
+        JOIN nodes n ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
         JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
     """)
     db.execute("DROP TABLE current_members")

@@ -27,6 +27,14 @@ def physical_owners(db):
     """Decode raw fixture ownership independently of the logical reader."""
     if db.execute("PRAGMA user_version").fetchone()[0] < 7:
         db.execute("CREATE TEMP VIEW owned_members AS SELECT * FROM main.members")
+    elif db.execute("PRAGMA user_version").fetchone()[0] >= 8:
+        db.execute("""
+            CREATE TEMP VIEW owned_members AS
+            SELECT pk.plan_id,n.id AS node_id,k.package_id FROM members m
+            JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
+            JOIN plan_keys pk ON pk.id=m.plan_key AND pk.plan_id=k.plan_id
+            JOIN nodes n ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
+        """)
     else:
         db.execute("""
             CREATE TEMP VIEW owned_members AS

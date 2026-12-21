@@ -64,3 +64,93 @@ class RangeTests(Fixture):
             with self.assertRaisesRegex(Problem, "incomplete"):
                 evidence.check_database(db)
             db.rollback()
+
+    def test_interleaved_listing_keeps_exact_siblings_and_page_order(self):
+        from archivist import membership
+
+        files = [(d, f"file-{i:03}") for i in reversed(range(60)) for d in ("a", "b")]
+        snap = self.import_rows(
+            [[f"D:\\{d}\\{name}", "1", "133000000000000000", "32"] for d, name in files]
+        )
+        plan = self.plan(snap["snapshot_id"])
+        with Store(self.workspace) as store:
+            for package in store.rows("SELECT id,anchor FROM packages WHERE kind='data'"):
+                pid = package["id"]
+                group = package["anchor"]
+                expected = [
+                    r[0]
+                    for r in store.db.execute(
+                        "SELECT n.id FROM nodes n JOIN nodes p ON p.id=n.parent WHERE p.name=? ORDER BY n.id",
+                        (group,),
+                    )
+                ]
+                self.assertEqual(len(expected), 60)
+                with membership.ordered(store, plan["id"], pid) as rows:
+                    self.assertEqual([row["id"] for row in rows], expected)
+                for node in expected:
+                    self.assertEqual(membership.member(store, plan["id"], node)["package_id"], pid)
+                self.assertEqual(
+                    [r["id"] for r in membership.page(store, plan["id"], pid, 7, 43)],
+                    expected[43:50],
+                )
+
+    def test_dense_edit_split_alternation_cancel_and_undo(self):
+        from unittest.mock import patch
+        from archivist import membership, planning, recovery
+        from archivist.progress import Progress
+
+        for i in range(64):
+            self.file(f"bulk/{i}", bytes([i]))
+        self.file("separate/x")
+        original = self.plan()
+        with Store(self.workspace) as store:
+
+            def ids(plan, pid):
+                with membership.identities(store, plan["id"], pid) as rows:
+                    return [r[0] for r in rows]
+
+            a, b = [
+                r[0]
+                for r in store.db.execute(
+                    "SELECT id FROM packages WHERE kind='data' ORDER BY file_count DESC"
+                )
+            ]
+            source = ids(original, a)
+            target = ids(original, b)
+            self.assertEqual(len(source), 64)
+            self.assertEqual(store.one("SELECT max(span) n FROM members")["n"], 64)
+            move = {"node_ids": source[7:12], "target": b}
+            abort = Progress()
+
+            def stop(*args):
+                membership_move(*args)
+                abort.cancelled.set()
+                abort.check()
+
+            membership_move = membership.move
+            with patch.object(membership, "move", side_effect=stop), self.assertRaisesRegex(
+                Problem, "cancelled"
+            ):
+                planning.revise_plan(store, original["id"], abort, move=move)
+            self.assertEqual(store.one("SELECT count(*) n FROM plans")["n"], 1)
+            child = planning.revise_plan(store, original["id"], Progress(), move=move)
+            self.assertEqual(ids(child, a), source[:7] + source[12:])
+            self.assertEqual(ids(child, b), sorted(target + source[7:12]))
+            self.assertEqual(
+                store.one("SELECT count(*) n FROM owned_ranges WHERE plan_id=?", (child["id"],))[
+                    "n"
+                ],
+                4,
+            )
+            other = planning.revise_plan(
+                store, original["id"], Progress(), move={"node_ids": source[::-2], "target": b}
+            )
+            self.assertEqual(ids(other, a), source[::2])
+            self.assertEqual(ids(other, b), sorted(target + source[1::2]))
+            self.assertEqual(ids(original, a), source)
+            undo = planning.revert_plan(store, other["id"], original["id"], Progress())
+            self.assertEqual(undo["fingerprint"], original["fingerprint"])
+            self.assertEqual(ids(undo, a), source)
+            evidence.check_database(store.db)
+        built = self.build(other)
+        self.assertEqual(recovery.run(built["path"])["state"], "CONTENTS_VERIFIED")

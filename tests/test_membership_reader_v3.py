@@ -29,9 +29,9 @@ class MembershipReaderTests(Fixture):
             for group in store.rows("SELECT id FROM packages WHERE plan_id=?", (base["id"],)):
                 pid = group["id"]
                 rows = store.db.execute(
-                    "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id "
+                    "SELECT n.* FROM members m JOIN nodes n ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1) "
                     "JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key "
-                    "WHERE k.plan_id=? AND k.package_id=? ORDER BY m.node_id",
+                    "WHERE k.plan_id=? AND k.package_id=? ORDER BY n.id",
                     (base["id"], pid),
                 ).fetchall()
                 expected[pid] = [r["name"] for r in rows]

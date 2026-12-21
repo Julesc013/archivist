@@ -249,7 +249,7 @@ class SharedRevisionTests(Fixture):
         with Store(self.workspace) as store:
             nodes = [
                 store.one(
-                    "SELECT max(node_id) node FROM owned_members WHERE plan_id=? AND package_id=?",
+                    "SELECT max(node_id) node FROM owned_ranges WHERE plan_id=? AND package_id=?",
                     (base["id"], old),
                 )["node"]
                 for old in ids[:2]

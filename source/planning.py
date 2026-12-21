@@ -243,11 +243,15 @@ class Planner:
         self.draft.add(pid, node)
 
     def add_subtree(self, pid, node):
-        self.s.db.execute(
+        self.draft.assign(
+            pid,
             """WITH RECURSIVE tree(id) AS (
-          SELECT ? UNION ALL SELECT n.id FROM nodes n JOIN tree t ON n.parent=t.id WHERE n.eligible=1
-        ) INSERT INTO members(plan_key,node_id,package_key) SELECT ?,n.id,? FROM nodes n JOIN tree t ON n.id=t.id WHERE n.kind='file' AND n.eligible=1""",
-            (node, *self.draft.keys(pid)),
+                SELECT ? UNION ALL SELECT d.id FROM tree t JOIN nodes d
+                ON d.parent=t.id WHERE d.eligible=1 AND d.kind='directory'
+            ) SELECT n.id FROM tree t CROSS JOIN nodes n ON n.parent=t.id
+              WHERE n.kind='file' AND n.eligible=1""",
+            (node,),
+            self.p,
         )
 
     def split_by_count(self, node, anchor, remaining):
@@ -273,13 +277,15 @@ class Planner:
                 )""",
                     (node["id"], cursor, batch),
                 )
-                inserted = self.s.db.execute(
-                    """INSERT INTO members(plan_key,node_id,package_key) SELECT ?,id,? FROM nodes WHERE parent=?
+                inserted = self.draft.assign(
+                    pid,
+                    """SELECT id FROM nodes WHERE parent=?
                        AND kind='file' AND eligible=1 AND name>? AND name<=?""",
-                    (*self.draft.keys(pid), node["id"], cursor, row["last"]),
+                    (node["id"], cursor, row["last"]),
+                    self.p,
                 )
                 require(
-                    inserted.rowcount == batch,
+                    inserted == batch,
                     "MEMBERSHIP",
                     "Direct file range changed during planning",
                 )
@@ -297,7 +303,7 @@ class Planner:
         s = self.s
         policy = self.policy
         row = s.one(
-            "SELECT COALESCE(SUM(total_cost),0) cost,COALESCE(SUM(size),0) bytes,COALESCE(SUM(text_bytes),0) text,COUNT(*) count FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
+            "SELECT COALESCE(SUM(total_cost),0) cost,COALESCE(SUM(size),0) bytes,COALESCE(SUM(text_bytes),0) text,COUNT(*) count,MIN(id) first_id,MAX(id) last_id FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
             (node["id"],),
         )
         if not row["count"]:
@@ -321,9 +327,12 @@ class Planner:
                 "DIRECT_FILES_TOGETHER",
                 codec_for(policy, row["bytes"], row["text"]),
             )
-            s.db.execute(
-                "INSERT INTO members(plan_key,node_id,package_key) SELECT ?,id,? FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
-                (*self.draft.keys(pid), node["id"]),
+            self.draft.assign(
+                pid,
+                "SELECT id FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
+                (node["id"],),
+                self.p,
+                counted=(row["count"], row["first_id"], row["last_id"]),
             )
             return
         # Only files immediately in THIS directory may be split by classification.
@@ -558,6 +567,7 @@ def finalize(
         excluded += counts.get("excluded", 0)
         h.update(canonical([source["snapshot_id"], source["fingerprint"], source["namespace"]]))
     progress.phase("Check coverage", expected_files + expected_dirs, "members")
+    membership.validate_draft(store, plan_id)
     checked_members = 0
     count = logical = assigned_files = assigned_dirs = blocked = small = 0
     for package in _package_pages(store, plan_id):
@@ -766,13 +776,9 @@ def _detach(store, plan_id, pid, progress):
         "Membership changed before revision",
         package=pid,
     )
-    rows = store.db.execute(
-        """INSERT INTO members(plan_key,node_id,package_key) SELECT ?,node_id,?
-        FROM owned_members WHERE plan_id=? AND package_id=?""",
-        (*membership.Draft(store, plan_id).keys(pid), owner["owner_id"], pid),
-    )
+    copied = membership.detach(store, plan_id, pid, owner["owner_id"])
     require(
-        rows.rowcount == package["file_count"] + package["dir_count"],
+        copied == package["file_count"] + package["dir_count"],
         "PLAN_CHANGED",
         "Inherited membership is incomplete",
         package=pid,
@@ -875,11 +881,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             )
             for pid in sorted({target, *(r["package_id"] for r in rows)}):
                 _detach(store, new, pid, progress)
-            plan_key, package_key = membership.Draft(store, new).keys(target)
-            store.db.executemany(
-                "UPDATE members SET package_key=? WHERE plan_key=? AND node_id=?",
-                ((package_key, plan_key, r["id"]) for r in rows),
-            )
+            membership.move(store, new, target, ids, progress)
             store.db.execute(
                 "UPDATE packages SET reason='MANUAL_MOVE' WHERE plan_id=? AND id=?", (new, target)
             )

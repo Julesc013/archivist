@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, suppress
 import sqlite3
 
+from .owner_schema import MAX_SPAN, check_spans
 from .util import require
 
 
@@ -46,6 +47,100 @@ class Draft:
             (plan, node, package),
         )
 
+    def assign(self, package_id, query, params, progress, *, counted=None):
+        """Pack a proven set of unique IDs from the frozen graph, never a path prefix."""
+        plan, package = self.keys(package_id)
+        insert = "INSERT INTO members VALUES (?,?,?,?)"
+        if counted is None:
+            counted = self.db.execute(
+                "SELECT count(*),min(id),max(id) FROM (" + query + ")", params
+            ).fetchone()
+        count, low, high = counted
+        if not count:
+            return 0
+        if high - low + 1 == count:
+            # Each query yields distinct primary keys. Equal cardinality proves
+            # this interval contains no excluded entry or unrelated sibling.
+            for start in range(low, high + 1, MAX_SPAN):
+                progress.check()
+                self.db.execute(insert, (plan, start, package, min(MAX_SPAN, high - start + 1)))
+            return count
+        # Imports, interleaved children and exclusions can defeat the dense
+        # shortcut. Sort one bounded batch only. No full-subtree SQLite sort.
+        done = 0
+        with _cursor(self.db.execute(query, params)) as rows:
+            while True:
+                progress.check()
+                batch = rows.fetchmany(MAX_SPAN)
+                if not batch:
+                    break
+                ids = sorted(row[0] for row in batch)
+                self.db.executemany(insert, ((plan, a, package, b - a + 1) for a, b in _runs(ids)))
+                done += len(ids)
+        require(done == count, "MEMBERSHIP", "Frozen assignment changed during planning")
+        return done
+
+
+def _runs(ids):
+    first = last = ids[0]
+    for node in ids[1:]:
+        if node != last + 1 or node - first >= MAX_SPAN:
+            yield first, last
+            first = node
+        last = node
+    yield first, last
+
+
+def validate_draft(store, plan_id):
+    row = store.db.execute("SELECT id FROM plan_keys WHERE plan_id=?", (plan_id,)).fetchone()
+    if row:
+        check_spans(store.db, row[0])
+
+
+def detach(store, plan_id, package_id, owner_id):
+    plan, package = Draft(store, plan_id).keys(package_id)
+    store.db.execute(
+        """INSERT INTO members SELECT ?,node_id,?,span
+        FROM owned_ranges WHERE plan_id=? AND package_id=?""",
+        (plan, package, owner_id, package_id),
+    )
+    return store.db.execute(
+        "SELECT coalesce(sum(span),0) FROM members WHERE plan_key=? AND package_key=?",
+        (plan, package),
+    ).fetchone()[0]
+
+
+def move(store, plan_id, target, ids, progress):
+    """Replace only intersected runs inside an uncommitted detached revision."""
+    db = store.db
+    plan, package = Draft(store, plan_id).keys(target)
+    for start, stop in _runs(sorted(ids)):
+        while start <= stop:
+            progress.check()
+            row = db.execute(
+                """SELECT node_id,span,package_key FROM members
+                WHERE plan_key=? AND node_id<=? ORDER BY node_id DESC LIMIT 1""",
+                (plan, start),
+            ).fetchone()
+            require(
+                row and start - row[0] < row[1], "MEMBERSHIP", "Move crosses an unassigned entry"
+            )
+            low, length, previous = row
+            high = low + length - 1
+            last = min(stop, high)
+            if previous != package:
+                db.execute("DELETE FROM members WHERE plan_key=? AND node_id=?", (plan, low))
+                parts = (
+                    (low, previous, start - low),
+                    (start, package, last - start + 1),
+                    (last + 1, previous, high - last),
+                )
+                db.executemany(
+                    "INSERT INTO members VALUES (?,?,?,?)",
+                    ((plan, a, key, n) for a, key, n in parts if n),
+                )
+            start = last + 1
+
 
 def transfer(store, plan_id, source, target):
     """Move all members between two existing physical groups in the same draft."""
@@ -69,8 +164,7 @@ _ORDER = "ORDER BY m.node_id,n.id"
 
 
 @contextmanager
-def _stream(store, sql, args):
-    cursor = store.db.execute(sql, args)
+def _cursor(cursor):
     try:
         yield cursor
     except BaseException:
@@ -80,6 +174,10 @@ def _stream(store, sql, args):
         raise
     else:
         cursor.close()
+
+
+def _stream(store, sql, args):
+    return _cursor(store.db.execute(sql, args))
 
 
 def ordered(store, plan_id, package_id):
@@ -93,7 +191,9 @@ def identities(store, plan_id, package_id):
 
 def member(store, plan_id, node_id):
     return store.one(
-        "SELECT n.*,m.package_id" + _JOIN + "WHERE m.plan_id=? AND n.id=?", (plan_id, node_id)
+        """SELECT n.*,m.package_id FROM plan_ranges m JOIN observed_nodes n ON n.id=?
+        WHERE m.plan_id=? AND m.node_id BETWEEN ? AND ? AND m.node_id+(m.span-1)>=?""",
+        (node_id, plan_id, max(1, node_id - MAX_SPAN + 1), node_id, node_id),
     )
 
 
