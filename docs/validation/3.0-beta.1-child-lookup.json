@@ -1,0 +1,142 @@
+[
+  {
+    "environment": {
+      "baseline": "a00877f81dc4d7a3ef81dcf1aa9f0bbeb2f58222",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 100000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "spread",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "control": {
+        "total": 34930688,
+        "query": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=?)"
+        ],
+        "ns": [
+          1167540,
+          1504807,
+          1440510,
+          1529735,
+          906005,
+          865004,
+          1162151,
+          1534341,
+          1360670
+        ]
+      },
+      "shared": {
+        "total": 25313280,
+        "query": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=?)"
+        ],
+        "ns": [
+          53828612,
+          44600820,
+          49355654,
+          43469505,
+          40513501,
+          32260806,
+          36506705,
+          53212974,
+          41993741
+        ]
+      },
+      "partial": {
+        "total": 25317376,
+        "query": [
+          "SEARCH nodes USING INDEX dirs (parent=?)"
+        ],
+        "ns": [
+          756450,
+          1358136,
+          1315492,
+          1607372,
+          1266989,
+          846746,
+          1365137,
+          1331717,
+          1190343
+        ]
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "df180686f32661a9353f1ddc3633cdf60dbb188e",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 100000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "spread",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "control": {
+        "total": 34930688,
+        "query": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=?)"
+        ],
+        "ns": [
+          1035167,
+          876349,
+          833975,
+          811711,
+          839744,
+          675005,
+          860043,
+          809158,
+          731441
+        ]
+      },
+      "shared": {
+        "total": 25313280,
+        "query": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=?)"
+        ],
+        "ns": [
+          31039427,
+          28652617,
+          28695902,
+          27698251,
+          27998072,
+          29438520,
+          28018863,
+          27948458,
+          28476662
+        ]
+      },
+      "partial": {
+        "total": 25317376,
+        "query": [
+          "SEARCH nodes USING INDEX dirs (parent=?)"
+        ],
+        "ns": [
+          732422,
+          857791,
+          729337,
+          912754,
+          730259,
+          632832,
+          692642,
+          704720,
+          641966
+        ]
+      }
+    }
+  }
+]

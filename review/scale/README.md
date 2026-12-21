@@ -199,3 +199,11 @@ The storage peak samples the catalogue files only. RSS is cumulative for the
 worker. Cache state and other host activity are uncontrolled. The script runs
 on a trusted checkout and controls only its generated fixture. This is neither
 a cold media rate nor an independent parser or whole-volume qualification.
+
+## Node storage and child query
+
+See [the matched rebuilds and directory query](../../docs/validation/3.0-beta.1-node-prices.md).
+Use `python review/scale/node_prices.py "$scratch"` with a private existing scratch directory.
+Run `python review/scale/child_lookup.py` from a checkout with a private writable parent.
+Both use disposable generated trees. The reduced projections measure specific indexes and
+cannot be opened as Archivist workspaces. Allow at least 5 GB free and 210,000 free inodes.
