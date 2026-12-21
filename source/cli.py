@@ -353,7 +353,14 @@ def parser():
     s.add_argument("--maximum", type=bytes_value)
     s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"])
     s.add_argument("--level", type=int)
-    s.add_argument("--outer-depth", type=int)
+    s.add_argument(
+        "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
+    )
+    s.add_argument(
+        "--group-depth",
+        type=int,
+        help="Prefer intact subtrees this many folders below the root (0 = automatic)",
+    )
     s.add_argument("--keep-whole", type=bytes_value)
     s.add_argument("--merge-below", type=bytes_value)
     s = sub.add_parser("packages")
@@ -1066,6 +1073,8 @@ def print_result(value, machine=False):
             print(
                 f"{row['id']}  {row['status']:9} {row['codec']:5} {sizes(row['logical_bytes']):32} {row['file_count']:8,} files  {row['reason']}  {row['anchor']}"
             )
+            if row["id"] in value.get("layout", {}):
+                print("  " + value["layout"][row["id"]])
         print(
             "Plan:", value.get("plan", {}).get("id", ""), "total packages:", value.get("total", "?")
         )
@@ -1586,6 +1595,7 @@ def execute(argv, *, session_app=None):
             "codec",
             "level",
             "outer_depth",
+            "group_depth",
             "keep_whole",
             "merge_below",
         )

@@ -9,9 +9,11 @@ from pathlib import Path
 from . import membership
 from . import capacity, packing, recovery
 from .progress import Progress
+from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
 
 PACKAGE_OVERHEAD = 10240
+MAX_GROUP_DEPTH = MAX_PATH_BYTES // 2
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,14 @@ class Policy:
     text_fraction: float = 0.60
     text_minimum: int = 1_000_000_000
     outer_depth: int = 4
+    group_depth: int = 0
+
+    def record(self):
+        # Preserve the identity of frozen automatic plans, including handoffs.
+        values = asdict(self)
+        if not self.group_depth:
+            del values["group_depth"]
+        return values
 
     def validate(self):
         require(
@@ -62,11 +72,20 @@ class Policy:
         require(
             0 <= self.text_fraction <= 1
             and type(self.outer_depth) is int
-            and 0 <= self.outer_depth <= 32,
+            and 0 <= self.outer_depth <= 32
+            and type(self.group_depth) is int
+            and 0 <= self.group_depth <= MAX_GROUP_DEPTH,
             "POLICY_RANGE",
             "Invalid ratio or layout depth",
         )
         return self
+
+
+def package_path(namespace, package, outer_depth):
+    """Relative directory shared by the page preview and staged writer."""
+    anchor = package["anchor"]
+    outer = anchor.split("/")[:outer_depth] if anchor else []
+    return "/".join(["packages", namespace, *outer, package["id"]])
 
 
 def codec_for(policy, size, text):
@@ -181,7 +200,7 @@ class Planner:
                 self.id,
                 label,
                 now(),
-                canonical(asdict(policy)).decode(),
+                canonical(policy.record()).decode(),
                 "",
                 origin,
                 "DRAFT",
@@ -273,7 +292,7 @@ class Planner:
                 (codec_for(self.policy, amount, text), self.id, pid),
             )
 
-    def direct(self, node):
+    def direct(self, node, *, root):
         s = self.s
         policy = self.policy
         row = s.one(
@@ -288,9 +307,7 @@ class Planner:
         # Child-directory packages remain separate; the target guides splitting,
         # whereas maximum/keep_whole is the cohesion boundary.
         together_limit = (
-            min(policy.keep_whole or policy.maximum, policy.maximum)
-            if node["parent"] is None
-            else policy.target
+            min(policy.keep_whole or policy.maximum, policy.maximum) if root else policy.target
         )
         if row["cost"] + PACKAGE_OVERHEAD <= together_limit:
             if row["count"] > recovery.MAX_MEMBERS:
@@ -362,14 +379,16 @@ class Planner:
             "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot,)
         )
         require(root is not None, "SCAN_ROOT", "Inventory root is missing")
-        todo = [root]
+        # Only retain directory IDs and depths while descending wide groups.
+        todo = [(root["id"], 0)]
         visited = 0
         intact = min(policy.keep_whole or policy.maximum, policy.maximum)
         while todo:
-            node = todo.pop()
+            node_id, depth = todo.pop()
+            node = {"id": node_id, "snapshot_id": snapshot}
             visited += 1
             self.p.check()
-            self.direct(node)
+            self.direct(node, root=depth == 0)
             for child in s.db.execute(
                 "SELECT * FROM observed_nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name",
                 (node["id"],),
@@ -378,10 +397,11 @@ class Planner:
                 if not child["total_files"]:
                     continue
                 if (
-                    child["total_cost"] + PACKAGE_OVERHEAD > intact
+                    depth + 1 < policy.group_depth
+                    or child["total_cost"] + PACKAGE_OVERHEAD > intact
                     or child["total_files"] > recovery.MAX_MEMBERS
                 ):
-                    todo.append(child)
+                    todo.append((child["id"], depth + 1))
                     continue
                 codec = codec_for(policy, child["total_bytes"], child["text_bytes"])
                 pid = self.new_package(
@@ -515,7 +535,7 @@ def finalize(
     commit=True,
     inherited_dirs=None,
 ):
-    h = hashlib.sha256(canonical(asdict(policy)))
+    h = hashlib.sha256(canonical(policy.record()))
     sources = store.rows(
         "SELECT ps.*,s.fingerprint,s.counts FROM plan_sources ps JOIN snapshots s ON s.id=ps.snapshot_id WHERE plan_id=? ORDER BY ps.snapshot_id",
         (plan_id,),
@@ -642,7 +662,7 @@ def finalize(
         **store.need("plans", plan_id),
         "fingerprint": h.hexdigest(),
         "state": state,
-        "policy": asdict(policy),
+        "policy": policy.record(),
         "counts": counts,
         "provenance": provenance or {},
     }

@@ -281,7 +281,8 @@ def _header(value):
     except (TypeError, ValueError) as exc:
         raise Problem("HANDOFF_FORMAT", "Invalid plan policy") from exc
     _check(
-        canonical(value["policy"]) == canonical(vars(policy)), "Incomplete or noncanonical policy"
+        canonical(value["policy"]) == canonical(policy.record()),
+        "Incomplete or noncanonical policy",
     )
     source_rows = value["sources"]
     _check(

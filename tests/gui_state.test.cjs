@@ -45,7 +45,7 @@ function workspaceSettings(overrides = {}) {
         'defaults.scan.timeout': 1800, 'defaults.scan.index_policy': 'report', 'tools.everything.executable': '',
         'tools.everything.instance': '1.5a', 'defaults.plan.minimum': 10000000000, 'defaults.plan.target': 100000000000,
         'defaults.plan.maximum': 200000000000, 'defaults.plan.codec': 'auto', 'defaults.plan.level': 3,
-        'defaults.plan.outer_depth': 4, 'defaults.plan.keep_whole': 0, 'defaults.plan.merge_below': 0,
+        'defaults.plan.outer_depth': 4, 'defaults.plan.group_depth': 0, 'defaults.plan.keep_whole': 0, 'defaults.plan.merge_below': 0,
         'defaults.plan.text_fraction': 0.6, 'defaults.plan.text_minimum': 1000000000,
         'defaults.build.preservation': 'logical-files-v1', 'defaults.build.parity_percent': 0, 'defaults.restore.native_metadata': 'native', 'interface.appearance': 'system'
     }, overrides);
@@ -551,9 +551,9 @@ async function check(name, fn) {
     await check('Advanced plan options are explicit per-job values and leave saved defaults intact', async () => {
         const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
         const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
-        input(h,'Outer directory depth').value='0'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
+        input(h,'Outer directory depth').value='0'; input(h,'Prefer grouping at depth').value='16'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
         await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); assert.equal(posted(h,'plan')[0].args.approval, 'fixture-plan-approval'); const policy = posted(h,'plan')[0].args.policy;
-        assert.equal(policy.outer_depth,0); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
+        assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
         for (const [name,value] of [['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {

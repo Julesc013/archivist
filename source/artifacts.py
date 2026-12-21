@@ -28,7 +28,7 @@ from . import (
 )
 from . import preservation as preservation_profiles
 from . import recovery, recovery_commands, native_command_recipes
-from .planning import Policy, finalize
+from .planning import Policy, finalize, package_path
 from .traversal import directory_stat
 from .util import (
     Problem,
@@ -1031,11 +1031,7 @@ def build(
             p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
             src = sources[p["snapshot_id"]]
             source_consistency(store, [src], progress)
-            rel = "packages/" + src["namespace"]
-            outer = p["anchor"].split("/")[: policy.outer_depth] if p["anchor"] else []
-            if outer:
-                rel += "/" + ("/".join(outer))
-            rel += "/" + pid
+            rel = package_path(src["namespace"], p, policy.outer_depth)
             folder = output.joinpath(*rel.split("/"))
             no_links(folder, missing_ok=True)
             folder.parent.mkdir(parents=True, exist_ok=True)

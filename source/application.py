@@ -975,16 +975,24 @@ class Application:
             total = s.db.execute("SELECT COUNT(*) FROM packages WHERE " + where, values).fetchone()[
                 0
             ]
+            sources = s.rows(
+                "SELECT ps.*,so.label,so.root FROM plan_sources ps JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources so ON so.id=sn.source_id WHERE plan_id=?",
+                (plan["id"],),
+            )
+            namespaces = {row["snapshot_id"]: row["namespace"] for row in sources}
             return {
                 "plan": plan,
                 "packages": packages,
+                "layout": {
+                    row["id"]: planning.package_path(
+                        namespaces[row["snapshot_id"]], row, plan["policy"]["outer_depth"]
+                    )
+                    for row in packages
+                },
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "sources": s.rows(
-                    "SELECT ps.*,so.label,so.root FROM plan_sources ps JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources so ON so.id=sn.source_id WHERE plan_id=?",
-                    (plan["id"],),
-                ),
+                "sources": sources,
             }
         if action == "package":
             s.need("plans", a["plan_id"])

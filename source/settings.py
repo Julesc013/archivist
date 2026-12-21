@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Optional, Tuple
 
 from . import preservation
-from .planning import Policy
+from .planning import MAX_GROUP_DEPTH, Policy
 from .util import canonical, digest, now, require, root_identity
 
 DOCUMENT_KEY = "operational_settings_v1"
@@ -219,6 +219,16 @@ FIELDS = (
         "Maximum original folder levels outside each archive. Does not limit scanning or grouping.",
         minimum=0,
         maximum=32,
+    ),
+    Field(
+        "defaults.plan.group_depth",
+        "Prefer grouping at depth",
+        "integer",
+        Policy.group_depth,
+        "Planning",
+        "Zero groups automatically. Count folders below the source root. Archive limits and pooling still apply.",
+        minimum=0,
+        maximum=MAX_GROUP_DEPTH,
     ),
     Field(
         "defaults.plan.keep_whole",

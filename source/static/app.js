@@ -2061,11 +2061,13 @@ function newPlan() {
     const label = field('Plan name', 'Archive plan');
     const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
     const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
+    const group = field('Prefer grouping at depth', policyDefaults.group_depth || 0, 'number');
+    group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
     const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label);
-    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Outer depth only controls folders outside each archive. Zero for merge threshold uses the minimum. These choices apply only to this plan.', 'muted'));
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), group.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Zero for merge threshold uses the minimum.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
     function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
     fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
@@ -2077,12 +2079,16 @@ function newPlan() {
     }
     const selection = el('details'); selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    function selectedPolicy() {
+        return Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+    }
     advanced.append(level.label, heuristic);
     taskPage('Create directory-first plan', [selection, label.label, row, codec.label, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
-        const policy = Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        const policy = selectedPolicy();
+        if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
         if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (policy.codec === 'gzip' ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or 1–19 for Zstandard.');
@@ -2090,7 +2096,7 @@ function newPlan() {
         const args = { snapshots, label: label.input.value, policy };
         await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '.', async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
     });
-    setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') }) }));
+    setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: selectedPolicy() }));
 }
 
 $('new-plan').onclick = newPlan;
@@ -2183,6 +2189,11 @@ async function packages() { if (!S.plan)
     const title = p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files');
     name.append(el('strong', title), el('small', p.id));
     name.title = reasonText(p.reason);
+    if (r.layout && r.layout[p.id]) {
+        const preview = el('details');
+        preview.append(el('summary', 'Staging path'), el('code', r.layout[p.id]));
+        name.append(preview);
+    }
     if (p.kind === 'data' && r.plan.policy && r.plan.policy.maximum > 0 && Number.isFinite(p.estimated_bytes)) {
         const gauge = el('progress');
         gauge.className = 'budget-meter'; gauge.max = r.plan.policy.maximum;
