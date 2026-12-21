@@ -70,7 +70,8 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0]
+        in (1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -86,7 +87,12 @@ def check_database(db):
     )
     version = db.execute("PRAGMA user_version").fetchone()[0]
     compact = version >= 6
-    owned = "(" + owner_schema.OWNED + ")" if version >= 7 else "members"
+    owned = "members"
+    if version >= 8:
+        owner_schema.check_spans(db)
+        owned = "(" + owner_schema.OWNED + ")"
+    elif version == 7:
+        owned = "(" + owner_schema.SINGLETONS + ")"
     key = "snapshot_key" if compact else "snapshot_id"
     if compact:
         require(
@@ -240,6 +246,7 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
                     "AP20Workspace/5",
                     "AP20Workspace/6",
                     "AP20Workspace/7",
+                    "AP20Workspace/8",
                 )
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",

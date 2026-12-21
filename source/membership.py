@@ -41,7 +41,10 @@ class Draft:
 
     def add(self, package_id, node):
         plan, package = self.keys(package_id)
-        self.db.execute("INSERT INTO members VALUES (?,?,?)", (plan, node, package))
+        self.db.execute(
+            "INSERT INTO members(plan_key,node_id,package_key) VALUES (?,?,?)",
+            (plan, node, package),
+        )
 
 
 def transfer(store, plan_id, source, target):
@@ -59,7 +62,10 @@ def transfer(store, plan_id, source, target):
 
 
 _JOIN = " FROM plan_members m JOIN observed_nodes n ON n.id=m.node_id "
-_PACKAGE = _JOIN + "WHERE m.plan_id=? AND m.package_id=? "
+_PACKAGE = """ FROM plan_ranges m CROSS JOIN observed_nodes n
+    ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
+    WHERE m.plan_id=? AND m.package_id=? """
+_ORDER = "ORDER BY m.node_id,n.id"
 
 
 @contextmanager
@@ -78,13 +84,11 @@ def _stream(store, sql, args):
 
 def ordered(store, plan_id, package_id):
     """Open one ordered cursor, including directories, without touching source files."""
-    return _stream(store, "SELECT n.*" + _PACKAGE + "ORDER BY m.node_id", (plan_id, package_id))
+    return _stream(store, "SELECT n.*" + _PACKAGE + _ORDER, (plan_id, package_id))
 
 
 def identities(store, plan_id, package_id):
-    return _stream(
-        store, "SELECT n.id,n.kind" + _PACKAGE + "ORDER BY m.node_id", (plan_id, package_id)
-    )
+    return _stream(store, "SELECT n.id,n.kind" + _PACKAGE + _ORDER, (plan_id, package_id))
 
 
 def member(store, plan_id, node_id):
@@ -97,14 +101,16 @@ def page(store, plan_id, package_id, limit, offset):
     return store.rows(
         "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
         + _PACKAGE
-        + "ORDER BY m.node_id LIMIT ? OFFSET ?",
+        + _ORDER
+        + " LIMIT ? OFFSET ?",
         (plan_id, package_id, limit, offset),
     )
 
 
 def count(store, plan_id, package_id):
     return store.db.execute(
-        "SELECT COUNT(*) FROM plan_members WHERE plan_id=? AND package_id=?", (plan_id, package_id)
+        "SELECT coalesce(sum(span),0) FROM plan_ranges WHERE plan_id=? AND package_id=?",
+        (plan_id, package_id),
     ).fetchone()[0]
 
 

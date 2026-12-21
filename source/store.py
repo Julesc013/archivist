@@ -14,6 +14,7 @@ from . import node_schema, owner_schema, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
+    RANGES_VIEW,
     SCHEMA_VERSION,
     upgrade,
     statements,
@@ -163,7 +164,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION),
+                and version in (1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -175,7 +176,9 @@ class Store:
                 )
                 upgrade(self.db, self.root, version)
             self.db.execute(node_schema.VIEW)
+            self.db.execute("CREATE TEMP VIEW owned_ranges AS " + owner_schema.RANGES)
             self.db.execute(owner_schema.VIEW)
+            self.db.execute(RANGES_VIEW)
             self.db.execute(MEMBERS_VIEW)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()

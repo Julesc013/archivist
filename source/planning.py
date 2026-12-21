@@ -246,7 +246,7 @@ class Planner:
         self.s.db.execute(
             """WITH RECURSIVE tree(id) AS (
           SELECT ? UNION ALL SELECT n.id FROM nodes n JOIN tree t ON n.parent=t.id WHERE n.eligible=1
-        ) INSERT INTO members SELECT ?,n.id,? FROM nodes n JOIN tree t ON n.id=t.id WHERE n.kind='file' AND n.eligible=1""",
+        ) INSERT INTO members(plan_key,node_id,package_key) SELECT ?,n.id,? FROM nodes n JOIN tree t ON n.id=t.id WHERE n.kind='file' AND n.eligible=1""",
             (node, *self.draft.keys(pid)),
         )
 
@@ -274,7 +274,7 @@ class Planner:
                     (node["id"], cursor, batch),
                 )
                 inserted = self.s.db.execute(
-                    """INSERT INTO members SELECT ?,id,? FROM nodes WHERE parent=?
+                    """INSERT INTO members(plan_key,node_id,package_key) SELECT ?,id,? FROM nodes WHERE parent=?
                        AND kind='file' AND eligible=1 AND name>? AND name<=?""",
                     (*self.draft.keys(pid), node["id"], cursor, row["last"]),
                 )
@@ -322,7 +322,7 @@ class Planner:
                 codec_for(policy, row["bytes"], row["text"]),
             )
             s.db.execute(
-                "INSERT INTO members SELECT ?,id,? FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
+                "INSERT INTO members(plan_key,node_id,package_key) SELECT ?,id,? FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
                 (*self.draft.keys(pid), node["id"]),
             )
             return
@@ -767,7 +767,7 @@ def _detach(store, plan_id, pid, progress):
         package=pid,
     )
     rows = store.db.execute(
-        """INSERT INTO members SELECT ?,node_id,?
+        """INSERT INTO members(plan_key,node_id,package_key) SELECT ?,node_id,?
         FROM owned_members WHERE plan_id=? AND package_id=?""",
         (*membership.Draft(store, plan_id).keys(pid), owner["owner_id"], pid),
     )

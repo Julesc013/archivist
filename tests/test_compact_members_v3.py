@@ -33,7 +33,7 @@ class CompactOwnersTests(Fixture):
                     (other, key, node),
                 )
             for plan in (a, b):
-                statement = "SELECT n.*" + membership._PACKAGE + "ORDER BY m.node_id"
+                statement = "SELECT n.*" + membership._PACKAGE + membership._ORDER
                 steps = " ".join(
                     row[-1]
                     for row in store.db.execute(

@@ -17,7 +17,7 @@ from . import node_schema, owner_schema
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -215,6 +215,13 @@ CREATE INDEX shared_owners ON shared_packages(owner_id,package_id);
 # The project file contains data only. Install the read projection from trusted
 # application code on each control connection. Each reference points directly
 # to the immutable physical owner, regardless of the number of recipe edits.
+RANGES_VIEW = """
+CREATE TEMP VIEW plan_ranges AS
+SELECT p.plan_id,m.node_id,m.span,p.id AS package_id
+FROM main.packages p LEFT JOIN main.shared_packages r
+ON r.plan_id=p.plan_id AND r.package_id=p.id
+JOIN temp.owned_ranges m ON m.plan_id=COALESCE(r.owner_id,p.plan_id) AND m.package_id=p.id
+"""
 MEMBERS_VIEW = """
 CREATE TEMP VIEW plan_members AS
 SELECT p.plan_id, m.node_id, p.id AS package_id
@@ -461,7 +468,11 @@ def _extend(db, root, version, script):
             db.execute(statement)
         if version < 6:
             node_schema.compact(db)
-        owner_schema.compact(db)
+        if version < 7:
+            owner_schema.compact(db)
+        else:
+            # Existing assignments remain singleton runs. Do not rewrite saved plans.
+            owner_schema.upgrade_seven(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -480,7 +491,7 @@ def upgrade(db, root, version):
     # foreign_key_check inside the transaction before publishing its version.
     db.execute("PRAGMA foreign_keys=OFF")
     try:
-        if version in (5, 6):
+        if version in (5, 6, 7):
             _extend(db, root, version, "")
         else:
             {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)
