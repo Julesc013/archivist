@@ -8,6 +8,8 @@ The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementa
 
 ## Incoming evidence
 
+The [expanded archive matrix](../../validation/3.0-beta.1-range-workflow.md#cross-host-mixed-recovery) keeps the 30 original policy cases and requires nine additional mixed replica restores. Bind all 39 outcomes to the exact checkout and all three generated corpora. Keep the nine portable plan handoffs separate. An expected native refusal or recorded metadata degradation is never evidence of full metadata fidelity.
+
 Use [the option comparison](../../validation/3.0-beta.1-index-options.md) to distinguish launch defaults, measured storage and unqualified forecasts. Test every combination through restore and retain the same-source integrity checks. Require measured forecast errors across hosts and distributions, including peak scratch and large output, before treating an estimate as a capacity bound.
 
 Use [the updated workflow and count trials](../../validation/3.0-beta.1-workflow.md)
