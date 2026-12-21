@@ -32,7 +32,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         self.body = helper
         digest = hashlib.sha256(helper).hexdigest()
         self.manifest = {
-            "format": "ArchivistCrossHostCorpus/1",
+            "format": "ArchivistCrossHostCorpus/2",
             "source_commit": self.commit,
             "source_head_sha": self.commit,
             "source_tree_sha": "b" * 40,
@@ -56,6 +56,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         for name, profile in (
             ("ordinary", recovery.BASE_PROFILE),
             ("xattrs", recovery.XATTR_PROFILE),
+            ("mixed", recovery.BASE_PROFILE),
         ):
             fixture = {
                 "profile": profile,
@@ -119,7 +120,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         result = cross.extract(self.archive(), target, self.commit)
         self.assertEqual(result["source_commit"], self.commit)
         self.assertEqual((target / "sets/ordinary/RESTORE.py").read_bytes(), self.body)
-        self.assertEqual(len([path for path in target.rglob("*") if path.is_file()]), 2)
+        self.assertEqual(len([path for path in target.rglob("*") if path.is_file()]), 3)
 
     def test_untrusted_zip_paths_aliases_and_special_members_refuse_before_writes(self):
         for name in (
@@ -154,6 +155,7 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
                 self.rejected_before_output(self.archive(raw=raw), code="CROSS_MANIFEST")
         mutations = (
             lambda d: d.update(entries=[]),
+            lambda d: d["entries"].pop(),
             lambda d: d.update(source_head_sha="c" * 40),
             lambda d: d.update(source_dirty="false"),
             lambda d: d["files"][0].update(bytes=True),
@@ -194,6 +196,18 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
             self.rejected_before_output(archive, code="CROSS_LIMIT")
         with mock.patch.object(cross, "MAX_MEMBERS", 1):
             self.rejected_before_output(archive, code="CROSS_MEMBER")
+
+    def test_mixed_payload_checks_actual_method_size_and_count_before_restore(self):
+        path = self.root / "payload.zip"
+        with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("fixture/name", b"A" * 3000)
+        receipt = dict(codec="zip-deflate", member_count=1, logical_bytes=3000)
+        self.assertEqual(cross._mixed_zip_bytes(path, receipt), 3000)
+        for change in (dict(codec="zip-store"), dict(logical_bytes=0), dict(member_count=2)):
+            with self.subTest(change=change), self.assertRaises(Problem):
+                cross._mixed_zip_bytes(path, {**receipt, **change})
+        with mock.patch.object(cross, "MAX_MIXED_BYTES", 2999), self.assertRaises(Problem):
+            cross._mixed_zip_bytes(path, receipt)
 
     def test_helper_mismatch_refuses_before_any_child_process(self):
         bundle = self.root / "bundle"
@@ -356,8 +370,14 @@ class CrossHostActualLinuxTests(unittest.TestCase):
             self.assertTrue(report["source_unchanged_during_run"])
             self.assertTrue(report["cleanup_complete"])
             self.assertFalse(report["hardware_qualified"])
-            self.assertEqual({row["scenario"] for row in report["cells"]}, {"ordinary", "xattrs"})
-            self.assertEqual(len(report["cells"]), 2)
+            self.assertEqual(
+                {row["scenario"] for row in report["cells"]}, {"ordinary", "xattrs", "mixed"}
+            )
+            self.assertEqual(len(report["cells"]), 3)
+            mixed = next(row for row in report["cells"] if row["scenario"] == "mixed")
+            self.assertEqual(mixed["data_codecs"], ["none", "zip-deflate", "zip-store"])
+            self.assertEqual(mixed["oracle"]["directories"], 4)
+            self.assertEqual(mixed["oracle"]["ordinary_files"], 5)
             for row in report["cells"]:
                 self.assertEqual(row["outcome"], "RESTORED_VERIFIED")
                 self.assertEqual(row["ordinary_metadata"]["state"], "VERIFIED")
