@@ -69,11 +69,11 @@ def write_cross_host_evidence(inputs, commit, version):
         }
         creation = {
             **provenance,
-            "format": "ArchivistCrossHostCreation/1",
+            "format": "ArchivistCrossHostCreation/2",
             "archive": archive.name,
             "archive_sha256": digest,
             "bytes": len(body),
-            "entries": 2,
+            "entries": 3,
         }
         _write(base / ("cross-host-" + host + ".json"), creation)
         creations[host] = creation
@@ -92,7 +92,7 @@ def write_cross_host_evidence(inputs, commit, version):
     for target in hosts:
         report = {
             **creations[target],
-            "format": "ArchivistCrossHostQualification/1",
+            "format": "ArchivistCrossHostQualification/2",
             "hardware_qualified": False,
             "expected_hosts": list(hosts),
             "qualification_boundary": "Synthetic admission test; no native hardware or filesystem qualification is claimed.",
@@ -100,20 +100,25 @@ def write_cross_host_evidence(inputs, commit, version):
             "cells": [],
         }
         for source in hosts:
-            for scenario in ("ordinary", "xattrs" if source == "linux" else "native"):
+            for scenario in ("ordinary", "mixed", "xattrs" if source == "linux" else "native"):
                 native = scenario == "native"
                 for policy in ("native", "portable", "discard") if native else ("native",):
                     profile = (
                         ("apple-forks-v1" if source == "darwin" else "windows-ads-v1")
                         if native
                         else (
-                            "logical-files-v1" if scenario == "ordinary" else "posix-user-xattrs-v1"
+                            "logical-files-v1"
+                            if scenario in ("ordinary", "mixed")
+                            else "posix-user-xattrs-v1"
                         )
                     )
                     row = {
                         "source_host": source,
                         "target_host": target,
                         "scenario": scenario,
+                        "data_codecs": ["none", "zip-deflate", "zip-store"]
+                        if scenario == "mixed"
+                        else ["none"],
                         "profile": profile,
                         "policy": policy,
                         "state": "PASS",
@@ -144,7 +149,7 @@ def write_cross_host_evidence(inputs, commit, version):
                             else "NOT_REQUESTED",
                             oracle={
                                 "ordinary_files": 3 if native else 5,
-                                "directories": 2 if native else 3,
+                                "directories": 2 if native else (4 if scenario == "mixed" else 3),
                                 "native_streams": (1 if source == "darwin" else 6)
                                 if native and policy != "discard"
                                 else 0,
@@ -333,7 +338,7 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "links|ordinary local files"):
                         gate._single("/var/folders/evidence", artifact, filename)
 
-    def test_complete_cross_host_inventory_binds_all_nine_pairs_and_thirty_cells(self):
+    def test_complete_cross_host_inventory_binds_all_nine_pairs_and_thirty_nine_cells(self):
         write_cross_host_evidence(self.root, self.commit, self.version)
         result = gate.cross_host_evidence(self.root, self.commit, self.version)
         self.assertEqual(
@@ -343,7 +348,7 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
                 result["restorations"],
                 result["native_refusals"],
             ),
-            (9, 30, 26, 4),
+            (9, 39, 35, 4),
         )
         self.assertEqual(len(result["corpora"]), 3)
         self.assertEqual(len(result["reports"]), 3)
@@ -385,6 +390,15 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             lambda r: r.update(hardware_qualified=True),
             lambda r: r.update(expected_hosts=["linux"]),
             lambda r: r["cells"].pop(),
+            lambda r: next(c for c in r["cells"] if c["scenario"] == "mixed").update(
+                data_codecs=["none", "zip-store"]
+            ),
+            lambda r: next(c for c in r["cells"] if c["scenario"] == "mixed")["oracle"].update(
+                directories=3
+            ),
+            lambda r: next(c for c in r["cells"] if c["scenario"] == "ordinary").update(
+                data_codecs=["zip-deflate"]
+            ),
             lambda r: r["cells"].__setitem__(1, r["cells"][0]),
             lambda r: r["cells"][0]["oracle"].update(ordinary_files=0),
             lambda r: r["cells"][0].update(returncode=True),

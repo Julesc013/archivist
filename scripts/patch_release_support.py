@@ -264,10 +264,15 @@ def _cross_cell(row, target):
         source in HOSTS and row.get("target_host") == target and row.get("state") == "PASS",
         "Cross-host cell source/target/status mismatch",
     )
+    require(
+        row.get("data_codecs")
+        == (["none", "zip-deflate", "zip-store"] if scenario == "mixed" else ["none"]),
+        "Cross-host data package methods do not cover the required scenario",
+    )
     native = scenario == "native"
     profile = (
         "logical-files-v1"
-        if scenario == "ordinary"
+        if scenario in ("ordinary", "mixed")
         else "posix-user-xattrs-v1"
         if scenario == "xattrs"
         else ("apple-forks-v1" if source == "darwin" else "windows-ads-v1")
@@ -304,7 +309,7 @@ def _cross_cell(row, target):
     oracle = _dict(row.get("oracle"), "Independent restore oracle")
     expected = {
         "ordinary_files": 3 if native else 5,
-        "directories": 2 if native else 3,
+        "directories": 2 if native else (4 if scenario == "mixed" else 3),
         "native_streams": (1 if source == "darwin" else 6) if native and policy != "discard" else 0,
         "selected_attributes": 3 if native and policy != "discard" and source == "darwin" else 0,
     }
@@ -327,7 +332,7 @@ def cross_host_evidence(inputs, commit, version):
         creation_path = _single(inputs, artifact, "cross-host-" + host + ".json")
         archive_path = _single(inputs, artifact, "cross-host-" + host + ".zip")
         creation, receipt_sha = _read(creation_path)
-        _source(creation, commit, version, host, "ArchivistCrossHostCreation/1")
+        _source(creation, commit, version, host, "ArchivistCrossHostCreation/2")
         size, digest = _bytes(archive_path, CORPUS_BUDGET)
         require(
             creation.get("archive") == archive_path.name
@@ -335,7 +340,7 @@ def cross_host_evidence(inputs, commit, version):
             and type(creation.get("bytes")) is int
             and creation["bytes"] == size
             and type(creation.get("entries")) is int
-            and creation["entries"] == 2,
+            and creation["entries"] == 3,
             "Cross-host corpus bytes, hash, or scenario count differs from creation receipt",
         )
         trees.add(creation["source_tree_sha"])
@@ -349,7 +354,7 @@ def cross_host_evidence(inputs, commit, version):
     for target in HOSTS:
         report_path = _single(inputs, "extension-cross-host-" + target, "cross-host.json")
         row, digest = _read(report_path)
-        _source(row, commit, version, target, "ArchivistCrossHostQualification/1")
+        _source(row, commit, version, target, "ArchivistCrossHostQualification/2")
         trees.add(row["source_tree_sha"])
         require(
             row.get("hardware_qualified") is False
@@ -377,9 +382,9 @@ def cross_host_evidence(inputs, commit, version):
                 "Consumer did not use the exact clean published producer corpus",
             )
             _refusals(item.get("source_refusals"), host)
-        cells = _rows(row.get("cells"), 10, "Cross-host scenario matrix")
+        cells = _rows(row.get("cells"), 13, "Cross-host scenario matrix")
         wanted = (
-            {(host, "ordinary", "native") for host in HOSTS}
+            {(host, scenario, "native") for host in HOSTS for scenario in ("ordinary", "mixed")}
             | {("linux", "xattrs", "native")}
             | {
                 (host, "native", policy)
@@ -419,7 +424,7 @@ def cross_host_evidence(inputs, commit, version):
                     )
         reports.append({"host": target, "sha256": digest, "cells": len(cells)})
     require(
-        len(trees) == 1 and restorations == 26 and refusals == 4,
+        len(trees) == 1 and restorations == 35 and refusals == 4,
         "Cross-host source tree or required restoration/refusal count differs",
     )
     return {
@@ -428,7 +433,7 @@ def cross_host_evidence(inputs, commit, version):
         "source_tree_sha": next(iter(trees)),
         "product_version": version,
         "source_target_pairs": 9,
-        "cells": 30,
+        "cells": 39,
         "restorations": restorations,
         "native_refusals": refusals,
         "degraded_metadata": degraded,

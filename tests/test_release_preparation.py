@@ -1791,7 +1791,7 @@ History.
                 },
             )
             out = root / "out"
-            self.assertEqual(receipt["extension_qualifications"]["cross-host"]["cells"], 30)
+            self.assertEqual(receipt["extension_qualifications"]["cross-host"]["cells"], 39)
             with zipfile.ZipFile(out / "qualification-evidence.zip") as retained:
                 for host in ("linux", "win32", "darwin"):
                     name = "extension-cross-host-corpus-" + host + "/cross-host-" + host + ".zip"
