@@ -8,6 +8,9 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Reduce inventory and plan storage with integer observation and ownership keys, binary scan hashes, a shared name index and an eligible-directory index. Use schema 7 with explicit, backed-up upgrades. Existing archive formats and recovery digests are unchanged.
+- Use one ordered membership reader for measurement, staging and handoff. Choose an optional preferred grouping depth separately from outer folders. Inspect relative staging paths in Plan and `packages`. Recalibrate fresh-workspace forecasts for the compact layout.
+
 - Default to caching suffixes while leaving early hashing and leaf fingerprint caching off. Itemise workspace estimates from measured component and suffix totals where available. Show source passes, evidence timing and extra hash cost in both interfaces.
 - Reject missing promised or malformed supplied scan digests before streaming the affected file. Ignore invalid content evidence for equality claims. Record a matched million-file comparison and transfer trials with source-independent verification.
 

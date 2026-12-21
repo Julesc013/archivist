@@ -3,12 +3,16 @@
 ## Trying 3.0 development builds
 
 Use fresh control storage for testing. The development workspace is at
-**schema 5**. Published older versions cannot open it. If a recognised
+**schema 7**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve
 the original. Automatic desktop startup never upgrades it. An explicitly
 approved upgrade retains a checked database backup under `migrations/`.
 Do not share one control directory between development and published builds.
 Keep an independent copy of the original before trying the upgrade.
+Allow for both the backup and the replacement tables. Conversion checks
+the old SHA-256 encoding, rekeys membership and verifies references before
+commit. Keep the backup on an interrupted attempt. A small new project can
+use less space than an upgraded database with reusable free pages.
 A plan revision can depend on other records in the same project. Use a full
 workspace export or a supported portable plan handoff for transfer.
 

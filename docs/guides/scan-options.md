@@ -6,7 +6,7 @@ By default only **Cache extensions for file type reports** is checked. It uses t
 
 | Optional index data | When to tick it | Additional work or space |
 |---|---|---|
-| Read every file now and record SHA-256 | You need content evidence at observation time or want to compare later reads with that evidence | One extra content pass over eligible files. About 68 B per file in the mixed fixture. |
+| Read every file now and record SHA-256 | You need content evidence at observation time or want to compare later reads with that evidence | One extra content pass over eligible files. About 34 B per file in the mixed schema 7 fixture. |
 | Cache metadata fingerprints for repeat planning | You will evaluate multiple plans from one inventory | About 34 B per file. Avoids recomputing leaf digests from saved metadata. This does not prove content equality. |
 | Cache extensions for file type reports (default) | You repeatedly summarise file types | Stores a copy of each normalised suffix. Automatic grouping works with the box clear. |
 
@@ -43,7 +43,7 @@ Expand **Estimate space, memory and time**. Give a file count or use **Rescan so
 - **Local after planning** estimates the incremental settled catalogue. **Working allowance** adds temporary headroom. The free-space warning also accounts for the workspace reserve. Neither predicts an exact peak or grants approval.
 - **Output** is additional logical space on the relevant medium. Stage and destination each need space when both sets are retained. Simultaneous use on one filesystem adds up. Restore needs separate free output space. Unknown control overhead is not zero.
 - **Time** is a range for warm local fixtures. A rate is bytes per second for the full step. Slow seeks, failing media, compression, tape positioning and a different file mix can dominate. The RAM range is a process reference and excludes the browser.
-- Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary TAR or ZIP, review checking and recovery separately. The ordinary reader retains records in RAM. The estimate grows with entry count. Even empty files have a per-file flush cost and can use space on disk. Partial selections and unsupported workloads must be measured independently. See [calibration and raw samples](../validation/3.0-beta.1-index-options.md).
+- Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary TAR or ZIP, review checking and recovery separately. The ordinary reader retains records in RAM. The estimate grows with entry count. Even empty files have a per-file flush cost and can use space on disk. Partial selections and unsupported workloads must be measured independently. See the [schema 7 storage measurements](../validation/3.0-beta.1-compact-runtime.md) and [earlier timing samples](../validation/3.0-beta.1-index-options.md).
 
 ### CLI equivalents
 
@@ -72,3 +72,23 @@ python archivist.py --workspace /control scan /source --backend filesystem --no-
 Review **File-type totals and scan issues** on demand. Very diverse suffixes can need temporary control storage. An error with the suffix report leaves the issues visible. Reopen after correcting the problem. Inspect **Jobs** and the scan or plan result for elapsed time, workspace samples and the observed high-water mark. Samples can miss short peaks. Stop and investigate low space or unproven coverage before using a partial result.
 
 Continue with [the first archive](quickstart.md). Stage directly from the selected source to the retained staging area. Review copy to the separate destination and its readback. Keep those checks even without a scan-time hash. Use additional verification when required and rehearse recovery on a clean host with the source, project and staging disk unavailable. An estimated duration or a successful copy alone does not prove recoverability.
+
+## Group an existing inventory
+
+In **Plan**, open **Advanced grouping and compression**. Leave **Prefer
+grouping at depth** at zero to keep the largest fitting branches. Set it
+to 4 to prefer groups rooted at `D` in `A/B/C/D/E/file`. Set **Outer
+directory depth** to 2 to show `A/B` outside an archive anchored at `D`.
+Open **Staging path** on the package row to check the actual result after
+pooling. Small groups can share an archive, large groups can split and
+files higher up the tree remain included. Restore retains the entire path.
+Changing either depth needs a new plan from the same observation. You can
+leave the original drive offline during planning.
+
+```sh
+python archivist.py plan SNAPSHOT_ID --group-depth 4 --outer-depth 2
+python archivist.py packages PLAN_ID
+```
+
+These commands use your selected workspace. Substitute the recorded IDs.
+Review creation before confirming. Listing packages only reads the plan.

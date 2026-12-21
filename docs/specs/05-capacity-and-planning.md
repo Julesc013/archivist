@@ -40,6 +40,23 @@ up to the whole-group ceiling; this does not merge every separate top-level
 project. Reasons/anchors/policy remain inspectable. Manual edits preserve
 exact-once membership and lineage.
 
+**PACK-02b · 3.0 development.** `--group-depth` is a preference for
+intact branches, counting folders below the recorded source root. Zero
+or omission under factory settings uses automatic grouping. Positive
+levels through 524,288 are accepted within the inventory path bound.
+Direct files above the boundary still have owners. Oversized groups
+descend or split. Compatible undersized groups may pool across the
+preferred boundary. Empty directories remain in the directory catalogue.
+The automatic policy omits the zero field from frozen records. A positive
+preference participates in the plan fingerprint and portable handoff.
+
+`--outer-depth` independently limits original anchor components outside
+the package (0–32, factory default 4). A paged `packages` response gives
+the exact relative staging directory in `layout` for each returned ID,
+using the writer's path calculation. The namespace and package ID always
+remain. Neither setting truncates the observation or restored path.
+A displayed path does not imply that the target accepts it.
+
 **PACK-02a · 3.0 development.** New automatic plans start with plain PAX TAR unless a workspace setting or the request selects another encoding. Use the explicit positive pooling threshold or the minimum. Zero for both disables automatic pooling. Pool compatible small root and sibling units from one observation and encoding, including level. Continue filling combined local groups towards the target, preserving intact projects. A remaining undersized pool can join a fitting established group even above target. If necessary reconsider its original parts separately. Recompute the TAR budget with one group allowance, then recheck complete logical membership. Keep directory records out of data groups. Changing defaults does not revise an existing plan. See [examples](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-packing.md).
 
 **PACK-03.** Logical membership is exact once. Allocation places complete

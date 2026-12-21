@@ -1,17 +1,40 @@
 # 13 — Workspace evolution and durable local evidence
 
-The development workspace is at schema five. Published workspace formats
+The development workspace is at schema seven. Published workspace formats
 and archive payload identifiers retain their distinct version contracts.
 
-## Schema 5 on dev
+## Schema 7 on dev
 
-The 3.0 development workspace uses `user_version=5` and exports
-`AP20Workspace/5`. Earlier programs cannot open it. Its archive reader and
+The 3.0 development workspace uses `user_version=7` and exports
+`AP20Workspace/7`. Earlier programs cannot open it. Its archive reader and
 physical payload identifiers are unchanged. An explicitly approved upgrade
-retains a verified backup of the prior schema, including schema four.
+retains a verified backup of the prior schema under `migrations/`. Versions
+1–5 convert both the inventory and ownership. Version 6 already has the
+new inventory and converts ownership only. A conversion needs room for
+the old database, backup, replacement trees and transaction journal. Free
+pages in a migrated database may be reused later. The measured sizes of
+fresh workspaces do not predict immediate shrinkage after an upgrade.
 Opening the automatic desktop default never performs migration.
 
-`members` contains physical membership. A shared package may name the
+`observation_keys` interns public snapshot IDs. Each `nodes` row uses one
+integer key, its parent ID and one name component. There is one root per
+snapshot. A unique parent/name index supports exact lookup, and a partial
+index supports eligible directory enumeration. Recorded file SHA-256 is
+either absent or a 32-byte binary value. The connection-local `observed_nodes`
+projection retains all 22 logical columns, including lowercase hex evidence
+and a distinct optional binary metadata fingerprint. No later staging hash
+is written back to a historical scan.
+
+`plan_keys` and `owner_keys` bind public plan and package identifiers to
+workspace-local integers. `members` has one physical owner per (plan key,
+node ID) and a covering (plan key, package key, node ID) index. Composite
+foreign keys prevent a package key from another plan entering a group.
+`owned_members` decodes physical keys. The ordered cursor in `membership.py`
+streams logical membership in node-ID order for plan checks, staging and
+handoff. Bulk grouping and plan differences use indexed physical queries.
+No key is derived from a mutable path, package prefix or an implicit rowid.
+
+A shared package may name the
 physical owner of an identical immutable package through `shared_packages`.
 Only direct references are legal. A connection-local `plan_members` view
 resolves the logical membership of each plan. Imported databases contain

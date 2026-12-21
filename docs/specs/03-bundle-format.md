@@ -9,7 +9,7 @@ remain recognizable. The internal journal identifier
 evidence-transfer suffix, not an archive
 payload format. SQLite retains application ID `0x41503230`. The published
 2.5 candidate uses `user_version=4`. Development workspaces use
-`user_version=5` and `AP20Workspace/5`. See [spec 13](13-workspace-evolution.md)
+`user_version=7` and `AP20Workspace/7`. See [spec 13](13-workspace-evolution.md)
 for verified migration, package ownership and import.
 Software versions, archive format identifiers and workspace schemas are distinct.
 Compatibility means accepting valid supported data, not continuing to accept
