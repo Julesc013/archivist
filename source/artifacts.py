@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import membership
 from . import execution_evidence
 import contextlib
 import gzip
@@ -609,164 +610,168 @@ def build_package(
                 fileobj=encoded, mode="w|", format=tarfile.PAX_FORMAT, bufsize=CHUNK
             ) as tar:
                 tar.copybufsize = CHUNK
-                for row in store.db.execute(
-                    "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
-                    (plan_id, package["id"]),
-                ):
-                    node = dict(row)
-                    progress.check()
-                    relative = store.observed_path(node)
-                    name = namespace + ("/" + relative if relative else "")
-                    t = tarfile.TarInfo(name)
-                    t.uid = t.gid = 0
-                    t.uname = t.gname = ""
-                    mode = (
-                        node["mode"]
-                        if node["mode"] is not None
-                        else (0o755 if node["kind"] == "directory" else 0o644)
-                    )
-                    mtime = node["mtime_ns"]
-                    if node["kind"] == "directory":
-                        source = root.joinpath(*relative.split("/")) if relative else root
-                        observed = directory_stat(source)
-                        require(
-                            stat.S_ISDIR(observed.st_mode),
-                            "DIRECTORY_CHANGED",
-                            "Recorded directory is not present",
-                            path=relative,
+                with membership.ordered(store, plan_id, package["id"]) as member_rows:
+                    for row in member_rows:
+                        node = dict(row)
+                        progress.check()
+                        relative = store.observed_path(node)
+                        name = namespace + ("/" + relative if relative else "")
+                        t = tarfile.TarInfo(name)
+                        t.uid = t.gid = 0
+                        t.uname = t.gname = ""
+                        mode = (
+                            node["mode"]
+                            if node["mode"] is not None
+                            else (0o755 if node["kind"] == "directory" else 0o644)
                         )
-                        # Inferred directories have no recorded time; disclose build-time observation.
-                        if mtime is None:
-                            mtime = observed.st_mtime_ns
-                    require(
-                        mtime is not None, "MTIME_UNKNOWN", "A file modification time is required"
-                    )
-                    t.mode = mode & 0o777
-                    t.mtime = mtime // 1_000_000_000
-                    t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
-                    record = {
-                        "name": name,
-                        "kind": node["kind"],
-                        "size": node["size"] if node["kind"] == "file" else 0,
-                        "mtime_ns": mtime,
-                        "mode": mode & 0o777,
-                        "mtime_basis": "build-observed"
-                        if node["mtime_ns"] is None
-                        else "inventory",
-                        "source_relative_path": relative,
-                    }
-                    if node["kind"] == "directory":
-                        t.type = tarfile.DIRTYPE
-                        t.size = 0
-                        if preservation != preservation_profiles.BASE:
-                            with recovery.native_owner(source) as fd:
-                                require(
-                                    stat.S_ISDIR(os.fstat(fd).st_mode),
-                                    "DIRECTORY_CHANGED",
-                                    "Source directory changed before metadata capture",
-                                )
-                                if preservation == preservation_profiles.XATTRS:
-                                    captured = preservation_profiles.capture(fd, t, record)
-                                else:
-                                    captured = preservation_profiles.native_begin(
-                                        source, fd, preservation
+                        mtime = node["mtime_ns"]
+                        if node["kind"] == "directory":
+                            source = root.joinpath(*relative.split("/")) if relative else root
+                            observed = directory_stat(source)
+                            require(
+                                stat.S_ISDIR(observed.st_mode),
+                                "DIRECTORY_CHANGED",
+                                "Recorded directory is not present",
+                                path=relative,
+                            )
+                            # Inferred directories have no recorded time; disclose build-time observation.
+                            if mtime is None:
+                                mtime = observed.st_mtime_ns
+                        require(
+                            mtime is not None,
+                            "MTIME_UNKNOWN",
+                            "A file modification time is required",
+                        )
+                        t.mode = mode & 0o777
+                        t.mtime = mtime // 1_000_000_000
+                        t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
+                        record = {
+                            "name": name,
+                            "kind": node["kind"],
+                            "size": node["size"] if node["kind"] == "file" else 0,
+                            "mtime_ns": mtime,
+                            "mode": mode & 0o777,
+                            "mtime_basis": "build-observed"
+                            if node["mtime_ns"] is None
+                            else "inventory",
+                            "source_relative_path": relative,
+                        }
+                        if node["kind"] == "directory":
+                            t.type = tarfile.DIRTYPE
+                            t.size = 0
+                            if preservation != preservation_profiles.BASE:
+                                with recovery.native_owner(source) as fd:
+                                    require(
+                                        stat.S_ISDIR(os.fstat(fd).st_mode),
+                                        "DIRECTORY_CHANGED",
+                                        "Source directory changed before metadata capture",
                                     )
+                                    if preservation == preservation_profiles.XATTRS:
+                                        captured = preservation_profiles.capture(fd, t, record)
+                                    else:
+                                        captured = preservation_profiles.native_begin(
+                                            source, fd, preservation
+                                        )
+                                    tar.addfile(t)
+                                    if preservation == preservation_profiles.XATTRS:
+                                        preservation_profiles.unchanged(fd, captured)
+                                    else:
+                                        record["native_metadata"] = (
+                                            preservation_profiles.native_finish(
+                                                source,
+                                                fd,
+                                                preservation,
+                                                captured,
+                                                native_sink,
+                                                progress,
+                                                maximum_file=maximum_file,
+                                            )
+                                        )
+                            else:
                                 tar.addfile(t)
+                        else:
+                            expected_hash = node["sha256"]
+                            if hash_required or expected_hash is not None:
+                                require(
+                                    recovery.sha_text(expected_hash),
+                                    "SCAN_HASH_EVIDENCE",
+                                    "Missing or invalid scan digest. Review the observation before rebuilding.",
+                                    path=relative,
+                                )
+                            t.type = tarfile.REGTYPE
+                            t.size = node["size"]
+                            with regular_source(root, relative) as (stream, opened):
+                                source_check(opened, node, rebound)
                                 if preservation == preservation_profiles.XATTRS:
-                                    preservation_profiles.unchanged(fd, captured)
-                                else:
+                                    captured = preservation_profiles.capture(
+                                        stream.fileno(), t, record
+                                    )
+                                elif preservation in preservation_profiles.NATIVE:
+                                    source = root.joinpath(*relative.split("/"))
+                                    captured = preservation_profiles.native_begin(
+                                        source, stream.fileno(), preservation
+                                    )
+                                reader = HashReader(stream, progress, relative)
+                                tar.addfile(t, reader)
+                                if preservation == preservation_profiles.XATTRS:
+                                    preservation_profiles.unchanged(stream.fileno(), captured)
+                                elif preservation in preservation_profiles.NATIVE:
                                     record["native_metadata"] = preservation_profiles.native_finish(
                                         source,
-                                        fd,
+                                        stream.fileno(),
                                         preservation,
                                         captured,
                                         native_sink,
                                         progress,
                                         maximum_file=maximum_file,
                                     )
-                        else:
-                            tar.addfile(t)
-                    else:
-                        expected_hash = node["sha256"]
-                        if hash_required or expected_hash is not None:
-                            require(
-                                recovery.sha_text(expected_hash),
-                                "SCAN_HASH_EVIDENCE",
-                                "Missing or invalid scan digest. Review the observation before rebuilding.",
-                                path=relative,
-                            )
-                        t.type = tarfile.REGTYPE
-                        t.size = node["size"]
-                        with regular_source(root, relative) as (stream, opened):
-                            source_check(opened, node, rebound)
-                            if preservation == preservation_profiles.XATTRS:
-                                captured = preservation_profiles.capture(stream.fileno(), t, record)
-                            elif preservation in preservation_profiles.NATIVE:
-                                source = root.joinpath(*relative.split("/"))
-                                captured = preservation_profiles.native_begin(
-                                    source, stream.fileno(), preservation
-                                )
-                            reader = HashReader(stream, progress, relative)
-                            tar.addfile(t, reader)
-                            if preservation == preservation_profiles.XATTRS:
-                                preservation_profiles.unchanged(stream.fileno(), captured)
-                            elif preservation in preservation_profiles.NATIVE:
-                                record["native_metadata"] = preservation_profiles.native_finish(
-                                    source,
-                                    stream.fileno(),
-                                    preservation,
-                                    captured,
-                                    native_sink,
-                                    progress,
-                                    maximum_file=maximum_file,
-                                )
-                            after = os.fstat(stream.fileno())
-                            require(
-                                (
-                                    opened.st_dev,
-                                    opened.st_ino,
-                                    opened.st_size,
-                                    opened.st_mtime_ns,
-                                    opened.st_ctime_ns,
-                                )
-                                == (
-                                    after.st_dev,
-                                    after.st_ino,
-                                    after.st_size,
-                                    after.st_mtime_ns,
-                                    after.st_ctime_ns,
-                                ),
-                                "SOURCE_CHANGED",
-                                "Source changed during packaging",
-                                path=relative,
-                            )
-                            sha = reader.hash.hexdigest()
-                            require(
-                                reader.done == node["size"],
-                                "SOURCE_SHORT",
-                                "Source became shorter during packaging",
-                                path=relative,
-                            )
-                            if expected_hash is not None:
+                                after = os.fstat(stream.fileno())
                                 require(
-                                    sha == expected_hash,
-                                    "SOURCE_HASH_CHANGED",
-                                    "Content differs from the optional scan hash",
+                                    (
+                                        opened.st_dev,
+                                        opened.st_ino,
+                                        opened.st_size,
+                                        opened.st_mtime_ns,
+                                        opened.st_ctime_ns,
+                                    )
+                                    == (
+                                        after.st_dev,
+                                        after.st_ino,
+                                        after.st_size,
+                                        after.st_mtime_ns,
+                                        after.st_ctime_ns,
+                                    ),
+                                    "SOURCE_CHANGED",
+                                    "Source changed during packaging",
                                     path=relative,
                                 )
-                            record["sha256"] = sha
-                            logical_bytes += reader.done
-                    encoded_record = canonical(record) + b"\n"
-                    require(
-                        len(encoded_record) <= recovery.MAX_LINE,
-                        "MANIFEST_LIMIT",
-                        "Member metadata exceeds the independent reader's record limit",
-                        path=relative,
-                    )
-                    rows.write(encoded_record)
-                    member_count += 1
-                    # tarfile's writer also retains TarInfo entries unless cleared.
-                    tar.members.clear()
+                                sha = reader.hash.hexdigest()
+                                require(
+                                    reader.done == node["size"],
+                                    "SOURCE_SHORT",
+                                    "Source became shorter during packaging",
+                                    path=relative,
+                                )
+                                if expected_hash is not None:
+                                    require(
+                                        sha == expected_hash,
+                                        "SOURCE_HASH_CHANGED",
+                                        "Content differs from the optional scan hash",
+                                        path=relative,
+                                    )
+                                record["sha256"] = sha
+                                logical_bytes += reader.done
+                        encoded_record = canonical(record) + b"\n"
+                        require(
+                            len(encoded_record) <= recovery.MAX_LINE,
+                            "MANIFEST_LIMIT",
+                            "Member metadata exceeds the independent reader's record limit",
+                            path=relative,
+                        )
+                        rows.write(encoded_record)
+                        member_count += 1
+                        # tarfile's writer also retains TarInfo entries unless cleared.
+                        tar.members.clear()
             tar_bytes = encoded.done
             if native_sink is not None:
                 native_sink.flush()

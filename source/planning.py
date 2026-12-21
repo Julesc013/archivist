@@ -6,6 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from . import membership
 from . import capacity, packing, recovery
 from .progress import Progress
 from .util import canonical, digest, now, require, root_identity, uid
@@ -459,44 +460,44 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
     size = files = dirs = 0
-    for row in store.db.execute(
-        "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
-        (plan_id, package["id"]),
-    ):
-        r = dict(row)
-        progress.check()
-        require(
-            r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
-            "MEMBERSHIP",
-            "Foreign/excluded member in package",
-        )
-        require(
-            (package["kind"] == "data" and r["kind"] == "file")
-            or (package["kind"] == "directories" and r["kind"] == "directory"),
-            "PACKAGE_KIND",
-            "Mixed payload/directory metadata membership",
-        )
-        path = store.observed_path(r)
-        # Up to four UTF-8 bytes per code point. Account for the final
-        # namespaced path even if the source-relative name itself fits.
-        if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:
-            total = prefix_size + (1 + len(path.encode("utf-8")) if path else 0)
+    with membership.ordered(store, plan_id, package["id"]) as member_rows:
+        for row in member_rows:
+            r = dict(row)
+            progress.check()
             require(
-                total <= recovery.MAX_MEMBER_PATH_BYTES,
-                "MEMBER_PATH_LIMIT",
-                "The recorded path including its source namespace exceeds the archive reader limit. "
-                "The inventory is retained. Select a shallower source or a different scope.",
-                node_id=r["id"],
-                encoded_bytes=total,
-                maximum=recovery.MAX_MEMBER_PATH_BYTES,
+                r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
+                "MEMBERSHIP",
+                "Foreign/excluded member in package",
             )
-        ph.update(canonical([path, node_digest(r).hex()]))
-        budget += r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
-        size += r["size"] if r["kind"] == "file" else 0
-        files += int(r["kind"] == "file")
-        dirs += int(r["kind"] == "directory")
-        if checked_members is not None and (checked_members + files + dirs) % 1024 == 0:
-            progress.update(checked_members + files + dirs, path)
+            require(
+                (package["kind"] == "data" and r["kind"] == "file")
+                or (package["kind"] == "directories" and r["kind"] == "directory"),
+                "PACKAGE_KIND",
+                "Mixed payload/directory metadata membership",
+            )
+            path = store.observed_path(r)
+            # Up to four UTF-8 bytes per code point. Account for the final
+            # namespaced path even if the source-relative name itself fits.
+            if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:
+                total = prefix_size + (1 + len(path.encode("utf-8")) if path else 0)
+                require(
+                    total <= recovery.MAX_MEMBER_PATH_BYTES,
+                    "MEMBER_PATH_LIMIT",
+                    "The recorded path including its source namespace exceeds the archive reader limit. "
+                    "The inventory is retained. Select a shallower source or a different scope.",
+                    node_id=r["id"],
+                    encoded_bytes=total,
+                    maximum=recovery.MAX_MEMBER_PATH_BYTES,
+                )
+            ph.update(canonical([path, node_digest(r).hex()]))
+            budget += (
+                r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
+            )
+            size += r["size"] if r["kind"] == "file" else 0
+            files += int(r["kind"] == "file")
+            dirs += int(r["kind"] == "directory")
+            if checked_members is not None and (checked_members + files + dirs) % 1024 == 0:
+                progress.update(checked_members + files + dirs, path)
     lid = ph.hexdigest()
     return lid, size, budget, files, dirs
 

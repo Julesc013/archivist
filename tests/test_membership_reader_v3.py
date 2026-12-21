@@ -1,0 +1,61 @@
+"""Expanded physical rows are the oracle, including shared descendants."""
+
+import hashlib
+import sqlite3
+from unittest.mock import Mock
+
+from archivist import membership, planning, recovery
+from archivist.progress import Progress
+from archivist.store import Store
+from test_core import Fixture
+
+
+class MembershipReaderTests(Fixture):
+    def test_order_and_manifest_match_base_ownership_after_recipe_edit(self):
+        payload = {"b.bin": b"abc", "a.txt": b"", "é": b"two"}
+        for name, data in payload.items():
+            self.file(name, data)
+        (self.source / "empty").mkdir()
+        base = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        with Store(self.workspace) as store:
+            data_id = store.one("SELECT id FROM packages WHERE kind='data'")["id"]
+            child = planning.revise_plan(
+                store,
+                base["id"],
+                Progress(),
+                codec_changes={data_id: {"codec": "gzip", "level": 2}},
+            )
+            expected = {}
+            for group in store.rows("SELECT id FROM packages WHERE plan_id=?", (base["id"],)):
+                pid = group["id"]
+                rows = store.db.execute(
+                    "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id "
+                    "WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+                    (base["id"], pid),
+                ).fetchall()
+                expected[pid] = [r["name"] for r in rows]
+                with membership.ordered(store, child["id"], pid) as cursor:
+                    self.assertEqual(list(cursor), rows)
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    cursor.fetchone()
+        result = self.build(child)
+        root, _, refs = recovery.inspect(result["path"])
+        actual = {}
+        for ref in refs:
+            _, _, path = recovery.validate_receipt(root, ref)
+            entries = list(recovery.manifest_rows(path))
+            actual[ref["package_id"]] = [r["name"].partition("/")[2] for r in entries]
+            for item in entries:
+                if item["kind"] == "file":
+                    data = payload[item["name"].partition("/")[2]]
+                    self.assertEqual(item["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(actual, expected)
+
+    def test_early_close_preserves_primary_failure(self):
+        store = Mock()
+        cursor = store.db.execute.return_value
+        cursor.close.side_effect = sqlite3.OperationalError("secondary")
+        with self.assertRaisesRegex(RuntimeError, "primary"):
+            with membership.ordered(store, "plan", "group"):
+                raise RuntimeError("primary")
+        cursor.close.assert_called_once_with()
