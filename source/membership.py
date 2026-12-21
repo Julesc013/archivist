@@ -233,7 +233,7 @@ def member(store, plan_id, node_id):
 
 def page(store, plan_id, package_id, limit, offset):
     return store.rows(
-        "SELECT n.id,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
+        "SELECT n.id,n.parent,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
         + _PACKAGE
         + _ORDER
         + " LIMIT ? OFFSET ?",

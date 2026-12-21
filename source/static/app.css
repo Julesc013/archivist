@@ -1584,3 +1584,5 @@ body { font-variant-numeric:tabular-nums; }
 }
 .compression-controls output { font-weight:650; color:var(--accent); font-variant-numeric:tabular-nums; }
 .compression-controls .field-help { display:block; }
+#view-plan:not(.editing-groups) .move-folder { display:none; }
+.move-folder { display:block; font-family:inherit; }

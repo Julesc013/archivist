@@ -545,6 +545,21 @@ async function check(name, fn) {
         const options = descendants(h.node('dialog-body'), 'OPTION'); assert(options.some(o => o.value === 'P000101'));
         assert.equal(h.requests.length, 1);
     });
+    await check('Move folder sends a single frozen parent ID across all packages without rewriting its path', async () => {
+        const h = harness(); h.api.selectPlan(plan.id);
+        h.respond(url => {
+            if (readAction(url) === 'members') return { rows: [{ id: 7, parent: 5, kind: 'file', path: 'Projects/notes.txt', size: 12 }], total: 1 };
+            if (readArgs(url).kind === 'data') assert.equal(readArgs(url).exclude_package_id, null);
+            return { plan, packages: [fullPackage], total: 1 };
+        });
+        await h.api.packages(); await h.node('package-rows').children[0].onclick();
+        await clickIn(h, 'member-rows', 'Move folder…');
+        assert.match(h.node('dialog-body').textContent, /Projects across all archives/);
+        await submit(h);
+        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
+        assert.deepEqual(readArgs(review.url).move, { node_ids: [5], target: null });
+        assert.equal(posted(h, 'revise').length, 0);
+    });
     await check('Selecting a package fetches its member list once', async () => {
         const h = harness(); h.api.selectPlan(plan.id);
         h.respond(url => readAction(url) === 'packages' ? { plan, packages: [fullPackage], total: 1 } : { rows: [{ id: 7, kind: 'file', path: 'Projects/notes.txt', size: 12 }], total: 1 });

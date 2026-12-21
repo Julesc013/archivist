@@ -325,6 +325,11 @@ the revision comparison. Existing staged bytes are unaffected.
 
 ### Move files and folders between planned archives
 
+In **Plan**, open **Edit groups**. Tick files in a payload package, or choose
+**Move folder…** beside the first file for a folder. To select whole branches,
+open a **Directory metadata** package and tick the folders. Check the file
+count, original paths and destination encoding before confirming.
+
 Use `members PLAN_ID PACKAGE_ID` to obtain file IDs or inspect a directory
 metadata package for folder IDs. For example, save
 `{"move":{"node_ids":[41,72],"target":"P000003"}}` as the changes file.

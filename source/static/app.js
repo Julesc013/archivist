@@ -2117,7 +2117,15 @@ function encodingControls(initial, initialLevel, mode) {
 
 function revisionDecision(args, review) {
     const lines = [];
-    if (args.move) lines.push('Move ' + args.move.node_ids.length + ' files to ' + (args.move.target || 'a new package'));
+    if (args.move) {
+        const move = review.movement;
+        const target = args.move.target || 'a new package';
+        if (move) {
+            lines.push(move.files + ' selected files · ' + byteLabel(move.logical_bytes) + ' → ' + target + ' · ' + encodingLabel(move.codec, move.level));
+            lines.push(move.examples.map(name => name || 'Entire source').join(', '));
+            if (move.directories) lines.push('All selected descendants across the plan keep their original paths. Directory metadata stays in place.');
+        } else lines.push('Move ' + args.move.node_ids.length + ' selections to ' + target);
+    }
     if (args.merge) lines.push('Merge ' + args.merge.join(', '));
     if (args.compression) {
         const choice = args.compression;
@@ -2308,21 +2316,45 @@ async function packages() { if (!S.plan)
     });
     pager($('package-pages'), r.total, S.packageOffset, 100, async (n) => { S.packageOffset = n; await packages(); }); if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
 else if (!S.package) clearPackage(); planActions(); }
-async function members() { if (!S.package)
-    return; const ticket = beginRead('members'), planId = S.plan, packageId = S.package, offset = S.memberOffset; const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]); if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return; $('package-name').textContent = packageId; $('package-reason').textContent = `${reasonText(p.reason)} Estimated archive budget: ${size(p.estimated_bytes)}. Not a compression forecast.`; const rows = clear($('member-rows')); for (const m of r.rows) {
-    const tr = el('tr'), c = el('td'), box = el('input');
-    box.type = 'checkbox';
-    box.disabled = m.kind !== 'file';
-    box.checked = S.members.has(m.id);
-    box.setAttribute('aria-label', `Select ${m.path}`);
-    box.onchange = () => { if (box.checked)
-        S.members.add(m.id);
-    else
-        S.members.delete(m.id); planActions(); };
-    c.append(box);
-    tr.append(c, el('td', m.path || '/', 'path'), el('td', byteLabel(m.size)));
-    rows.append(tr);
-} pager($('member-pages'), r.total, S.memberOffset, 100, async (n) => { S.memberOffset = n; await members(); }); planActions(); }
+async function members() {
+    if (!S.package) return;
+    const ticket = beginRead('members'), planId = S.plan, packageId = S.package, offset = S.memberOffset;
+    const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]);
+    if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return;
+    const directories = p.kind === 'directories';
+    $('package-name').textContent = packageId;
+    $('package-reason').textContent = directories ?
+        'Choose Edit groups to move all files under a folder, including files assigned to other archives. Empty folders stay here.' :
+        reasonText(p.reason) + ' · Estimated archive budget ' + size(p.estimated_bytes) + '.';
+    $('move-members').textContent = directories ? 'Move selected folders…' : 'Move selected files…';
+    const rows = clear($('member-rows')), shown = new Set();
+    for (const m of r.rows) {
+        const tr = el('tr'), cell = el('td'), box = el('input'), path = el('td', m.path || '/', 'path');
+        const folder = m.kind === 'directory';
+        box.type = 'checkbox';
+        box.disabled = folder ? !m.total_files : m.kind !== 'file';
+        box.checked = S.members.has(m.id);
+        box.setAttribute('aria-label', 'Select ' + (m.path || 'entire source'));
+        box.onchange = () => {
+            if (box.checked) S.members.add(m.id);
+            else S.members.delete(m.id);
+            planActions();
+        };
+        cell.append(box);
+        if (folder) path.append(el('small', m.total_files + ' files'));
+        if (!folder && m.parent && m.path.includes('/') && !shown.has(m.parent)) {
+            shown.add(m.parent);
+            const parent = m.path.slice(0, m.path.lastIndexOf('/'));
+            const move = button('Move folder…', () => moveMembers([m.parent], parent), 'link move-folder');
+            move.setAttribute('aria-label', 'Move folder ' + parent + ' across the plan');
+            path.append(move);
+        }
+        tr.append(cell, path, el('td', byteLabel(folder ? m.total_bytes : m.size)));
+        rows.append(tr);
+    }
+    pager($('member-pages'), r.total, S.memberOffset, 100, async n => { S.memberOffset = n; await members(); });
+    planActions();
+}
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
 $('edit-codec').onclick = safe(async () => {
     if (!S.package) throw new Error('Select a package.');
@@ -2359,20 +2391,25 @@ $('bulk-codec').onclick = safe(() => {
 });
 $('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
     throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id); }); setDialogOperation('revise', args); });
-$('move-members').onclick = safe(async () => {
-    if (!S.members.size) throw new Error('Select one or more file members.');
-    const source = await packageDetail(), planId = S.plan, nodeIds = [...S.members];
+$('move-members').onclick = safe(() => moveMembers([...S.members]));
+async function moveMembers(nodeIds, parent) {
+    if (!nodeIds.length) throw new Error('Select files or folders first.');
+    const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
+    const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
+    const source = await packageDetail();
+    if (!current()) return;
+    const folders = parent || source.kind === 'directories';
     const search = field('Find target package by ID or directory');
-    const target = select('Target', [['', 'New plain-TAR package']], '');
+    const target = select('Target', [['', 'New package · saved plan defaults']], '');
     const pages = el('div', undefined, 'pager'), hint = el('p', 'Searching all compatible packages…', 'muted');
     const remembered = new Map(); let requestNumber = 0;
     async function loadTargets(offset = 0) {
         const current = ++requestNumber;
-        const r = await read('packages', { plan_id: planId, kind: 'data', snapshot_id: source.snapshot_id, exclude_package_id: source.id, query: search.input.value.trim(), offset, limit: PAGE_SIZE });
-        if (current !== requestNumber) return;
+        const r = await read('packages', { plan_id: planId, kind: 'data', snapshot_id: source.snapshot_id, exclude_package_id: folders ? null : source.id, query: search.input.value.trim(), offset, limit: PAGE_SIZE });
+        if (current !== requestNumber || S.plan !== planId || S.package !== packageId) return;
         const chosen = target.input.value;
-        for (const p of r.packages) remembered.set(p.id, `${p.id} · ${p.anchor || 'Root files'} · ${p.codec === 'none' ? 'TAR' : p.codec}`);
-        clear(target.input); target.input.append(new Option('New plain-TAR package', ''));
+        for (const p of r.packages) remembered.set(p.id, `${p.id} · ${p.anchor || 'Root files'} · ${encodingLabel(p.codec, p.level)}`);
+        clear(target.input); target.input.append(new Option('New package · saved plan defaults', ''));
         if (chosen && !r.packages.some(p => p.id === chosen)) target.input.append(new Option(remembered.get(chosen), chosen));
         for (const p of r.packages) target.input.append(new Option(remembered.get(p.id), p.id));
         target.input.value = chosen;
@@ -2380,13 +2417,18 @@ $('move-members').onclick = safe(async () => {
         pager(pages, r.total, offset, PAGE_SIZE, loadTargets);
     }
     search.input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => loadTargets())(); } });
-    taskPage('Move selected files', [search.label, button('Search targets', () => loadTargets()), target.label, hint, pages, el('p', 'Manual movement can reduce restore locality. Coverage is checked again; the old plan is not edited.', 'muted')], 'Save revision', async () => {
-        const args = { plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } };
-        await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id);
+    const args = () => ({ plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } });
+    const note = folders ? 'This includes every eligible file below ' + (parent || 'the selected folders') + ' across all archives in this plan. Empty folders and directory records stay in place.' : nodeIds.length + ' selected files.';
+    taskPage(folders ? 'Move folder contents' : 'Move selected files', [el('p', note, 'review-note'), search.label,
+        button('Search targets', () => loadTargets()), target.label, hint, pages,
+        el('p', 'Original paths stay unchanged. Only the new revision will use this assignment.', 'muted')
+    ], 'Save revision', async () => {
+        if (!current()) throw new Error('Reopen this selection on the current plan.');
+        await reviewAndRun('revise', args(), edited, current);
     });
-    setDialogOperation('revise', () => ({ plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } }));
+    setDialogOperation('revise', args);
     await loadTargets();
-});
+}
 $('sample-codec').onclick = safe(() => {
     if (!S.package) throw new Error('Select a payload package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;

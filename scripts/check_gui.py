@@ -1448,6 +1448,29 @@ def main():
                     page.locator("#dialog-close").click()
                     expect(page.locator("#plan-select")).to_have_value(revision_id)
                     passed("Keyboard compression endpoints, defaults and cancelled all-page review")
+                    directory_group = next(
+                        row["id"]
+                        for row in app.call(
+                            "packages",
+                            {
+                                "plan_id": revision_id,
+                                "kind": "directories",
+                                "snapshot_id": first_scan,
+                            },
+                        )["packages"]
+                    )
+                    page.locator("#edit-groups").click()
+                    page.locator(f'#package-rows tr[data-select="{directory_group}"]').click()
+                    page.get_by_role("checkbox", name="Select Projects", exact=True).check()
+                    page.locator("#move-members").click()
+                    expect(page.locator("#dialog-body")).to_contain_text("across all archives")
+                    page.get_by_role("button", name="Save revision", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("2 selected files")
+                    expect(page.locator("#dialog-body")).to_contain_text("Projects")
+                    page.locator("#dialog-close").click()
+                    page.locator("#edit-groups").click()
+                    expect(page.locator("#plan-select")).to_have_value(revision_id)
+                    passed("Folder edit previews the full subtree without saving on cancel")
                     page.locator("#allocation summary").click()
                     page.get_by_role("button", name="Calculate fit", exact=True).click()
                     page.wait_for_selector("#allocation-results .fit-bar")
