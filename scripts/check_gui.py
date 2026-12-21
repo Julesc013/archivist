@@ -1686,6 +1686,29 @@ def main():
                         )
                     gui_usability.navigate(page, "3 Stage")
                     page.wait_for_selector("#build-rows button")
+                    click_build_action("Compare current source…")
+                    page.get_by_role("button", name="Review additional reads", exact=True).click()
+                    confirm = page.get_by_role(
+                        "button", name="Confirm source comparison", exact=True
+                    )
+                    expect(confirm).to_be_visible(timeout=30000)
+                    expect(page.locator("#dialog-body")).to_contain_text("Original bytes")
+                    assert "compare_source" not in submitted_actions
+                    confirm.click()
+                    expect(page.locator("#archive-verification-result")).to_contain_text(
+                        "Selected file contents match", timeout=30000
+                    )
+                    comparison = next(
+                        row for row in app.call("history") if row["kind"] == "compare_source"
+                    )
+                    assert comparison["result"]["state"] == "SOURCE_MATCH"
+                    assert (
+                        comparison["result"]["source_bytes_read"]
+                        == comparison["result"]["estimated_source_bytes"]
+                    )
+                    passed(
+                        "Only a confirmed original comparison reads selected files against the staged manifests"
+                    )
                     click_build_action("Calibrate…")
                     page.get_by_role("button", name="Verify and calibrate", exact=True).click()
                     expect(page.locator("#calibration-result")).to_contain_text(

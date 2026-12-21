@@ -1851,7 +1851,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1859,6 +1859,16 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
     const target = writeTargetsReview(r);
+    if (action === 'compare_source') {
+        if (r.format !== 'ArchivistSourceComparison/1' || r.write_targets.length || !Array.isArray(r.sources) || !r.sources.length || !r.catalogue_sha256) throw new Error('The comparison review is incomplete. No original files were read.');
+        clear(target).append(el('h3', r.files + ' current files · up to ' + byteLabel(r.estimated_source_bytes)),
+            el('p', 'Generation ' + r.generation + ' · ' + r.selected_packages + ' of ' + r.available_packages + ' staged packages · ' + r.scope.replace(/_/g, ' ')),
+            el('p', r.stage, 'path'), el('p', r.effect, 'review-note'),
+            reportTable(['Original root', 'Files to read', 'Original bytes', 'Scan SHA-256'], r.sources.map(item => [
+                operationVisible(item.root), item.remaining_files, size(item.remaining_logical_bytes), item.scan_hashed ? 'Recorded' : 'Off'
+            ])));
+        if (r.resume_from) target.append(el('p', 'Only the remaining files will be compared. Results from ' + r.resume_from + ' remain separate.', 'review-note'));
+    }
     if (action === 'archive_restore') {
         if (r.format !== 'ArchivistForeignDataRestoreReview/2' || !r.write_targets.length || !r.selection_sha256) throw new Error('Incomplete archive review. No files were restored.');
         target.append(el('h3', (r.members.length ? 'Selected files' : 'Complete archive') + ' · ' + r.files + ' files · ' + byteLabel(r.logical_bytes)),
@@ -2658,6 +2668,35 @@ function archiveStorageMap(rows, id, basis, items, scope) {
         else item.row.removeAttribute('tabindex');
     }
 }
+function compareSourceDialog(buildId, prior = null) {
+    const selected = field('Package IDs (optional)', prior && prior.packages ? prior.packages.join(', ') : '', 'text', 'Use commas to separate IDs. Leave blank for all staged data.');
+    const resume = field('Continue from operation ID (optional)', prior ? prior.operation_id : '');
+    const argumentsForComparison = () => {
+        const args = { build_id: buildId }, raw = selected.input.value.trim();
+        if (raw) {
+            args.packages = raw.split(',').map(value => value.trim());
+            if (!args.packages.every(value => /^P[0-9]{6,}$/.test(value)) || new Set(args.packages).size !== args.packages.length) throw new Error('Use distinct package IDs such as P000001, P000002.');
+        }
+        if (resume.input.value.trim()) args.resume_from = resume.input.value.trim();
+        return args;
+    };
+    taskPage('Compare current source', [el('p', buildId, 'path'),
+        el('p', 'This optional check reads original files again. Ordinary archive verification works with the originals offline.', 'review-note'),
+        el('p', 'Review checks staged manifests and source root identities. Confirmation compares file contents and records the result here. Changes to metadata and newly added files are outside this check.'),
+        selected.label, resume.label], 'Review additional reads', () => reviewAndRun('compare_source', argumentsForComparison(), showSourceComparison));
+    setDialogOperation('compare_source', argumentsForComparison);
+}
+function showSourceComparison(result) {
+    const target = clear($('archive-verification-result'));
+    target.hidden = false;
+    const title = ({ SOURCE_MATCH: 'Selected file contents match', CONTINUATION_MATCH: 'Remaining file contents match', SOURCE_DIFFERENCES: 'Original files differ or are missing', SOURCE_INDETERMINATE: 'Some files could not be compared' })[result.state] || 'Comparison stopped';
+    target.append(el('h3', title), el('p', result.build_id + ' · generation ' + result.generation + ' · ' + size(result.source_bytes_read) + ' read'),
+        el('p', result.basis, 'muted'), reportTable(['Outcome', 'Files', 'Logical bytes'], Object.keys(result.files_by_outcome).map(key => [key, result.files_by_outcome[key], size(result.bytes_by_outcome[key])])));
+    if (result.examples.length) target.append(el('h4', 'First reported differences and errors'), reportTable(['Package', 'Member', 'Reason'], result.examples.map(row => [row.package_id, operationVisible(row.name) + (row.truncated ? '…' : ''), row.reason])));
+    target.append(el('p', 'Operation ' + result.operation_id + ' · ' + result.observed_until, 'path'), exactRecord(result, 'Comparison evidence'));
+    if (result.state === 'INCOMPLETE' && result.cursor && result.files_by_outcome.unchecked) target.append(button('Review continuation…', () => compareSourceDialog(result.build_id, result)));
+    target.scrollIntoView({block: 'nearest'});
+}
 function renderBuilds() {
     const rows = $('build-rows'), desired = [], ids = new Set();
     for (const b of S.builds) {
@@ -2669,6 +2708,7 @@ function renderBuilds() {
         if (!['RETIRED', 'RECLAIMED'].includes(b.state)) {
             const complete = b.state === 'COMPLETE';
             primary.append(button(complete ? 'Copy…' : 'Continue build…', () => complete ? copyDialog(b.path) : resumeBuild(b), 'primary'), button('Verify', () => { $('archive-verification-result').hidden = true; return work('verify', { bundle: b.path }, result => showRecovery(result, 'archive-verification-result', b.path)); }), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+            if (complete || b.state === 'PARTIAL_PLAN') more.push({ label: 'Compare current source…', run: () => compareSourceDialog(b.id) });
             more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
         }
         if (b.state !== 'RECLAIMED') more.push({ label: 'Retention…', run: () => stagingRetentionDialog(b), danger: true });
@@ -3323,7 +3363,10 @@ async function archiveView() {
         dests.append(row);
     }
     const hist = clear($('history-list'));
-    for (const h of history) hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : ''));
+    for (const h of history) {
+        hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : ''));
+        if (h.kind === 'compare_source' && h.result && h.result.format === 'ArchivistSourceComparison/1') hist.append(button('View comparison ' + h.id, () => { view('archive'); showSourceComparison(h.result); }));
+    }
 }
 function destinationRepairDialog(destination) {
     if (!destination.enabled || destination.kind !== 'disk') throw new Error('Correction requires a currently bound disk registration. Refresh its current state.');
