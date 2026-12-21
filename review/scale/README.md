@@ -6,6 +6,13 @@ Use a private disposable scratch directory on Linux with Git, Python 3.12 and SQ
 validation for arbitrary input. The only optional dependency is `backports.zstd` for the
 Zstandard comparison. The measured environment used 1.9.0. Do not install it for a restore.
 
+For the [directory and ownership comparison](../../docs/validation/3.0-beta.1-owner-pages.md), run the commands below from the checkout root with a writable system temporary directory and space beside the checkout. Both scripts create and remove their own generated inputs. The second builds a 100,000-file fixture and verifies all assignments after reopening each candidate database. It uses an in-memory test oracle. Do not use its dense ID or one-byte owner assumptions in the runtime.
+
+```sh
+python review/scale/depth_plan.py
+python review/scale/owner_pages.py
+```
+
 Run from the checkout root. The example creates a new sibling scratch directory. Use a fresh
 one for each series. The generated input trees are temporary. The control databases and JSON
 measurements remain under that directory for comparison. Confirm adequate space and inodes

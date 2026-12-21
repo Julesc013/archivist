@@ -119,6 +119,8 @@ onto a source or unapproved stage. Never promise safe completion from a sample.
 
 ## Revision algorithm
 
+Use the [field widths and implementation order](DirectoryPlans.md) and [measured fragmented ownership cases](../../validation/3.0-beta.1-owner-pages.md). The outer layout setting must never limit observation depth. The experiment uses a particularly regular ID population. A real subtree needs checked traversal order.
+
 1. Freeze a canonical eligible ordinal order within each immutable observation.
    Record exclusions and coverage gaps independently. A dense ordinal never replaces
    the original source key. Validate the mapping to the exact eligible set.

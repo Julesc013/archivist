@@ -15,6 +15,8 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 ## Current engineering priorities
 
+Start the next catalogue change with [directory-aware plans](DirectoryPlans.md). Put existing SQL membership reads behind one service iterator and test its expanded output before changing storage. The [depth and owner controls](../../validation/3.0-beta.1-owner-pages.md) demonstrate why layout depth, grouping and observation coverage need separate rules. Keep the current direct writer and recovery path.
+
 Keep [the three independent choices](../../guides/scan-options.md) additive. Metadata-only scans must keep enough evidence for offline planning, source revalidation, direct staging and recovery. Cache changes must never change membership. Use the [index trials](../../validation/3.0-beta.1-index-options.md) for comparison. Repeat cost measurements for long names, directories, ordinary readers and different storage providers. Keep estimates separate from admission checks, user constants separate from observations and incomplete evidence visible. Next reduce the repeated name and per-file row costs, preserving an independently readable recovery set and testing errors at each write boundary.
 
 ## Original launch regression

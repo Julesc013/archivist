@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Outer depth and membership experiments](3.0-beta.1-owner-pages.md) compare offline plans for a 256-level tree and forward and reverse indexes for 100,101 assignments.
+
 - [Inventory byte ledger and source-read evidence](3.0-beta.1-index-bytes.md) reconciles every field and index, compares matched million-file acquisitions and separates optional source reads from independent recovery.
 
 - [Independent scan choices, transfer costs and forecasts](3.0-beta.1-index-options.md) includes the same-tree comparisons, one million real files, cold recovery and marked forecast limitations.
