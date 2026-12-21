@@ -292,7 +292,7 @@ def preflight_build(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
 ):
-    preservation_profiles.check_profile(preservation, require_capture=False)
+    preservation_profiles.known_profile(preservation)
     parity.check_options(parity_percent)
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
@@ -306,6 +306,8 @@ def preflight_build(
         "ZIP_PROFILE",
         "ZIP packages require ordinary files and paths. Choose PAX for extended or native metadata.",
     )
+    # Reject a format mismatch consistently, even on a host without xattr capture.
+    preservation_profiles.check_profile(preservation, require_capture=False)
     known = {p["id"] for p in all_packages}
     require(
         not requested - known,

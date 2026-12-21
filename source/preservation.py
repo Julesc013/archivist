@@ -27,8 +27,12 @@ NATIVE = recovery.NATIVE_PROFILES
 PROFILES = (BASE, XATTRS) + NATIVE
 
 
-def check_profile(profile, *, require_capture=True):
+def known_profile(profile):
     require(profile in PROFILES, "PRESERVATION_PROFILE", "Unsupported preservation profile")
+
+
+def check_profile(profile, *, require_capture=True):
+    known_profile(profile)
     if profile == XATTRS:
         require(
             os.name == "posix" and all(hasattr(os, name) for name in ("listxattr", "getxattr")),
