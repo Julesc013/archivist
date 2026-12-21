@@ -92,6 +92,17 @@ def _shares(weights, limits, budget, minimum=1):
 def _regions(size, count):
     if size == count or count < 3:
         return [(0, count)]
+    if count >= 24576:
+        # Long blank headers/trailers and a repeated midpoint can hide the
+        # entire payload. Cap the two probes and spread the rest over quarters.
+        regions = [(0, 4096)]
+        target = count - 8192
+        for i in range(4):
+            start = target * i // 4
+            length = target * (i + 1) // 4 - start
+            gap = (size - count) * (2 * i + 1) // 8
+            regions.append((4096 + start + gap, length))
+        return regions + [(size - 4096, 4096)]
     edge = count // 3
     middle = count - 2 * edge
     return [(0, edge), ((size - middle) // 2, middle), (size - edge, edge)]
@@ -126,11 +137,14 @@ def selection(store, plan_id, package_id, maximum, progress=None):
 
 def project(basis, codec, dialect, trials=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
-    payload = framing = 0
+    payload = framing = framed = 0
     zipped = codec.startswith("zip-")
     for key, group in basis["groups"].items():
         size, files = group["bytes"], group["files"]
         trial = (trials or {}).get(key)
+        if trial and "framed_bytes" in trial:
+            framed += (files * trial["framed_bytes"] + trial["files"] - 1) // trial["files"]
+            continue
         if not size or codec in ("none", "zip-store"):
             payload += size
         elif trial:
@@ -161,10 +175,11 @@ def project(basis, codec, dialect, trials=None):
     elif codec == "none":
         framing += 1024
         framing += (-(payload + framing)) % 10240
-    else:
+    elif payload or not framed:
         framing += 96
     return {
-        "forecast_encoded_bytes": payload + framing,
+        "forecast_encoded_bytes": payload + framing + framed,
+        "projected_framed_groups_bytes": framed,
         "projected_data_bytes": payload,
         "assumed_framing_bytes": framing,
     }

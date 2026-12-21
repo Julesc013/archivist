@@ -615,6 +615,18 @@ def _payload_writer(path, package, progress, tar_format):
             yield tar, encoded
 
 
+def tar_info(name, mode, mtime, tar_format):
+    """Shared basic header for the writer and small-file sample trials."""
+    t = tarfile.TarInfo(name)
+    t.uid = t.gid = 0
+    t.uname = t.gname = ""
+    t.mode = mode & 0o777
+    t.mtime = mtime // 1_000_000_000
+    if tar_format == "pax":
+        t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
+    return t
+
+
 def _zip_file(archive, package, record, reader):
     info = zipfile.ZipInfo(record["name"], recovery.zip_time(record["mtime_ns"]))
     info.create_system = 3
@@ -706,9 +718,6 @@ def build_package(
                         progress.check()
                         relative = store.observed_path(node)
                         name = namespace + ("/" + relative if relative else "")
-                        t = tarfile.TarInfo(name)
-                        t.uid = t.gid = 0
-                        t.uname = t.gname = ""
                         mode = (
                             node["mode"]
                             if node["mode"] is not None
@@ -732,10 +741,7 @@ def build_package(
                             "MTIME_UNKNOWN",
                             "A file modification time is required",
                         )
-                        t.mode = mode & 0o777
-                        t.mtime = mtime // 1_000_000_000
-                        if tar_format == "pax":
-                            t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
+                        t = tar_info(name, mode, mtime, tar_format)
                         record = {
                             "name": name,
                             "kind": node["kind"],

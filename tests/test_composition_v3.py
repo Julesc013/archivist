@@ -16,6 +16,15 @@ class Distribution(unittest.TestCase):
         self.assertEqual(composition._shares(weights, weights, 10**17), weights)
         self.assertEqual(composition._shares({1: 100, 2: 1}, {1: 3, 2: 20}, 17), {1: 3, 2: 14})
 
+    def test_spread_windows_cover_interiors_with_no_extra_reads(self):
+        for count in range(24576, 24590):
+            for size in (count + 1, count + 2, count * 50):
+                offsets = composition._regions(size, count)
+                self.assertEqual(sum(n for _, n in offsets), count)
+                self.assertEqual(len(offsets), 6)
+                for (start, n), (next_start, _) in zip(offsets, offsets[1:]):
+                    self.assertLessEqual(start + n, next_start)
+
     def test_region_boundaries(self):
         for size in range(1, 80):
             for budget in range(1, size + 1):

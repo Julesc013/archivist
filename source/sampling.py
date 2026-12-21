@@ -13,8 +13,9 @@ import os
 import shutil
 import subprocess
 import time
+import tarfile
 from pathlib import Path
-from .artifacts import source_check
+from .artifacts import source_check, tar_info
 from . import native_command_recipes
 from .content_signatures import inspect_prefix
 from .util import canonical, digest, root_identity, now, regular_source, require, uid
@@ -212,6 +213,22 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
     }
 
 
+def _framed(band, block):
+    """Reproduce PAX repetition and padding when entire small files fit the review."""
+    if len(block) > 4096 * len(band["lengths"]) or band["paths"] > 256 * 1024 or band["partial"]:
+        return None
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        stream = io.BytesIO(block)
+        for name, node in band["nodes"]:
+            header = tar_info(
+                name, node["mode"] if node["mode"] is not None else 0o644, node["mtime_ns"], "pax"
+            )
+            header.size = node["size"]
+            archive.addfile(header, stream)
+    return out.getvalue()
+
+
 def _experiment(data, bands, basis, codec, level, exe, version, progress, dialect):
     results = {}
     offset = 0
@@ -225,6 +242,12 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         verified.update(block)
         part["mean_path_bytes"] = round(band["paths"] / len(band["lengths"]))
         part["files"] = len(band["lengths"])
+        if dialect == "pax" and codec not in recovery.ZIP_METHODS and codec != "none":
+            if "framed" not in band:
+                band["framed"] = _framed(band, block)
+            if band["framed"]:
+                frame = _measure(band["framed"], codec, level, exe, version, progress)
+                part["framed_bytes"] = frame["output_bytes"]
         results[name] = part
         offset = end
     require(offset == len(data), "SAMPLE_ROUNDTRIP", "Incomplete sample coverage")
@@ -278,9 +301,14 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
     for node, regions in windows:
         progress.check()
         relative = store.path(node["id"])
-        band = bands.setdefault(node["band"], {"lengths": [], "paths": 0})
+        band = bands.setdefault(
+            node["band"], {"lengths": [], "paths": 0, "nodes": [], "partial": False}
+        )
         band["lengths"].append(sum(length for _, length in regions))
-        band["paths"] += len((namespace + "/" + relative).encode("utf-8"))
+        name = namespace + "/" + relative
+        band["nodes"].append((name, node))
+        band["partial"] |= band["lengths"][-1] != node["size"]
+        band["paths"] += len(name.encode("utf-8"))
         with regular_source(root, relative) as (stream, st):
             source_check(st, node, json.loads(src["identity"]).get("rebound", False))
             for offset, length in regions:
