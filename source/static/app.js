@@ -1022,7 +1022,7 @@ function settingsChanged() {
 function renderSettings() {
     const body = clear($('settings-fields')), groups = new Map(); settingsInputs.clear();
     $('settings-workspace').textContent = settingsRecord.workspace + ' · revision ' + settingsRecord.revision;
-    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark', native: nativeMetadataLabels.native, portable: nativeMetadataLabels.portable, discard: nativeMetadataLabels.discard, 'apple-forks-v1': preservationLabels['apple-forks-v1'], 'windows-ads-v1': preservationLabels['windows-ads-v1'] };
+    const labels = { filesystem: 'Filesystem traversal', everything: 'Everything · required, no implicit fallback', auto: 'Automatic · explicitly allow fallback', report: 'Report unknown index coverage', 'require-complete': 'Require complete coverage · fail when unproven', reconcile: 'Reconcile through filesystem traversal', none: 'Plain PAX TAR', gzip: 'gzip', zstd: 'Zstandard', 'zip-store': 'ZIP Store', 'zip-deflate': 'ZIP Deflate', 'logical-files-v1': 'Ordinary files and paths', 'posix-user-xattrs-v1': 'Ordinary files + POSIX user xattrs', system: 'System', light: 'Light', dark: 'Dark', native: nativeMetadataLabels.native, portable: nativeMetadataLabels.portable, discard: nativeMetadataLabels.discard, 'apple-forks-v1': preservationLabels['apple-forks-v1'], 'windows-ads-v1': preservationLabels['windows-ads-v1'] };
     for (const definition of settingsSchema.fields) {
         let group = groups.get(definition.group);
         if (!group) { group = el('fieldset', undefined, 'panel settings-group'); group.append(el('legend', definition.group)); groups.set(definition.group, group); body.append(group); }
@@ -2070,7 +2070,7 @@ function newPlan() {
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     const label = field('Plan name', 'Archive plan');
     const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
-    const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
+    const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages'], ['zip-store', 'ZIP Store · ordinary files'], ['zip-deflate', 'ZIP Deflate · ordinary files']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
     const group = field('Prefer grouping at depth', policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
@@ -2101,7 +2101,7 @@ function newPlan() {
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
-        if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (policy.codec === 'gzip' ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or 1–19 for Zstandard.');
+        if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (['gzip', 'zip-deflate'].includes(policy.codec) ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or ZIP Deflate and 1–19 for Zstandard.');
         if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
         const args = { snapshots, label: label.input.value, policy };
         await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '.', async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
@@ -2252,7 +2252,7 @@ $('edit-codec').onclick = safe(async () => {
     if (!S.package) throw new Error('Select a package.');
     const p = await packageDetail(), planId = S.plan, packageId = p.id, workspace = workspaceVersion;
     if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
-    const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip']], p.codec), level = field('Level', p.level, 'number');
+    const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip'], ['zip-store', 'ZIP Store · ordinary files'], ['zip-deflate', 'ZIP Deflate · ordinary files']], p.codec), level = field('Level', p.level, 'number');
     const args = () => {
         if (workspace !== workspaceVersion || S.plan !== planId || S.package !== packageId) throw new Error('The selected package or workspace changed; reopen encoding.');
         return { plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } };
@@ -3947,7 +3947,7 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
     const r = S.doctor; syncOperationChoices();
-    $('environment-summary').textContent = r ? `PAX TAR and gzip ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
+    $('environment-summary').textContent = r ? `PAX TAR, gzip and ZIP ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
 async function activateWorkspace(path, approval, protectedSources = []) {

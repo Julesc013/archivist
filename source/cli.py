@@ -351,7 +351,7 @@ def parser():
     s.add_argument("--minimum", type=bytes_value)
     s.add_argument("--target", type=bytes_value)
     s.add_argument("--maximum", type=bytes_value)
-    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip"])
+    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip", "zip-store", "zip-deflate"])
     s.add_argument("--level", type=int)
     s.add_argument(
         "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
