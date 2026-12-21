@@ -44,6 +44,8 @@ MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
 ZIP_METHODS = {"zip-store": zipfile.ZIP_STORED, "zip-deflate": zipfile.ZIP_DEFLATED}
 ZIP_FEATURE = "zip-payload-v1"
+TAR_FILTERS = ("bzip2", "xz")
+TAR_FILTER_FEATURE = "bzip2-xz-payload-v1"
 MAX_ZIP_MEMBERS = 65_536
 MAX_ZIP_CENTRAL = 8 * 1024**2
 MAX_MEMBER_PATH_BYTES = 32_768
@@ -57,6 +59,13 @@ NATIVE_FEATURE = "native-streams-v1"
 # Descriptive helper interface, not an on-media required feature. Older sealed
 # readers retain their own command contract when a build is continued.
 WRITE_APPROVAL_CAPABILITY = "explicit-write-approval-v1"
+HELPER_CAPABILITIES = (
+    "exclusive-copy-v1",
+    NATIVE_FEATURE,
+    ZIP_FEATURE,
+    TAR_FILTER_FEATURE,
+    WRITE_APPROVAL_CAPABILITY,
+)
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
 MAX_XATTR_BYTES = 64 * 1024
@@ -271,6 +280,19 @@ def format_features(document, kind):
     expected = set()
     if kind == "Package" and document.get("codec") in tuple(ZIP_METHODS):
         expected.add(ZIP_FEATURE)
+    if kind == "Package" and document.get("codec") in TAR_FILTERS:
+        expected.add(TAR_FILTER_FEATURE)
+    if "tar_filters" in document:
+        filters = document["tar_filters"]
+        check(
+            kind == "Archive"
+            and isinstance(filters, list)
+            and 0 < len(filters) <= len(TAR_FILTERS)
+            and all(name in TAR_FILTERS for name in filters)
+            and sorted(set(filters)) == filters,
+            "Invalid TAR wrapper declaration",
+        )
+        expected.add(TAR_FILTER_FEATURE)
     if "zip_payloads" in document:
         check(kind == "Archive" and document["zip_payloads"] is True, "Invalid ZIP declaration")
         expected.add(ZIP_FEATURE)
@@ -307,6 +329,10 @@ def format_features(document, kind):
         check(
             "exclusive-copy-v1" in capabilities,
             "The sealed helper does not declare exclusive-copy support",
+        )
+    if kind == "Archive" and TAR_FILTER_FEATURE in expected:
+        check(
+            TAR_FILTER_FEATURE in capabilities, "Sealed helper does not support these TAR wrappers"
         )
     if kind == "Archive" and ZIP_FEATURE in expected:
         check(ZIP_FEATURE in capabilities, "Sealed helper does not declare ZIP support")
@@ -2412,6 +2438,61 @@ def validate_member_metadata(entry, row, profile=BASE_PROFILE):
     check(actual == declared, "TAR xattrs differ from manifest: " + row["name"])
 
 
+def wrapper_module(codec):
+    """Only require optional Python modules for a package which uses one."""
+    try:
+        if codec == "bzip2":
+            import bz2
+
+            return bz2
+        if codec == "xz":
+            import lzma
+
+            return lzma
+    except ImportError as exc:
+        raise RecoveryError("This archive requires Python with " + codec + " support") from exc
+    raise RecoveryError("Unsupported TAR wrapper")
+
+
+class FilterReader:
+    """One checked bzip2 or XZ stream with bounded input and output chunks."""
+
+    def __init__(self, raw, codec):
+        self.raw = raw
+        module = wrapper_module(codec)
+        self.decoder = (
+            module.BZ2Decompressor()
+            if codec == "bzip2"
+            else module.LZMADecompressor(format=module.FORMAT_XZ, memlimit=256 * 1024**2)
+        )
+        self.errors = (OSError,) if codec == "bzip2" else (module.LZMAError,)
+
+    def read(self, count):
+        result = bytearray()
+        while len(result) < count and not self.decoder.eof:
+            if self.decoder.needs_input:
+                chunk = self.raw.read(64 * 1024)
+                check(chunk, "Truncated compressed stream")
+            else:
+                chunk = b""
+            try:
+                result.extend(self.decoder.decompress(chunk, max_length=count - len(result)))
+            except self.errors as exc:
+                raise RecoveryError(
+                    "Invalid compressed stream or decoder memory limit exceeded"
+                ) from exc
+            if self.decoder.eof:
+                check(
+                    not self.decoder.unused_data and not self.raw.read(1),
+                    "Unexpected data after compressed stream",
+                )
+        return bytes(result)
+
+    def close(self):
+        # The caller owns the already identity-checked input descriptor.
+        self.decoder = None
+
+
 class BoundedReader:
     def __init__(self, stream, limit):
         self.stream, self.limit, self.done = stream, limit, 0
@@ -2432,6 +2513,8 @@ def decoded(path, codec, tar_bytes):
         try:
             if codec == "gzip":
                 stream = gzip.GzipFile(fileobj=raw, mode="rb")
+            elif codec in TAR_FILTERS:
+                stream = FilterReader(raw, codec)
             elif codec == "zstd":
                 exe = shutil.which("zstd")
                 check(exe is not None, "zstd is required to decode this archive")
@@ -2576,6 +2659,11 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         receipt = read_json(located(root, ref["receipt"]))
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
+        if receipt.get("codec") in TAR_FILTERS:
+            check(
+                receipt["codec"] in index.get("tar_filters", []),
+                "Catalogue does not declare this TAR wrapper",
+            )
         if receipt.get("codec") in tuple(ZIP_METHODS):
             check(index.get("zip_payloads") is True, "Catalogue does not declare ZIP payloads")
         check(
@@ -2708,7 +2796,10 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
         "Invalid package ID",
     )
     check(r["package_id"] == reference["package_id"], "Receipt and catalogue package IDs differ")
-    check(r.get("codec") in ("none", "gzip", "zstd") + tuple(ZIP_METHODS), "Unsupported codec")
+    check(
+        r.get("codec") in ("none", "gzip", "zstd") + TAR_FILTERS + tuple(ZIP_METHODS),
+        "Unsupported codec",
+    )
     check(
         sha_text(r.get("artifact_sha256")) and sha_text(r.get("manifest_sha256")),
         "Invalid checksum",

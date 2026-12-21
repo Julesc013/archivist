@@ -293,9 +293,10 @@ readback and check that the restored names are usable on the intended host.
 
 ### Change compression without rescanning
 
-A new workspace uses Zstandard at level 3. Gzip and ZIP Deflate start at 6.
+A new workspace uses Zstandard at level 3. Gzip, ZIP Deflate and XZ start at 6.
+The bzip2 default is 9.
 Zstandard accepts levels 1–22. Levels 20–22 trade additional time and memory
-for a possible reduction in size. Gzip and ZIP Deflate accept 1–9. Level zero
+for a possible reduction in size. Gzip, ZIP Deflate, XZ and bzip2 accept 1–9. XZ and bzip2 need the Python `lzma` and `bz2` modules respectively on both hosts. High XZ levels can require substantial memory. Level zero
 selects plain PAX or ZIP Store in the same container. Automatic is an optional
 planning rule based on recorded file classes. A missing encoder stops the
 build. Replan or revise before proceeding. Keep the decoder available on the

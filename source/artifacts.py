@@ -53,6 +53,8 @@ from .util import (
 EXTENSIONS = {
     "none": ".tar",
     "gzip": ".tar.gz",
+    "bzip2": ".tar.bz2",
+    "xz": ".tar.xz",
     "zstd": ".tar.zst",
     **dict.fromkeys(recovery.ZIP_METHODS, ".zip"),
 }
@@ -104,6 +106,13 @@ def encoded_writer(path, codec, level, progress=None):
             if codec == "gzip":
                 stream = gzip.GzipFile(
                     filename="", fileobj=raw, mode="wb", compresslevel=level, mtime=0
+                )
+            elif codec == "bzip2":
+                stream = recovery.wrapper_module(codec).BZ2File(raw, "wb", compresslevel=level)
+            elif codec == "xz":
+                module = recovery.wrapper_module(codec)
+                stream = module.LZMAFile(
+                    raw, "wb", format=module.FORMAT_XZ, preset=level, check=module.CHECK_CRC64
                 )
             elif codec == "zstd":
                 exe = shutil.which("zstd")
@@ -522,6 +531,12 @@ def preflight_build(
         estimated_required=need,
         available=free,
     )
+    for codec in recovery.TAR_FILTERS:
+        if any(p["codec"] == codec for p in selected):
+            try:
+                recovery.wrapper_module(codec)
+            except recovery.RecoveryError as exc:
+                require(False, "CODEC_MISSING", str(exc))
     if any(p["codec"] == "zstd" for p in selected):
         require(
             shutil.which("zstd") is not None,
@@ -865,6 +880,8 @@ def build_package(
     )
     if zipped:
         features.append(recovery.ZIP_FEATURE)
+    if package["codec"] in recovery.TAR_FILTERS:
+        features.append(recovery.TAR_FILTER_FEATURE)
     receipt = {
         "format": "AP20Package/2" if features else "AP20Package/1",
         "package_id": package["id"],
@@ -1267,7 +1284,11 @@ def publish_bundle(
     zipped = any(p["codec"] in recovery.ZIP_METHODS for p in all_packages)
     if zipped:
         features.append(recovery.ZIP_FEATURE)
+    filters = sorted({p["codec"] for p in all_packages if p["codec"] in recovery.TAR_FILTERS})
+    if filters:
+        features.append(recovery.TAR_FILTER_FEATURE)
     index = {
+        **({"tar_filters": filters} if filters else {}),
         **({"zip_payloads": True} if zipped else {}),
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
@@ -1302,12 +1323,7 @@ def publish_bundle(
         index.update(required_features=features, parity_percent=parity_percent)
     helper_path = output / "RESTORE.py"
     if not helper_path.exists() or hash_file(helper_path) == hash_file(Path(recovery.__file__)):
-        index["helper_capabilities"] = [
-            "exclusive-copy-v1",
-            recovery.NATIVE_FEATURE,
-            recovery.ZIP_FEATURE,
-            recovery.WRITE_APPROVAL_CAPABILITY,
-        ]
+        index["helper_capabilities"] = list(recovery.HELPER_CAPABILITIES)
     elif (output / "ARCHIVE.json").is_file():
         previous = recovery.validate_kit(
             output, progress=recovery_progress(progress) if progress else None
@@ -1320,6 +1336,11 @@ def publish_bundle(
         not zipped or recovery.ZIP_FEATURE in index.get("helper_capabilities", []),
         "ZIP_HELPER",
         "This recovery helper cannot read ZIP. Build into a new stage.",
+    )
+    require(
+        not filters or recovery.TAR_FILTER_FEATURE in index.get("helper_capabilities", []),
+        "TAR_HELPER",
+        "This recovery helper cannot read bzip2/XZ. Build into a new stage.",
     )
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
@@ -1345,8 +1366,9 @@ def publish_bundle(
         "4. Current Archivist readers support Python 3.8+. A resumed legacy set\n"
         "   may retain an older RESTORE.py with its original Python requirement.\n"
         "   Follow this included helper's --help; do not replace sealed reader bytes.\n"
-        "   .tar.zst requires the zstd command.\n"
-        "5. Without this script: open ZIP directly or decode zstd/gzip and extract PAX TAR\n"
+        "   .tar.zst requires the zstd command. For .tar.bz2 and .tar.xz use\n"
+        "   Python with the bz2 and lzma modules respectively.\n"
+        "5. Without this script: open ZIP directly or decode zstd/gzip/bzip2/XZ and extract PAX TAR\n"
         "   into one destination; members are source-namespaced relative paths.\n"
         "   Directory-metadata packages follow payloads to restore directory times.\n\n"
         "SHA256SUMS covers receipts and metadata. Receipts hash payloads and gzip\n"

@@ -62,7 +62,7 @@ class Policy:
         require(
             isinstance(self.codec, str) and self.codec in compression.PROFILES,
             "CODEC",
-            "Supported choices: auto, none, zstd, gzip, zip-store, zip-deflate",
+            "Supported choices: " + ", ".join(compression.PROFILES),
         )
         require(
             compression.valid_level(self.codec, self.level),

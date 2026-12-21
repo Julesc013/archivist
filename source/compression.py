@@ -9,6 +9,8 @@ from .util import require
 PROFILES = {
     "zstd": dict(label="PAX TAR + Zstandard", default=3, maximum=22, store="none"),
     "gzip": dict(label="PAX TAR + gzip", default=6, maximum=9, store="none"),
+    "bzip2": dict(label="PAX TAR + bzip2", default=9, maximum=9, store="none"),
+    "xz": dict(label="PAX TAR + XZ", default=6, maximum=9, store="none"),
     "none": dict(label="Plain PAX TAR", default=0, maximum=0, store="none"),
     "zip-deflate": dict(label="ZIP Deflate", default=6, maximum=9, store="zip-store"),
     "zip-store": dict(label="ZIP Store", default=0, maximum=0, store="zip-store"),

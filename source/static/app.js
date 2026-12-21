@@ -2091,6 +2091,7 @@ function encodingControls(initial, initialLevel, mode) {
         const notes = [];
         if (!level.label.hidden && n > 19) notes.push('Zstandard ultra uses extra memory and a single encoding thread.');
         if ((mixed || method.input.value === 'auto' || method.input.value === 'zstd') && (n || level.label.hidden)) notes.push('Building and recovering Zstandard archives requires zstd.');
+        if (!mixed && method.input.value === 'xz' && n >= 7) notes.push('High XZ levels can use substantial working memory.');
         if (!mixed && method.input.value.startsWith('zip-')) notes.push('ZIP supports ordinary files. Use PAX to preserve native streams.');
         warning.textContent = notes.join(' '); warning.hidden = !notes.length;
     }

@@ -73,7 +73,7 @@ Choose the container variant first. Compression is a constrained second field. T
 
 | Profile | First proposed reader | First proposed writer and limits |
 | --- | --- | --- |
-| PAX TAR | Ordinary files and directories, valid path and numeric extensions, per-file/global records, long names and time precision. | New payloads default to Zstandard 3. Support explicit plain TAR and gzip. Keep directory metadata plain. Choose precise metadata and encoding policies. |
+| PAX TAR | Ordinary files and directories, valid path and numeric extensions, per-file/global records, long names and time precision. | New payloads default to Zstandard 3. Support explicit plain TAR, gzip, bzip2 and XZ. Keep directory metadata plain. Choose precise metadata and encoding policies. |
 | USTAR | Test separately with split prefixes and historical readers. | Strict octal sizes below 8 GiB and legal component split. Refuse an incompatible selection before reading content. TAR wrapper options as above. |
 | GNU TAR | Ordinary files plus tested long name/link and binary numeric records. Detect old GNU, sparse and continuation variants. | Explicit GNU profile for qualified ordinary entries. Refuse unproven sparse, multi-volume and special types. Same wrapper options. |
 | V7 | Test real V7 output and old type, name and numeric fields in independent fixtures. | Input only. No reason to make new limited archives by default. |

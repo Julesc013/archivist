@@ -360,7 +360,7 @@ def parser():
     s.add_argument(
         "--level",
         type=int,
-        help="0 stores uncompressed. Zstandard 1–22 (default 3, 20–22 use extra memory), gzip and ZIP Deflate 1–9 (default 6).",
+        help="0 stores uncompressed. Zstandard 1–22 (default 3, 20–22 use extra memory), gzip, XZ and ZIP Deflate 1–9 (default 6), bzip2 1–9 (default 9).",
     )
     s.add_argument(
         "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"

@@ -206,7 +206,7 @@ FIELDS = (
         "integer",
         Policy.level,
         "Planning",
-        "Gzip and ZIP Deflate use 1–9. Zstandard uses 1–22. Levels 20–22 require extra memory. Zero means uncompressed.",
+        "Gzip, bzip2, XZ and ZIP Deflate use 1–9. Zstandard uses 1–22. Levels 20–22 require extra memory. Zero means uncompressed.",
         minimum=0,
         maximum=22,
     ),

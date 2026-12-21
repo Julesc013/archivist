@@ -13,14 +13,7 @@ import shlex
 from . import recovery
 
 
-KNOWN_CAPABILITIES = frozenset(
-    (
-        "exclusive-copy-v1",
-        recovery.NATIVE_FEATURE,
-        recovery.ZIP_FEATURE,
-        recovery.WRITE_APPROVAL_CAPABILITY,
-    )
-)
+KNOWN_CAPABILITIES = frozenset(recovery.HELPER_CAPABILITIES)
 
 
 def commands(

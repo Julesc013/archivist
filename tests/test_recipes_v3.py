@@ -146,3 +146,58 @@ class Recipes(Fixture):
         rows = self.app.call("packages", {"plan_id": result["id"], "kind": "data"})["packages"]
         self.assertEqual([(r["codec"], r["level"]) for r in rows], [("none", 0), ("zip-store", 0)])
         self.assertEqual(self.build(result)["state"], "COMPLETE")
+
+    def test_extended_tar_filters_are_declared_bounded_and_independently_decodable(self):
+        import tarfile
+        from pathlib import Path
+        from archivist import recovery
+        from archivist.util import json_read
+
+        self.file("a/item", b"example" * 1000)
+        self.file("b/second", b"more")
+        initial = self.plan(codec="xz")
+        plan = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": initial["id"], "codec_changes": {"P000001": {"codec": "bzip2"}}},
+        )
+        root = Path(self.build(plan)["path"])
+        index = recovery.validate_kit(root)["index"]
+        self.assertEqual(index["tar_filters"], ["bzip2", "xz"])
+        self.assertIn(recovery.TAR_FILTER_FEATURE, index["required_features"])
+        self.assertIn(
+            "python RESTORE.py . --scratch", (root / "README.txt").read_text(encoding="utf-8")
+        )
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.format_features({**index, "helper_capabilities": []}, "Archive")
+        checked = set()
+        for ref in index["packages"]:
+            receipt = json_read(root / ref["receipt"])
+            codec = receipt["codec"]
+            if codec not in recovery.TAR_FILTERS:
+                continue
+            checked.add(codec)
+            self.assertIn(recovery.TAR_FILTER_FEATURE, receipt["required_features"])
+            with self.assertRaises(recovery.RecoveryError):
+                recovery.format_features({**receipt, "required_features": []}, "Package")
+            path = root / receipt["artifact"]
+            with tarfile.open(path, "r:*") as archive:
+                for item in archive:
+                    self.assertEqual(
+                        archive.extractfile(item).read(),
+                        (self.source / item.name.split("/", 1)[1]).read_bytes(),
+                    )
+            raw = path.read_bytes()
+            broken = self.base / "damaged"
+            for data, limit in (
+                (raw[:-1], receipt["tar_bytes"]),
+                (raw + b"x", receipt["tar_bytes"]),
+                (raw, 512),
+            ):
+                broken.write_bytes(data)
+                with self.assertRaises(recovery.RecoveryError), recovery.decoded(
+                    broken, codec, limit
+                ) as stream:
+                    while stream.read(333):
+                        pass
+        self.assertEqual(checked, set(recovery.TAR_FILTERS))

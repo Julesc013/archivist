@@ -508,6 +508,12 @@ class ArchiveTests(Fixture):
     def test_independent_plain_tar_recovery(self):
         self.roundtrip("none")
 
+    def test_independent_bzip2_recovery(self):
+        self.roundtrip("bzip2")
+
+    def test_independent_xz_recovery(self):
+        self.roundtrip("xz")
+
     def test_independent_gzip_recovery(self):
         self.roundtrip("gzip")
 

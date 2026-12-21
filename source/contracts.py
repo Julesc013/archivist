@@ -43,7 +43,7 @@ class CompressionMeasurement:
     def __post_init__(self) -> None:
         require(recovery.sha_text(self.artifact_sha256), "MEASUREMENT", "Invalid artifact hash")
         require(
-            self.codec in ("none", "gzip", "zstd")
+            self.codec in ("none", "gzip", "zstd", "bzip2", "xz")
             and compression.valid_level(self.codec, self.level),
             "MEASUREMENT",
             "Invalid measured codec parameters",

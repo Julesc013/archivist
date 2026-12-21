@@ -444,7 +444,8 @@ class Validator:
                 and p["id"] > self.previous_package
                 and p["namespace"] == self.sources[sid]["namespace"]
                 and p["kind"] in ("data", "directories")
-                and p["codec"] in ("none", "gzip", "zstd") + tuple(recovery.ZIP_METHODS)
+                and p["codec"]
+                in ("none", "gzip", "zstd") + recovery.TAR_FILTERS + tuple(recovery.ZIP_METHODS)
                 and (p["kind"] == "data" or p["codec"] == "none")
                 and compression.valid_level(p["codec"], p["level"])
                 and _string(p["anchor"], 32768)
