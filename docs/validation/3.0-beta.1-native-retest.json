@@ -1,0 +1,1438 @@
+{
+  "date": "2026-12-21",
+  "timezone": "AEDT",
+  "qualification": "development",
+  "commit": "acf2ad69cfd173f1f9bfd7d292c3111e26f92edf",
+  "tree": "a8e269122f7ff210387c357ec7575c24277110b6",
+  "filesystem": "virtual ext4 for scale and offsets, temporary Linux directories for portable plan and revision history",
+  "physical_media_qualified": false,
+  "zip_offset": [
+    {
+      "phase": "environment",
+      "source": "acf2ad69cfd173f1f9bfd7d292c3111e26f92edf",
+      "large": true,
+      "sqlite": "3.55.0",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "seed": 20261221
+    },
+    {
+      "phase": "fixture",
+      "bytes": 4294967297,
+      "allocated": 4294975488,
+      "digests": {
+        "tail.txt": "06b7cdd8c2363fb6348944a5e884c0c5654ccbde9a989a7c8db89076035a8d19",
+        "first.bin": "a281790ac0cbda66b034687c63e276558fa4d93d5607fddff079b79f54c0ae1c"
+      }
+    },
+    {
+      "phase": "planned",
+      "codec": "zip-store",
+      "estimate": {
+        "logical_bytes": 4294967315,
+        "estimated_bytes": 4294978037
+      },
+      "free": 10352500736
+    },
+    {
+      "phase": "sealed",
+      "codec": "zip-store",
+      "offset": 4294967371,
+      "encoded": 4294967715,
+      "free": 6057279488
+    },
+    {
+      "phase": "checked",
+      "codec": "zip-store",
+      "input_bytes": 4294967315,
+      "large_file": 4294967297,
+      "encoded": 4294967715,
+      "large_encoded": 4294967297,
+      "offset": 4294967371,
+      "expanded_bytes": 400,
+      "digests": {
+        "tail.txt": "06b7cdd8c2363fb6348944a5e884c0c5654ccbde9a989a7c8db89076035a8d19",
+        "first.bin": "a281790ac0cbda66b034687c63e276558fa4d93d5607fddff079b79f54c0ae1c"
+      },
+      "free": 1762287616,
+      "unzip": "PASS",
+      "standalone": "RESTORED_VERIFIED",
+      "elapsed": 80.70307623600002
+    },
+    {
+      "phase": "planned",
+      "codec": "zip-deflate",
+      "estimate": {
+        "logical_bytes": 4294967315,
+        "estimated_bytes": 4337927837
+      },
+      "free": 10352500736
+    },
+    {
+      "phase": "sealed",
+      "codec": "zip-deflate",
+      "offset": 4296273146,
+      "encoded": 4296273492,
+      "free": 6055976960
+    },
+    {
+      "phase": "checked",
+      "codec": "zip-deflate",
+      "input_bytes": 4294967315,
+      "large_file": 4294967297,
+      "encoded": 4296273492,
+      "large_encoded": 4296273072,
+      "offset": 4296273146,
+      "expanded_bytes": 1306177,
+      "digests": {
+        "tail.txt": "06b7cdd8c2363fb6348944a5e884c0c5654ccbde9a989a7c8db89076035a8d19",
+        "first.bin": "a281790ac0cbda66b034687c63e276558fa4d93d5607fddff079b79f54c0ae1c"
+      },
+      "free": 1760985088,
+      "unzip": "PASS",
+      "standalone": "RESTORED_VERIFIED",
+      "elapsed": 199.1078427300008
+    }
+  ],
+  "revision_history": [
+    {
+      "source": "acf2ad69cfd173f1f9bfd7d292c3111e26f92edf",
+      "python": "3.12.16",
+      "sqlite": "3.55.0"
+    },
+    {
+      "seed": 20261221,
+      "flags": {
+        "cache_extensions": false,
+        "cache_fingerprints": false,
+        "hash_files": false
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 235,
+      "recipes": 51,
+      "diff_rows": 6808,
+      "diff_pages": 616,
+      "intervals": 890,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.183672633000242
+    },
+    {
+      "seed": 20261222,
+      "flags": {
+        "cache_extensions": false,
+        "cache_fingerprints": false,
+        "hash_files": true
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 275,
+      "recipes": 51,
+      "diff_rows": 6674,
+      "diff_pages": 638,
+      "intervals": 1074,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.780752575000406
+    },
+    {
+      "seed": 20261223,
+      "flags": {
+        "cache_extensions": false,
+        "cache_fingerprints": true,
+        "hash_files": false
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 290,
+      "recipes": 51,
+      "diff_rows": 6353,
+      "diff_pages": 867,
+      "intervals": 1177,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.713100822999877
+    },
+    {
+      "seed": 20261224,
+      "flags": {
+        "cache_extensions": false,
+        "cache_fingerprints": true,
+        "hash_files": true
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 306,
+      "recipes": 51,
+      "diff_rows": 6860,
+      "diff_pages": 802,
+      "intervals": 1896,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.527324179999596
+    },
+    {
+      "seed": 20261225,
+      "flags": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "hash_files": false
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 245,
+      "recipes": 51,
+      "diff_rows": 6399,
+      "diff_pages": 898,
+      "intervals": 752,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 5.224823636999645
+    },
+    {
+      "seed": 20261226,
+      "flags": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "hash_files": true
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 299,
+      "recipes": 51,
+      "diff_rows": 6498,
+      "diff_pages": 723,
+      "intervals": 1331,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.736847171000591
+    },
+    {
+      "seed": 20261227,
+      "flags": {
+        "cache_extensions": true,
+        "cache_fingerprints": true,
+        "hash_files": false
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 288,
+      "recipes": 51,
+      "diff_rows": 6784,
+      "diff_pages": 589,
+      "intervals": 1051,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.478125561000525
+    },
+    {
+      "seed": 20261228,
+      "flags": {
+        "cache_extensions": true,
+        "cache_fingerprints": true,
+        "hash_files": true
+      },
+      "files": 1024,
+      "revisions": 65,
+      "moves": 264,
+      "recipes": 51,
+      "diff_rows": 6610,
+      "diff_pages": 667,
+      "intervals": 807,
+      "source_check": "SOURCE_MATCH",
+      "bytes_read": 65024,
+      "all_revisions_unchanged": true,
+      "isolated_restore": true,
+      "seconds": 4.265265565999471
+    }
+  ],
+  "python": {
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "sqlite": "3.55.0",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "run": 1559,
+    "passed": 1540,
+    "skipped": 19,
+    "failed": 0,
+    "errors": 0,
+    "seconds": 423.1869424479992,
+    "skips": [
+      {
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+        "status": "SKIP",
+        "reason": "Requires actual macOS resource-fork APIs",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Requires actual macOS resource-fork APIs"
+          }
+        ],
+        "seconds": 3.1306000892072916e-05
+      },
+      {
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+        "status": "SKIP",
+        "reason": "Requires actual Windows ADS APIs",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Requires actual Windows ADS APIs"
+          }
+        ],
+        "seconds": 1.141700067819329e-05
+      },
+      {
+        "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+        "status": "SKIP",
+        "reason": "Requires a native macOS mounted volume",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Requires a native macOS mounted volume"
+          }
+        ],
+        "seconds": 1.8506999367673416e-05
+      },
+      {
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+        "status": "SKIP",
+        "reason": "Directory data streams require Windows",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Directory data streams require Windows"
+          }
+        ],
+        "seconds": 2.080000012938399e-05
+      },
+      {
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+        "status": "SKIP",
+        "reason": "Native streams require their host OS",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Native streams require their host OS"
+          }
+        ],
+        "seconds": 2.414600021438673e-05
+      },
+      {
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+        "status": "SKIP",
+        "reason": "Native PowerShell qualification runs on Windows",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Native PowerShell qualification runs on Windows"
+          }
+        ],
+        "seconds": 2.273399968544254e-05
+      },
+      {
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+        "status": "SKIP",
+        "reason": "Native PowerShell qualification runs on Windows",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Native PowerShell qualification runs on Windows"
+          }
+        ],
+        "seconds": 2.8001000828226097e-05
+      },
+      {
+        "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+        "status": "SKIP",
+        "reason": "Native Windows launcher execution requires Windows",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Native Windows launcher execution requires Windows"
+          }
+        ],
+        "seconds": 0.0003191620007783058
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.01878272400062997
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.017687014999864914
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.019305427999825042
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.020557217999339628
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.02136526399954164
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+        "status": "SKIP",
+        "reason": "The owned fixture filesystem is case-sensitive",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "The owned fixture filesystem is case-sensitive"
+          }
+        ],
+        "seconds": 0.019159923000188428
+      },
+      {
+        "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+        "status": "SKIP",
+        "reason": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Required native backing is unavailable: Cannot establish native source-media separation"
+          }
+        ],
+        "seconds": 0.0013998620006532292
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+        "status": "SKIP",
+        "reason": "Darwin header ABI oracle requires macOS",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Darwin header ABI oracle requires macOS"
+          }
+        ],
+        "seconds": 2.160199983336497e-05
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+        "status": "SKIP",
+        "reason": "Darwin volume capabilities require macOS",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Darwin volume capabilities require macOS"
+          }
+        ],
+        "seconds": 7.550999725935981e-06
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+        "status": "SKIP",
+        "reason": "Darwin header ABI oracle requires macOS",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Darwin header ABI oracle requires macOS"
+          }
+        ],
+        "seconds": 1.690499993856065e-05
+      },
+      {
+        "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+        "status": "SKIP",
+        "reason": "Requires actual Windows junction/reparse semantics",
+        "outcomes": [
+          {
+            "status": "SKIP",
+            "reason": "Requires actual Windows junction/reparse semantics"
+          }
+        ],
+        "seconds": 2.298399977007648e-05
+      }
+    ]
+  },
+  "chromium_attributes": {
+    "browser": "chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_version": "1.65.2",
+    "source_dirty": false,
+    "mixed_zip_requested": false,
+    "user_xattrs_requested": true,
+    "parity_percent": 5,
+    "javascript_errors": [],
+    "status": "PASS",
+    "count": 70
+  },
+  "chromium_mixed": {
+    "browser": "chromium",
+    "browser_version": "156.0.8078.79",
+    "playwright_version": "1.65.2",
+    "source_dirty": false,
+    "mixed_zip_requested": true,
+    "user_xattrs_requested": false,
+    "parity_percent": 5,
+    "javascript_errors": [],
+    "status": "PASS",
+    "count": 69
+  },
+  "million": [
+    {
+      "baseline": "acf2ad69cfd173f1f9bfd7d292c3111e26f92edf",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 1000000,
+      "fanout": 10000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "spread",
+      "sqlite": "3.55.0"
+    },
+    {
+      "counts": {
+        "accepted_rows": 1000100,
+        "directories": 101,
+        "directory_name_bytes": 900,
+        "eligible_bytes": 128493856,
+        "eligible_files": 1000000,
+        "errors": 0,
+        "excluded": 0,
+        "excluded_rows": 0,
+        "extension_bytes": 3000000,
+        "file_name_bytes": 42290284,
+        "files": 1000000,
+        "frontier_memory_budget": 1048576,
+        "frontier_peak_bytes": 1300,
+        "frontier_peak_entries": 100,
+        "frontier_spilled": 0,
+        "input_rows": 1000100,
+        "invalid_rows": 0,
+        "issues": 0,
+        "observations": 1000101,
+        "observed_bytes": 128493856,
+        "outside_root_rows": 0
+      },
+      "cpu": 74.190666636,
+      "file_name_bytes": 42290284,
+      "footprint": {
+        "allocated_bytes": 202416128,
+        "logical_bytes": 202407938
+      },
+      "memory": {
+        "current_rss_bytes": 40194048,
+        "peak_rss_bytes": 39845888
+      },
+      "phase": "scan",
+      "sampled_catalogue_bytes": 206483040,
+      "wall": 75.93436094399931
+    },
+    {
+      "counts": {
+        "blocked_packages": 0,
+        "directories": 101,
+        "exact_once": true,
+        "excluded_observations": 0,
+        "files": 1000000,
+        "logical_bytes": 128493856,
+        "packages": 101,
+        "small_packages": 0,
+        "source_errors": 0
+      },
+      "cpu": 22.891662162999978,
+      "footprint": {
+        "allocated_bytes": 202436608,
+        "logical_bytes": 202428418
+      },
+      "memory": {
+        "current_rss_bytes": 40255488,
+        "peak_rss_bytes": 39845888
+      },
+      "phase": "plan",
+      "sampled_catalogue_bytes": 202535496,
+      "wall": 22.953237541999442
+    },
+    {
+      "phase": "types",
+      "wall": 1.1380847880000147
+    },
+    {
+      "bytes": {
+        "issue_scan": 4096,
+        "issues": 4096,
+        "members": 4096,
+        "node_children": 4096,
+        "node_name": 61468672,
+        "node_root": 4096,
+        "node_scan": 17195008,
+        "nodes": 123269120,
+        "observation_keys": 4096,
+        "owner_keys": 4096,
+        "package_members": 4096,
+        "packages": 24576,
+        "plan_keys": 4096,
+        "plan_sources": 4096,
+        "plans": 4096,
+        "sqlite_autoindex_observation_keys_1": 4096,
+        "sqlite_autoindex_owner_keys_1": 4096,
+        "sqlite_autoindex_owner_keys_2": 4096,
+        "sqlite_autoindex_packages_1": 4096,
+        "sqlite_autoindex_plan_keys_1": 4096,
+        "sqlite_autoindex_plan_keys_2": 4096,
+        "sqlite_autoindex_plan_sources_1": 4096,
+        "sqlite_autoindex_plan_sources_2": 4096,
+        "sqlite_autoindex_plans_1": 4096
+      },
+      "phase": "btree"
+    }
+  ],
+  "million_regenerated_and_checked": true,
+  "listing": {
+    "directories": 10001,
+    "efu_bytes": 64180040,
+    "errors": 0,
+    "extra": {
+      "cpu_seconds": 25.618633,
+      "phases": {
+        "Check coverage": 11.739549,
+        "Plan directories": 0.015495
+      },
+      "rss_high_bytes": 42713088,
+      "seconds": 25.66806,
+      "sqlite_bytes": 195076096,
+      "work_bytes": 195084288
+    },
+    "files": 1000000,
+    "issues": 0,
+    "logical": 10000000000000,
+    "mode": "efu",
+    "packages": 102,
+    "plan": {
+      "cpu_seconds": 26.199884,
+      "phases": {
+        "Check coverage": 12.770672,
+        "Plan directories": 0.022362
+      },
+      "rss_high_bytes": 42713088,
+      "seconds": 26.093891,
+      "sqlite_bytes": 194400256,
+      "work_bytes": 194408448
+    },
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "sampled_peak_bytes": 374927360,
+    "scan": {
+      "cpu_seconds": 68.716893,
+      "phases": {
+        "Aggregate": 64.434125,
+        "Freeze index": 0.015887,
+        "Import index": 0.296218,
+        "Reconcile": 50.945
+      },
+      "rss_high_bytes": 41807872,
+      "seconds": 70.273706,
+      "sqlite_bytes": 191602688,
+      "work_bytes": 191610880
+    },
+    "source": "acf2ad69cfd173f1f9bfd7d292c3111e26f92edf",
+    "sqlite": "3.55.0"
+  },
+  "handoff": {
+    "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
+    "qualification": "local-rehearsal",
+    "counts": {
+      "directories": 124,
+      "excluded": 0,
+      "files": 120,
+      "issues": 0,
+      "packages": 134,
+      "selected_bytes": 2400000,
+      "selected_members": 244,
+      "selected_packages": 134
+    },
+    "files_compared": 120,
+    "empty_directories": 2,
+    "metadata_differences": {
+      "metadata": 244,
+      "unhashed": 0
+    },
+    "actual_content_digest": "e2ea9226435c0b92a4151ed4596cc81d3e85bbd60dfd79d1f6bed6073f6a916f",
+    "expected_content_digest": "e2ea9226435c0b92a4151ed4596cc81d3e85bbd60dfd79d1f6bed6073f6a916f",
+    "state": "PASS",
+    "independent_restore": "PASS",
+    "refusals": {
+      "changed_content": "HANDOFF_CONTENT_CHANGED",
+      "changed_membership": "HANDOFF_CHANGED",
+      "no_plan_or_output_published": true,
+      "offline_before_bootstrap": true,
+      "offline_source": "MISSING_PATH"
+    }
+  },
+  "scaling": {
+    "scale": {
+      "elapsed_total_seconds": 151.3016911020004,
+      "state": "PASS",
+      "runs": [
+        {
+          "name": "efu-1000000-fixed-tree",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 90.01229356600015,
+          "plan_seconds": 37.75388698500046,
+          "counts": {
+            "files": 1000000,
+            "directories": 1126,
+            "logical_bytes": 49903240500000
+          },
+          "packages": 1001,
+          "workspace_bytes": 203091970,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.015052486000058707,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 1001,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.00945195500025875,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 1001,
+                "offset": 1000,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.055108532999838644,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.012509938000221155,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 1000
+              }
+            },
+            "review_page": {
+              "seconds": 0.7042305510003644,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 1001,
+                "offset": 0,
+                "limit": 100,
+                "payload_verified": false,
+                "execution_approved": false
+              }
+            },
+            "estimate_page": {
+              "seconds": 0.7473875630003022,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 1001,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "duplicate_coverage": {
+              "seconds": 12.16870043200015,
+              "rows_returned": 0,
+              "response_kind": "page",
+              "result": {
+                "total": 0,
+                "offset": 0,
+                "limit": 100,
+                "coverage": {
+                  "files": 1000000,
+                  "hashed_files": 0,
+                  "missing_hashes": 1000000,
+                  "complete": false
+                },
+                "payload_verified": false,
+                "membership_changed": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "topology": {
+      "elapsed_total_seconds": 57.38194809500055,
+      "state": "PASS",
+      "runs": [
+        {
+          "name": "filesystem-wide-r1",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true,
+            "wide_frontier_spilled": true
+          },
+          "acquisition_seconds": 7.99479487500048,
+          "plan_seconds": 3.122814806999486,
+          "counts": {
+            "files": 20000,
+            "directories": 20001,
+            "logical_bytes": 2560000
+          },
+          "packages": 20001,
+          "workspace_bytes": 21815298,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.008108207000077527,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.00758567499997298,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 20000,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.006455455999457627,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.006441745000302035,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 1
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-wide-r2",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true,
+            "wide_frontier_spilled": true
+          },
+          "acquisition_seconds": 7.072420062000674,
+          "plan_seconds": 3.4200341929999922,
+          "counts": {
+            "files": 20000,
+            "directories": 20001,
+            "logical_bytes": 2560000
+          },
+          "packages": 20001,
+          "workspace_bytes": 21815298,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.008012889999918116,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.007115530000191939,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 20000,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.0061996450003789505,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.006815546999860089,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 1
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-wide-r3",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true,
+            "wide_frontier_spilled": true
+          },
+          "acquisition_seconds": 7.276613140000336,
+          "plan_seconds": 3.111910901000556,
+          "counts": {
+            "files": 20000,
+            "directories": 20001,
+            "logical_bytes": 2560000
+          },
+          "packages": 20001,
+          "workspace_bytes": 21815298,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.012455367999791633,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.009760685000401281,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 20001,
+                "offset": 20000,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.005919973000345635,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.0049274319999312866,
+              "rows_returned": 1,
+              "response_kind": "page",
+              "result": {
+                "total": 1
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-deep-r1",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.23829693100014993,
+          "plan_seconds": 0.2338008569995509,
+          "counts": {
+            "files": 512,
+            "directories": 517,
+            "logical_bytes": 65536
+          },
+          "packages": 5,
+          "workspace_bytes": 720898,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.010001229999943462,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.0045182469993960694,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.004756058000566554,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.007763823000459524,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 128
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-deep-r2",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.23801784399984172,
+          "plan_seconds": 0.06544723700062605,
+          "counts": {
+            "files": 512,
+            "directories": 517,
+            "logical_bytes": 65536
+          },
+          "packages": 5,
+          "workspace_bytes": 720898,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.007370811999862781,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.009397438000632974,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.010503120999601379,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.008836108000650711,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 128
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-deep-r3",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.1914365419997921,
+          "plan_seconds": 0.0567166000000725,
+          "counts": {
+            "files": 512,
+            "directories": 517,
+            "logical_bytes": 65536
+          },
+          "packages": 5,
+          "workspace_bytes": 720898,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.004851380000218342,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.005164172000149847,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.004047360000186018,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.006317805999970005,
+              "rows_returned": 100,
+              "response_kind": "page",
+              "result": {
+                "total": 128
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-hashed-r1",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.1131304820000878,
+          "plan_seconds": 0.2458453359995474,
+          "counts": {
+            "files": 16,
+            "directories": 5,
+            "logical_bytes": 67108864
+          },
+          "packages": 5,
+          "workspace_bytes": 487426,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.016643496000142477,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.00915829399946233,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.009041778000209888,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.007184135999523278,
+              "rows_returned": 4,
+              "response_kind": "page",
+              "result": {
+                "total": 4
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-hashed-r2",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.11032994399920426,
+          "plan_seconds": 0.027941537000515382,
+          "counts": {
+            "files": 16,
+            "directories": 5,
+            "logical_bytes": 67108864
+          },
+          "packages": 5,
+          "workspace_bytes": 487426,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.011259649999374233,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.007856244000322476,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.009473860000071,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.004677242999605369,
+              "rows_returned": 4,
+              "response_kind": "page",
+              "result": {
+                "total": 4
+              }
+            }
+          }
+        },
+        {
+          "name": "filesystem-hashed-r3",
+          "invariants": {
+            "counts_match_fixture": true,
+            "membership_covers_each_file_and_directory": true,
+            "exact_once_reported": true,
+            "package_query_totals_match_plan": true,
+            "expected_last_page_count": true,
+            "acquisition_state_matches_fixture": true,
+            "plan_ready": true,
+            "requested_hashes_match_independent_fixture": true,
+            "acquisition_complete": true
+          },
+          "acquisition_seconds": 0.10676441000032355,
+          "plan_seconds": 0.02972437100015668,
+          "counts": {
+            "files": 16,
+            "directories": 5,
+            "logical_bytes": 67108864
+          },
+          "packages": 5,
+          "workspace_bytes": 487426,
+          "queries": {
+            "first_package_page": {
+              "seconds": 0.005017268999836233,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "last_package_page": {
+              "seconds": 0.006562741000379901,
+              "rows_returned": 5,
+              "response_kind": "page",
+              "result": {
+                "total": 5,
+                "offset": 0,
+                "limit": 100
+              }
+            },
+            "package_detail": {
+              "seconds": 0.009418989000550937,
+              "rows_returned": null,
+              "response_kind": "object",
+              "result": {}
+            },
+            "first_member_page": {
+              "seconds": 0.0059929609997197986,
+              "rows_returned": 4,
+              "response_kind": "page",
+              "result": {
+                "total": 4
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "run": 50741296603,
+    "release_qualified": false,
+    "jobs": [
+      {
+        "id": 156577224645,
+        "name": "cross-host-corpus (macos-15, darwin)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577224645"
+      },
+      {
+        "id": 156577224655,
+        "name": "scaling",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577224655"
+      },
+      {
+        "id": 156577224738,
+        "name": "cross-host-corpus (windows-2022, win32)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577224738"
+      },
+      {
+        "id": 156577224742,
+        "name": "cross-host-corpus (ubuntu-24.04, linux)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577224742"
+      },
+      {
+        "id": 156577225058,
+        "name": "core (macos-15, 3.12, 3.14)",
+        "conclusion": "failure",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577225058"
+      },
+      {
+        "id": 156577225074,
+        "name": "core (windows-2022, 3.11)",
+        "conclusion": "failure",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577225074"
+      },
+      {
+        "id": 156577225201,
+        "name": "core (windows-2022, 3.10)",
+        "conclusion": "failure",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577225201"
+      },
+      {
+        "id": 156577448061,
+        "name": "cross-host-restore (macos-15, darwin)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577448061"
+      },
+      {
+        "id": 156577448063,
+        "name": "cross-host-restore (windows-2022, win32)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577448063"
+      },
+      {
+        "id": 156577448074,
+        "name": "cross-host-restore (ubuntu-24.04, linux)",
+        "conclusion": "success",
+        "html_url": "https://github.com/Julesc013/archivist/actions/runs/50741296603/job/156577448074"
+      }
+    ],
+    "scope": "Selected checks observed before superseding the run. See GitHub for the final job list."
+  }
+}
