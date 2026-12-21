@@ -148,14 +148,29 @@ def run(work, n, size, policies):
                     plan["state"] == "READY" and counts == [10000000, 10000001],
                     "expected balanced reader-sized packages",
                 )
-                missing = db.execute(
-                    """SELECT 1 FROM nodes n WHERE NOT EXISTS
-                    (SELECT 1 FROM owned_members m WHERE m.plan_id=? AND m.node_id=n.id) LIMIT 1""",
-                    (plan["id"],),
-                ).fetchone()
-                check(missing is None, "node missing from the plan")
             else:
                 check(counts == [n], "unexpected package split")
+            # This generated inventory has dense IDs, one root and no exclusions.
+            # Reconcile physical rows directly, independently of the runtime view.
+            expected = {row[0]: row[1] for row in packages}
+            assigned = dict.fromkeys(expected, 0)
+            cursor = 1
+            physical = 0
+            for node, span, package in db.execute(
+                """SELECT m.node_id,m.span,k.package_id FROM members m
+                   JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
+                   WHERE m.plan_key=(SELECT id FROM plan_keys WHERE plan_id=?)
+                   ORDER BY m.node_id""",
+                (plan["id"],),
+            ):
+                check(node == cursor and 1 <= span <= 8192, "hole or overlap in plan")
+                if node == 1:
+                    check(span == 1 and package not in expected, "wrong directory membership")
+                else:
+                    assigned[package] += span
+                physical += 1
+                cursor += span
+            check(cursor == n + 2 and assigned == expected, "unreconciled membership")
             emit(
                 phase="planner",
                 state=plan["state"],
@@ -163,6 +178,7 @@ def run(work, n, size, policies):
                 size=size,
                 files=n,
                 package_counts=counts,
+                physical_rows=physical,
                 data_estimate=sum(row[2] for row in packages),
                 wall_s=wall,
                 cpu_s=cpu_cost,
