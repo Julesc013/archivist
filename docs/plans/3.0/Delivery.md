@@ -1,10 +1,14 @@
 # Archivist 3.0 beta delivery and qualification
 
-**21 December 2026 · G0 accepted · G1–G7 open · Release on hold**
+**22 December 2026 · G0 accepted · Software qualification in progress**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
 The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
+
+## When to qualify
+
+Use the [roadmap](../../../ROADMAP.md) to time the matrix. Complete the software portion of G1–G7 for each beta, including the native handoffs, failure cases and recovery from the actual packages. Publish the first complete beta before asking users to test it. Start the next beta during that testing period. **All physical qualification waits until after the final beta and before RC 1**, including actual disk and tape devices, cold measurements, matched physical filesystems, device removal, dense workloads and reload. Keep untested hardware clearly labelled. This decision supersedes earlier milestone assignments. Historical results retain their original scope.
 
 ## Incoming evidence
 
@@ -36,7 +40,7 @@ A gate identifies an outcome, not a branch or a serial waterfall. Prove one smal
 | G3 · Plan and writer | Introduce per-group recipe, exact membership, ancestor closure, deterministic residual consolidation, locks, bound estimates and fresh staged publication. Add each writer only when its reader passes. | Old planner oracles, all small-group cases, mixed formats, compressible and incompressible payloads, bounded memory, measured output limits and independent round trip. |
 | G4 · Clients | Replace the shell, launcher, picker, review, editor, jobs, progress, media and recovery views. Build help and command copy from the registry. Delete displaced routes after acceptance. | All supported surfaces exercised through visible clients. Exact argument round trip and durable results agree. Keyboard, zoom, screen reader, focus, pointer, narrow window and native desktop launch reviewed. |
 | G5 · Execution | Make acquisition, checked build, retained transfer, comparison, handoff, recovery and restart use durable boundaries. | Inject failures before and after each boundary. No false completion, overwrite, leaked authority, omitted entry or uncertain retry. Restore the chosen file and a full set on another host from the retained replica. |
-| G6 · Limits and devices | Run bounded scan, space, equivalence and sustained transfer experiments on representative hosts. Qualify physical media separately. | The agreed baseline meets the matrix below. Every hardware claim has observed identity, model and reload evidence. Unavailable combinations remain disabled or the candidate stays blocked if required. |
+| G6 · Limits and devices | Run bounded scan, space, equivalence and sustained transfer experiments on representative hosts. Qualify physical media separately. | The agreed baseline meets the matrix below. Exercise simulated device behaviour for betas. Require observed identity, model and reload evidence for hardware claims before RC 1. |
 | G7 · Candidate | Clean source, package, operator guide, migration notices, dependencies, restore kit, full release and handoff workflow. | Exact commit and asset digests, all mandatory jobs and consumer checks, fresh release rehearsal, explicit publication decision. No promotion from a documentation push or another build. |
 
 ### Recovery limits belong in planning
@@ -46,12 +50,12 @@ The [20,000,001-member case](../../validation/3.0-beta.1-catalogue.md) must eith
 split into independently legal groups or explain the blocker before a source
 payload is opened. Retain the existing independent reader ceilings. Repeat at,
 below and above each count and byte boundary for all editing and import routes.
-Keep the dense devices, handoffs and physical gates unchanged.
+Repeat native handoffs on beta candidates. Run dense physical trials after the betas.
 
 ## First development sequence
 
 1. Refresh dev, the workflow and branch rules. Pin exact source and tool versions. Reproduce the unresolved path failure and repeated-plan cost on disposable data. Keep controls for the wide-time case and exact group membership. A setup exception or missing program cannot satisfy a negative test.
-2. Write the [portable-launch test](Implementation.md#first-change-to-make) first. Open the real Sources screen with the validated default and verify cancellation of a saved scan from GUI and CLI. Then use two sources, an empty directory, Unicode names, a file to move and a blocked path. Reject incomplete scope. Resolve the gap into a new observation. Persist only an approved revision. Require matching CLI, GUI and stored identity.
+2. Write the [portable-launch test](Implementation.md#original-launch-regression) first. Open the real Sources screen with the validated default and verify cancellation of a saved scan from GUI and CLI. Then use two sources, an empty directory, Unicode names, a file to move and a blocked path. Reject incomplete scope. Resolve the gap into a new observation. Persist only an approved revision. Require matching CLI, GUI and stored identity.
 3. Test a foreign PAX fixture and separate ZIP fixture in the independent reader. Use current AP20 as a control. Compare full and selected restore without any project. Reject unsupported features, mismatched checksums, duplicated entries or path collisions with actionable diagnostics.
 4. Add PAX plain and ZIP Store/Deflate through the new writer interface. Give the two groups different recipes and move one member. Build from the frozen revision, release original handles, copy from retained staging, interrupt once, reconcile, then verify. Rename the test-only source, workspace and staging paths out of reach. Restore using the replica on a clean second host. Compare the full path set, content, empty directories and all promised metadata independently.
 5. Drive this same test from the portable CLI and the independently launched desktop. Compare the actual command pasted into a fresh shell. Check first use, review, cancellation, theme and focus during work, pause, retry and stale targets. Verify the permitted bootstrap footprint and zero additional operation writes before review.
@@ -60,7 +64,7 @@ Keep the dense devices, handoffs and physical gates unchanged.
 
 ## What belongs to each release
 
-The [roadmap](../../../ROADMAP.md) owns the cumulative beta assignments. Beta 1 includes the entire former final scope. Finish the portable workflow, PAX, USTAR, GNU TAR, V7 input, ZIP64 and qualified 7z, multi-source and multi-location handling, conversion, cross-generation merge and split, recompression, independent recovery, accessibility and actual large-workload and tape evidence. Keep the existing optional provider tests, including parity, native fidelity, snapshots and Everything. A physical result applies only to the tested combination.
+The [roadmap](../../../ROADMAP.md) owns the cumulative beta assignments. Beta 1 includes the entire former final scope. Finish the portable workflow, PAX, USTAR, GNU TAR, V7 input, ZIP64 and qualified 7z, multi-source and multi-location handling, conversion, cross-generation merge and split, recompression, independent recovery, accessibility and software scale and tape exercises. Keep the existing optional provider tests, including parity, native fidelity, snapshots and Everything. A physical result applies only to the tested combination.
 
 The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability profiles, one to Beta 2 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
 
@@ -71,7 +75,7 @@ Use [the acquisition protocol](../../../review/acquisition-study/README.md) and 
 | Risk | Cases | Acceptance |
 | --- | --- | --- |
 | Limits and fidelity | Exercise the [boundary programme](ScaleQualification.md#boundary-programme), checked totals across SQLite, JSON and clients, an independent enumeration oracle, resource stops and compact catalogue comparisons. | Retain gaps, count every expected entry, refuse unrepresentable output before payload access, bound transient space and recover consistently. Record whether each result is representational, operational or qualified. |
-| Workload | 0.5, 1, 2, 5 and 10 decimal TB. Separate fixed-count sparse sweeps, real mixed files, an actual million-file tree, a 10 million-entry catalogue and a large single file. | Beta 1 requires a real representative 1 TB scan and plan, actual million-file enumeration, 10 million-row stress and a dense real 10 TB run. Label unrun cells explicitly. No crash, lost observations, duplicate members or silent gaps. |
+| Workload | 0.5, 1, 2, 5 and 10 decimal TB. Separate fixed-count sparse sweeps, real mixed files, an actual million-file tree, a 10 million-entry catalogue and a large single file. | Beta 1 exercises actual million-file enumeration and 10 million-row stress. After all betas measure the representative 1 TB scan and plan and dense real 10 TB run. Label unrun cells explicitly. No crash, lost observations, duplicate members or silent gaps. |
 | Providers | Windows and Linux on matched NTFS, exFAT and FAT32, native Linux filesystem, macOS native handoff. Compare direct Windows enumeration with cold index creation, warm Everything query and separate EFU import. | Same eligible membership and comparable evidence, or a reconciled difference by class. Measure setup and query separately. Record when a backend has weaker metadata. |
 | Problem trees | Deep directory chain, long components and Windows path semantics, wide tree, zero lengths, empty parents, sparse files, hard links, reparse points, refused scope, dates outside supported ranges, removed or changed source. | A truth record for every entry or explicit gap. Compare scan, open, build, hash and restore separately. A complete plan cannot omit the final leaf. No uncontrolled recursion or retry. |
 | Space | Short and long names, repeated revisions, interrupted transactions, compacted snapshots and exports. Fill the disposable control volume and simulate another writer consuming space. | Measure high-water bytes, fail or checkpoint before exhaustion, recheck free space and journal growth on restart, report retained scratch. Do not allocate from assumed compression. |

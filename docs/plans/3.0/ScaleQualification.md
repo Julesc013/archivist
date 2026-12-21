@@ -140,7 +140,7 @@ describe tested implementations and cannot turn on code by themselves.
 | D • Catalogue | Eliminate repeated count/offset work, use revision-bound cursors, postorder aggregation and shared membership. Compare full compact paths before adoption. |
 | E • Recovery and archive | Independent reader and refusal cases before enabling each profile. Then mixed plans, sealed stage, conversion and clean-host recovery. |
 | F • Clients | Shared effects and command parity, durable jobs, progress and coverage, private bootstrap, storage feedback and accessibility. |
-| G • Qualification | Exercise actual mixed workflows, interruptions and the complete native, physical and scale matrix. |
+| G • Qualification | Exercise actual mixed workflows, interruptions and native software and scale cases per beta. Run the physical matrix after all betas, before RC 1. |
 | H • Distribution | Reconcile docs and versions. Test exact assets, rehearse publication, publish only through the release workflow, then verify downloads and restoration. |
 
 Each batch may land in smaller tested changes. No fixed commit count. The

@@ -2,7 +2,7 @@
 
 **Next release target · 3.0.0-beta.1** · [Development queue](../../../TODO.md) · [Cumulative release plan](../../../ROADMAP.md)
 
-Resume from [the current integration decisions](ScaleQualification.md) and the [development queue](../../../TODO.md). Retain the [portable launch test](Implementation.md#first-change-to-make). Keep the accepted interaction design. Build the real client against the application services. A beta allows changes to pre-stable contracts while retaining the full standard of proof for every claimed result.
+Resume from [the current integration decisions](ScaleQualification.md) and the [development queue](../../../TODO.md). Retain the [portable launch test](Implementation.md#original-launch-regression). Keep the accepted interaction design. Build the real client against the application services. A beta allows changes to pre-stable contracts while retaining the full standard of proof for every claimed result.
 
 | Question | Authoritative document |
 | --- | --- |
