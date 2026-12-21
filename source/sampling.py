@@ -145,7 +145,7 @@ def review(store, args):
     return {**value, "approval": digest(value)}
 
 
-def _measure(data, codec, level, exe, version, progress):
+def _measure(data, codec, level, exe, version, progress, lengths=None):
     start = time.perf_counter()
     if codec == "none":
         encoded = data
@@ -172,9 +172,13 @@ def _measure(data, codec, level, exe, version, progress):
             compression=recovery.ZIP_METHODS[codec],
             compresslevel=level if codec == "zip-deflate" else None,
         ) as archive:
-            archive.writestr("sample", bytes(data))
+            offset = 0
+            for index, length in enumerate(lengths or [len(data)]):
+                archive.writestr(str(index), data[offset : offset + length])
+                offset += length
+            compressed = sum(member.compress_size for member in archive.infolist())
         encoded = stream.getvalue()
-        label = "Python zipfile, one concatenated member including ZIP framing"
+        label = "Python zipfile, one member per sampled file"
     elapsed = time.perf_counter() - start
     progress.check()
     start = time.perf_counter()
@@ -188,7 +192,7 @@ def _measure(data, codec, level, exe, version, progress):
         decoded = module.decompress(encoded)
     else:
         with zipfile.ZipFile(io.BytesIO(encoded)) as archive:
-            decoded = archive.read("sample")
+            decoded = b"".join(archive.read(member) for member in archive.infolist())
     duration = time.perf_counter() - start
     require(
         decoded == data, "SAMPLE_ROUNDTRIP", "Compression sample round trip differs", codec=codec
@@ -198,6 +202,7 @@ def _measure(data, codec, level, exe, version, progress):
         "level": level,
         "input_bytes": len(data),
         "output_bytes": len(encoded),
+        "encoded_payload_bytes": compressed if codec in recovery.ZIP_METHODS else len(encoded),
         "encoded_input_ratio": len(encoded) / len(data),
         "encode_seconds": elapsed,
         "decode_seconds": duration,
@@ -207,11 +212,65 @@ def _measure(data, codec, level, exe, version, progress):
     }
 
 
+def _experiment(data, bands, basis, codec, level, exe, version, progress, dialect):
+    results = {}
+    offset = 0
+    verified = hashlib.sha256()
+    for name, band in bands.items():
+        progress.check()
+        end = offset + sum(band["lengths"])
+        block = data[offset:end]
+        part = _measure(block, codec, level, exe, version, progress, band["lengths"])
+        # _measure has compared every decoded byte with this input.
+        verified.update(block)
+        part["mean_path_bytes"] = round(band["paths"] / len(band["lengths"]))
+        part["files"] = len(band["lengths"])
+        results[name] = part
+        offset = end
+    require(offset == len(data), "SAMPLE_ROUNDTRIP", "Incomplete sample coverage")
+    total = sum(p["output_bytes"] for p in results.values())
+    return {
+        "codec": codec,
+        "level": level,
+        "input_bytes": len(data),
+        "output_bytes": total,
+        "encoded_input_ratio": total / len(data),
+        "roundtrip_sha256": verified.hexdigest(),
+        "implementation": part["implementation"],
+        **({"threads": part["threads"]} if codec == "zstd" else {}),
+        "encode_seconds": sum(p["encode_seconds"] for p in results.values()),
+        "decode_seconds": sum(p["decode_seconds"] for p in results.values()),
+        "bands": results,
+        **composition.project(basis, codec, dialect, results),
+    }
+
+
+def _recommend(results):
+    smallest = min(r["forecast_encoded_bytes"] for r in results)
+    close = [r for r in results if r["forecast_encoded_bytes"] * 100 <= smallest * 102]
+    choice = min(close, key=lambda r: r["encode_seconds"] + r["decode_seconds"])
+    return {
+        "codec": choice["codec"],
+        "level": choice["level"],
+        "forecast_encoded_bytes": choice["forecast_encoded_bytes"],
+        "minimum_forecast_bytes": smallest,
+        "criterion": "Fastest measured encode plus decode within 2% of the smallest projected archive among tested settings. Timings include startup and vary between runs.",
+    }
+
+
 def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None):
     package, src, windows, exe, experiments, selected, extra, basis = _inputs(
         store, plan_id, package_id, max_bytes, trial, progress
     )
+    from .planning import Policy
+
+    policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
+    namespace = store.one(
+        "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+        (plan_id, package["snapshot_id"]),
+    )["namespace"]
     root = Path(src["root"])
+    bands = {}
     samples = []
     signatures = []
     data = bytearray()
@@ -219,6 +278,9 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
     for node, regions in windows:
         progress.check()
         relative = store.path(node["id"])
+        band = bands.setdefault(node["band"], {"lengths": [], "paths": 0})
+        band["lengths"].append(sum(length for _, length in regions))
+        band["paths"] += len((namespace + "/" + relative).encode("utf-8"))
         with regular_source(root, relative) as (stream, st):
             source_check(st, node, json.loads(src["identity"]).get("rebound", False))
             for offset, length in regions:
@@ -257,14 +319,25 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         ).stdout.strip()
     for codec, level in experiments:
         progress.check()
-        result = _measure(data, codec, level, exe, version, progress)
+        result = _experiment(
+            data, bands, basis, codec, level, exe, version, progress, policy.tar_format
+        )
         result["planned"] = (codec, level) == selected
         result["trial"] = (codec, level) == extra
         results.append(result)
         progress.update(len(results))
     progress.check()
     report = {
-        "id": uid("sample"),
+        "format": "ArchivistSample/2",
+        "id": composition.sample_key(package["logical_id"], namespace, policy.tar_format)
+        + uid(now()),
+        "logical_id": package["logical_id"],
+        "tar_format": policy.tar_format,
+        "namespace": namespace,
+        "logical_bytes": package["logical_bytes"],
+        "sampled_files": len(windows),
+        "total_files": package["file_count"],
+        "recommendation": _recommend(results),
         "plan_id": plan_id,
         "package_id": package_id,
         "created": now(),
@@ -275,7 +348,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Disjoint windows from up to 48 files across extension and size bands, concatenated once. TAR headers are excluded. ZIP includes one framed member. Ratios apply only to this sample. No settings changed.",
+        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP restarts per sampled file. Framing is estimated. Unread data may differ. No settings or reservations changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(

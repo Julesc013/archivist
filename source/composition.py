@@ -122,3 +122,72 @@ def selection(store, plan_id, package_id, maximum, progress=None):
                 row = store.one("SELECT * FROM observed_nodes WHERE id=?", (node,))
                 windows.append((dict(row, band=key), _regions(files[node], count)))
     return basis, windows
+
+
+def project(basis, codec, dialect, trials=None):
+    """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
+    payload = framing = 0
+    zipped = codec.startswith("zip-")
+    for key, group in basis["groups"].items():
+        size, files = group["bytes"], group["files"]
+        trial = (trials or {}).get(key)
+        if not size or codec in ("none", "zip-store"):
+            payload += size
+        elif trial:
+            # Extrapolate each stratum by its population, not the fraction of
+            # the review budget it won. Count ZIP headers separately.
+            encoded = trial["encoded_payload_bytes"]
+            sampled = trial["input_bytes"]
+            payload += (size * encoded + sampled - 1) // sampled
+        else:
+            # Explicit cold-start assumptions, not learned coefficients.
+            # Do not invent differences between levels in the absence of data.
+            family, width = key.split("/")
+            percent = {"text": 50, "structured": 35}.get(family, 100)
+            if width == "small" and percent < 100:
+                percent += 10
+            payload += (size * percent + 99) // 100
+        if zipped:
+            # Local + central fixed headers and two copies of the path.
+            name = trial["mean_path_bytes"] if trial else 64
+            framing += files * (76 + 2 * name)
+        elif codec == "none":
+            framing += files * (1536 if dialect == "pax" else 512) + group["padding"]
+        else:
+            # Wrapper-dependent repetition, long paths and PAX records vary.
+            framing += files * (64 if dialect == "pax" else 48)
+    if zipped:
+        framing += 22
+    elif codec == "none":
+        framing += 1024
+        framing += (-(payload + framing)) % 10240
+    else:
+        framing += 96
+    return {
+        "forecast_encoded_bytes": payload + framing,
+        "projected_data_bytes": payload,
+        "assumed_framing_bytes": framing,
+    }
+
+
+def similar(current, past):
+    """At least half the logical bytes must overlap in the same type and size bands."""
+    a = current["groups"]
+    b = past.get("groups", {})
+    first = sum(g["bytes"] for g in a.values())
+    second = sum(g["bytes"] for g in b.values())
+    return bool(
+        first
+        and second
+        and 2
+        * sum(min(a[key]["bytes"] * second, b[key]["bytes"] * first) for key in a.keys() & b.keys())
+        >= first * second
+    )
+
+
+def sample_key(logical_id, namespace, dialect):
+    from .util import digest
+
+    # The logical digest includes the observation and every recorded path and
+    # node fingerprint. Encoding-only revisions intentionally share this key.
+    return "sample-" + digest([logical_id, namespace, dialect]) + "-"

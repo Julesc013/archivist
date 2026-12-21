@@ -57,3 +57,40 @@ class SampleMix(Fixture):
         self.assertEqual(
             a["population"]["class_bytes"], {"compressed": 4200080, "text": 400, "unknown": 20}
         )
+
+    def test_zip_restarts_per_file_and_weights_by_population(self):
+        self.file("data.txt", b"x" * 40000)
+        self.file("data2.txt", b"x" * 40000)
+        self.file("raw", bytes(range(256)) * 20)
+        plan = self.plan(codec="zip-deflate")
+        report = approved_call(
+            self.app, "sample", dict(plan_id=plan["id"], package_id="P000001", max_bytes=40960)
+        )
+        self.assertTrue(
+            all(item["roundtrip_sha256"] == report["sample_sha256"] for item in report["results"])
+        )
+        trial = next(item for item in report["results"] if item["planned"])
+        self.assertEqual(trial["bands"]["text/small"]["files"], 2)
+        self.assertLess(
+            sum(g["encoded_payload_bytes"] for g in trial["bands"].values()), trial["output_bytes"]
+        )
+        best = report["recommendation"]
+        self.assertLessEqual(
+            best["forecast_encoded_bytes"] * 100,
+            min(item["forecast_encoded_bytes"] for item in report["results"]) * 102,
+        )
+        projection = composition.project(
+            {
+                "groups": {
+                    "text/small": {"files": 10, "bytes": 1000},
+                    "unknown/large": {"files": 1, "bytes": 10**7},
+                }
+            },
+            "gzip",
+            "pax",
+            {
+                "text/small": {"input_bytes": 1000, "encoded_payload_bytes": 10},
+                "unknown/large": {"input_bytes": 1000, "encoded_payload_bytes": 1000},
+            },
+        )
+        self.assertEqual(projection["projected_data_bytes"], 10**7 + 10)
