@@ -127,7 +127,9 @@ def parser():
     s.add_argument("--output", required=True)
     archive = sub.add_parser("archive", help="List, check or restore ordinary TAR and ZIP files")
     commands = archive.add_subparsers(dest="archive_command", required=True)
-    s = commands.add_parser("open", help="List an ordinary unwrapped TAR or ZIP without extracting")
+    s = commands.add_parser(
+        "open", help="List an ordinary plain or compressed TAR or ZIP without extracting"
+    )
     s.add_argument("input", metavar="FILE")
     s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
     s.add_argument("--limit", type=int, default=100, help="Up to 100 entries per page")

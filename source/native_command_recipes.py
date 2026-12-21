@@ -151,11 +151,18 @@ def planned(action, arguments):
             }
         )
 
+    if base in ("archive_open", "archive_verify", "archive_restore") and a.get("format") != "zip":
+        add(
+            "Zstandard TAR input",
+            zstd_decode("<resolved zstd>"),
+            "Only when a Zstandard wrapper is detected.",
+            "Checked archive input to bounded decoded pipe. Listing and checking each decode the entire stream.",
+        )
     if base in ("build", "staging_build", "sample"):
         add(
             "Zstandard encoding",
             zstd_encode("<resolved zstd>", "<selected level>"),
-            "Only selected Zstandard packages; sampling separately measures levels 1, 3 and 6.",
+            "Zstandard levels 1–19. Sampling separately measures levels 1, 3 and 6.",
             "Owned input pipe to owned archive output or bounded sample memory; stderr uses approved scratch.",
         )
         add(
@@ -165,6 +172,12 @@ def planned(action, arguments):
             "Read-only input descriptor to bounded decoded pipe; stderr uses approved scratch.",
         )
         if base != "sample":
+            add(
+                "Zstandard ultra encoding",
+                zstd_encode("<resolved zstd>", 22),
+                "Levels 20–22 only. The selected level replaces the example maximum.",
+                "Single encoding thread with additional memory. Stderr uses approved scratch.",
+            )
             add(
                 "Optional PAR2 generation",
                 par2_create(

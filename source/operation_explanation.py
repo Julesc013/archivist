@@ -1150,6 +1150,11 @@ def _effects(action, arguments):
     result = set(GROUP_EFFECTS[GROUP[base]])
     if base in ("plan", "revise", "revert", "freeze_allocation"):
         result.add("control_write")
+    if (
+        base in ("archive_open", "archive_verify", "archive_restore")
+        and arguments.get("format") != "zip"
+    ):
+        result.add("subprocess")
     if base == "archive_restore":
         result -= {"scratch_write", "metadata_write"}
         if action.startswith("preflight_"):
@@ -2309,7 +2314,7 @@ def describe(
             {
                 "id": "read-archive",
                 "title": "Read ordinary archive",
-                "detail": "Check the complete listing. Decode and hash selected regular files or all files when no paths are selected.",
+                "detail": "Check the full listing and hash selected files. Compressed TAR checks decode the full stream. Restoration reads it again after checking the listing.",
                 "condition": None,
             },
             {

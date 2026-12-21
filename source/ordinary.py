@@ -58,6 +58,11 @@ def _receipt(report, callback):
     return {
         "format": "ArchivistOrdinaryContent/1",
         "container": report["container"],
+        **(
+            {key: report[key] for key in ("compression", "decode_passes")}
+            if "compression" in report
+            else {}
+        ),
         "state": report["state"],
         "selection": report["selection"],
         "files_hashed": report["files_hashed"],
@@ -180,6 +185,11 @@ def restore(store, args, progress):
     return {
         **report["restore"],
         "container": report["container"],
+        **(
+            {key: report[key] for key in ("compression", "decode_passes")}
+            if "compression" in report
+            else {}
+        ),
         "bytes_read_back": report["bytes_hashed"],
         "selection_sha256": proof.split(".")[1],
     }

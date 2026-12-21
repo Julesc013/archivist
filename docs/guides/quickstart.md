@@ -221,7 +221,14 @@ python3 archivist.py --json archive open ./samples/records.tar --format tar --li
 
 This read does not create a workspace or extract data. Automatic detection
 checks the opened file. Choose `--format tar` or `--format zip` for an ambiguous
-signature. Only ordinary unwrapped TAR and ZIP Store/Deflate are enabled here.
+signature. ZIP Store/Deflate and ordinary TAR are enabled. TAR can be plain or
+wrapped in gzip, Zstandard, bzip2 or XZ. Zstandard requires the `zstd` command.
+Each page of a compressed TAR decodes the entire stream. Checking selected files
+hashes them in that same pass. Restore review takes one pass. Execution validates
+the listing again, then decodes once more in archive order to recover the selected
+files and check the trailer. No expanded TAR scratch copy is created. For an
+Archivist set use the matching recovery kit to retain metadata and compare
+against its original digests.
 PAX, USTAR, V7 and GNU ordinary records share the TAR reader. An exact dialect
 may be indeterminate. Unsupported entries, links, encrypted archives and
 ambiguous names can stop the whole listing.

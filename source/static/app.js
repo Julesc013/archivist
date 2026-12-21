@@ -3932,7 +3932,7 @@ function ordinaryActions(panel, request, container, selected) {
 function openOrdinaryArchive() {
     const path = field('Archive file'), location = el('div', undefined, 'directory-field');
     location.append(path.label, folderButton(path.input, '', true));
-    const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · unwrapped'], ['zip', 'ZIP · Store or Deflate']], 'auto');
+    const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · plain or compressed'], ['zip', 'ZIP · Store or Deflate']], 'auto');
     const status = el('p', '', 'muted'), list = el('div'), navigation = el('div', undefined, 'pager');
     status.setAttribute('role', 'status');
     const actions = el('section'), selected = new Set();
@@ -3969,11 +3969,12 @@ function openOrdinaryArchive() {
             (rows.length ? 'Entries ' + (start + 1) + '–' + (start + rows.length) + ' of ' + result.total : 'Empty archive');
         const method = row => {
             if (row.kind === 'directory') return '—';
-            if (result.container === 'tar') return 'Uncompressed';
+            if (result.container === 'tar') return result.compression || 'Uncompressed';
             return row.metadata.compression_method === 0 ? 'Store' : 'Deflate';
         };
         const choose = ordinaryActions(actions, request, result.container, selected);
-        if (Number.isSafeInteger(result.files)) actions.append(resourcePanel('Estimate for the entire archive', () => ({
+        if (result.compression) actions.append(el('p', 'Compressed TAR · Checking needs one full decode. Review and data-only restoration together need three full decodes. The plain TAR time estimate does not apply.', 'review-note'));
+        else if (Number.isSafeInteger(result.files)) actions.append(resourcePanel('Estimate for the entire archive', () => ({
             ordinary: true, files: result.files, directories: result.total - result.files, logical_bytes: result.logical_bytes
         })));
         if (rows.length) list.append(reportTable(['Select', 'Path', 'Type', 'Logical size', 'Compression', 'Recorded metadata'], rows.map(row =>
@@ -3983,7 +3984,7 @@ function openOrdinaryArchive() {
         $('dialog-submit').textContent = position ? 'Next entries' : 'Read again';
         status.tabIndex = -1; status.focus();
     }
-    taskPage('Open an archive', [location, format.label, el('p', 'Listing reads metadata only. Each page checks the listing again. Choose Check contents to read file data.', 'muted'), status, navigation, actions, list], 'List entries', load);
+    taskPage('Open an archive', [location, format.label, el('p', 'Each page rechecks the listing. Compressed TAR files require a full decode per page. Choose Check contents to hash selected files.', 'muted'), status, navigation, actions, list], 'List entries', load);
     path.input.addEventListener('input', reset);
     format.input.addEventListener('change', reset);
     setDialogOperation('archive_open', args);

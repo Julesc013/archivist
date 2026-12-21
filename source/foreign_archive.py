@@ -2,7 +2,7 @@
 """Ordinary TAR/ZIP inspection and explicitly approved data-only recovery.
 
 This experimental reader uses the standard library and the adjacent independent
-recovery module. No workspace or external executable.
+recovery module. Zstandard needs zstd. No application workspace is needed.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -22,6 +23,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import subprocess
 import tarfile
 import unicodedata
 import uuid
@@ -190,10 +192,121 @@ def inspect(path, container, *, verify=False, members=(), progress=None, allow_a
     )
 
 
+WRAPPER_MAGIC = (
+    (b"\x1f\x8b", "gzip"),
+    (b"\x28\xb5\x2f\xfd", "zstd"),
+    (b"BZh", "bzip2"),
+    (b"\xfd7zXZ\x00", "xz"),
+)
+
+
+def _wrapper(header):
+    # The first field of a plain TAR is a name. Do not mistake an ordinary
+    # name starting with "BZh" for a bzip2 stream.
+    if header.startswith(b"BZh") and len(header) == 512:
+        try:
+            tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+        except (tarfile.HeaderError, UnicodeError, ValueError):
+            pass
+        else:
+            return None
+    return next((codec for magic, codec in WRAPPER_MAGIC if header.startswith(magic)), None)
+
+
+@contextlib.contextmanager
+def _decoder(raw, codec):
+    """One decoder for an already opened handle. Never spool unapproved scratch."""
+    raw.seek(0)
+    if codec == "gzip":
+        with gzip.GzipFile(fileobj=raw, mode="rb") as stream:
+            yield stream
+    elif codec in recovery.TAR_FILTERS:
+        with contextlib.closing(recovery.FilterReader(raw, codec)) as stream:
+            yield stream
+    else:
+        check(codec == "zstd", "Unsupported TAR wrapper")
+        exe = shutil.which("zstd")
+        check(exe is not None, "Install zstd to open this Zstandard archive")
+        proc = (recovery._native_command_starter.get() or subprocess.Popen)(
+            recovery.decoder_arguments(exe),
+            stdin=raw,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+        )
+        try:
+            with proc.stdout as stream:
+                yield stream
+            check(proc.wait(timeout=30) == 0, "Zstandard decoding failed")
+        except subprocess.TimeoutExpired as exc:
+            raise recovery.RecoveryError("Zstandard decoder did not finish") from exc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+class _ForwardTar:
+    """Adapt ordered tarfile seeks to one forward pass per operation phase.
+
+    Check every header and the complete trailer before an extraction. Replay
+    from the same descriptor once for selected payloads, in archive order.
+    """
+
+    def __init__(self, raw, codec, progress):
+        self.raw, self.codec, self.progress = raw, codec, progress
+        self.offset = 0
+        self.stack = contextlib.ExitStack()
+
+    def __enter__(self):
+        self.stream = self.stack.enter_context(_decoder(self.raw, self.codec))
+        return self
+
+    def __exit__(self, *args):
+        return self.stack.__exit__(*args)
+
+    def read(self, count):
+        check(0 <= count <= max(recovery.CHUNK, MAX_METADATA_READ), "Invalid compressed TAR read")
+        recovery.pulse(self.progress, "Decode " + self.codec, self.offset, None, "")
+        chunk = self.stream.read(min(count, MAX_LOGICAL_BYTES - self.offset + 1))
+        self.offset += len(chunk)
+        check(self.offset <= MAX_LOGICAL_BYTES, "Expanded TAR exceeds budget")
+        return chunk
+
+    def tell(self):
+        return self.offset
+
+    def seekable(self):
+        return True
+
+    def seek(self, offset, whence=0):
+        if whence == 1:
+            offset += self.offset
+        check(
+            whence in (0, 1) and self.offset <= offset <= MAX_LOGICAL_BYTES,
+            "Unsupported compressed TAR offset",
+        )
+        while self.offset < offset:
+            check(self.read(min(offset - self.offset, recovery.CHUNK)), "Truncated TAR member")
+        return self.offset
+
+    def replay(self):
+        self.stack.close()
+        self.offset = 0
+        self.stream = self.stack.enter_context(_decoder(self.raw, self.codec))
+
+    def finish(self):
+        # Do not accept a failed decoder just because its prefix contained TAR
+        # end markers. Drain even when only a single early file was selected.
+        while self.read(recovery.CHUNK):
+            pass
+        self.stack.close()
+
+
 def _detect(stream):
     """Classify the already opened handle. Never retry a failed decoder as another format."""
     header = stream.read(512)
-    tar = len(header) == 512 and not any(header)
+    tar = bool(_wrapper(header)) or (len(header) == 512 and not any(header))
     if not tar:
         try:
             tarfile.TarInfo.frombuf(header, "utf-8", "strict")
@@ -205,7 +318,7 @@ def _detect(stream):
     zipped = zipfile.is_zipfile(stream)
     stream.seek(0)
     check(not (zipped and tar), "Ambiguous TAR and ZIP signatures. Choose the format explicitly")
-    check(tar or zipped, "Unrecognized archive. Choose an unwrapped TAR or supported ZIP")
+    check(tar or zipped, "Unrecognized archive. Choose a supported TAR or ZIP")
     return "tar" if tar else "zip"
 
 
@@ -231,6 +344,7 @@ def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
             str(Path(path).absolute()),
             container,
             report["container"],
+            report.get("compression"),
             report.pop("source_signature"),
             listing_hash(records, progress),
         ]
@@ -273,6 +387,22 @@ def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
     }
 
 
+def _read_content(source, record, progress, destination=None):
+    digest, done = hashlib.sha256(), 0
+    while True:
+        recovery.pulse(progress, "Read member", done, record["bytes"], record["path"])
+        block = source.read(recovery.CHUNK)
+        if not block:
+            break
+        done += len(block)
+        check(done <= record["bytes"], "Member exceeded its recorded size")
+        digest.update(block)
+        if destination is not None:
+            destination.write(block)
+    check(done == record["bytes"], "Member content length differs from listing")
+    return digest.hexdigest()
+
+
 def _inspect(
     path,
     container,
@@ -304,7 +434,11 @@ def _inspect(
             | getattr(os, "O_NOFOLLOW", 0)
             | getattr(os, "O_NONBLOCK", 0)
         )
-        with os.fdopen(os.open(path, flags), "rb") as raw:
+        # The native decoder inherits this descriptor. A buffered signature
+        # read could leave the kernel offset ahead of a Python seek to zero.
+        with os.fdopen(
+            os.open(path, flags), "rb", buffering=0
+        ) as raw, contextlib.ExitStack() as codecs:
             opened = os.fstat(raw.fileno())
             check(
                 stat.S_ISREG(opened.st_mode) and recovery._native_path_matches(before, opened),
@@ -315,7 +449,15 @@ def _inspect(
             )
             if container == "auto":
                 container = _detect(stream)
+            wrapper = None
             if container == "tar":
+                wrapper = _wrapper(stream.read(512))
+                stream.seek(0)
+                if wrapper:
+                    wrapped = codecs.enter_context(_ForwardTar(raw, wrapper, progress))
+                    stream = recovery.MetadataBudget(
+                        wrapped, MAX_LOGICAL_BYTES, MAX_METADATA_READ, MAX_METADATA_BYTES
+                    )
                 archive = tarfile.open(
                     fileobj=stream,
                     mode="r:",
@@ -327,6 +469,9 @@ def _inspect(
             else:
                 archive = zipfile.ZipFile(stream, mode="r")
                 describe = zip_record
+            inline = wrapper and verify and transaction is None
+            replay = wrapper and transaction is not None
+            observed = {}
             with archive:
                 entries = archive if container == "tar" else archive.infolist()
                 for info in entries:
@@ -346,8 +491,28 @@ def _inspect(
                     )
                     records.append(record)
                     handles.append(info)
+                    if (
+                        inline
+                        and record["kind"] == "file"
+                        and (not requested or record["path"] in requested)
+                    ):
+                        # The stream already has to decode this entry to reach
+                        # the next header. Keep hashes separate until the full
+                        # metadata-only listing has been bound to the review.
+                        stream.metadata = False
+                        try:
+                            with archive.extractfile(info) as member:
+                                observed[record["path"]] = _read_content(member, record, progress)
+                        finally:
+                            stream.metadata = True
                 if container == "tar":
-                    recovery.validate_tar_trailer(archive, opened.st_size, progress)
+                    recovery.validate_tar_trailer(
+                        archive, None if wrapper else opened.st_size, progress
+                    )
+                    if wrapper:
+                        wrapped.finish()
+                        if replay:
+                            wrapped.replay()
                 paths = {r["path"] for r in records if r["kind"] == "file"}
                 check(requested <= paths, "Selection contains an absent or non-file member")
                 check(
@@ -388,25 +553,22 @@ def _inspect(
                             record["observed_sha256"] = hashlib.sha256(data).hexdigest()
                     transaction.start(records, progress, fits)
                 for record, info in selected() if verify else ():
-                    digest, done = hashlib.sha256(), 0
-                    source = io.BytesIO(cached.pop(record["path"])) if cached else open_member(info)
-                    sink = transaction.member(record) if transaction else contextlib.nullcontext()
-                    with source, sink as destination:
-                        while True:
-                            recovery.pulse(
-                                progress, "Read member", done, record["bytes"], record["path"]
+                    if inline:
+                        record["observed_sha256"] = observed[record["path"]]
+                    else:
+                        source = (
+                            io.BytesIO(cached.pop(record["path"])) if cached else open_member(info)
+                        )
+                        sink = (
+                            transaction.member(record) if transaction else contextlib.nullcontext()
+                        )
+                        with source, sink as destination:
+                            record["observed_sha256"] = _read_content(
+                                source, record, progress, destination
                             )
-                            block = source.read(recovery.CHUNK)
-                            if not block:
-                                break
-                            done += len(block)
-                            check(done <= record["bytes"], "Member exceeded its recorded size")
-                            digest.update(block)
-                            if destination is not None:
-                                destination.write(block)
-                    check(done == record["bytes"], "Member content length differs from listing")
-                    record["observed_sha256"] = digest.hexdigest()
-                    verified_bytes += done
+                    verified_bytes += record["bytes"]
+                if replay:
+                    wrapped.finish()
             check(
                 signature(os.fstat(raw.fileno())) == signature(opened),
                 "Archive changed during read",
@@ -430,6 +592,7 @@ def _inspect(
         raise recovery.RecoveryError("Archive inspection failed: " + str(exc)) from exc
     return {
         "container": container,
+        **({"compression": wrapper, "decode_passes": 2 if replay else 1} if wrapper else {}),
         "source_signature": list(signature(before)),
         "state": "READ_COMPLETE",
         "selection": "selected" if requested else "all" if verify else "listing",

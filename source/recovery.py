@@ -2413,7 +2413,8 @@ def validate_tar_trailer(tar, tar_bytes, progress=None):
             break
         check(not block.strip(b"\0"), "Nonzero data follows the TAR end marker")
     check(
-        tar.fileobj.tell() == tar_bytes and tar_bytes % tarfile.BLOCKSIZE == 0,
+        (tar_bytes is None or tar.fileobj.tell() == tar_bytes)
+        and tar.fileobj.tell() % tarfile.BLOCKSIZE == 0,
         "TAR framing does not match the recorded length",
     )
 

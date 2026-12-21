@@ -52,6 +52,71 @@ class ForeignArchiveTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.path = self.root / "foreign"
 
+    def test_wrapped_tar_auto_listing_hash_restore_and_truncation(self):
+        import gzip
+        import bz2
+        import lzma
+
+        payload = b"late payload" * 130000
+        make_tar(self.path, [("early", b"prefix"), ("empty/", None), ("late/file", payload)])
+        plain = self.path.read_bytes()
+        methods = {"gzip": gzip.compress, "xz": lzma.compress, "bzip2": bz2.compress}
+        if shutil.which("zstd"):
+            methods["zstd"] = lambda data: subprocess.check_output(["zstd", "-q", "-c"], input=data)
+        for codec, compress in methods.items():
+            with self.subTest(codec=codec):
+                raw = compress(plain)
+                self.path.write_bytes(raw)
+                page = reader.open_page(self.path, limit=1)
+                self.assertEqual(
+                    (page["container"], page["compression"], page["decode_passes"]),
+                    ("tar", codec, 1),
+                )
+                self.assertEqual(
+                    reader.open_page(self.path, cursor=page["next_cursor"])["entries"][-1]["path"],
+                    "late/file",
+                )
+                result = reader.inspect(self.path, "tar", verify=True)
+                self.assertEqual(result["entries"][-1]["observed_sha256"], digest(payload))
+                self.assertEqual(result["decode_passes"], 1)
+                out = self.root / codec
+                review = reader.review_restore(self.path, "tar", out, members=["late/file"])
+                reader.restore(
+                    self.path, "tar", out, members=["late/file"], approval=review["approval"]
+                )
+                self.assertEqual((out / "late/file").read_bytes(), payload)
+                self.assertFalse((out / "early").exists())
+                self.path.write_bytes(raw[:-3])
+                with self.assertRaises(RecoveryError):
+                    reader.open_page(self.path)
+                if codec == "zstd":
+                    self.path.write_bytes(raw)
+                    with mock.patch.object(
+                        shutil, "which", return_value=None
+                    ), self.assertRaisesRegex(RecoveryError, "zstd"):
+                        reader.open_page(self.path)
+
+    def test_compressed_headers_cannot_skip_limits_trailer_validation_or_cancellation(self):
+        import gzip
+
+        make_tar(self.path, [("dir/leaf", b"z" * 2000000)])
+        plain = self.path.read_bytes()
+        self.path.write_bytes(gzip.compress(plain + b"x" * 512))
+        with self.assertRaisesRegex(RecoveryError, "Nonzero"):
+            reader.open_page(self.path)
+        self.path.write_bytes(gzip.compress(plain))
+        with mock.patch.object(reader, "MAX_LOGICAL_BYTES", 2048), self.assertRaises(RecoveryError):
+            reader.open_page(self.path)
+
+        def stop(phase, *unused):
+            if phase == "Decode gzip":
+                raise RuntimeError("cancelled")
+
+        with self.assertRaisesRegex(RuntimeError, "cancelled"):
+            reader.open_page(self.path, progress=stop)
+        make_tar(self.path, [("BZhello", b"ordinary")])
+        self.assertEqual(reader.open_page(self.path)["entries"][0]["path"], "BZhello")
+
     def test_auto_probe_replays_bounded_pages_with_no_workspace_or_extension_dependency(self):
         app = Path(__file__).resolve().parents[1] / "archivist.py"
         work = self.root / "must-stay-absent"
