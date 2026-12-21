@@ -964,6 +964,14 @@ def print_result(value, machine=False):
                     print(f"  {row['label']}  {row['bytes']:,} B")
             print("Settled control after one plan", sizes(value["settled_control_bytes"]))
             print("Working allowance", sizes(value["working_allowance_bytes"]))
+            print("Illustrative grouping costs with the same file and folder inventory")
+            for scenario in value["membership_scenarios"]:
+                print(
+                    f"  {scenario['assumed_files_per_row']:,} files per row · "
+                    f"{scenario['ownership_rows']:,} rows · "
+                    f"{sizes(scenario['settled_control_bytes'])} settled · "
+                    f"{sizes(scenario['working_allowance_bytes'])} working"
+                )
             reads = value["source_reads"]
             amount = reads["bytes_through_build"]
             print(

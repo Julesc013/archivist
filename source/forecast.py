@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 
-from . import settings, workspace_budget
+from . import owner_schema, settings, workspace_budget
 from .util import require
 
 FORMAT = "ArchivistResourceForecast/1"
 MEGABYTE = 1_000_000
+OWNERSHIP_ROW_ALLOWANCE = 28
 MAX = (1 << 63) - 1
 COUNT_KEYS = (
     "files",
@@ -190,12 +191,30 @@ def _index_budget(values, totals):
             dict(label="Workspace setup", bytes=500000),
         ],
         "plan": [
-            dict(label="File membership", bytes=28 * n),
+            dict(label="File membership", bytes=OWNERSHIP_ROW_ALLOWANCE * n),
             dict(label="Folder membership and names", bytes=360 * d + folder_bytes),
             dict(label="Package allowance", bytes=4096 * values.get("packages", 2)),
         ],
     }
     return parts, (file_cost + n - 1) // n if n else 0
+
+
+def _membership_scenarios(files, closed):
+    """Vary one assumption only. Fixed pages remain in the workspace allowance."""
+    result = []
+    for width in (owner_schema.MAX_SPAN, 128, 1):
+        rows = (files + width - 1) // width
+        settled = closed - (files - rows) * OWNERSHIP_ROW_ALLOWANCE
+        result.append(
+            dict(
+                assumed_files_per_row=width,
+                ownership_rows=rows,
+                variable_membership_bytes=rows * OWNERSHIP_ROW_ALLOWANCE,
+                settled_control_bytes=settled,
+                working_allowance_bytes=5 * MEGABYTE + 2 * settled,
+            )
+        )
+    return result
 
 
 def _scenario(values, scope, totals):
@@ -389,7 +408,7 @@ def evaluate(store, arguments):
                 "Using recorded name and suffix totals where available. Means are rounded up for display."
             )
         notes.append(
-            "Estimates cover a fresh schema 7 workspace and one plan. Folder costs allow for grouping. Extra revisions, migration backups, fragmentation and unusually many packages can need more space."
+            "Fresh schema 8 workspace and one plan. The space check assumes one ownership row per file. Grouping scenarios change only that assumption. Fixed pages, folder and package costs stay in the baseline. Extra revisions, backups and unusually many packages can need more space."
         )
         if values["files"] > 100000 or values["directories"] > 10001:
             notes.append(
@@ -444,6 +463,7 @@ def evaluate(store, arguments):
         report.update(
             source_reads=reads,
             index_breakdown=parts,
+            membership_scenarios=_membership_scenarios(values["files"], closed),
             file_row_budget_bytes=unit,
             settled_control_bytes=closed,
             working_allowance_bytes=peak,

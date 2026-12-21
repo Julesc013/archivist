@@ -67,6 +67,30 @@ class ForecastTests(Fixture):
         self.assertEqual(self.app.call("history"), before)
         self.assertFalse(self.app.call("jobs"))
 
+    def test_grouping_sensitivity_keeps_the_fragmented_reserve_and_exact_integers(self):
+        for n in (0, 1, 8192, 8193, 1000000, 2**53 + 1):
+            forecasted = forecast.evaluate(None, {"files": n})
+            cases = forecasted["membership_scenarios"]
+            self.assertEqual([x["assumed_files_per_row"] for x in cases], [8192, 128, 1])
+            for case in cases:
+                width = case["assumed_files_per_row"]
+                rows = (n + width - 1) // width
+                self.assertEqual(case["ownership_rows"], rows)
+                self.assertEqual(case["variable_membership_bytes"], 28 * rows)
+                self.assertEqual(
+                    case["settled_control_bytes"],
+                    forecasted["settled_control_bytes"] - 28 * (n - rows),
+                )
+                self.assertEqual(
+                    case["working_allowance_bytes"], 5000000 + 2 * case["settled_control_bytes"]
+                )
+            self.assertEqual(
+                cases[-1]["working_allowance_bytes"], forecasted["working_allowance_bytes"]
+            )
+        self.assertNotIn(
+            "membership_scenarios", forecast.evaluate(None, {"ordinary": True, "files": 10})
+        )
+
     def test_unknown_size_and_zero_are_distinct_and_only_hash_reads_contents(self):
         direct = forecast.evaluate(None, {"files": 10000})
         hashed = forecast.evaluate(None, {"files": 10000, "hash_files": True})
