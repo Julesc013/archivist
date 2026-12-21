@@ -1,0 +1,533 @@
+[
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 100000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "spread",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 20652032,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12288000,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 6660096,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 34930688,
+        "trees": {
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 14532608,
+          "sqlite_autoindex_nodes_1": 9084928,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 27975680,
+        "trees": {
+          "ids": 4096,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12288000,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 6791168,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 25313280,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 14532608,
+          "sqlite_autoindex_nodes_1": 6660096,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 100000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": true,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "spread",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 24068096,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 15704064,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 6660096,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 41848832,
+        "trees": {
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 21450752,
+          "sqlite_autoindex_nodes_1": 9084928,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 34865152,
+        "trees": {
+          "ids": 4096,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 19177472,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 6791168,
+          "sqlite_schema": 4096
+        }
+      },
+      "raw": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 38297600,
+        "trees": {
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 17899520,
+          "sqlite_autoindex_nodes_1": 9084928,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 100101,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 32231424,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 21450752,
+          "sqlite_autoindex_nodes_1": 6660096,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 10000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "short",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 1474560,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 917504,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 376832,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 2584576,
+        "trees": {
+          "node_children": 421888,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 1146880,
+          "sqlite_autoindex_nodes_1": 606208,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 1900544,
+        "trees": {
+          "ids": 4096,
+          "node_children": 421888,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 917504,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 380928,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 1933312,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 1146880,
+          "sqlite_autoindex_nodes_1": 376832,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 10000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": true,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "short",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 1806336,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 1249280,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 376832,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 3227648,
+        "trees": {
+          "node_children": 421888,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 1789952,
+          "sqlite_autoindex_nodes_1": 606208,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 2564096,
+        "trees": {
+          "ids": 4096,
+          "node_children": 421888,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 1581056,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 380928,
+          "sqlite_schema": 4096
+        }
+      },
+      "raw": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 2908160,
+        "trees": {
+          "node_children": 421888,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 1470464,
+          "sqlite_autoindex_nodes_1": 606208,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 2576384,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 1789952,
+          "sqlite_autoindex_nodes_1": 376832,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 10000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": false,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "long",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 6729728,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 3428352,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 10719232,
+        "trees": {
+          "node_children": 3379200,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 3428352,
+          "sqlite_autoindex_nodes_1": 3502080,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 10108928,
+        "trees": {
+          "ids": 4096,
+          "node_children": 3379200,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 3428352,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 6959104,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 3428352,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  },
+  {
+    "environment": {
+      "baseline": "2a4867218cbf9d5e39562454383ca9de02ad0d5a",
+      "cache_extensions": true,
+      "cache_fingerprints": false,
+      "count": 10000,
+      "fanout": 1000,
+      "filesystem": "ext4",
+      "folder_bytes": 9,
+      "hashed": true,
+      "phase": "environment",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "shape": "long",
+      "sqlite": "3.55.0"
+    },
+    "results": {
+      "combined": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 7041024,
+        "trees": {
+          "ids": 4096,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 3739648,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      },
+      "control": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 11403264,
+        "trees": {
+          "node_children": 3379200,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 4112384,
+          "sqlite_autoindex_nodes_1": 3502080,
+          "sqlite_schema": 4096
+        }
+      },
+      "integer": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 10792960,
+        "trees": {
+          "ids": 4096,
+          "node_children": 3379200,
+          "node_root": 4096,
+          "node_scan": 163840,
+          "nodes": 4112384,
+          "sqlite_autoindex_ids_1": 4096,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      },
+      "raw": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX node_children (parent=? AND kind=? AND name>?)"
+        ],
+        "total": 11030528,
+        "trees": {
+          "node_children": 3379200,
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 3739648,
+          "sqlite_autoindex_nodes_1": 3502080,
+          "sqlite_schema": 4096
+        }
+      },
+      "shared": {
+        "rows": 10011,
+        "seek": [
+          "SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (parent=? AND name>?)"
+        ],
+        "total": 7643136,
+        "trees": {
+          "node_root": 4096,
+          "node_scan": 401408,
+          "nodes": 4112384,
+          "sqlite_autoindex_nodes_1": 3121152,
+          "sqlite_schema": 4096
+        }
+      }
+    }
+  }
+]
