@@ -156,10 +156,11 @@ def transfer(store, plan_id, source, target):
     )
 
 
-_JOIN = " FROM plan_members m JOIN observed_nodes n ON n.id=m.node_id "
-_PACKAGE = """ FROM plan_ranges m CROSS JOIN observed_nodes n
-    ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
-    WHERE m.plan_id=? AND m.package_id=? """
+# Keep ranges on the outside of the rowid walk. Expanding plan_members
+# and joining observations again can scan an entire snapshot per fragment.
+_JOIN = """ FROM plan_ranges m CROSS JOIN observed_nodes n
+    ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1) """
+_PACKAGE = _JOIN + "WHERE m.plan_id=? AND m.package_id=? "
 _ORDER = "ORDER BY m.node_id,n.id"
 
 
@@ -235,11 +236,12 @@ def file_count(store, plan_id):
 
 
 def recorded_hashes(store, plan_id):
+    """Stream evidence in traversal order. The duplicate report sorts its own results."""
     return _stream(
         store,
         "SELECT n.id,n.size,n.sha256,m.package_id,ps.namespace"
         + _JOIN
-        + "JOIN plan_sources ps ON ps.plan_id=m.plan_id AND ps.snapshot_id=n.snapshot_id "
-        "WHERE m.plan_id=? AND n.kind='file' AND n.sha256 IS NOT NULL ORDER BY n.id",
+        + "CROSS JOIN plan_sources ps ON ps.plan_id=m.plan_id AND ps.snapshot_id=n.snapshot_id "
+        "WHERE m.plan_id=? AND n.kind='file' AND n.sha256 IS NOT NULL",
         (plan_id,),
     )
