@@ -7,7 +7,9 @@ All guides and contracts: docs/README.md
 
 Keep archivist.py, source/ and launchers/ together. Python 3.8 or later and
 linked SQLite 3.31.0 or later are required; prefer a maintained interpreter.
-No third-party Python runtime package is required. Zstandard needs zstd.
+No third-party Python runtime package is required. New development plans
+use PAX TAR with Zstandard level 3. Install zstd on the writing and recovery
+hosts or choose another encoding. Level zero turns compression off.
 
 Open a GUI launcher directly. Keep the service window open during work.
 Windows: launchers\GUI.cmd or launchers\CLI.cmd (CLI: py -3 archivist.py)

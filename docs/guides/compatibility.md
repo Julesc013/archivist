@@ -12,8 +12,11 @@ not change the requirements below until implemented and qualified.
 ## Python and SQLite
 
 Archivist uses Python **3.8 or later**. No mandatory third-party Python package
-is required. None/gzip codecs use the standard library; zstd is an optional
-external executable. Prefer a maintained interpreter. Supporting old Python
+is required. Plain TAR and ZIP Store need no compression program. Gzip and
+ZIP Deflate use zlib. Check that Python includes bz2 or lzma for bzip2 or XZ.
+The development default is PAX TAR with Zstandard level 3. Keep the external
+`zstd` program available for both writing and recovery or select an alternative
+before building. Prefer a maintained interpreter. Supporting old Python
 syntax does not renew upstream security maintenance; consult the
 [Python version status](https://devguide.python.org/versions/).
 

@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Compression, folder edits and TAR profiles](3.0-beta.1-compression.md) records equal-input comparisons, provider dependencies, offline edits and independent restore checks.
+
 - [Catalogue ranges and mixed archives](3.0-beta.1-range-workflow.md) covers schema 8, one million real files, 20,000,001 synthetic rows, explicit source comparison, ZIP64 boundaries and independently restored mixed sets.
 
 - [Integrated compact storage and verification](3.0-beta.1-compact-runtime.md) records schema 7, the 750,000-file check, all eight indexing choices, forecast errors and twelve source-offline restores.

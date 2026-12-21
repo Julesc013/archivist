@@ -8,6 +8,11 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Default new plans to PAX TAR with Zstandard level 3. Set one archive, selected groups or every page to a chosen method or level. Keyboard sliders include zero for uncompressed output. Preserve existing plan decisions.
+- Move individual files and complete recorded subtrees between archives in the same observation. Keep restore paths, empty directories and previous revisions.
+- Add bzip2 and XZ, ordinary GNU TAR and USTAR output, header-specific validation and independent recovery. Read compressed TAR in Archive Library without an expanded spool.
+- Review a bounded original sample offline. Compare an optional trial on the same bytes and open a measured setting for a separate revision. Account for TAR wrapper expansion in placement, retained staging and parity estimates.
+
 - Store proven consecutive assignments in bounded ranges. Upgrade to schema 8 with a checked backup. Preserve existing membership and display estimated control space at three fragmentation levels.
 - Review per-source reads and compare staged hashes with current regular files from the CLI or desktop. Save partial results and continue explicitly after an interruption.
 - Build mixed PAX and ZIP Store or Deflate plans using ordinary file metadata. Validate the format, method, lengths, digests and metadata in the independent reader. Keep directory metadata in PAX. The optional ZIP feature requires the updated helper.

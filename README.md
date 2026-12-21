@@ -17,10 +17,10 @@ both use the same application operations. No cloud account is required.
   observations. [Choose scan options and estimate costs](docs/guides/scan-options.md).
 - **Plan:** group related directories, choose compression and package sizes,
   review revisions, and allocate complete package groups to available media.
-- **Archive:** build ordinary PAX TAR packages (plain, gzip or Zstandard) on
-  retained staging disks, verify their contents, and copy sealed sets to
-  explicitly registered destinations. The [development workflow](docs/guides/quickstart.md#mix-pax-and-zip-on-dev)
-  also supports ZIP Store and Deflate alongside PAX in one plan.
+- **Archive:** stage ordinary TAR or ZIP packages, verify them and copy sealed
+  sets to registered destinations. [Development builds](docs/guides/quickstart.md#choose-tar-headers-independently-of-compression)
+  support PAX, GNU and USTAR payloads, plain or with Zstandard, gzip, bzip2
+  or XZ. A plan may also include ZIP Store and ZIP Deflate groups.
 - **Manage:** inspect durable jobs, resume reviewed work, catalogue offline sets,
   duplicate or migrate archives, and verify replicas separately.
 - **Recover:** search an offline catalogue or use the included standalone reader
@@ -40,7 +40,9 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
   Keep `archivist.py`, `source/` and `launchers/` together.
 - Use Python **3.8+** (prefer a maintained interpreter) with its linked SQLite
   **3.31.0+**. No third-party Python package is required at runtime.
-  Zstandard needs the optional `zstd` executable.
+  The development default uses **Zstandard level 3**. Install the `zstd`
+  executable on both the writing and recovery hosts or select a different
+  encoding. Run `python3 archivist.py doctor` to check the local host.
 - For the GUI, open [GUI.cmd](launchers/GUI.cmd) on Windows,
   [GUI.command](launchers/GUI.command) on macOS, or
   [GUI.desktop](launchers/GUI.desktop) on a Linux desktop that supports
@@ -69,7 +71,10 @@ covers the changing interface, remaining gaps and test scope.
    saved scan. A fresh workspace reads metadata. Leave the extra hash pass
    off for this demo. Inspect warnings and errors before planning.
 3. **Plan.** Choose **Create plan**, review size goals and confirm. Inspect the
-   storage bar or select a row. **Edit groups** is optional.
+   storage bar or select a row. Use **Encoding…** for one archive or
+   **Edit groups → Compression…** for selected archives or the whole plan.
+   [Level zero](docs/guides/quickstart.md#change-compression-without-rescanning)
+   switches compression off. Moving files and folders retains their original paths.
 4. **Stage.** Choose **Build this plan**, enter a new output folder inside
    `demo/staging` and confirm after checking the exact paths.
 5. **Copy.** Select the staged set. Register `demo/replica` as a destination,

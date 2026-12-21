@@ -305,8 +305,11 @@ archive sets retain their original sealed helper and interface: inspect that
 helper's `--help`, follow its recorded recovery instructions, and never replace
 it merely to add newer flags.
 
-Python 3.8+ with its standard-library modules suffices for none/gzip. zstd payloads
-also need the external decoder. The helper does not need the original application
+Python 3.8+ can restore plain TAR and ZIP Store. Gzip and ZIP Deflate require
+zlib, bzip2 requires bz2 and XZ requires lzma. Zstandard payloads need the
+`zstd` executable. For GNU and USTAR payloads the independent reader restores
+the full manifest timestamp where the destination supports it. Raw TAR
+extraction gives whole seconds. The helper does not need the original application
 workspace, source disks or installed Archivist package. Retain trusted digests
 separately: coherent replacement of a set and all its hashes defeats a checksum's
 authenticity, even though accidental corruption remains detectable.
