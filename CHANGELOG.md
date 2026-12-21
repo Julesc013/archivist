@@ -8,7 +8,11 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
-- Reduce inventory and plan storage with integer observation and ownership keys, binary scan hashes, a shared name index and an eligible-directory index. Use schema 7 with explicit, backed-up upgrades. Existing archive formats and recovery digests are unchanged.
+- Store proven consecutive assignments in bounded ranges. Upgrade to schema 8 with a checked backup. Preserve existing membership and display estimated control space at three fragmentation levels.
+- Review per-source reads and compare staged hashes with current regular files from the CLI or desktop. Save partial results and continue explicitly after an interruption.
+- Build mixed PAX and ZIP Store or Deflate plans using ordinary file metadata. Validate the format, method, lengths, digests and metadata in the independent reader. Keep directory metadata in PAX. The optional ZIP feature requires the updated helper.
+
+- Reduce inventory and plan storage with integer observation and ownership keys, binary scan hashes, a shared name index and an eligible-directory index. These schema 7 changes retain existing archive digests through the schema 8 upgrade.
 - Use one ordered membership reader for measurement, staging and handoff. Choose an optional preferred grouping depth separately from outer folders. Inspect relative staging paths in Plan and `packages`. Recalibrate fresh-workspace forecasts for the compact layout.
 
 - Default to caching suffixes while leaving early hashing and leaf fingerprint caching off. Itemise workspace estimates from measured component and suffix totals where available. Show source passes, evidence timing and extra hash cost in both interfaces.

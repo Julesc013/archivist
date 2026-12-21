@@ -73,7 +73,7 @@ that download. Launch the GUI directly or use the following terminal shortcut.
 python3 archivist.py --workspace ./demo/control gui
 ```
 
-Use a fresh control directory for this walkthrough. Check the [schema 7
+Use a fresh control directory for this walkthrough. Check the [schema 8
 upgrade notice](migration.md#trying-30-development-builds) before using an
 older workspace. On supported Linux and macOS configurations a validated
 private default can open directly. Windows still requires workspace review.
@@ -142,6 +142,47 @@ mutation requires explicit current approval; deliberate use of `--yes` approves
 those reviews and never bypasses identity, overlap or capability checks. Prefer
 interactive review while learning. Use [operation details](operation-details.md)
 for frozen copyable intent and separate redacted review summaries.
+
+### Mix PAX and ZIP on dev
+
+Choose **ZIP Store** for uncompressed data or **ZIP Deflate** for compressed
+data. Store and Deflate use ordinary files and paths. Choose PAX for extended
+attributes, forks or alternate streams. Directory metadata, including empty
+folders, remains in separate plain PAX packages. Always keep the whole recovery kit.
+
+In **Plan**, select a payload package, choose **Encoding…**, change its format
+and save the revision. Inspect the revised estimate and file list before building.
+For example, a CLI plan starting with PAX can assign two selected groups to ZIP.
+Replace the example IDs with payload IDs from `packages PLAN_ID`. Save this
+as `recipes.json` in the demo directory.
+
+```json
+{
+  "codec_changes": {
+    "P000001": {"codec": "zip-store"},
+    "P000002": {"codec": "zip-deflate", "level": 6}
+  }
+}
+```
+
+```sh
+python3 archivist.py --workspace ./demo/control edit PLAN_ID --changes ./demo/recipes.json
+python3 archivist.py --workspace ./demo/control packages REVISED_PLAN_ID
+python3 archivist.py --workspace ./demo/control build REVISED_PLAN_ID --output ./demo/staging/mixed-set
+python3 archivist.py --workspace ./demo/control verify ./demo/staging/mixed-set
+```
+
+Use `plan SNAPSHOT_ID --codec zip-deflate --level 6` to start with ZIP for
+all data packages. Deflate levels are 1–9. Each ZIP is limited to 65,536
+members and an 8 MiB central directory. Planning splits by count and refuses
+an oversize central directory. Use smaller groups or PAX for those cases.
+ZIP headers have coarse timestamps. The sealed manifest retains nanoseconds
+and ordinary mode bits. Recover with the accompanying `RESTORE.py` for checked
+metadata, paths and contents. An older reader can refuse this feature.
+TAR compression calibration skips ZIP packages.
+
+[Compare current originals with the staged files](scan-options.md#compare-current-originals-on-dev)
+only if another read of the original is needed.
 
 ### Control space during scans and initial plans on dev
 

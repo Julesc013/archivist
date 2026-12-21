@@ -18,9 +18,39 @@ All eight combinations support planning, staging, copying and independent recove
 
 Finish staging and check the completion, coverage and readback result first. A metadata scan leaves no file-content baseline from scan time. The normal build streams the original once and records SHA-256 for every archived file. You can check the staged set, a copied set or restored data against that evidence without opening the original. Keep reliable copies and the recovery kit. A completed archive can still omit explicitly excluded files.
 
-Early SHA-256 adds a full content pass before staging. Choose it when you need to detect changes between the scan and the bytes archived. Even then, a walk of a changing directory is not a single point-in-time view. A new comparison of today's original to a saved copy necessarily reads today's files again. The [measurement harness](../validation/3.0-beta.1-index-bytes.md) demonstrates this separate comparison on disposable fixtures. It is not a released command.
+Early SHA-256 adds a full content pass before staging. Choose it when you need to detect changes between the scan and the bytes archived. Even then, a walk of a changing directory is not a single point-in-time view. A new comparison of today's original to a saved copy necessarily reads today's files again. See the [read measurements](../validation/3.0-beta.1-index-bytes.md) for the effect of this extra pass on disposable fixtures.
 
 Expand **Estimate space, memory and time** and **Where the space goes**. The pass estimate assumes a direct walk and a complete first build without retries, sampling, native streams or handoff rebinding. An extra pass marked included is already in scan time. Archive verification can read the entire archive while reading zero bytes from the original. A manual forecast uses built-in defaults. Save workspace preferences under `defaults.scan.cache_extensions`, `defaults.scan.cache_fingerprints` and `defaults.scan.hash_files`. Development defaults live in `source/settings.py`.
+
+### Compare current originals on dev
+
+Use **3 Stage → Compare current source…** on the accepted staging generation.
+Leave the package field blank to check all staged file contents. You can also
+enter a comma-separated list of data package IDs. **Review additional reads**
+checks the staged evidence and registered root identities. It shows expected
+files and bytes per source without opening the original file contents.
+**Confirm source comparison** starts that additional pass.
+
+```sh
+python archivist.py --workspace /control list builds
+python archivist.py --workspace /control compare-source BUILD_ID --package P000001 --review-only
+python archivist.py --workspace /control compare-source BUILD_ID --package P000001
+python archivist.py --workspace /control compare-source BUILD_ID --package P000001 --resume-from OPERATION_ID
+```
+
+The last command applies only to a stopped operation with a saved cursor.
+Use the same selection, generation and source bindings. Work after the last
+durable cursor may be repeated. A continuation reports only the remainder.
+Check the earlier result separately, or start a fresh complete comparison.
+
+Exit 0 means the requested review succeeded or the current comparison scope
+matched. Check the result type and scope in automation. Exit 1 reports changed
+or missing files, 3 reports an indeterminate comparison and 2 reports an
+operation error. History retains counts and logical bytes by outcome, bytes
+actually read and up to 20 example locations. A size difference can avoid a read.
+This check excludes new files, metadata and native streams. It uses the sealed
+member hashes and does not reverify archive payloads. Run `verify` for that.
+A match cannot establish past contents at the time of an unhashed scan.
 
 ### What the minimum keeps
 
@@ -41,6 +71,7 @@ For both actions, cancel to leave the source registry unchanged. If an input cha
 Expand **Estimate space, memory and time**. Give a file count or use **Rescan source…** with a previous observation. Include empty files. If known, add logical bytes, folders including the root, mean filename and folder component lengths in UTF-8 bytes and an effective transfer rate. Leaving data size blank keeps payload-dependent results unknown. Zero is a real measurement. Toggle options to compare before pressing any write action.
 
 - **Local after planning** estimates the incremental settled catalogue. **Working allowance** adds temporary headroom. The free-space warning also accounts for the workspace reserve. Neither predicts an exact peak or grants approval.
+- **Where the space goes** varies the number of consecutive assignments in each ownership row. One row can hold up to 8,192 consecutive file IDs. Interleaved owners can require a row per file. Only the latter scenario drives the space warning. See [measured ownership costs](../validation/3.0-beta.1-range-workflow.md).
 - **Output** is additional logical space on the relevant medium. Stage and destination each need space when both sets are retained. Simultaneous use on one filesystem adds up. Restore needs separate free output space. Unknown control overhead is not zero.
 - **Time** is a range for warm local fixtures. A rate is bytes per second for the full step. Slow seeks, failing media, compression, tape positioning and a different file mix can dominate. The RAM range is a process reference and excludes the browser.
 - Open a complete plan before staging or a complete build before copying for remaining-step estimates. For a whole ordinary TAR or ZIP, review checking and recovery separately. The ordinary reader retains records in RAM. The estimate grows with entry count. Even empty files have a per-file flush cost and can use space on disk. Partial selections and unsupported workloads must be measured independently. See the [schema 7 storage measurements](../validation/3.0-beta.1-compact-runtime.md) and [earlier timing samples](../validation/3.0-beta.1-index-options.md).

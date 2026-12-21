@@ -19,7 +19,8 @@ both use the same application operations. No cloud account is required.
   review revisions, and allocate complete package groups to available media.
 - **Archive:** build ordinary PAX TAR packages (plain, gzip or Zstandard) on
   retained staging disks, verify their contents, and copy sealed sets to
-  explicitly registered destinations.
+  explicitly registered destinations. The [development workflow](docs/guides/quickstart.md#mix-pax-and-zip-on-dev)
+  also supports ZIP Store and Deflate alongside PAX in one plan.
 - **Manage:** inspect durable jobs, resume reviewed work, catalogue offline sets,
   duplicate or migrate archives, and verify replicas separately.
 - **Recover:** search an offline catalogue or use the included standalone reader
