@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -36,6 +37,9 @@ from scripts.qualify_native_metadata import _write_fixture, verify_fixture
 
 MAX_CORPUS_BYTES = 256 * 1024 * 1024
 MAX_MEMBERS = 4096
+MAX_MIXED_BYTES = 256 * 1024
+MIXED_METHODS = {"zip-deflate": zipfile.ZIP_DEFLATED, "zip-store": zipfile.ZIP_STORED}
+MIXED_CODECS = ("none", *MIXED_METHODS)
 MAX_MANIFEST_BYTES = 1024 * 1024
 HOSTS = ("linux", "win32", "darwin")
 
@@ -115,6 +119,7 @@ def _hash_record(record):
 def _fixture(fixture, source_host, name):
     profile = {
         "ordinary": recovery.BASE_PROFILE,
+        "mixed": recovery.BASE_PROFILE,
         "xattrs": recovery.XATTR_PROFILE,
         "native": recovery.APPLE_PROFILE if source_host == "darwin" else recovery.WINDOWS_PROFILE,
     }[name]
@@ -205,7 +210,7 @@ def _fixture(fixture, source_host, name):
 def _manifest(manifest, expected_commit):
     require(isinstance(manifest, dict), "CROSS_MANIFEST", "Corpus manifest must be an object")
     require(
-        manifest.get("format") == "ArchivistCrossHostCorpus/1"
+        manifest.get("format") == "ArchivistCrossHostCorpus/2"
         and manifest.get("source_commit") == expected_commit
         and manifest.get("source_head_sha") == expected_commit
         and isinstance(manifest.get("source_tree_sha"), str)
@@ -220,13 +225,13 @@ def _manifest(manifest, expected_commit):
     entries, files = manifest.get("entries"), manifest.get("files")
     require(
         isinstance(entries, list)
-        and len(entries) == 2
+        and len(entries) == 3
         and isinstance(files, list)
         and 1 <= len(files) <= MAX_MEMBERS,
         "CROSS_MANIFEST",
         "Invalid corpus scenario/file inventory",
     )
-    wanted = {"ordinary", "xattrs" if manifest["host"] == "linux" else "native"}
+    wanted = {"ordinary", "mixed", "xattrs" if manifest["host"] == "linux" else "native"}
     require(
         all(isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries)
         and {entry["name"] for entry in entries} == wanted,
@@ -389,7 +394,7 @@ def _native_refusal(process, destination, profile):
     }
 
 
-def _ordinary(root, *, collision=False):
+def _ordinary(root, *, collision=False, mixed=False):
     root.mkdir()
     (root / "empty-directory").mkdir()
     (root / "nested").mkdir()
@@ -400,6 +405,12 @@ def _ordinary(root, *, collision=False):
         "boundary.bin": bytes(range(256)) * 257,
         "readonly.txt": b"read after final modes",
     }
+    directories = ["", "empty-directory", "nested"]
+    if mixed:
+        (root / "stored").mkdir()
+        directories.append("stored")
+        bodies["stored/boundary.bin"] = bodies.pop("boundary.bin")
+        bodies["nested/Café-日本語.txt"] *= 1000
     if collision:
         bodies.update({"CasePair": b"upper", "casepair": b"lower"})
     files = {}
@@ -418,9 +429,42 @@ def _ordinary(root, *, collision=False):
     return {
         "profile": recovery.BASE_PROFILE,
         "files": files,
-        "directories": ["", "empty-directory", "nested"],
+        "directories": directories,
         "metadata": {},
     }
+
+
+def _mixed_plan(app, plan):
+    groups = app.call("packages", {"plan_id": plan["id"]})["packages"]
+    data = {p["anchor"]: p["id"] for p in groups if p["kind"] == "data"}
+    require("stored" in data and "nested" in data, "CROSS_PLAN", "Missing mixed data groups")
+    return approved_call(
+        app,
+        "revise",
+        {
+            "plan_id": plan["id"],
+            "codec_changes": {
+                data["stored"]: {"codec": "zip-store"},
+                data["nested"]: {"codec": "zip-deflate", "level": 6},
+            },
+        },
+    )
+
+
+def _mixed_replica(app, area, fixture_root, fixture, built):
+    """Only send the retained replica. Keep the original offline throughout copying."""
+    compared = approved_call(app, "compare_source", {"build_id": built["build_id"]})
+    require(
+        compared["state"] == "SOURCE_MATCH"
+        and compared["source_bytes_read"] == sum(f["bytes"] for f in fixture["files"].values()),
+        "CROSS_SOURCE",
+        "Mixed source comparison did not cover the fixture",
+    )
+    fixture_root.rename(area / "offline-mixed-source")
+    dest = approved_call(app, "destination", {"path": str(area / "replica"), "label": "Disposable"})
+    copied = approved_call(app, "copy", {"bundle": built["path"], "destination": dest["id"]})
+    require(copied["state"] == "COPY_READBACK", "CROSS_COPY", "Missing replica readback")
+    return shutil.copytree(copied["path"], area / "sets" / "mixed")
 
 
 def _build(area, fixture_root, profile, fixture, name):
@@ -446,7 +490,11 @@ def _build(area, fixture_root, profile, fixture, name):
             },
         },
     )
-    args = {"plan_id": plan["id"], "output": str(area / "sets" / name), "preservation": profile}
+    output = area / "sets" / name
+    if name == "mixed":
+        plan = _mixed_plan(app, plan)
+        output = area / "mixed-stage"
+    args = {"plan_id": plan["id"], "output": str(output), "preservation": profile}
     try:
         review = app.call("preflight_build", args)
     except Problem as exc:
@@ -475,14 +523,18 @@ def _build(area, fixture_root, profile, fixture, name):
             "source_payload_unchanged": True,
         }
     built = app.call("build", {**args, "approval": review["approval"]})
+    storage = storage_capabilities.inspect_path(fixture_root, "source")
     bundle = Path(built["path"])
+    if name == "mixed":
+        bundle = _mixed_replica(app, area, fixture_root, fixture, built)
+        _bounded_bundle(bundle, mixed=True)
     index = json_read(bundle / "ARCHIVE.json")
     fixture["namespace"] = index["sources"][0]["namespace"]
     return {
         "name": name,
         "archive": "sets/" + name,
         "fixture": fixture,
-        "source_storage": storage_capabilities.inspect_path(fixture_root, "source"),
+        "source_storage": storage,
         "helper_sha256": hash_file(bundle / "RESTORE.py"),
     }
 
@@ -504,6 +556,10 @@ def create(output, *, allow_dirty=False):
         refusals = []
         plain = area / "ordinary-source"
         entries = [_build(area, plain, recovery.BASE_PROFILE, _ordinary(plain), "ordinary")]
+        mixed = area / "mixed-source"
+        entries.append(
+            _build(area, mixed, recovery.BASE_PROFILE, _ordinary(mixed, mixed=True), "mixed")
+        )
         if host() in ("darwin", "win32"):
             profile = recovery.APPLE_PROFILE if host() == "darwin" else recovery.WINDOWS_PROFILE
             native = area / "native-source"
@@ -533,7 +589,7 @@ def create(output, *, allow_dirty=False):
                 )
             )
         manifest = {
-            "format": "ArchivistCrossHostCorpus/1",
+            "format": "ArchivistCrossHostCorpus/2",
             **provenance,
             "entries": entries,
             "source_refusals": refusals,
@@ -563,7 +619,7 @@ def create(output, *, allow_dirty=False):
     require(not area.exists(), "CROSS_CLEANUP", "Owned corpus fixture remains")
     _source_unchanged(provenance)
     return {
-        "format": "ArchivistCrossHostCreation/1",
+        "format": "ArchivistCrossHostCreation/2",
         **provenance,
         "state": "PASS",
         "archive": output.name,
@@ -661,14 +717,14 @@ def extract(archive_path, target, expected_commit):
     return manifest
 
 
-def _restore(bundle, output, scratch, *, policy="native", discard_xattrs=False):
+def _restore(bundle, output, scratch, *, policy="native", discard_xattrs=False, mixed=False):
     # Never run helper code merely because it arrived inside a ZIP/archive.
     require(
         hash_file(bundle / "RESTORE.py") == hash_file(Path(recovery.__file__)),
         "CROSS_HELPER",
         "Only this exact source's trusted helper may execute",
     )
-    _bounded_bundle(bundle)
+    codecs = _bounded_bundle(bundle, mixed=mixed)
     argv = [
         sys.executable,
         "-I",
@@ -687,11 +743,41 @@ def _restore(bundle, output, scratch, *, policy="native", discard_xattrs=False):
     if discard_xattrs:
         argv.append("--discard-xattrs")
     result = subprocess.run(argv, capture_output=True, text=True, timeout=120)
-    return result, json.loads(result.stdout) if result.returncode == 0 else None
+    return result, json.loads(result.stdout) if result.returncode == 0 else None, codecs
 
 
-def _bounded_bundle(bundle):
-    """Our corpus uses raw TAR only; bound nested gzip inventories before a child."""
+def _mixed_zip_bytes(path, receipt):
+    """Check the tiny fixture's central directory and actual decoded length independently."""
+    require(
+        path.stat().st_size <= MAX_MIXED_BYTES
+        and receipt["member_count"] == 1
+        and receipt.get("codec") in tuple(MIXED_METHODS),
+        "CROSS_LIMIT",
+        "Unexpected mixed ZIP size or member count",
+    )
+    try:
+        with zipfile.ZipFile(path) as archive:
+            require(len(archive.filelist) == 1, "CROSS_LIMIT", "Expected one ZIP member")
+            item = archive.filelist[0]
+            require(
+                not item.is_dir()
+                and not item.flag_bits & 1
+                and item.compress_type == MIXED_METHODS[receipt["codec"]]
+                and type(receipt.get("logical_bytes")) is int
+                and 0 < item.file_size == receipt["logical_bytes"] <= MAX_MIXED_BYTES,
+                "CROSS_LIMIT",
+                "Wrong mixed method or expanded length",
+            )
+            with archive.open(item) as stream:
+                size = len(stream.read(MAX_MIXED_BYTES + 1))
+            require(size == item.file_size, "CROSS_LENGTH", "Mixed ZIP length differs")
+            return size
+    except (OSError, EOFError, zipfile.BadZipFile) as exc:
+        raise Problem("CROSS_ZIP", "Invalid nested mixed ZIP") from exc
+
+
+def _bounded_bundle(bundle, *, mixed=False):
+    """ZIP is restricted to the mixed replica. Check all nested budgets before restoration."""
 
     def document(path):
         require(
@@ -709,6 +795,7 @@ def _bounded_bundle(bundle):
         "CROSS_MANIFEST",
         "Invalid bounded archive package list",
     )
+    data_codecs = []
     expanded = members = metadata_bytes = 0
     for package in index["packages"]:
         require(isinstance(package, dict), "CROSS_MANIFEST", "Invalid archive package")
@@ -716,22 +803,32 @@ def _bounded_bundle(bundle):
         receipt = document(no_links(bundle / receipt_path))
         require(
             isinstance(receipt, dict)
-            and receipt.get("codec") == "none"
+            and receipt.get("codec") in (MIXED_CODECS if mixed else ("none",))
+            and type(receipt.get("logical_bytes")) is int
+            and receipt["logical_bytes"] >= 0
             and type(receipt.get("artifact_bytes")) is int
             and receipt["artifact_bytes"] >= 0
             and type(receipt.get("member_count")) is int
             and receipt["member_count"] >= 0,
             "CROSS_LIMIT",
-            "Corpus must contain only bounded uncompressed TAR packages",
+            "Invalid package for the selected corpus scenario",
         )
+        codec = receipt["codec"]
+        if receipt["logical_bytes"]:
+            data_codecs.append(codec)
+        suffix = "/payload.tar" if codec == "none" else "/payload.zip"
         artifact, manifest = _path(receipt.get("artifact")), _path(receipt.get("manifest"))
         require(
-            artifact.endswith("/payload.tar") and manifest.endswith("/members.jsonl.gz"),
+            artifact.endswith(suffix) and manifest.endswith("/members.jsonl.gz"),
             "CROSS_MEMBER",
             "Unexpected corpus payload or inventory encoding",
         )
         artifact_path, manifest_path = no_links(bundle / artifact), no_links(bundle / manifest)
-        expanded += artifact_path.stat().st_size
+        size = artifact_path.stat().st_size
+        require(size == receipt["artifact_bytes"], "CROSS_LENGTH", "Corpus payload size differs")
+        if codec != "none":
+            size = max(size, _mixed_zip_bytes(artifact_path, receipt))
+        expanded += size
         members += receipt["member_count"]
         require(
             expanded <= MAX_CORPUS_BYTES and members <= MAX_MEMBERS,
@@ -751,6 +848,14 @@ def _bounded_bundle(bundle):
             "CROSS_LIMIT",
             "Nested gzip inventory exceeds its expanded budget",
         )
+
+    if mixed:
+        require(
+            sorted(set(data_codecs)) == list(MIXED_CODECS),
+            "CROSS_MIXED",
+            "Missing PAX or ZIP file payload",
+        )
+    return sorted(set(data_codecs))
 
 
 def verify(inputs, output, *, allow_dirty=False, expected_hosts=HOSTS):
@@ -775,7 +880,7 @@ def verify(inputs, output, *, allow_dirty=False, expected_hosts=HOSTS):
     )
     require(not Path(output).exists(), "CROSS_OUTPUT", "Qualification report must be new")
     report = {
-        "format": "ArchivistCrossHostQualification/1",
+        "format": "ArchivistCrossHostQualification/2",
         **provenance,
         "state": "FAIL",
         "cells": [],
@@ -834,13 +939,19 @@ def verify(inputs, output, *, allow_dirty=False, expected_hosts=HOSTS):
                     for policy in policies:
                         destination = area / ("restore-" + str(len(report["cells"])))
                         discard = profile == recovery.XATTR_PROFILE and host() != "linux"
-                        process, result = _restore(
-                            bundle, destination, scratch, policy=policy, discard_xattrs=discard
+                        process, result, codecs = _restore(
+                            bundle,
+                            destination,
+                            scratch,
+                            policy=policy,
+                            discard_xattrs=discard,
+                            mixed=name == "mixed",
                         )
                         row = {
                             "source_host": manifest["host"],
                             "target_host": host(),
                             "scenario": name,
+                            "data_codecs": codecs,
                             "profile": profile,
                             "policy": policy,
                             "state": "FAIL",
