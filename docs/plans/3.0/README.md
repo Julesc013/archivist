@@ -6,6 +6,7 @@ Resume from [the current integration decisions](ScaleQualification.md) and the [
 
 | Question | Authoritative document |
 | --- | --- |
+| Which catalogue and verification changes come next? | [Implementation order, source reads and calculator](IndexExecution.md) |
 | How should scans, revisions and large archives scale? | [Catalogue design, algorithm choices and limits](ScaleArchitecture.md) |
 | What did the scale trials change? | [Scale-first review and proposed development builds](ScaleReview.md) |
 | What belongs to each beta? | [Roadmap](../../../ROADMAP.md) |

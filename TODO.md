@@ -4,7 +4,9 @@
 
 The baseline still identifies as 2.5.0-rc.1. No checklist item below constitutes qualification. Work on dev in small tested commits. Update the affected contract, operator instructions and actual results with each change.
 
-**Next catalogue work** · [Directory-aware plan and field budget](docs/plans/3.0/DirectoryPlans.md) · [Depth and owner trials](docs/validation/3.0-beta.1-owner-pages.md). First inventory membership consumers and introduce a streaming adapter over the current schema. Preserve exact observed scope and independent restoration. Test compact keys and ranges separately before changing the on-disk layout. Outer depth remains a layout preference.
+**Start here** · [Index execution, consumer map and verification handoff](docs/plans/3.0/IndexExecution.md). Share the ordered package cursor used by planning and staging first. The [node trials](docs/validation/3.0-beta.1-node-prices.md) reject the bare shared name key. Include the partial directory index when qualifying consolidation. Keep ordinary source reads separate from [a fresh comparison](docs/validation/3.0-beta.1-source-repeat.md).
+
+**Next catalogue work** · [Directory-aware plan and field budget](docs/plans/3.0/DirectoryPlans.md) · [Depth and owner trials](docs/validation/3.0-beta.1-owner-pages.md). Recheck the consumer map after merges and introduce a streaming adapter over the current schema. Preserve exact observed scope and independent restoration. Test compact keys and ranges separately before changing the on-disk layout. Outer depth remains a layout preference.
 
 [Field costs and source-read trials](docs/validation/3.0-beta.1-index-bytes.md) · [Index choices and resource measurements](docs/validation/3.0-beta.1-index-options.md) · [Reviewed workflows and measured scale](docs/validation/3.0-beta.1-workflow.md) · [Development results and reproduction](docs/validation/3.0-beta.1-implementation.md) · [Earlier scale review](docs/validation/3.0-beta.1-scale-review.md) · [Engineering priorities](docs/plans/3.0/ScaleArchitecture.md).
 
