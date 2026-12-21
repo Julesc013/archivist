@@ -69,7 +69,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, 5, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -83,16 +83,33 @@ def check_database(db):
         "SQL_REFERENCES",
         "Broken evidence references",
     )
+    compact = db.execute("PRAGMA user_version").fetchone()[0] >= 6
+    key = "snapshot_key" if compact else "snapshot_id"
+    if compact:
+        require(
+            not db.execute(
+                "SELECT 1 FROM nodes WHERE sha256 IS NOT NULL AND "
+                "(typeof(sha256)!='blob' OR length(sha256)!=32) LIMIT 1"
+            ).fetchone(),
+            "SCAN_HASH_EVIDENCE",
+            "Invalid stored SHA-256",
+        )
     require(
         not db.execute(
-            "SELECT n.id FROM nodes n JOIN nodes p ON p.id=n.parent WHERE n.snapshot_id!=p.snapshot_id OR n.id<=p.id OR p.kind!='directory' LIMIT 1"
+            f"SELECT n.id FROM nodes n JOIN nodes p ON p.id=n.parent WHERE n.{key}!=p.{key} OR n.id<=p.id OR p.kind!='directory' LIMIT 1"
         ).fetchone(),
         "PARENT_GRAPH",
         "Invalid inventory ancestry",
     )
     require(
         not db.execute(
-            "SELECT m.node_id FROM members m JOIN nodes n ON n.id=m.node_id JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id WHERE n.snapshot_id!=p.snapshot_id OR n.eligible!=1 LIMIT 1"
+            "SELECT m.node_id FROM members m JOIN nodes n ON n.id=m.node_id JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id "
+            + (
+                "LEFT JOIN observation_keys k ON k.id=n.snapshot_key WHERE k.snapshot_id IS NOT p.snapshot_id"
+                if compact
+                else "WHERE n.snapshot_id!=p.snapshot_id"
+            )
+            + " OR n.eligible!=1 LIMIT 1"
         ).fetchone(),
         "MEMBERSHIP",
         "Invalid package member references",
@@ -218,6 +235,7 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
                     "AP20Workspace/3",
                     "AP20Workspace/4",
                     "AP20Workspace/5",
+                    "AP20Workspace/6",
                 )
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
@@ -665,7 +683,7 @@ def migrate_legacy(store, source, progress):
                         node = None
                         for name in [""] + rel_parts(path, True):
                             node = store.one(
-                                "SELECT id,kind FROM nodes WHERE snapshot_id=? AND parent IS ? AND name=?",
+                                "SELECT id,kind FROM observed_nodes WHERE snapshot_id=? AND parent IS ? AND name=?",
                                 (snapshot, parent, name),
                             )
                             require(
@@ -679,7 +697,8 @@ def migrate_legacy(store, source, progress):
             # V20 additionally preserves the source-root directory metadata once.
             for snapshot in [mapping[s] for s in sources]:
                 root = store.one(
-                    "SELECT id FROM nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot,)
+                    "SELECT id FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL",
+                    (snapshot,),
                 )["id"]
                 if not store.one(
                     "SELECT node_id FROM members WHERE plan_id=? AND node_id=?", (planner.id, root)

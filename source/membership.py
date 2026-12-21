@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, suppress
 import sqlite3
 
-_JOIN = " FROM plan_members m JOIN nodes n ON n.id=m.node_id "
+_JOIN = " FROM plan_members m JOIN observed_nodes n ON n.id=m.node_id "
 _PACKAGE = _JOIN + "WHERE m.plan_id=? AND m.package_id=? "
 
 

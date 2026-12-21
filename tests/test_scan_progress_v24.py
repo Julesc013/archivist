@@ -69,7 +69,7 @@ class ScanProgressTests(Fixture):
         self.assertEqual(p.state()["overall"], {"done": 1, "total": 1, "unit": "entries"})
         with Store(self.workspace) as store:
             row = store.one(
-                "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                 (result["snapshot_id"],),
             )
         self.assertEqual(row["sha256"], hashlib.sha256(contents).hexdigest())

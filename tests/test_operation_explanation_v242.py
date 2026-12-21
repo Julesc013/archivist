@@ -664,7 +664,7 @@ class FrozenIntentTests(Fixture):
         report = json.loads(process.stdout)
         with Store(self.workspace) as store:
             hashes = store.db.execute(
-                "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                 (report["snapshot_id"],),
             ).fetchall()
         self.assertEqual([row[0] for row in hashes], [None])

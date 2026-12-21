@@ -27,7 +27,7 @@ class LegacyMigrationTests(Fixture):
             files = [
                 (db.path(r["id"]), r["size"])
                 for r in db.rows(
-                    "SELECT id,size FROM nodes WHERE snapshot_id=? AND kind='file'", (sid,)
+                    "SELECT id,size FROM observed_nodes WHERE snapshot_id=? AND kind='file'", (sid,)
                 )
             ]
             assigned = db.db.execute(

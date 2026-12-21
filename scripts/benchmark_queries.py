@@ -184,12 +184,13 @@ def populate(store, rows):
             "READY",
         ),
     )
+    key = db.execute("INSERT INTO observation_keys(snapshot_id) VALUES('bench-snapshot')").lastrowid
     db.execute(
-        "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible,mode,digest) VALUES (1,?,NULL,'','directory',1,493,?)",
-        ("bench-snapshot", bytes(32)),
+        "INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible,mode,digest) VALUES (1,?,NULL,'','directory',1,493,?)",
+        (key, bytes(32)),
     )
     insert = (
-        "INSERT INTO nodes(id,snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,"
+        "INSERT INTO nodes(id,snapshot_key,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,"
         "attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,"
         "text_bytes,digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
     )
@@ -198,7 +199,7 @@ def populate(store, rows):
         (
             (
                 number + 2,
-                "bench-snapshot",
+                key,
                 1,
                 "file-%08d.dat" % number,
                 "file",
@@ -212,7 +213,7 @@ def populate(store, rows):
                 1,
                 ".dat",
                 "binary",
-                "%064x" % number,
+                number.to_bytes(32, "big"),
                 0,
                 4096,
                 1,

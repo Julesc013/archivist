@@ -10,15 +10,12 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import workspace_access
+from . import node_schema, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
     SCHEMA_VERSION,
-    migrate_v1,
-    migrate_v2,
-    migrate_v3,
-    migrate_v4,
+    upgrade,
     statements,
 )
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
@@ -31,10 +28,11 @@ SCHEMA = (
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE sources(id TEXT PRIMARY KEY, label TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE snapshots(id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id), state TEXT NOT NULL, backend TEXT NOT NULL, started TEXT NOT NULL, completed TEXT, fingerprint TEXT, provenance TEXT NOT NULL, counts TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE nodes(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), parent INTEGER REFERENCES nodes(id), name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('file','directory','link','special')), size INTEGER NOT NULL DEFAULT 0 CHECK(size>=0), mtime_ns INTEGER, ctime_ns INTEGER, mode INTEGER, device TEXT, inode TEXT, attributes INTEGER NOT NULL DEFAULT 0, eligible INTEGER NOT NULL CHECK(eligible IN (0,1)), extension TEXT NOT NULL DEFAULT '', class TEXT NOT NULL DEFAULT 'unknown', sha256 TEXT, inferred INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0, total_files INTEGER NOT NULL DEFAULT 0, total_cost INTEGER NOT NULL DEFAULT 0, text_bytes INTEGER NOT NULL DEFAULT 0, digest BLOB, UNIQUE(snapshot_id,parent,name));
-CREATE UNIQUE INDEX node_root ON nodes(snapshot_id) WHERE parent IS NULL;
-CREATE INDEX node_children ON nodes(parent,kind,name);
-CREATE INDEX node_scan ON nodes(snapshot_id,kind,eligible);
+"""
+    + node_schema.OBSERVATIONS
+    + node_schema.NODES
+    + node_schema.INDEXES
+    + """
 CREATE TABLE issues(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), node_id INTEGER, path TEXT NOT NULL, severity TEXT NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE INDEX issue_scan ON issues(snapshot_id);
 CREATE TABLE plans(id TEXT PRIMARY KEY, label TEXT NOT NULL, created TEXT NOT NULL, policy TEXT NOT NULL, fingerprint TEXT NOT NULL, parent_plan TEXT, state TEXT NOT NULL, counts TEXT NOT NULL, provenance TEXT NOT NULL);
@@ -167,7 +165,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, 4, SCHEMA_VERSION),
+                and version in (1, 2, 3, 4, 5, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -177,9 +175,8 @@ class Store:
                     "WORKSPACE_MIGRATION",
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
-                {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](
-                    self.db, self.root
-                )
+                upgrade(self.db, self.root, version)
+            self.db.execute(node_schema.VIEW)
             self.db.execute(MEMBERS_VIEW)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()
@@ -248,12 +245,16 @@ class Store:
         since IDs from another observation may be interleaved.
         """
         low, high = self.db.execute(
-            "SELECT min(id),max(id) FROM nodes WHERE snapshot_id=?", (snapshot_id,)
+            "SELECT min(id),max(id) FROM nodes WHERE snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?)",
+            (snapshot_id,),
         ).fetchone()
         return self.db.execute(
-            "SELECT * FROM nodes NOT INDEXED WHERE id BETWEEN ? AND ? AND snapshot_id=?"
+            "SELECT "
+            + node_schema.FIELDS
+            + " FROM nodes n NOT INDEXED JOIN observation_keys k ON k.id=n.snapshot_key "
+            "WHERE n.id BETWEEN ? AND ? AND k.snapshot_id=?"
             + (" AND kind='directory'" if directories_only else "")
-            + " ORDER BY id"
+            + " ORDER BY n.id"
             + (" DESC" if descending else ""),
             (low, high, snapshot_id),
         )

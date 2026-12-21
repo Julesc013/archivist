@@ -141,7 +141,7 @@ class IndexTests(Fixture):
                 )
                 with Store(self.workspace) as store:
                     rows = store.rows(
-                        "SELECT * FROM nodes WHERE snapshot_id=? AND kind='file'", (sid,)
+                        "SELECT * FROM observed_nodes WHERE snapshot_id=? AND kind='file'", (sid,)
                     )
                     self.assertEqual(len(rows), 3)
                     self.assertEqual(
@@ -246,7 +246,7 @@ class IndexTests(Fixture):
             # Independent reference groups the raw names instead of trusting the new code.
             with Store(self.workspace) as store:
                 reference = store.rows(
-                    "SELECT CASE WHEN instr(name,'.')=0 THEN '' ELSE lower(substr(name,instr(name,'.')+1)) END AS extension,class,count(*) files,sum(size) bytes,sum(eligible=0) excluded FROM nodes WHERE snapshot_id=? AND kind='file' GROUP BY 1,2 ORDER BY bytes DESC,extension",
+                    "SELECT CASE WHEN instr(name,'.')=0 THEN '' ELSE lower(substr(name,instr(name,'.')+1)) END AS extension,class,count(*) files,sum(size) bytes,sum(eligible=0) excluded FROM observed_nodes WHERE snapshot_id=? AND kind='file' GROUP BY 1,2 ORDER BY bytes DESC,extension",
                     (scan["snapshot_id"],),
                 )
             self.assertEqual(self.app.call("types", args)["rows"], reference)

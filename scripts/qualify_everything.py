@@ -128,7 +128,7 @@ def qualify(everything, es):
                 observed = {
                     store.path(row["id"]): row["size"]
                     for row in store.rows(
-                        "SELECT id,size FROM nodes WHERE snapshot_id=? AND kind='file' AND eligible=1",
+                        "SELECT id,size FROM observed_nodes WHERE snapshot_id=? AND kind='file' AND eligible=1",
                         (scan["snapshot_id"],),
                     )
                 }

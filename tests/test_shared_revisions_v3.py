@@ -7,6 +7,7 @@ from approval_helpers import approved_call, reviewed_app
 from archivist import schema
 from archivist.store import Store
 from test_core import Fixture
+from legacy_inventory import legacy_nodes
 
 
 class SharedRevisionTests(Fixture):
@@ -15,14 +16,14 @@ class SharedRevisionTests(Fixture):
         plan = self.plan()
         database = self.workspace / "workspace.sqlite"
         with closing(sqlite3.connect(database)) as db:
-            db.execute("DROP TABLE shared_packages")
-            db.execute("PRAGMA user_version=4")
-            db.commit()
+            legacy_nodes(db, 4)
             fingerprint = schema.logical_digest(db)
             original = db.execute("SELECT * FROM members ORDER BY node_id").fetchall()
         reviewed_app(self.workspace)
         with Store(self.workspace) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(
+                store.db.execute("PRAGMA user_version").fetchone()[0], schema.SCHEMA_VERSION
+            )
             self.assertEqual(store.need("plans", plan["id"])["fingerprint"], plan["fingerprint"])
             self.assertEqual(
                 [tuple(r) for r in store.db.execute("SELECT * FROM plan_members ORDER BY node_id")],
@@ -394,7 +395,7 @@ class SharedRevisionTests(Fixture):
             self.assertEqual(cancelled.exception.code, "CANCELLED")
             # An unrelated snapshot can have a very different ID range.
             store.db.execute(
-                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible) SELECT ?,snapshot_id,id,'gap','file',0 FROM nodes WHERE parent IS NULL LIMIT 1",
+                "INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible) SELECT ?,snapshot_key,id,'gap','file',0 FROM nodes WHERE parent IS NULL LIMIT 1",
                 (2**53 + 13,),
             )
             store.commit()

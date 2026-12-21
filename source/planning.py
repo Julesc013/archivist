@@ -358,7 +358,9 @@ class Planner:
     def source(self, snapshot):
         policy = self.policy
         s = self.s
-        root = s.one("SELECT * FROM nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot,))
+        root = s.one(
+            "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot,)
+        )
         require(root is not None, "SCAN_ROOT", "Inventory root is missing")
         todo = [root]
         visited = 0
@@ -369,7 +371,7 @@ class Planner:
             self.p.check()
             self.direct(node)
             for child in s.db.execute(
-                "SELECT * FROM nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name",
+                "SELECT * FROM observed_nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name",
                 (node["id"],),
             ):
                 child = dict(child)
@@ -394,7 +396,7 @@ class Planner:
         member_count = 0
         cost = PACKAGE_OVERHEAD
         for d in s.db.execute(
-            "SELECT id FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1 ORDER BY id",
+            "SELECT id FROM observed_nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1 ORDER BY id",
             (snapshot,),
         ):
             from .inventory import tar_cost
@@ -528,7 +530,7 @@ def finalize(
         expected_files += counts["eligible_files"] or 0
         if inherited_dirs is None:
             expected_dirs += store.db.execute(
-                "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
+                "SELECT COUNT(*) FROM observed_nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
                 (source["snapshot_id"],),
             ).fetchone()[0]
         errors += counts.get("errors", 0)

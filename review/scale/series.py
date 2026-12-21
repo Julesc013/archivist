@@ -41,7 +41,7 @@ def check_saved(work, count, fanout, shape, hashed, folder_bytes=9):
         actual = db.execute(
             "SELECT count(*) FROM members m JOIN nodes n ON m.node_id=n.id "
             "JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id "
-            "WHERE p.snapshot_id=n.snapshot_id"
+            "JOIN observation_keys k ON k.id=n.snapshot_key WHERE p.snapshot_id=k.snapshot_id"
         ).fetchone()
         if actual != (total,):
             raise ValueError("Unexpected planned population")
@@ -59,7 +59,7 @@ def check_saved(work, count, fanout, shape, hashed, folder_bytes=9):
                 "SELECT size,sha256 FROM nodes WHERE parent=? AND kind='file' AND name=?",
                 (group, name),
             ).fetchall()
-            expected = hashlib.sha256(payload).hexdigest() if hashed else None
+            expected = hashlib.sha256(payload).digest() if hashed else None
             if observed != [(len(payload), expected)]:
                 raise ValueError("Unexpected name, size or hash at ordinal %s" % i)
         if db.execute(

@@ -221,7 +221,7 @@ class WindowsIdentityTests(Fixture):
             workspace_approval=Application.review_workspace(self.workspace)["approval"],
         ) as store:
             row = store.one(
-                "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                 (scanned["snapshot_id"],),
             )
         self.assertEqual(row["sha256"], hashlib.sha256(b"prepared").hexdigest())
@@ -346,7 +346,8 @@ class WindowsIdentityTests(Fixture):
             workspace_approval=Application.review_workspace(self.workspace)["approval"],
         ) as store:
             for row in store.rows(
-                "SELECT * FROM nodes WHERE snapshot_id=? AND kind='file'", (scanned["snapshot_id"],)
+                "SELECT * FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
+                (scanned["snapshot_id"],),
             ):
                 observed = (self.source / store.path(row["id"])).stat()
                 self.assertEqual(row["device"], str(observed.st_dev))

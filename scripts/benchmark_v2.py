@@ -447,7 +447,7 @@ def application_worker(spec):
         workspace_approval=Application.review_workspace(workspace)["approval"],
     ) as store:
         actual = store.one(
-            "SELECT SUM(kind='file') files, SUM(kind='directory') directories, SUM(CASE WHEN kind='file' THEN size ELSE 0 END) logical_bytes FROM nodes WHERE snapshot_id=?",
+            "SELECT SUM(kind='file') files, SUM(kind='directory') directories, SUM(CASE WHEN kind='file' THEN size ELSE 0 END) logical_bytes FROM observed_nodes WHERE snapshot_id=?",
             (observation["snapshot_id"],),
         )
         included = store.db.execute(
@@ -457,7 +457,7 @@ def application_worker(spec):
             "state"
         ]
         hashed = store.db.execute(
-            "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='file' AND sha256=?",
+            "SELECT COUNT(*) FROM observed_nodes WHERE snapshot_id=? AND kind='file' AND sha256=?",
             (observation["snapshot_id"], spec.get("expected_content_sha256", "")),
         ).fetchone()[0]
         issues = store.rows(

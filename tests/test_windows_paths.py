@@ -90,7 +90,7 @@ class WindowsJunctionTests(Fixture):
             )
             with Store(self.workspace) as store:
                 nodes = store.rows(
-                    "SELECT name,kind,eligible FROM nodes WHERE snapshot_id=?",
+                    "SELECT name,kind,eligible FROM observed_nodes WHERE snapshot_id=?",
                     (scan["snapshot_id"],),
                 )
             self.assertEqual(

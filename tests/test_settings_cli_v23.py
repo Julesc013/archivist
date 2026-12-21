@@ -97,11 +97,11 @@ class SettingsCliTests(Fixture):
         )
         with Store(self.workspace) as store:
             first = store.one(
-                "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                 (hashed["snapshot_id"],),
             )
             second = store.one(
-                "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                 (unhashed["snapshot_id"],),
             )
         self.assertEqual(len(first["sha256"]), 64)

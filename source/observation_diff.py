@@ -27,7 +27,9 @@ def _walk(store, snapshot_id, progress):
     The existing unique (snapshot_id,parent,name) index provides child ordering.
     Python retains one cursor/name per directory depth and one yielded row.
     """
-    root = store.one("SELECT * FROM nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot_id,))
+    root = store.one(
+        "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot_id,)
+    )
     require(
         root is not None and root["kind"] == "directory",
         "SCAN_DIFF_TREE",
@@ -44,7 +46,7 @@ def _walk(store, snapshot_id, progress):
         )
         ancestors.add(row["id"])
         cursor = store.db.execute(
-            "SELECT * FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name COLLATE BINARY",
+            "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent=? ORDER BY name COLLATE BINARY",
             (snapshot_id, row["id"]),
         )
         cursors.append((row["id"], cursor))
@@ -114,7 +116,9 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
         "Compare completed observations; running/failed scans are incomplete",
     )
     expected = sum(
-        store.db.execute("SELECT COUNT(*) FROM nodes WHERE snapshot_id=?", (ident,)).fetchone()[0]
+        store.db.execute(
+            "SELECT COUNT(*) FROM observed_nodes WHERE snapshot_id=?", (ident,)
+        ).fetchone()[0]
         for ident in (target_snapshot_id, snapshot_id)
     )
     progress.phase("Compare observations", expected, "nodes")

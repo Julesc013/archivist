@@ -13,10 +13,11 @@ import os
 import shutil
 import sqlite3
 
+from . import node_schema
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -372,6 +373,7 @@ def migrate_v1(db, root):
                     (uid("attach"), row["id"], row["path"], row["identity"], stamp),
                 )
         seed_history(db)
+        node_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -426,6 +428,7 @@ def migrate_v2(db, root):
         for statement in statements(HISTORY_SCHEMA + FLEET_SCHEMA + REVISION_SCHEMA):
             db.execute(statement)
         seed_history(db)
+        node_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -454,6 +457,7 @@ def _extend(db, root, version, script):
     try:
         for statement in statements(script):
             db.execute(statement)
+        node_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -464,3 +468,22 @@ def _extend(db, root, version, script):
     except BaseException:
         db.rollback()
         raise
+
+
+def upgrade(db, root, version):
+    """Replace a referenced table in one transaction, then restore enforcement."""
+    # Each upgrade first saves and verifies the original database and runs
+    # foreign_key_check inside the transaction before publishing its version.
+    db.execute("PRAGMA foreign_keys=OFF")
+    try:
+        if version == 5:
+            _extend(db, root, version, "")
+        else:
+            {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)
+    finally:
+        db.execute("PRAGMA foreign_keys=ON")
+    require(
+        db.execute("PRAGMA foreign_keys").fetchone()[0] == 1,
+        "MIGRATION_REFERENCES",
+        "SQLite reference checks are unavailable",
+    )

@@ -292,7 +292,7 @@ class GuiServiceContractTests(Fixture):
         sid = self.scan()["snapshot_id"]
         with Store(self.workspace) as store:
             store.db.execute(
-                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible) SELECT ?,snapshot_id,id,'gap','file',0 FROM nodes WHERE snapshot_id=? AND parent IS NULL",
+                "INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible) SELECT ?,snapshot_key,id,'gap','file',0 FROM nodes WHERE snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?) AND parent IS NULL",
                 (2**53 + 10, sid),
             )
             store.commit()

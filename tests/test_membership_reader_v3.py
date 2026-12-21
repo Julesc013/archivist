@@ -35,7 +35,17 @@ class MembershipReaderTests(Fixture):
                 ).fetchall()
                 expected[pid] = [r["name"] for r in rows]
                 with membership.ordered(store, child["id"], pid) as cursor:
-                    self.assertEqual(list(cursor), rows)
+                    oracle = []
+                    for raw in rows:
+                        entry = dict(raw)
+                        local = entry.pop("snapshot_key")
+                        entry["snapshot_id"] = store.one(
+                            "SELECT snapshot_id FROM observation_keys WHERE id=?", (local,)
+                        )["snapshot_id"]
+                        if entry["sha256"] is not None:
+                            entry["sha256"] = entry["sha256"].hex()
+                        oracle.append(entry)
+                    self.assertEqual([dict(r) for r in cursor], oracle)
                 with self.assertRaises(sqlite3.ProgrammingError):
                     cursor.fetchone()
         result = self.build(child)

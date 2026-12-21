@@ -122,7 +122,8 @@ class PathCacheBehaviorTests(Fixture):
                 observed = {
                     store.path(row["id"])
                     for row in store.db.execute(
-                        "SELECT id FROM nodes WHERE snapshot_id=?", (evicting["snapshot_id"],)
+                        "SELECT id FROM observed_nodes WHERE snapshot_id=?",
+                        (evicting["snapshot_id"],),
                     )
                 }
                 membership = store.db.execute(
@@ -165,8 +166,8 @@ class ColdAncestryTests(Fixture):
             root = builder.ensure_dir("")
             count = 65000
             store.db.executemany(
-                "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible,inferred) VALUES(?,?,?,'d','directory',1,1)",
-                ((root + i, builder.id, root + i - 1) for i in range(1, count + 1)),
+                "INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible,inferred) VALUES(?,?,?,'d','directory',1,1)",
+                ((root + i, builder.snapshot_key, root + i - 1) for i in range(1, count + 1)),
             )
             self.assertEqual(store.path(root + count), "d/" * (count - 1) + "d")
             self.assertLessEqual(len(store._paths), 2)

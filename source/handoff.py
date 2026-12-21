@@ -127,7 +127,7 @@ def _source_rows(store, plan_id):
             "observations": counts["observations"],
             "eligible_files": counts["eligible_files"] or 0,
             "eligible_dirs": store.db.execute(
-                "SELECT COUNT(*) FROM nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
+                "SELECT COUNT(*) FROM observed_nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1",
                 (item["snapshot_id"],),
             ).fetchone()[0],
             "excluded": counts["excluded"] or 0,
@@ -226,7 +226,7 @@ def _records(store, header, selection, progress):
     for source in header["sources"]:
         sid = source["snapshot_id"]
         for node in store.db.execute(
-            "SELECT * FROM nodes WHERE snapshot_id=? AND eligible=0 ORDER BY id", (sid,)
+            "SELECT * FROM observed_nodes WHERE snapshot_id=? AND eligible=0 ORDER BY id", (sid,)
         ):
             yield {"record": "excluded", **_node(store, node)}
         for issue in store.db.execute(
@@ -913,7 +913,8 @@ def bind(
             )
         local[sid] = scan["snapshot_id"]
         root_ids[sid] = store.db.execute(
-            "SELECT id FROM nodes WHERE snapshot_id=? AND parent IS NULL", (scan["snapshot_id"],)
+            "SELECT id FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL",
+            (scan["snapshot_id"],),
         ).fetchone()[0]
     plan_id = uid("plan")
     policy = planning.Policy(**header["policy"]).validate()
@@ -977,7 +978,7 @@ def bind(
                 current = node["id"]
                 if node["kind"] == "directory":
                     dirs[key] = current
-        return store.one("SELECT * FROM nodes WHERE id=?", (current,))
+        return store.one("SELECT * FROM observed_nodes WHERE id=?", (current,))
 
     def visit(row):
         nonlocal package

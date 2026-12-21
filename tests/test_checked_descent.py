@@ -140,7 +140,7 @@ class CheckedDescent(Fixture):
             hashes = {
                 row["sha256"]
                 for row in store.rows(
-                    "SELECT sha256 FROM nodes WHERE snapshot_id=? AND kind='file'",
+                    "SELECT sha256 FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
                     (hashed["snapshot_id"],),
                 )
             }
@@ -339,7 +339,7 @@ with regular_source(Path(sys.argv[1]), sys.argv[2]) as (stream, info):
             self.assertEqual(scan["counts"]["eligible_files"], 2)
             with Store(self.workspace) as store:
                 node = store.one(
-                    "SELECT id,sha256 FROM nodes WHERE snapshot_id=? AND name=?",
+                    "SELECT id,sha256 FROM observed_nodes WHERE snapshot_id=? AND name=?",
                     (scan["snapshot_id"], leaf),
                 )
                 self.assertEqual(

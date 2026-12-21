@@ -121,10 +121,10 @@ def ancestry(scratch, depth):
                 if shutil.disk_usage(work).free < 1024**3:
                     raise RuntimeError("Control space reserve reached")
                 store.db.executemany(
-                    "INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible,inferred) "
+                    "INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible,inferred) "
                     "VALUES (?,?,?,'d','directory',1,1)",
                     (
-                        (root + i, builder.id, root + i - 1)
+                        (root + i, builder.snapshot_key, root + i - 1)
                         for i in range(start, min(start + 4096, depth + 1))
                     ),
                 )

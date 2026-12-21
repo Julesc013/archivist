@@ -80,18 +80,19 @@ def run(work, n, size, policies):
             "INSERT INTO snapshots VALUES(?, 's','COMPLETE','synthetic','fixture','fixture',?,'{}',?)",
             (sid, "0" * 64, counts),
         )
+        key = db.execute("INSERT INTO observation_keys(snapshot_id) VALUES(?)", (sid,)).lastrowid
         db.execute(
-            """INSERT INTO nodes(id,snapshot_id,parent,name,kind,eligible,total_bytes,total_files,total_cost,digest)
+            """INSERT INTO nodes(id,snapshot_key,parent,name,kind,eligible,total_bytes,total_files,total_cost,digest)
             VALUES (1,?,NULL,'','directory',1,?,?,?,zeroblob(32))""",
-            (sid, n * size, n, n * cost),
+            (key, n * size, n, n * cost),
         )
         start = time.perf_counter()
         for i in range(0, n, 20000):
             db.execute(
                 """WITH RECURSIVE seq(i) AS (SELECT ? UNION ALL SELECT i+1 FROM seq WHERE i+1<?)
-            INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,eligible,extension,total_bytes,total_files,total_cost,digest)
+            INSERT INTO nodes(snapshot_key,parent,name,kind,size,mtime_ns,eligible,extension,total_bytes,total_files,total_cost,digest)
              SELECT ?,1,printf('f%011d.bin',i),'file',?,1700000000000000001,1,'bin',?,1,?,zeroblob(32) FROM seq""",
-                (i, min(i + 20000, n), sid, size, size, cost),
+                (i, min(i + 20000, n), key, size, size, cost),
             )
             db.commit()
             if i % 100000 == 0:

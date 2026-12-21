@@ -110,7 +110,8 @@ class ReaderLimitTests(Fixture):
                 "SELECT namespace FROM plan_sources WHERE plan_id=?", (control["id"],)
             )["namespace"]
             stored = store.one(
-                "SELECT name FROM nodes WHERE snapshot_id=? AND kind='file'", (scan["snapshot_id"],)
+                "SELECT name FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
+                (scan["snapshot_id"],),
             )["name"]
         size = len((namespace + "/" + stored).encode("utf-8"))
         with mock.patch.object(recovery, "MAX_MEMBER_PATH_BYTES", size):

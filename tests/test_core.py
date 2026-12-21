@@ -119,7 +119,7 @@ class InventoryTests(Fixture):
         self.file("Données/日本語.txt", "hello café".encode())
         s = self.scan(hash_files=True)
         with Store(self.workspace) as db:
-            row = db.one("SELECT sha256 FROM nodes WHERE kind='file'")
+            row = db.one("SELECT sha256 FROM observed_nodes WHERE kind='file'")
         self.assertEqual(row["sha256"], hashlib.sha256("hello café".encode()).hexdigest())
         self.assertEqual(s["state"], "COMPLETE")
 
@@ -561,8 +561,10 @@ class ArchiveTests(Fixture):
             with self.subTest(hashed=hashed, corrupted=corrupted):
                 sid = self.scan(hash_files=hashed)["snapshot_id"]
                 with Store(self.workspace) as store:
+                    # Simulate damage despite the new blob type and length constraint.
+                    store.db.execute("PRAGMA ignore_check_constraints=ON")
                     store.db.execute(
-                        "UPDATE nodes SET sha256=? WHERE snapshot_id=? AND kind='file'",
+                        "UPDATE nodes SET sha256=? WHERE snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?) AND kind='file'",
                         (corrupted, sid),
                     )
                     store.commit()

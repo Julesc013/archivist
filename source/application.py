@@ -869,15 +869,16 @@ class Application:
             parent = a.get("node_id")
             if parent is None:
                 parent = s.one(
-                    "SELECT id FROM nodes WHERE snapshot_id=? AND parent IS NULL", (scan["id"],)
+                    "SELECT id FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL",
+                    (scan["id"],),
                 )["id"]
             node = s.one(
-                "SELECT id,parent,name,kind,total_bytes,total_files FROM nodes WHERE id=? AND snapshot_id=?",
+                "SELECT id,parent,name,kind,total_bytes,total_files FROM observed_nodes WHERE id=? AND snapshot_id=?",
                 (int(parent), scan["id"]),
             )
             require(node is not None, "NODE", "Directory not found")
             rows = s.rows(
-                "SELECT id,parent,name,kind,size,mtime_ns,mode,eligible,extension,class,total_bytes,total_files,sha256 FROM nodes WHERE parent=? ORDER BY CASE kind WHEN 'directory' THEN 0 ELSE 1 END,name LIMIT ? OFFSET ?",
+                "SELECT id,parent,name,kind,size,mtime_ns,mode,eligible,extension,class,total_bytes,total_files,sha256 FROM observed_nodes WHERE parent=? ORDER BY CASE kind WHEN 'directory' THEN 0 ELSE 1 END,name LIMIT ? OFFSET ?",
                 (parent, limit, offset),
             )
             for r in rows:

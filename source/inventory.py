@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .node_schema import encode_hash
 from . import execution_evidence
 from . import recovery
 import csv
@@ -209,6 +210,9 @@ class InventoryBuilder:
             "INSERT INTO snapshots(id,source_id,state,backend,started,provenance) VALUES (?,?,?,?,?,?)",
             (self.id, self.sid, "RUNNING", backend, now(), canonical(provenance).decode()),
         )
+        self.snapshot_key = store.db.execute(
+            "INSERT INTO observation_keys(snapshot_id) VALUES(?)", (self.id,)
+        ).lastrowid
         self.dirs: PathCache[str, int] = PathCache()
         self.counts = {
             "input_rows": 0,
@@ -236,8 +240,8 @@ class InventoryBuilder:
         parent = None
         for index, name in enumerate([""] + parts):
             old = self.s.one(
-                "SELECT id,kind FROM nodes WHERE snapshot_id=? AND parent IS ? AND name=?",
-                (self.id, parent, name),
+                "SELECT id,kind FROM nodes WHERE snapshot_key=? AND parent IS ? AND name=?",
+                (self.snapshot_key, parent, name),
             )
             if old:
                 if old["kind"] != "directory":
@@ -249,8 +253,8 @@ class InventoryBuilder:
                 parent = old["id"]
             else:
                 parent = self.s.db.execute(
-                    "INSERT INTO nodes(snapshot_id,parent,name,kind,eligible,inferred) VALUES (?,?,?,'directory',1,1)",
-                    (self.id, parent, name),
+                    "INSERT INTO nodes(snapshot_key,parent,name,kind,eligible,inferred) VALUES (?,?,?,'directory',1,1)",
+                    (self.snapshot_key, parent, name),
                 ).lastrowid
                 self.directory_name_bytes += len(name.encode("utf-8"))
         self.dirs[path] = parent
@@ -275,8 +279,8 @@ class InventoryBuilder:
         name = parts[-1] if parts else ""
         parent = self.ensure_dir("/".join(parts[:-1])) if parts else None
         prior = self.s.one(
-            "SELECT id,kind,inferred FROM nodes WHERE snapshot_id=? AND parent IS ? AND name=?",
-            (self.id, parent, name),
+            "SELECT id,kind,inferred FROM nodes WHERE snapshot_key=? AND parent IS ? AND name=?",
+            (self.snapshot_key, parent, name),
         )
         require(
             not prior
@@ -343,7 +347,7 @@ class InventoryBuilder:
             int(eligible),
             ext if self.cache_extensions else "",
             cls,
-            sha256,
+            encode_hash(sha256),
             int(inferred),
             size if cost else 0,
             int(bool(cost)),
@@ -359,8 +363,8 @@ class InventoryBuilder:
             )
         else:
             ident = self.s.db.execute(
-                "INSERT INTO nodes(snapshot_id,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,text_bytes,digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (self.id, parent, name) + values,
+                "INSERT INTO nodes(snapshot_key,parent,name,kind,size,mtime_ns,ctime_ns,mode,device,inode,attributes,eligible,extension,class,sha256,inferred,total_bytes,total_files,total_cost,text_bytes,digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (self.snapshot_key, parent, name) + values,
             ).lastrowid
         if kind == "file":
             self.file_name_bytes += len(name.encode("utf-8"))
@@ -425,8 +429,8 @@ class InventoryBuilder:
         Oversized siblings share an explicitly approved scratch index.
         """
         rows = self.s.db.execute(
-            "SELECT id,parent,name FROM nodes WHERE snapshot_id=? ORDER BY parent,name",
-            (self.id,),
+            "SELECT id,parent,name FROM nodes WHERE snapshot_key=? ORDER BY parent,name",
+            (self.snapshot_key,),
         )
         scratch = None
         with ExitStack() as contexts:
@@ -509,7 +513,13 @@ class InventoryBuilder:
         fields = (
             "name,digest"
             if self.cache_fingerprints
-            else "name,digest," + ",".join(FINGERPRINT_FIELDS[1:])
+            else "name,digest,"
+            + ",".join(
+                "CASE WHEN sha256 IS NOT NULL THEN lower(hex(sha256)) END AS sha256"
+                if key == "sha256"
+                else key
+                for key in FINGERPRINT_FIELDS[1:]
+            )
         )
         for done, row in enumerate(
             self.s.ordered_nodes(self.id, descending=True, directories_only=True), 1
@@ -521,8 +531,8 @@ class InventoryBuilder:
             h = metadata_hash(row)
             for index, child in enumerate(
                 self.s.db.execute(
-                    f"SELECT {fields} FROM nodes WHERE snapshot_id=? AND parent=? ORDER BY name",
-                    (self.id, row["id"]),
+                    f"SELECT {fields} FROM nodes WHERE snapshot_key=? AND parent=? ORDER BY name",
+                    (self.snapshot_key, row["id"]),
                 )
             ):
                 if index % 1024 == 0:
@@ -535,7 +545,7 @@ class InventoryBuilder:
             )
             self.p.update(done)
         counts = self.s.one(
-            "SELECT COUNT(*) AS observations, SUM(kind='file') AS files, SUM(kind='directory') AS directories, COALESCE(SUM(CASE WHEN kind='file' THEN size ELSE 0 END),0) AS observed_bytes, COALESCE(SUM(CASE WHEN kind='file' AND eligible=1 THEN size ELSE 0 END),0) AS eligible_bytes, SUM(kind='file' AND eligible=1) AS eligible_files, SUM(eligible=0) AS excluded FROM nodes WHERE snapshot_id=?",
+            "SELECT COUNT(*) AS observations, SUM(kind='file') AS files, SUM(kind='directory') AS directories, COALESCE(SUM(CASE WHEN kind='file' THEN size ELSE 0 END),0) AS observed_bytes, COALESCE(SUM(CASE WHEN kind='file' AND eligible=1 THEN size ELSE 0 END),0) AS eligible_bytes, SUM(kind='file' AND eligible=1) AS eligible_files, SUM(eligible=0) AS excluded FROM observed_nodes WHERE snapshot_id=?",
             (self.id,),
         )
         counts.update(self.counts)
@@ -550,7 +560,9 @@ class InventoryBuilder:
         counts["errors"] = self.s.db.execute(
             "SELECT COUNT(*) FROM issues WHERE snapshot_id=? AND severity='error'", (self.id,)
         ).fetchone()[0]
-        root = self.s.one("SELECT * FROM nodes WHERE snapshot_id=? AND parent IS NULL", (self.id,))
+        root = self.s.one(
+            "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (self.id,)
+        )
         fingerprint = root["digest"].hex()
         self.p.check_space()
         state = "REVIEW" if counts["issues"] else "COMPLETE"

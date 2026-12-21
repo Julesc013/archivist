@@ -55,7 +55,7 @@ def file_types(store, snapshot_id, progress, limit, offset):
             text = 0
 
         rows = store.db.execute(
-            f"SELECT {projection},class,size,eligible FROM nodes WHERE snapshot_id=? AND kind='file'",
+            f"SELECT {projection},class,size,eligible FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
             (snapshot_id,),
         )
         for ordinal, (value, category, size, eligible) in enumerate(rows):

@@ -19,7 +19,9 @@ class StreamingInventoryTests(Fixture):
         self.scan()
         with Store(self.workspace) as store:
             control = list(
-                store.db.execute("SELECT * FROM nodes WHERE snapshot_id=? ORDER BY id", (sid,))
+                store.db.execute(
+                    "SELECT * FROM observed_nodes WHERE snapshot_id=? ORDER BY id", (sid,)
+                )
             )
             statements = []
             store.db.set_trace_callback(statements.append)
@@ -47,7 +49,7 @@ class StreamingInventoryTests(Fixture):
             expected = [
                 tuple(row)
                 for row in store.db.execute(
-                    "SELECT id,parent,name,fold_test(name) FROM nodes WHERE snapshot_id=? ORDER BY parent,fold_test(name),name",
+                    "SELECT id,parent,name,fold_test(name) FROM observed_nodes WHERE snapshot_id=? ORDER BY parent,fold_test(name),name",
                     (builder.id,),
                 )
             ]
