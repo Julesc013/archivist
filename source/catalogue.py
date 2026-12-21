@@ -12,6 +12,7 @@ from typing import Any
 
 from . import recovery
 from .analytics import Page
+from .owner_schema import MAX_SPAN
 from .progress import Progress
 from .store import Store
 from .util import digest, require
@@ -299,27 +300,29 @@ _DIFF_SIDES = """
 # bounded interval below can feed SQLite's grouping and ordering buffers.
 _DIFF_FIRST = (
     _DIFF_SIDES
-    + """
-    SELECT min((SELECT node_id FROM owned_members m
-                WHERE m.plan_id=c.owner AND m.package_id=c.package AND m.node_id>?3
-                ORDER BY m.node_id LIMIT 1))
+    + f"""
+    SELECT min((SELECT max(r.node_id,?3+1) FROM owned_ranges r
+                WHERE r.plan_id=c.owner AND r.package_id=c.package
+                  AND r.node_id>?3-({MAX_SPAN}-1) AND r.node_id+(r.span-1)>?3
+                ORDER BY r.node_id LIMIT 1))
     FROM changed c
 """
 )
 _DIFF_WINDOW = (
     _DIFF_SIDES
-    + """
+    + f"""
     , delta AS (
-        SELECT m.node_id AS id,
+        SELECT m.id AS id,
                max(CASE WHEN side=0 THEN package END) AS before_package,
                max(CASE WHEN side=1 THEN package END) AS after_package,
                max(CASE WHEN side=0 THEN codec END) AS before_codec,
                max(CASE WHEN side=1 THEN codec END) AS after_codec,
                max(CASE WHEN side=0 THEN level END) AS before_level,
                max(CASE WHEN side=1 THEN level END) AS after_level
-        FROM changed c CROSS JOIN owned_members m ON m.plan_id=c.owner AND m.package_id=c.package
-        WHERE m.node_id BETWEEN ?3 AND ?4
-        GROUP BY m.node_id
+        FROM changed c CROSS JOIN owned_ranges r ON r.plan_id=c.owner AND r.package_id=c.package
+        CROSS JOIN nodes m ON m.id BETWEEN max(?3,r.node_id) AND min(?4,r.node_id+(r.span-1))
+        WHERE r.node_id BETWEEN ?3-({MAX_SPAN}-1) AND ?4 AND r.node_id+(r.span-1)>=?3
+        GROUP BY m.id
     )
     SELECT *, CASE WHEN before_package IS NULL THEN 'ADDED'
                    WHEN after_package IS NULL THEN 'REMOVED'

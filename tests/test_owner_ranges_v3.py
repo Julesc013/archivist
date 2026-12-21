@@ -154,3 +154,27 @@ class RangeTests(Fixture):
             evidence.check_database(store.db)
         built = self.build(other)
         self.assertEqual(recovery.run(built["path"])["state"], "CONTENTS_VERIFIED")
+
+    def test_reader_pages_and_revision_diff_cross_run_boundary(self):
+        from archivist import catalogue, membership, planning
+        from archivist.progress import Progress
+
+        length = owner_schema.MAX_SPAN
+        snapshot = self.import_rows(
+            [[f"D:\\f{i:06}", "1", "133000000000000000", "32"] for i in range(length + 5)]
+        )
+        plan = self.plan(snapshot["snapshot_id"], target=100000000, maximum=150000000)
+        with Store(self.workspace) as store:
+            spans = store.rows("SELECT * FROM owned_ranges WHERE span>1 ORDER BY node_id")
+            self.assertEqual([r["span"] for r in spans], [length, 5])
+            pid = spans[0]["package_id"]
+            first = spans[0]["node_id"]
+            page = membership.page(store, plan["id"], pid, 5, length - 2)
+            border = first + length
+            self.assertEqual([r["id"] for r in page], list(range(border - 2, border + 3)))
+            child = planning.revise_plan(
+                store, plan["id"], Progress(), move={"node_ids": [border - 1, border]}
+            )
+            diff = catalogue.diff_plans(store, plan["id"], child["id"], exact_total=True)
+            self.assertEqual([row["id"] for row in diff["rows"]], [border - 1, border])
+            self.assertEqual(diff["total"], 2)
