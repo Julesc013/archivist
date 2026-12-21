@@ -7,7 +7,7 @@ import re
 import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import compression, membership
+from . import composition, compression, membership
 from . import capacity, packing, recovery
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
@@ -527,7 +527,9 @@ def check_legacy_header(dialect, name, size, mtime_ns):
         )
 
 
-def _measure_group(store, plan_id, package, progress, checked_members=None, *, tar_format="pax"):
+def _measure_group(
+    store, plan_id, package, progress, checked_members=None, *, tar_format="pax", collect=False
+):
     """Stream exactly one group. Also used before replacing inherited membership."""
     from .inventory import node_digest, tar_cost
 
@@ -542,6 +544,7 @@ def _measure_group(store, plan_id, package, progress, checked_members=None, *, t
     zipped = package["codec"] in recovery.ZIP_METHODS
     central = 0
     size = files = dirs = 0
+    groups = {}
     with membership.ordered(store, plan_id, package["id"]) as member_rows:
         for row in member_rows:
             r = dict(row)
@@ -576,6 +579,8 @@ def _measure_group(store, plan_id, package, progress, checked_members=None, *, t
                     tar_format, source["namespace"] + "/" + path, r["size"], r["mtime_ns"]
                 )
             ph.update(canonical([path, node_digest(r).hex()]))
+            if collect and r["kind"] == "file":
+                composition.include(groups, r["size"], r["class"], r["extension"], r["name"])
             if zipped:
                 name_bytes = prefix_size + 1 + len(path.encode("utf-8"))
                 # Central header, name and maximum ZIP64 size/offset extra field.
@@ -605,6 +610,8 @@ def _measure_group(store, plan_id, package, progress, checked_members=None, *, t
             if checked_members is not None and (checked_members + files + dirs) % 1024 == 0:
                 progress.update(checked_members + files + dirs, path)
     lid = ph.hexdigest()
+    if groups:
+        composition.remember(store, plan_id, package["id"], lid, groups)
     return lid, size, budget, files, dirs
 
 
@@ -666,6 +673,7 @@ def finalize(
                 progress,
                 checked_members,
                 tar_format=policy.headers(package),
+                collect=persist,
             )
             checked_members += files + dirs
         if not files and not dirs:

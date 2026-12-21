@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import heapq
+import json
 
 from . import membership
 from .inventory import classify
+from .util import canonical, now, require
 
 MAX_FILES = 48
 TABLES = frozenset("csv tsv json jsonl xml sql log".split())
@@ -24,24 +26,58 @@ def _group(category, suffix, size):
     return family + "/" + width
 
 
+CACHE_MIN_FILES = 64
+
+
+def include(groups, size, category, extension, name):
+    if category not in ("text", "compressed", "unknown"):
+        category = "unknown"
+    key = _group(category, extension or classify(name)[0], size)
+    group = groups.get(key)
+    if group is None:
+        group = groups[key] = dict(files=0, bytes=0, padding=0)
+    group["files"] += 1
+    group["bytes"] += size
+    group["padding"] += (-size) % 512
+    return key
+
+
+def remember(store, plan_id, package_id, logical_id, groups):
+    """Store one small advisory measurement per distinct large membership."""
+    if sum(g["files"] for g in groups.values()) >= CACHE_MIN_FILES:
+        store.db.execute(
+            "INSERT OR IGNORE INTO measurements VALUES (?,?,?,?,?)",
+            ("mix1-" + logical_id, plan_id, package_id, now(), canonical(groups).decode()),
+        )
+
+
+def lookup(store, package, progress):
+    if package["kind"] != "data":
+        return describe({})
+    if package["file_count"] >= CACHE_MIN_FILES:
+        row = store.one(
+            "SELECT report FROM measurements WHERE id=?", ("mix1-" + package["logical_id"],)
+        )
+        if row:
+            groups = json.loads(row["report"])
+            require(
+                sum(g["files"] for g in groups.values()) == package["file_count"]
+                and sum(g["bytes"] for g in groups.values()) == package["logical_bytes"],
+                "MEASUREMENT",
+                "Recorded population differs from the package totals",
+            )
+            return describe(groups)
+    return population(store, package["plan_id"], package["id"], progress)[0]
+
+
 def population(store, plan_id, package_id, progress=None, *, select=False):
-    counts = {"text": 0, "compressed": 0, "unknown": 0}
     groups = {}
     candidates = {}
     with membership.composition(store, plan_id, package_id) as rows:
         for index, (node, size, category, extension, name) in enumerate(rows):
             if progress and index % 1024 == 0:
                 progress.check()
-            if category not in counts:
-                category = "unknown"
-            counts[category] += size
-            key = _group(category, extension or classify(name)[0], size)
-            group = groups.get(key)
-            if group is None:
-                group = groups[key] = dict(files=0, bytes=0, padding=0)
-            group["files"] += 1
-            group["bytes"] += size
-            group["padding"] += (-size) % 512
+            key = include(groups, size, category, extension, name)
             if not select or not size:
                 continue
             # Uniform bottom-k per band. Do not depend on query order, random()
@@ -55,6 +91,15 @@ def population(store, plan_id, package_id, progress=None, *, select=False):
                 heapq.heappush(heap, item)
             else:
                 heapq.heappushpop(heap, item)
+    return describe(groups), candidates
+
+
+def describe(groups):
+    counts = {"text": 0, "compressed": 0, "unknown": 0}
+    for key, group in groups.items():
+        family = key.split("/")[0]
+        category = {"structured": "text", "archive": "compressed"}.get(family, family)
+        counts[category] += group["bytes"]
     total = sum(counts.values())
     dominant = max(counts, key=counts.get)
     bucket = "empty" if not total else dominant if counts[dominant] * 5 >= total * 4 else "mixed"
@@ -63,7 +108,7 @@ def population(store, plan_id, package_id, progress=None, *, select=False):
         "class_bytes": counts,
         "groups": dict(sorted(groups.items())),
         "classification": "Filename-extension classes by logical bytes. Dominance requires 80%. Size bands start at 0, 64 KiB and 1 MiB.",
-    }, candidates
+    }
 
 
 def _shares(weights, limits, budget, minimum=1):

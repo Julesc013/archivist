@@ -146,10 +146,6 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
     }
 
 
-def data_basis(store: Store, plan_id: str, package_id: str, progress=None) -> dict[str, Any]:
-    return composition.population(store, plan_id, package_id, progress)[0]
-
-
 def _checked_build(store: Store, bundle: str, progress: Progress):
     root, index, refs = recovery.inspect(bundle, progress=progress.recovery_callback())
     plan = store.need("plans", index.get("plan_id"))
@@ -225,7 +221,7 @@ def _record(
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
                 continue
-            basis = data_basis(store, index["plan_id"], package["id"], progress)
+            basis = composition.lookup(store, package, progress)
             measured = CompressionMeasurement(
                 receipt["artifact_sha256"],
                 receipt["codec"],
@@ -341,7 +337,7 @@ def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
     groups = {}
     scanned = 0
     rows = store.db.execute(
-        "SELECT report FROM measurements WHERE id LIKE 'compression-%' "
+        "SELECT report FROM measurements WHERE id GLOB 'compression-*' "
         "ORDER BY created DESC,id DESC LIMIT ?",
         (HISTORY_LIMIT + 1,),
     )
@@ -481,7 +477,7 @@ def estimates(
         (plan_id, page.limit, page.offset),
     ):
         p.check()
-        basis = data_basis(store, plan_id, package["id"], p)
+        basis = composition.lookup(store, package, p)
         key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
         candidates = history.get(key, []) if package["kind"] == "data" else []
         measured = []

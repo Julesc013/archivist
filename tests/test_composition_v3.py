@@ -189,3 +189,36 @@ class PlanAdvice(Fixture):
         self.assertEqual(
             self.estimate(self.plan(codec="zip-deflate", level=7))["basis"], "HEURISTIC"
         )
+
+
+class CachedAdvice(Fixture):
+    def test_large_population_shared_by_recipe_revisions_with_fallback_for_older_plans(self):
+        from unittest import mock
+        from archivist.store import Store
+
+        for index in range(70):
+            self.file(f"part-{index}.log", b"m" * (index + 1))
+        parent = self.plan(self.scan(cache_extensions=False)["snapshot_id"], codec="gzip")
+        revised = approved_call(
+            self.app,
+            "revise",
+            dict(plan_id=parent["id"], compression={"packages": "all", "level": 3}),
+        )
+        self.source.rename(self.base / "offline")
+
+        def basis(plan):
+            return self.app.call("estimates", {"plan_id": plan["id"]})["rows"][0]["data_basis"]
+
+        with mock.patch(
+            "archivist.membership.composition",
+            side_effect=AssertionError("unexpected inventory replay"),
+        ):
+            expected = basis(parent)
+            self.assertEqual(basis(revised), expected)
+        self.assertEqual(expected["groups"]["structured/small"]["files"], 70)
+        with Store(self.workspace) as store:
+            self.assertEqual(
+                store.db.execute("DELETE FROM measurements WHERE id GLOB 'mix1-*'").rowcount, 1
+            )
+            store.commit()
+        self.assertEqual(basis(parent), expected)
