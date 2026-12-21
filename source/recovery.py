@@ -3414,6 +3414,20 @@ def _payload_rows(artifact, r, expected, profile, progress):
             validate_tar_trailer(tar, r["tar_bytes"], progress)
 
 
+@contextlib.contextmanager
+def _reader_scope(reader):
+    """Release the reader before a retained exception can keep its file open."""
+    try:
+        yield reader
+    except BaseException:
+        # Keep the actual decode, cancellation or write error as the primary failure.
+        with contextlib.suppress(Exception):
+            reader.close()
+        raise
+    else:
+        reader.close()
+
+
 def verify_package(
     root,
     reference,
@@ -3436,7 +3450,6 @@ def verify_package(
             "Transactional restore requires an owned working directory",
         )
     r, artifact, manifest = validate_receipt(root, reference, progress, hash_payload=check_hash)
-    expected = iter(manifest_rows(manifest))
     count = done = 0
     profile = r.get("preservation", BASE_PROFILE)
     if _relative:
@@ -3453,9 +3466,9 @@ def verify_package(
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
         _metadata_application = MetadataApplication(permissions)
-    with contextlib.closing(
+    with _reader_scope(manifest_rows(manifest)) as expected, _reader_scope(
         NativeStreamReader(root, r, progress)
-    ) as native_reader, contextlib.closing(
+    ) as native_reader, _reader_scope(
         _payload_rows(artifact, r, expected, profile, progress)
     ) as payload:
         for row, source in payload:

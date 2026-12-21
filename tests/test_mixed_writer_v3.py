@@ -172,6 +172,18 @@ class MixedWriterTests(Fixture):
                 for reader in readers:
                     reader.close()
 
+    def test_reader_cleanup_preserves_primary_error_and_reports_sole_failure(self):
+        reader = mock.Mock()
+        reader.close.side_effect = OSError("secondary failure")
+        with self.assertRaisesRegex(recovery.RecoveryError, "cancelled"), recovery._reader_scope(
+            reader
+        ):
+            raise recovery.RecoveryError("cancelled")
+        reader.close.assert_called_once()
+        with self.assertRaisesRegex(OSError, "secondary failure"), recovery._reader_scope(reader):
+            pass
+        self.assertEqual(reader.close.call_count, 2)
+
     def test_zip_metadata_refusal_precedes_host_capability_probe(self):
         self.file("data")
         plan = self.plan(codec="zip-store")
