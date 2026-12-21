@@ -28,7 +28,7 @@ source diff|Beta 1|read|OBS OBS|Compare observations, including unavailable scop
 source snapshot|Profile|write|ROOT --out PATH|Create a managed filesystem snapshot on a qualified provider.|snapshot-create
 source snapshots|Profile|read||Show managed snapshots, independently of scans.|snapshot-list
 source remove-snapshot|Profile|write|ID|Review removal of an identified owned snapshot.|snapshot-remove
-plan create|Beta 1|write|OBS [OBS ...] [--format FMT] [--compression METHOD] [--min SIZE] [--target SIZE] [--max SIZE] [--outer-depth N] [--workspace-reserve SIZE]|Freeze a first layout from selected observations.|plan
+plan create|Beta 1|write|OBS [OBS ...] [--format FMT] [--tar-format DIALECT] [--compression METHOD] [--level N] [--min SIZE] [--target SIZE] [--max SIZE] [--outer-depth N] [--workspace-reserve SIZE]|Freeze a first layout from selected observations.|plan
 plan list|Beta 1|read||Show versions with coverage and stage status.|list
 plan show|Beta 1|read|REV [--archive ID] [--cursor TOKEN] [--limit N]|Inspect grouping, exceptions, estimates and exact scope.|packages
 plan members|Beta 1|read|REV --archive ID [--cursor TOKEN] [--limit N]|Inspect original entry paths and membership.|members
@@ -49,7 +49,7 @@ plan estimate|Beta 1|read|REV [--medium ID]|Compare predicted budget and measure
 plan fit|Beta 1|read|REV --medium ID... [--reserve SIZE]|Calculate complete placement with metadata and reservations.|allocate;allocate-collection
 plan report|Beta 1|write|REV --out FILE|Export a readable plan and coverage report.|review
 plan duplicates|Beta 1|read|REV|Inspect known matching content and missing hashes.|duplicates
-plan sample|Profile|read|REV --archive ID --max-bytes SIZE|Explicitly read a bounded sample to compare codecs.|sample
+plan sample|Beta 1|reviewed source read and workspace record|REV --archive ID --max-bytes SIZE [--try-codec METHOD] [--try-level N] [--review-only]|Preview disjoint reads offline or compare settings on one bounded sample.|sample
 stage build|Beta 1|write|--plan REV --target PATH [--selection FILE] [--profile NAME] [--parity PERCENT]|Check inputs, stream and seal the chosen payloads on retained staging.|build
 stage resume|Beta 1|write|STAGE [--selection FILE]|Check receipts before continuing an interrupted stage.|build-resume
 stage reconnect|Beta 1|write|STAGE PATH|Revalidate moved staging and reconcile its recorded location.|build-rebind;build-rebind-recover
@@ -61,7 +61,7 @@ stage allocate|Beta 1|write|--plan REV --pool ID|Reserve capacity for complete g
 stage build-pool|Beta 1|write|--allocation ID|Build into accepted reserved locations.|staging build
 stage retire|Beta 1|write|ID --action quarantine,undo,reclaim|Review retained evidence before a separate retirement operation.|staging-retire
 archive open|Beta 1|read|FILE [--format auto,FMT] [--limit N] [--cursor TOKEN]|Probe and list an external file. Report uncertain dialect and unsupported features.|archive open
-compare-source|Beta 1|reviewed source read and workspace record|BUILD_ID [--package ID ...] [--resume-from OPERATION_ID] [--review-only]|Read current original content against the accepted stage. Report each attempt separately.|compare_source
+compare-source|Beta 1|reviewed source read and workspace record|BUILD_ID [--package ID ...] [--resume-from OPERATION_ID] [--review-only]|Read current original content against the accepted stage. Report each attempt separately.|compare-source
 archive verify|Beta 1|read|FILE [--format auto,tar,zip] [--member PATH]... [--expect-sha256 DIGEST]|Read selected file contents or the whole archive. A trusted previous selection digest enables comparison.|archive verify
 archive restore|Beta 1|write|FILE --format tar,zip --to NEW --data-only [--member PATH]...|Review selected data and restore into a new directory with independent byte readback.|archive restore
 archive import|Beta 1|write|FILE [--profile NAME]|Adopt checked external metadata into the local catalogue.|catalogue adopt;register-artifacts

@@ -18,7 +18,7 @@ PLAN = ROOT / "docs/plans/3.0"
 BASE = "1d39483a8232201a8523f9ed154d914bbcd86697"
 os.environ["COLUMNS"] = "92"
 sys.path.insert(0, str(ROOT))
-from archivist import application, cli, operation_explanation, operations  # noqa: E402
+from archivist import application, cli, compression, operation_explanation, operations  # noqa: E402
 
 
 def records(path, delimiter=","):
@@ -61,22 +61,22 @@ DOMAINS = {
     "catalogue": (
         "Catalogue",
         "Manage project data and entry queries. Derive an offline search index from checked manifests.",
-        "store schema archive_catalogues catalogue evidence archive_html history_maintenance handoff",
+        "store schema node_schema owner_schema archive_catalogues catalogue evidence archive_html history_maintenance handoff",
     ),
     "plan": (
         "Planning",
         "Assign original entry IDs, apply locks, validate recipe costs and freeze repeatable placement.",
-        "planning packing capacity selections allocation_freeze analytics review sampling",
+        "planning membership packing capacity forecast selections allocation_freeze analytics review sampling",
     ),
     "archive": (
         "Formats",
         "Dispatch by direction and profile. Own streaming writers, entry sidecars, generation seals and the publication boundary.",
-        "artifacts build_service build_history build_rebind kit_publication preservation parity content_signatures tooling",
+        "artifacts compression build_service build_history build_rebind kit_publication preservation parity content_signatures tooling",
     ),
     "storage": (
         "Storage",
         "Authorise exact paths, check names, identities and shared free-space pools. Maintain copies and locations.",
-        "native_storage storage_capabilities storage_probe volumes staging artifact_locations destinations destination_repair replicas sealed_copy retention batches source_media source_media_native workspace_access write_access write_policy health",
+        "native_storage workspace_budget storage_capabilities storage_probe volumes staging artifact_locations destinations destination_repair replicas sealed_copy retention batches source_media source_media_native workspace_access write_access write_policy health",
     ),
     "media": (
         "Media",
@@ -86,7 +86,7 @@ DOMAINS = {
     "recover": (
         "Recovery",
         "Decode manifests and ordinary files without the project. Keep the recovery entry point usable independently.",
-        "recovery recovery_commands collection_restore transport_reader foreign_archive",
+        "recovery recovery_commands collection_restore transport_reader foreign_archive ordinary source_compare",
     ),
     "jobs": (
         "Jobs",
@@ -96,7 +96,7 @@ DOMAINS = {
     "clients": (
         "Clients",
         "Present the same operation as accessible desktop views, scripts or CLI. Never generate shell commands for GUI dispatch.",
-        "cli web desktop folder_picker static/index.html static/app.js static/bootstrap.js static/app.css",
+        "cli web desktop folder_picker static/index.html static/app.js static/acquisition.js static/bootstrap.js static/app.css",
     ),
 }
 SPECIAL = {
@@ -311,6 +311,12 @@ def validate():
     profiles = json.loads((PLAN / "profiles.json").read_text())
     assert len({x[0] for x in profiles["media"]}) == len(profiles["media"])
     assert all(k in profiles["methods"] for x in profiles["formats"] for k in x[5])
+    assert profiles["defaultCompression"] == compression.DEFAULT
+    for codec, profile in compression.PROFILES.items():
+        if codec == "auto":
+            continue
+        name = codec.split("-", 1)[-1]
+        assert profiles["methods"][name][3:] == [profile["maximum"], profile["default"]], codec
     probes = json.loads((PLAN / "format-trials.json").read_text())
     print(
         f"{len(source)} source files, {len(now) - 1} parser paths, {len(mapping)} leaves, {len(commands)} proposed verbs, {len(ops)} surfaces, {len(probes['trials'])} trials"
