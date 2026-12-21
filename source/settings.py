@@ -12,7 +12,7 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any, Optional, Tuple
 
-from . import preservation
+from . import compression, preservation
 from .planning import MAX_GROUP_DEPTH, Policy
 from .util import canonical, digest, now, require, root_identity
 
@@ -197,8 +197,8 @@ FIELDS = (
         "choice",
         Policy.codec,
         "Planning",
-        "Plain PAX TAR needs no compressor. ZIP stores ordinary files only. Auto uses recorded file types.",
-        ("auto", "none", "gzip", "zstd", "zip-store", "zip-deflate"),
+        "Zstandard is the default and requires zstd for building and recovery. ZIP supports ordinary files. Auto uses recorded file types.",
+        tuple(compression.PROFILES),
     ),
     Field(
         "defaults.plan.level",
@@ -206,9 +206,9 @@ FIELDS = (
         "integer",
         Policy.level,
         "Planning",
-        "Gzip and ZIP Deflate allow 1–9. Zstandard allows 1–19. Changing defaults does not revise an existing plan.",
-        minimum=1,
-        maximum=19,
+        "Gzip and ZIP Deflate use 1–9. Zstandard uses 1–22. Levels 20–22 require extra memory. Zero means uncompressed.",
+        minimum=0,
+        maximum=22,
     ),
     Field(
         "defaults.plan.outer_depth",
@@ -331,6 +331,9 @@ def _validate(overrides):
         BY_KEY[key].validate(value)
     values = {field.key: copy.deepcopy(field.default) for field in FIELDS}
     values.update(overrides)
+    values["defaults.plan.codec"], values["defaults.plan.level"] = compression.recipe(
+        values["defaults.plan.codec"], overrides.get("defaults.plan.level")
+    )
     Policy(
         **{
             key.rsplit(".", 1)[1]: value
@@ -399,6 +402,10 @@ def _prepare(store, changes, expected_revision, reset):
     for key in reset:
         require(key in BY_KEY, "SETTINGS_KEY", "Unknown setting", key=key)
         overrides.pop(key, None)
+    if (
+        "defaults.plan.codec" in changes or "defaults.plan.codec" in reset
+    ) and "defaults.plan.level" not in changes:
+        overrides.pop("defaults.plan.level", None)
     overrides.update(changes)
     return current, overrides, _validate(overrides)
 
@@ -495,12 +502,19 @@ def resolve_document(settings, action, arguments):
     elif action in ("plan", "preflight_plan"):
         policy = result.setdefault("policy", {})
         require(isinstance(policy, dict), "POLICY", "Plan policy must be an object")
+        if (
+            policy.get("codec") is not None
+            and policy["codec"] != settings["values"]["defaults.plan.codec"]
+            and policy.get("level") is None
+        ):
+            _, policy["level"] = compression.recipe(policy["codec"])
         for setting in BY_KEY:
             if setting.startswith("defaults.plan."):
                 option(policy, setting.rsplit(".", 1)[1], setting)
         require(
             set(policy) <= set(Policy.__dataclass_fields__), "POLICY", "Unknown plan policy field"
         )
+        policy["codec"], policy["level"] = compression.recipe(policy["codec"], policy["level"])
         Policy(**policy).validate()
     elif action in (
         "build",

@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import membership
+from . import compression, membership
 from . import capacity, packing, recovery
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
@@ -23,8 +23,8 @@ class Policy:
     maximum: int = 200_000_000_000
     keep_whole: int = 0
     merge_below: int = 0
-    codec: str = "none"
-    level: int = 3
+    codec: str = compression.DEFAULT
+    level: int = compression.PROFILES[compression.DEFAULT]["default"]
     text_fraction: float = 0.60
     text_minimum: int = 1_000_000_000
     outer_depth: int = 4
@@ -60,13 +60,12 @@ class Policy:
             "Require minimum <= target <= maximum; maximum must be 16 KiB to 256 TiB",
         )
         require(
-            self.codec in ("auto", "none", "zstd", "gzip") + tuple(recovery.ZIP_METHODS),
+            isinstance(self.codec, str) and self.codec in compression.PROFILES,
             "CODEC",
             "Supported choices: auto, none, zstd, gzip, zip-store, zip-deflate",
         )
         require(
-            type(self.level) is int
-            and 1 <= self.level <= (9 if self.codec in ("gzip", "zip-deflate") else 19),
+            compression.valid_level(self.codec, self.level),
             "CODEC_LEVEL",
             "Compression level outside supported range",
         )
@@ -231,7 +230,7 @@ class Planner:
                 anchor,
                 reason,
                 codec,
-                self.policy.level,
+                self.policy.level if compression.PROFILES[codec]["maximum"] else 0,
                 0,
                 PACKAGE_OVERHEAD,
                 0,
@@ -704,7 +703,11 @@ def finalize(
 
 
 def create_plan(store, snapshots, progress, label="Archive plan", policy=None):
-    policy = Policy(**(policy or {})).validate()
+    values = dict(policy or {})
+    values["codec"], values["level"] = compression.recipe(
+        values.get("codec", Policy.codec), values.get("level")
+    )
+    policy = Policy(**values).validate()
     try:
         planner = Planner(store, policy, progress, label, snapshots)
         progress.phase("Plan directories", None, "directories")
@@ -818,9 +821,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
         new = _clone_plan(store, plan_id, plan_id, progress)
         for pid, setting in (codec_changes or {}).items():
             require(isinstance(setting, dict), "EDIT_CODEC", "Codec setting must be an object")
-            codec = setting.get("codec")
-            level = setting.get("level", 3)
-            Policy(codec=codec, level=level).validate()
+            codec, level = compression.recipe(setting.get("codec"), setting.get("level"))
             require(
                 codec != "auto", "EDIT_CODEC", "A package override must select an explicit encoding"
             )

@@ -14,7 +14,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import membership
+from . import compression, membership
 from . import __version__, inventory, planning, preservation, recovery, selections, source_media
 from .intent_files import checked_input
 from .path_cache import PathCache
@@ -446,8 +446,7 @@ class Validator:
                 and p["kind"] in ("data", "directories")
                 and p["codec"] in ("none", "gzip", "zstd") + tuple(recovery.ZIP_METHODS)
                 and (p["kind"] == "data" or p["codec"] == "none")
-                and type(p["level"]) is int
-                and 1 <= p["level"] <= (9 if p["codec"] in ("gzip", "zip-deflate") else 19)
+                and compression.valid_level(p["codec"], p["level"])
                 and _string(p["anchor"], 32768)
                 and _string(p["reason"])
                 and _identifier(p["status"])

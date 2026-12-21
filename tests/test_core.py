@@ -459,13 +459,13 @@ class PlanningTests(Fixture):
 
 
 class ArchiveTests(Fixture):
-    def roundtrip(self, codec):
+    def roundtrip(self, codec, **options):
         self.file("Project/readme ü.txt", "hello\n".encode() * 2000)
         self.file("Project/image.bin", bytes(range(256)) * 100)
         self.file("zero", b"")
         (self.source / "Empty").mkdir()
         s = self.scan(hash_files=True)
-        p = self.plan(s["snapshot_id"], codec=codec)
+        p = self.plan(s["snapshot_id"], codec=codec, **options)
         built = self.build(p)
         bundle = Path(built["path"])
         ns = json_read(bundle / "ARCHIVE.json")["sources"][0]["namespace"]
@@ -514,6 +514,10 @@ class ArchiveTests(Fixture):
     @unittest.skipUnless(shutil.which("zstd"), "External zstd not installed")
     def test_independent_zstd_recovery(self):
         self.roundtrip("zstd")
+
+    @unittest.skipUnless(shutil.which("zstd"), "External zstd not installed")
+    def test_independent_zstd_maximum_recovery(self):
+        self.roundtrip("zstd", level=22)
 
     @unittest.skipUnless(shutil.which("tar"), "Independent tar unavailable")
     def test_plain_archive_readable_by_system_tar(self):

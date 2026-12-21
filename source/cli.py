@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from . import __version__
 from . import (
+    compression,
     media_profiles,
     operations,
     preservation,
@@ -351,8 +352,16 @@ def parser():
     s.add_argument("--minimum", type=bytes_value)
     s.add_argument("--target", type=bytes_value)
     s.add_argument("--maximum", type=bytes_value)
-    s.add_argument("--codec", choices=["auto", "none", "zstd", "gzip", "zip-store", "zip-deflate"])
-    s.add_argument("--level", type=int)
+    s.add_argument(
+        "--codec",
+        choices=list(compression.PROFILES),
+        help="New workspace default is PAX + Zstandard. Choose none for plain TAR.",
+    )
+    s.add_argument(
+        "--level",
+        type=int,
+        help="0 stores uncompressed. Zstandard 1–22 (default 3, 20–22 use extra memory), gzip and ZIP Deflate 1–9 (default 6).",
+    )
     s.add_argument(
         "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
     )

@@ -22,6 +22,7 @@ from . import (
     batches,
     build_rebind,
     catalogue,
+    compression,
     collection_restore,
     destination_repair,
     destinations,
@@ -828,6 +829,7 @@ class Application:
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
                 "preferences": configuration.preferences(s),
                 "operational_settings": configuration.read(s),
+                "compression_profiles": compression.PROFILES,
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }

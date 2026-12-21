@@ -36,7 +36,7 @@ class AutomaticPacking(Fixture):
         self.assertCountEqual((x for group in groups for x in group), sizes.keys())
         return groups
 
-    def test_new_plan_uses_plain_tar_unless_operator_chooses_compression(self):
+    def test_new_plan_uses_zstd_unless_operator_chooses_otherwise(self):
         self.file("notes.txt", b"text")
         sid = self.scan()["snapshot_id"]
 
@@ -51,7 +51,8 @@ class AutomaticPacking(Fixture):
 
         previous = make(codec="auto")
         self.assertEqual(encodings(previous), ["zstd"])
-        self.assertEqual(encodings(make()), ["none"])
+        self.assertEqual(encodings(make()), ["zstd"])
+        self.assertEqual(encodings(make(codec="none")), ["none"])
         self.assertEqual(encodings(make(codec="gzip")), ["gzip"])
         self.assertEqual(encodings(previous), ["zstd"])
 

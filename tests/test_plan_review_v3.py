@@ -41,7 +41,8 @@ class PlanReviewTests(Fixture):
         review = self.app.call("preflight_plan", request)
         self.assertEqual(review["write_targets"], [])
         self.assertEqual(review["arguments"]["workspace_reserve"], 0)
-        self.assertEqual(review["arguments"]["policy"]["codec"], "none")
+        self.assertEqual(review["arguments"]["policy"]["codec"], "zstd")
+        self.assertEqual(review["arguments"]["policy"]["level"], 3)
         self.assertEqual(self.app.call("plans"), [])
         self.assertEqual(self.app.call("jobs"), [])
         for change in (

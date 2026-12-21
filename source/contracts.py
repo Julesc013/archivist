@@ -7,7 +7,7 @@ is intentionally not a claim that every historical application module is typed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from . import recovery
+from . import compression, recovery
 from .util import require
 
 
@@ -44,8 +44,7 @@ class CompressionMeasurement:
         require(recovery.sha_text(self.artifact_sha256), "MEASUREMENT", "Invalid artifact hash")
         require(
             self.codec in ("none", "gzip", "zstd")
-            and type(self.level) is int
-            and 1 <= self.level <= (9 if self.codec == "gzip" else 19),
+            and compression.valid_level(self.codec, self.level),
             "MEASUREMENT",
             "Invalid measured codec parameters",
         )

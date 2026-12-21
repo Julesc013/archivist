@@ -8,6 +8,17 @@ from __future__ import annotations
 
 
 def zstd_encode(executable, level):
+    if type(level) is int and level > 19:
+        # Avoid multiplying the ultra levels' working set by worker count.
+        return [
+            str(executable),
+            "-q",
+            "--ultra",
+            "-" + str(level),
+            "--single-thread",
+            "--check",
+            "-c",
+        ]
     return [str(executable), "-q", "-" + str(level), "-T2", "--check", "-c"]
 
 
