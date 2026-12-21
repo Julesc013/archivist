@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -256,7 +257,13 @@ def first_use(page, base, app):
     fill("Minimum goal · GB", "0")
     fill("Target · GB", "0.001")
     fill("Maximum · GB", "0.005")
-    expect(page.get_by_label("Encoding", exact=True)).to_have_value("none")
+    expect(page.get_by_label("Encoding", exact=True)).to_have_value("zstd")
+    slider = page.get_by_role("slider", name="Compression level")
+    expect(slider).to_have_value("3")
+    if not shutil.which("zstd"):
+        # Exercise the explicit user choice on hosts without the optional tool.
+        slider.press("Home")
+        expect(slider).to_have_value("0")
     control("Create plan").click()
     expect(page.locator("#dialog-title")).to_have_text("Review plan")
     assert not app.call("plans")
