@@ -1,0 +1,145 @@
+"""Private release management never owns the user's project or original media."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest import mock
+
+from archivist import installation as setup
+from archivist.util import Problem
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.base = Path(work.name).resolve()
+        self.prefix = self.base / "new app"
+        self.kit = self.base / "distribution"
+        self.kit.mkdir()
+        for name in setup.ROOT_FILES:
+            shutil.copyfile(ROOT / name, self.kit / name)
+        shutil.copytree(
+            ROOT / "source", self.kit / "source", ignore=shutil.ignore_patterns("__pycache__")
+        )
+
+    def manage(self, action):
+        return setup.manage(self.kit, self.prefix, action)
+
+    def test_cli_isolated_launch_upgrade_rollback_repair_and_uninstall(self):
+        self.assertFalse(self.manage("doctor")["installed"])
+        self.assertFalse(self.prefix.exists())
+        command = [
+            sys.executable,
+            "-I",
+            str(ROOT / "install.py"),
+            "install",
+            "--prefix",
+            str(self.prefix),
+            "--json",
+        ]
+        failed = subprocess.run(command, cwd=self.base, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertFalse(self.prefix.exists())
+        installed = json.loads(subprocess.check_output(command + ["--yes"], cwd=self.base))
+        first = installed["active"]
+        (self.base / "archivist.py").write_text("raise AssertionError('wrong code')")
+        launch = (
+            [installed["launcher"]]
+            if os.name != "nt"
+            else [sys.executable, "-I", str(self.prefix / "bin" / "archivist.py")]
+        )
+        self.assertEqual(
+            subprocess.check_output(launch + ["--version"], cwd=self.base, text=True).strip(),
+            installed["version"],
+        )
+        self.assertEqual(self.manage("validate")["active"], first)
+        with self.assertRaises(Problem):
+            self.manage("rollback")
+        unrelated = self.prefix / "my work"
+        unrelated.write_bytes(b"untouched")
+        asset = "source/static/app.css"
+        (self.kit / asset).write_bytes(b"/* replacement */")
+        updated = self.manage("upgrade")
+        self.assertNotEqual(first, updated["active"])
+        self.assertEqual(self.manage("upgrade")["previous"], first)
+        self.assertEqual(self.manage("rollback")["active"], first)
+        with self.assertRaises(Problem):
+            self.manage("repair")
+        self.assertEqual(self.manage("rollback")["active"], updated["active"])
+        target = self.prefix / "versions" / updated["active"] / asset
+        target.write_bytes(b"damaged")
+        with self.assertRaises(Problem):
+            self.manage("validate")
+        with self.assertRaises(Problem):
+            self.manage("uninstall")
+        (self.prefix / "bin" / "archivist.py").unlink()
+        self.manage("repair")
+        self.assertEqual(target.read_bytes(), (self.kit / asset).read_bytes())
+        self.assertTrue(self.manage("doctor")["installed"])
+        self.assertTrue(self.manage("uninstall")["preserved_other_files"])
+        self.assertEqual(list(self.prefix.iterdir()), [unrelated])
+        self.assertEqual(unrelated.read_bytes(), b"untouched")
+
+    def test_failed_start_and_interruption_preserve_previous_pointer(self):
+        original = self.manage("install")
+        pointer = self.prefix / setup.STATE
+        before = pointer.read_bytes()
+        launcher = self.kit / "archivist.py"
+        saved = launcher.read_bytes()
+        launcher.write_bytes(b"raise SystemExit(2)")
+        with self.assertRaises(Problem):
+            self.manage("upgrade")
+        self.assertEqual(pointer.read_bytes(), before)
+        launcher.write_bytes(saved + b"\n")
+        with mock.patch.object(setup, "atomic_json", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.manage("upgrade")
+        self.assertEqual(pointer.read_bytes(), before)
+        self.assertEqual(self.manage("validate")["active"], original["active"])
+        self.assertEqual(self.manage("upgrade")["previous"], original["active"])
+        self.assertFalse(self.manage("uninstall")["preserved_other_files"])
+        self.assertFalse(self.prefix.exists())
+
+    def test_never_adopt_foreign_directory_or_stage_modified_sealed_kit(self):
+        self.prefix.mkdir()
+        keep = self.prefix / "unrelated"
+        keep.write_bytes(b"hello")
+        for action in ("install", "upgrade", "rollback", "repair", "uninstall"):
+            with self.subTest(action=action), self.assertRaises((Problem, OSError)):
+                self.manage(action)
+            self.assertEqual(list(self.prefix.iterdir()), [keep])
+        self.prefix = self.base / "unused"
+        (self.kit / "SHA256SUMS").write_text("0" * 64 + "  archivist.py\n")
+        with self.assertRaises(Problem):
+            self.manage("install")
+        self.assertFalse(self.prefix.exists())
+
+    def test_refuse_redirected_target_or_asset(self):
+        other = self.base / "other"
+        other.mkdir()
+        try:
+            self.prefix.symlink_to(other, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        with self.assertRaises(Problem):
+            self.manage("install")
+        self.assertFalse(list(other.iterdir()))
+        self.prefix.unlink()
+        active = self.manage("install")["active"]
+        asset = self.prefix / "versions" / active / "source/static/index.html"
+        asset.unlink()
+        external = other / "copy"
+        external.write_bytes(b"unchanged")
+        asset.symlink_to(external)
+        for action in ("validate", "uninstall", "repair"):
+            with self.assertRaises(Problem):
+                self.manage(action)
+        self.assertEqual(external.read_bytes(), b"unchanged")

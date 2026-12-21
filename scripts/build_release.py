@@ -26,6 +26,7 @@ from archivist import __version__
 DIRECTORIES = ("source", "launchers", "scripts", "tests", "docs", "examples", ".github")
 ROOT_FILES = (
     "archivist.py",
+    "install.py",
     "pyproject.toml",
     "MANIFEST.in",
     ".gitignore",

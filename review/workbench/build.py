@@ -51,7 +51,7 @@ DOMAINS = {
     "app": (
         "Operations",
         "Resolve defaults, effect manifests, approvals and request fingerprints. Clients have no write engine.",
-        "__init__ application operations operation_explanation native_command_recipes execution_evidence contracts intent_files settings diagnostics workflow_review compat util",
+        "__init__ application operations operation_explanation native_command_recipes execution_evidence contracts intent_files settings diagnostics workflow_review compat util installation",
     ),
     "acquire": (
         "Acquisition",
