@@ -1305,15 +1305,7 @@ def main():
                         "Scan and review each source",
                         "Each source has its own stable registration and immutable observation. Review scan issues and use Rescan for a later observation.",
                     )
-                    # Reproduce the observed preference/task lock overlap without
-                    # mocking either API response or weakening the backend lock.
-                    app.preferences_started.clear()
-                    app.release_preferences.clear()
-                    app.hold_preferences.set()
                     gui_usability.choose_theme(page, "light")
-                    page.evaluate("() => { prefs(); }")
-                    assert app.preferences_started.wait(10), "Settings write did not start"
-                    preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Create plan…", exact=True).click()
                     for checkbox in page.locator("#dialog-body .object-checks input").all():
                         text = checkbox.locator("..").inner_text()
@@ -1338,6 +1330,20 @@ def main():
                     page.get_by_label("Automatic text share · %", exact=True).fill("0")
                     page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
                     page.get_by_role("button", name="Create plan", exact=True).click()
+                    # Hold the writer at the boundary under test. Slower engines
+                    # may spend the entire fixture deadline editing the form.
+                    expect(
+                        page.get_by_role("button", name="Confirm plan", exact=True)
+                    ).to_be_visible()
+                    # Reproduce the observed preference/task lock overlap without
+                    # mocking either API response or weakening the backend lock.
+                    app.preference_delay_seconds = None
+                    app.preferences_started.clear()
+                    app.release_preferences.clear()
+                    app.hold_preferences.set()
+                    page.evaluate("() => { prefs(); }")
+                    assert app.preferences_started.wait(10), "Settings write did not start"
+                    preference_ordering = {"status": "RUNNING", "held_writer_lock": True}
                     page.get_by_role("button", name="Confirm plan", exact=True).click()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     # Give the browser/server request observers time to receive
@@ -1347,6 +1353,9 @@ def main():
                     preference_ordering["queued_before_release"] = queued_before
                     preference_ordering["submitted_before_release"] = submitted_actions.count(
                         "plan"
+                    )
+                    assert app.preference_delay_seconds is None, (
+                        "Fixture lost its held preference writer"
                     )
                     assert queued_before == 0, "Plan entered the worker before settings finished"
                     assert submitted_actions.count("plan") == 0, (
