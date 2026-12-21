@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
-from approval_helpers import reviewed_restore
+from approval_helpers import reviewed_restore, approved_call
 from archivist import artifacts, recovery
 from archivist.application import Application
 from archivist.progress import Progress
@@ -405,8 +405,8 @@ class FailureBoundaryTests(Fixture):
             for x in self.app.call("packages", {"plan_id": p["id"]})["packages"]
             if x["kind"] == "data"
         )
-        result = self.app.call(
-            "sample", {"plan_id": p["id"], "package_id": pkg["id"], "max_bytes": 65536}
+        result = approved_call(
+            self.app, "sample", {"plan_id": p["id"], "package_id": pkg["id"], "max_bytes": 65536}
         )
         self.assertEqual(len(result["results"]), 5)
         self.assertTrue(

@@ -227,7 +227,7 @@ function contextTask(id, title, fields, submitText, action, argumentsNow, comple
                 status.textContent = 'Recorded result for the submitted inputs. See Jobs for the durable attempt.';
                 await completed(value, result, args);
             };
-            if (action === 'revise') {
+            if (action === 'revise' || action === 'sample') {
                 await reviewAndRun(action, args, finish, () => current() && explanationKey(args) === explanationKey(argumentsNow()));
                 if (current()) status.textContent = '';
             } else await work(action, args, finish);
@@ -1829,11 +1829,12 @@ async function reviewRecord(action, args, description, completed) {
 }
 async function reviewAndRun(action, args, completed, current = () => true) {
     const editing = action === 'revise' || action === 'revert';
+    const catalogueReview = editing || action === 'sample';
     const workspace = workspaceVersion, saved = dialogOpen() ? captureForm() : null;
     const opened = dialogVersion, ticket = beginRead('operation-review');
     if (saved) { $('dialog-error').textContent = ''; $('dialog-status').textContent = 'Checking current conditions… Your inputs remain in this task.'; }
     let r;
-    try { r = editing ? await read('preflight_' + action, args) : await work('preflight_' + action, args); }
+    try { r = catalogueReview ? await read('preflight_' + action, args) : await work('preflight_' + action, args); }
     catch (error) {
         if (saved && workspace === workspaceVersion && opened === dialogVersion && currentRead('operation-review', ticket) && dialogOpen()) {
             const problem = $('dialog-error'); problem.textContent = error.message;
@@ -1847,7 +1848,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (workspace !== workspaceVersion) return;
     if (opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('Review completed; reopen the operation to confirm its current evidence.'); return; }
     if (!Array.isArray(r.write_targets) || !r.approval) throw new Error('The service did not return a complete write-target review. No operation was approved.');
-    if (editing && (!current() || r.operation !== action || r.write_targets.length || explanationKey(r.arguments) !== explanationKey(args))) throw new Error('This revision changed. Return to the plan and review it again.');
+    if (catalogueReview && (!current() || r.operation !== action || r.write_targets.length || explanationKey(r.arguments) !== explanationKey(args))) throw new Error('This revision changed. Return to the plan and review it again.');
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
@@ -1876,13 +1877,18 @@ async function reviewAndRun(action, args, completed, current = () => true) {
             el('p', r.source, 'path'), el('p', 'Original dates, modes, ACLs and extended attributes will be lost. Files will be read back before publication.', 'review-note'));
         if (r.members.length) target.append(exactRecord(r.members, 'Selected paths'));
     }
+    if (action === 'sample') {
+        clear(target).append(el('h3', 'Read ' + byteLabel(r.read_bytes) + ' from ' + r.files + ' original files'), el('p', r.source, 'path'),
+            el('p', r.experiments.map(item => encodingLabel(item.codec, item.level)).join(' • ')),
+            el('p', r.effect, 'review-note'));
+    }
     if (editing) {
         if (!current()) throw new Error('Plan selection changed. Start a new review.');
         const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id : revisionDecision(args, r);
         clear(target).append(el('h3', 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.workspace, 'path'), el('p', r.effect, 'muted'));
     }
     taskPage(`Review ${label}`, [target, commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
-        if (editing && (!current() || !operationDetailsCurrent())) throw new Error('Revision review expired. Reopen the editor.');
+        if (catalogueReview && (!current() || !operationDetailsCurrent())) throw new Error('This review expired. Reopen the editor.');
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         const closedVersion = dialogVersion;
@@ -2434,12 +2440,16 @@ $('sample-codec').onclick = safe(() => {
     if (!S.package) throw new Error('Select a payload package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
+    const limit = select('Maximum original read', [1, 4, 16, 32, 64].map(n => [String(n), n + ' MiB']), '32');
     contextTask('sample-panel', 'Read compression samples', [
-        el('p', 'Reads up to 32 MiB from start, middle and end windows of the largest files. This is a biased sample, not a guaranteed ratio for the archive. No settings will change.', 'review-note')
-    ], 'Read and test', 'sample', () => ({ plan_id: planId, package_id: packageId }), r => {
+        limit.label, el('p', 'Compare the planned setting with common levels using the same bytes from up to 16 large files. The review shows the source and byte count before reading.', 'review-note')
+    ], 'Review sample', 'sample', () => ({ plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 }), r => {
         const out = clear($('sample-results'));
-        out.append(el('h3', 'Measured sample only'));
-        for (const v of r.results) out.append(el('p', `${v.codec} ${v.level} · ${(100 * v.encoded_input_ratio).toFixed(1)}% of input · ${duration(v.encode_seconds)} encode / ${duration(v.decode_seconds)} decode`));
+        out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes)),
+            reportTable(['Method', 'Size ratio', 'Encode', 'Decode'], r.results.map(v => [
+                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : ''), (100 * v.encoded_input_ratio).toFixed(1) + '%',
+                (v.encode_seconds * 1000).toFixed(1) + ' ms', (v.decode_seconds * 1000).toFixed(1) + ' ms'
+            ])));
         out.append(el('p', r.basis, 'muted'));
         if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
             out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));

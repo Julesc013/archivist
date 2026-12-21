@@ -136,6 +136,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "filesystem_snapshots",
         "preflight_snapshot_create",
         "preflight_snapshot_remove",
+        "preflight_sample",
         "preflight_replica_verify",
         "preflight_compare_source",
         "preflight_replica_finalize",
@@ -747,6 +748,8 @@ class Application:
             return self._scan_review(s, a, p)
         if action in ("preflight_bind", "preflight_import_efu"):
             return self._source_update_review(s, action[10:], a)
+        if action == "preflight_sample":
+            return sampling.review(s, a)
         if action == "preflight_compare_source":
             return source_compare.review(s, p, **a)
         if action == "preflight_destination":

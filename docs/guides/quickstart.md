@@ -351,3 +351,18 @@ and one of its descendants. Empty folders and directory records stay in the
 directory metadata package. The stored source path, including every parent
 component, stays the same. Space and member limits are checked again. This
 operation only changes a new plan revision.
+
+### Compare compression on a small source sample
+
+Select a payload archive, choose **Test compression**, set the read limit,
+then choose **Review sample**. The same offline review is available with
+`sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --review-only`. Review the source,
+planned byte count and methods. Running without `--review-only` requires
+approval and access to the original. Skip sampling to avoid that read.
+
+The service takes disjoint windows from up to 16 large files and reuses them
+for every encoder. It checks the decoded bytes and saves measurements in the
+workspace. ZIP tests use one combined member. The sample does not model
+per-file headers or the distribution of the entire collection. Use the
+measured size and time together when choosing a level. Only a new revision
+changes what gets built.

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from . import membership
+from . import membership, recovery
 from . import execution_evidence
 import gzip
+import io
+import zipfile
 import hashlib
 import json
 import os
@@ -15,7 +17,7 @@ from pathlib import Path
 from .artifacts import source_check
 from . import native_command_recipes
 from .content_signatures import inspect_prefix
-from .util import canonical, now, regular_source, require, uid
+from .util import canonical, digest, root_identity, now, regular_source, require, uid
 
 
 def run_codec(arguments, payload, progress):
@@ -49,11 +51,37 @@ def run_codec(arguments, payload, progress):
         proc.communicate()
 
 
-def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
+def _windows(rows, maximum):
+    """Choose disjoint regions. Middle and tail can overlap in small files."""
+    remaining = maximum
+    for node in rows:
+        if not remaining:
+            break
+        length = node["size"]
+        take = min(1024**2, remaining, length)
+        regions = []
+        end = 0
+        for start in sorted({0, (length - take) // 2, length - take}):
+            offset = max(start, end)
+            count = min(remaining, start + take - offset)
+            if count > 0:
+                regions.append((offset, count))
+                remaining -= count
+                end = offset + count
+        if regions:
+            yield node, regions
+
+
+def _inputs(store, plan_id, package_id, max_bytes):
     require(
-        type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024 * 1024,
+        type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024**2,
         "SAMPLE_LIMIT",
         "Sample limit must be 1 KiB to 64 MiB",
+    )
+    require(
+        isinstance(plan_id, str) and isinstance(package_id, str),
+        "SAMPLE_PACKAGE",
+        "Select a payload package",
     )
     package = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, package_id))
     require(package and package["kind"] == "data", "SAMPLE_PACKAGE", "Select a payload package")
@@ -66,28 +94,126 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
         "SOURCE_UNBOUND",
         "Bind the source before reading samples",
     )
+    windows = list(_windows(membership.sample(store, plan_id, package_id), max_bytes))
+    require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
+    exe = shutil.which("zstd")
+    require(
+        package["codec"] != "zstd" or exe,
+        "ZSTD_MISSING",
+        "Install zstd to sample the planned method",
+    )
+    experiments = [("gzip", 3), ("gzip", 6)]
+    if exe:
+        experiments.extend(("zstd", level) for level in (1, 3, 6))
+    selected = (package["codec"], package["level"])
+    if selected[0] != "none" and selected not in experiments:
+        experiments.append(selected)
+    return package, src, windows, exe, experiments
+
+
+def review(store, args):
+    """Resolve actual read intervals from the offline catalogue only."""
+    require(
+        set(args) <= {"plan_id", "package_id", "max_bytes"}, "ARGUMENTS", "Unknown sample field"
+    )
+    package, src, windows, exe, experiments = _inputs(
+        store, args.get("plan_id"), args.get("package_id"), args.get("max_bytes", 32 * 1024**2)
+    )
+    value = {
+        "operation": "sample",
+        "arguments": args,
+        "workspace": str(store.root),
+        "workspace_identity": root_identity(store.root),
+        "plan_fingerprint": store.need("plans", args["plan_id"])["fingerprint"],
+        "logical_id": package["logical_id"],
+        "source": src["root"],
+        "source_identity": digest(src["identity"]),
+        "files": len(windows),
+        "read_bytes": sum(n for _, regions in windows for _, n in regions),
+        "selection": digest(
+            [[row["id"], store.path(row["id"]), regions] for row, regions in windows]
+        ),
+        "zstd": exe,
+        "experiments": [{"codec": codec, "level": level} for codec, level in experiments],
+        "effect": "Read the selected original files once per region and save measurements in the workspace. No plan or archive changes.",
+    }
+    return {**value, "approval": digest(value)}
+
+
+def _measure(data, codec, level, exe, version, progress):
+    start = time.perf_counter()
+    if codec == "gzip":
+        encoded = gzip.compress(data, compresslevel=level, mtime=0)
+        label = "Python gzip / linked zlib"
+    elif codec == "zstd":
+        encoded = run_codec(native_command_recipes.zstd_encode(exe, level), data, progress)
+        label = version
+    elif codec in recovery.TAR_FILTERS:
+        module = recovery.wrapper_module(codec)
+        encoded = (
+            module.compress(data, preset=level)
+            if codec == "xz"
+            else module.compress(data, compresslevel=level)
+        )
+        label = "Python " + module.__name__
+    else:
+        stream = io.BytesIO()
+        with zipfile.ZipFile(
+            stream,
+            "w",
+            compression=recovery.ZIP_METHODS[codec],
+            compresslevel=level if codec == "zip-deflate" else None,
+        ) as archive:
+            archive.writestr("sample", bytes(data))
+        encoded = stream.getvalue()
+        label = "Python zipfile, one concatenated member including ZIP framing"
+    elapsed = time.perf_counter() - start
+    progress.check()
+    start = time.perf_counter()
+    if codec == "gzip":
+        decoded = gzip.decompress(encoded)
+    elif codec == "zstd":
+        decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
+    elif codec in recovery.TAR_FILTERS:
+        decoded = module.decompress(encoded)
+    else:
+        with zipfile.ZipFile(io.BytesIO(encoded)) as archive:
+            decoded = archive.read("sample")
+    duration = time.perf_counter() - start
+    require(
+        decoded == data, "SAMPLE_ROUNDTRIP", "Compression sample round trip differs", codec=codec
+    )
+    return {
+        "codec": codec,
+        "level": level,
+        "input_bytes": len(data),
+        "output_bytes": len(encoded),
+        "encoded_input_ratio": len(encoded) / len(data),
+        "encode_seconds": elapsed,
+        "decode_seconds": duration,
+        "roundtrip_sha256": hashlib.sha256(decoded).hexdigest(),
+        "implementation": label,
+        **({"threads": 1 if level > 19 else 2} if codec == "zstd" else {}),
+    }
+
+
+def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2):
+    package, src, windows, exe, experiments = _inputs(store, plan_id, package_id, max_bytes)
     root = Path(src["root"])
     samples = []
     signatures = []
     data = bytearray()
-    # Deterministic large-file sample, with start/middle/end positions. It remains
-    # a purposive sample, not a statistical confidence interval or an exact TAR.
-    rows = membership.sample(store, plan_id, package_id)
-    progress.phase("Read sample", max_bytes, "bytes")
-    for node in rows:
-        if len(data) >= max_bytes:
-            break
+    progress.phase("Read sample", sum(n for _, regions in windows for _, n in regions), "bytes")
+    for node, regions in windows:
+        progress.check()
         relative = store.path(node["id"])
         with regular_source(root, relative) as (stream, st):
             source_check(st, node, json.loads(src["identity"]).get("rebound", False))
-            take = min(1024 * 1024, max_bytes - len(data), node["size"])
-            for offset in sorted(
-                {0, max(0, (node["size"] - take) // 2), max(0, node["size"] - take)}
-            ):
-                if len(data) >= max_bytes:
-                    break
+            for offset, length in regions:
+                progress.check()
                 stream.seek(offset)
-                block = stream.read(min(take, max_bytes - len(data)))
+                block = stream.read(length)
+                require(len(block) == length, "SAMPLE_CHANGED", "Short read during sampling")
                 if offset == 0:
                     signatures.append(
                         {
@@ -109,66 +235,19 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
     original = hashlib.sha256(data).hexdigest()
     results = []
-    progress.phase("Measure codecs", 5, "experiments")
-    for level in (3, 6):
-        start = time.perf_counter()
-        encoded = gzip.compress(data, compresslevel=level, mtime=0)
-        encode = time.perf_counter() - start
-        start = time.perf_counter()
-        decoded = gzip.decompress(encoded)
-        decode = time.perf_counter() - start
-        require(
-            hashlib.sha256(decoded).hexdigest() == original,
-            "SAMPLE_ROUNDTRIP",
-            "gzip round-trip mismatch",
-        )
-        results.append(
-            {
-                "codec": "gzip",
-                "level": level,
-                "input_bytes": len(data),
-                "output_bytes": len(encoded),
-                "encoded_input_ratio": len(encoded) / len(data),
-                "encode_seconds": encode,
-                "decode_seconds": decode,
-                "roundtrip_sha256": original,
-                "implementation": "Python gzip / linked zlib",
-            }
-        )
-        progress.update(len(results))
-    exe = shutil.which("zstd")
+    progress.phase("Measure codecs", len(experiments), "experiments")
+    version = None
     if exe:
         version = execution_evidence.run(
             native_command_recipes.version(exe), capture_output=True, text=True, timeout=10
         ).stdout.strip()
-        for level in (1, 3, 6):
-            progress.check()
-            start = time.perf_counter()
-            encoded = run_codec(native_command_recipes.zstd_encode(exe, level), data, progress)
-            encode = time.perf_counter() - start
-            start = time.perf_counter()
-            decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
-            decode = time.perf_counter() - start
-            require(
-                hashlib.sha256(decoded).hexdigest() == original,
-                "SAMPLE_ROUNDTRIP",
-                "zstd round-trip mismatch",
-            )
-            results.append(
-                {
-                    "codec": "zstd",
-                    "level": level,
-                    "threads": 2,
-                    "input_bytes": len(data),
-                    "output_bytes": len(encoded),
-                    "encoded_input_ratio": len(encoded) / len(data),
-                    "encode_seconds": encode,
-                    "decode_seconds": decode,
-                    "roundtrip_sha256": original,
-                    "implementation": version,
-                }
-            )
-            progress.update(len(results))
+    for codec, level in experiments:
+        progress.check()
+        result = _measure(data, codec, level, exe, version, progress)
+        result["planned"] = (codec, level) == (package["codec"], package["level"])
+        results.append(result)
+        progress.update(len(results))
+    progress.check()
     report = {
         "id": uid("sample"),
         "plan_id": plan_id,
@@ -180,7 +259,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Largest 16 files; bounded start/middle/end windows concatenated. NOT the complete package, not a probability sample, not a guarantee. No settings changed.",
+        "basis": "Disjoint windows from up to 16 large files, concatenated once. ZIP uses one member. Ratios apply only to this sample. No settings changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(

@@ -201,3 +201,45 @@ class Recipes(Fixture):
                     while stream.read(333):
                         pass
         self.assertEqual(checked, set(recovery.TAR_FILTERS))
+
+    def test_review_sample_once_offline_then_use_the_planned_method(self):
+        payload = b"m" * (1024 * 1024 + 97531)
+        path = self.file("large", payload)
+        parent = self.plan(codec="zip-deflate", level=9)
+        args = {"plan_id": parent["id"], "package_id": "P000001"}
+        self.source.rename(self.base / "offline")
+        review = self.app.call("preflight_sample", args)
+        self.assertEqual(review["read_bytes"], len(payload))
+        self.assertEqual(review["files"], 1)
+        self.assertEqual(review["write_targets"], [])
+        self.assertIn({"codec": "zip-deflate", "level": 9}, review["experiments"])
+        self.assert_problem("APPROVAL_REQUIRED", "sample", args)
+        self.assert_problem(
+            "APPROVAL", "sample", {**args, "max_bytes": 1024, "approval": review["approval"]}
+        )
+        (self.base / "offline").rename(self.source)
+        result = self.app.call("sample", {**args, "approval": review["approval"]})
+        self.assertEqual(result["sample_bytes"], len(payload))
+        positions = result["positions"]
+        self.assertEqual(sum(r["bytes"] for r in positions), len(payload))
+        for first, second in zip(positions, positions[1:]):
+            self.assertLessEqual(first["offset"] + first["bytes"], second["offset"])
+        self.assertEqual(
+            [(r["codec"], r["level"]) for r in result["results"] if r["planned"]],
+            [("zip-deflate", 9)],
+        )
+        self.assertEqual(path.read_bytes(), payload)
+        self.assertEqual(self.app.call("plans")[0]["fingerprint"], parent["fingerprint"])
+
+    def test_selected_tar_encoders_sample_nonstandard_levels(self):
+        self.file("entry", b"text " * 200)
+        sid = self.scan()["snapshot_id"]
+        for method, level in (("gzip", 7), ("xz", 2), ("bzip2", 4), ("zip-store", 0)):
+            plan = self.plan(sid, codec=method, level=level)
+            result = approved_call(
+                self.app, "sample", {"plan_id": plan["id"], "package_id": "P000001"}
+            )
+            chosen = [r for r in result["results"] if r["planned"]]
+            self.assertEqual(len(chosen), 1)
+            self.assertEqual((chosen[0]["codec"], chosen[0]["level"]), (method, level))
+            self.assertEqual(chosen[0]["roundtrip_sha256"], result["sample_sha256"])

@@ -1,5 +1,6 @@
 """Operator handoffs retain exact build options, source scope and evidence boundaries."""
 
+from approval_helpers import approved_call
 import contextlib
 import gzip
 import io
@@ -101,8 +102,10 @@ class WorkflowV22Tests(Fixture):
             if p["kind"] == "data"
         )
         before = self.app.call("package", {"plan_id": plan["id"], "package_id": package["id"]})
-        report = self.app.call(
-            "sample", {"plan_id": plan["id"], "package_id": package["id"], "max_bytes": 1024}
+        report = approved_call(
+            self.app,
+            "sample",
+            {"plan_id": plan["id"], "package_id": package["id"], "max_bytes": 1024},
         )
         hints = report["content_signatures"]
         self.assertEqual(hints[0]["format"], "gzip")

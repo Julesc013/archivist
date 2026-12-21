@@ -1245,8 +1245,10 @@ def _effects(action, arguments):
         result |= {"content_read", "control_write", "output_write", "tape_motion"}
     if base == "replica_finalize":
         result |= {"control_write", "output_write", "metadata_write"}
-    if base == "sample":
-        result |= {"control_write", "content_read", "scratch_write", "owned_cleanup"}
+    if action == "preflight_sample":
+        result = {"control_read"}
+    if action == "sample":
+        result |= {"control_write", "content_read", "subprocess"}
     if base in ("job_submit", "job_pause", "job_cancel", "job_resume", "job_reconcile"):
         result.add("control_write")
     if action.startswith("preflight_"):

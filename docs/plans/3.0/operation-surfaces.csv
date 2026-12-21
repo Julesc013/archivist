@@ -101,6 +101,7 @@ preflight_replica_verify,read,readback,,Recover / Verify,Current review for repl
 preflight_restore,read,restore,,Recover / Restore,Current review for restore
 preflight_revert,read,plan,,Plan / Layout,Current review for revert
 preflight_revise,read,plan,,Plan / Layout,Current review for revise
+preflight_sample,read,tools,,Plan / Layout,Show disjoint source read windows and compression methods
 preflight_scan,read,acquire,,Source / Inventory,Current review for scan
 preflight_sealed_copy_manifest,read,export,,Copy / Destination,Current review for sealed_copy_manifest
 preflight_settings_reset,read,control,,Workspace / Settings,Current review for settings_reset
@@ -126,7 +127,7 @@ replicas,read,catalogue,,Recover / Verify,Contextual inspection
 restore,write,restore,preflight_restore,Recover / Restore,Primary when eligible
 revert,write,plan,preflight_revert,Plan / Layout,Explicit contextual action
 revise,write,plan,preflight_revise,Plan / Layout,Explicit contextual action
-sample,write,tools,,Plan / Layout,Explicit contextual action
+sample,write,tools,preflight_sample,Plan / Layout,Read approved sample windows and save measurements
 scan,write,acquire,preflight_scan,Source / Inventory,Primary when eligible
 scan_diff,read,catalogue,,Source / Inventory,Contextual inspection
 scans,read,catalogue,,Source / Inventory,Contextual inspection

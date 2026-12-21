@@ -151,6 +151,19 @@ class SettingsCliTests(Fixture):
         )
         self.assertEqual(saved["parent_plan"], plan["id"])
 
+    def test_review_sample_from_cli_does_not_need_the_source(self):
+        self.file("source-file", b"xyz" * 1000)
+        plan = self.plan(codec="gzip", level=8)
+        self.source.rename(self.base / "unplugged")
+        args = ("sample", plan["id"], "P000001", "--max-bytes", "1024")
+        review = self.cli(*args, "--review-only")
+        self.assertEqual(review["read_bytes"], 1024)
+        self.assertIn({"codec": "gzip", "level": 8}, review["experiments"])
+        (self.base / "unplugged").rename(self.source)
+        result = self.cli(*args)
+        self.assertEqual(result["sample_bytes"], 1024)
+        self.assertTrue(any(r["planned"] for r in result["results"]))
+
     def test_reset_schema_and_no_ambiguous_duplicate_keys(self):
         schema = self.cli("settings", "schema")
         self.assertTrue(any(field["key"] == "defaults.scan.backend" for field in schema["fields"]))

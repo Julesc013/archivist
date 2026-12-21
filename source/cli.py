@@ -642,7 +642,15 @@ def parser():
     s = sub.add_parser("bind", help="Explicitly bind an imported source to its current root")
     s.add_argument("source_id")
     s.add_argument("root")
-    s = sub.add_parser("sample", help="Read bounded source samples; settings are not changed")
+    s = sub.add_parser(
+        "sample",
+        help="Test the planned compression and common settings on the same bounded original bytes",
+    )
+    s.add_argument(
+        "--review-only",
+        action="store_true",
+        help="Show read budget and methods without reading original files",
+    )
     s.add_argument("plan_id")
     s.add_argument("package_id")
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
@@ -1771,6 +1779,8 @@ def execute(argv, *, session_app=None):
             "reservations": "staging_reservations",
             "release": "staging_release",
         }[operation]
+    if command == "sample" and args.pop("review_only", False):
+        command = "preflight_sample"
     if command == "compare-source":
         command = "preflight_compare_source" if args.pop("review_only", False) else "compare_source"
     command = {

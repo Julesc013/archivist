@@ -266,7 +266,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
         h.respond((url, options) => explanation(JSON.parse(options.body).action));
         await h.node('sample-codec').onclick(); await clickIn(h, 'sample-panel', 'Operation details');
-        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001' });
+        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024 });
         assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
         h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
         assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { batch_id: 'batch-one' });
@@ -415,6 +415,23 @@ async function check(name, fn) {
         assert.equal(Number(descendants(h.node('encoding-editor'), 'INPUT')[0].value), 5);
         assert.equal(h.node('dialog').open, false);
         assert.equal(h.requests.length, 1);
+    });
+    await check('Sampling shows the live original-read amount and does nothing on cancel or stale input', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(url => {
+            if (readAction(url) !== 'preflight_sample') return baseRead(url);
+            return { operation: 'sample', arguments: readArgs(url), write_targets: [], approval: 'sample-approval', files: 2, read_bytes: 8000, source: '/source/projects', experiments: [{codec: 'gzip',level:5}], effect: 'Read sample' };
+        });
+        h.respondWork(() => { throw new Error('Not confirmed'); });
+        await h.node('sample-codec').onclick();
+        await clickIn(h, 'sample-panel', 'Review sample');
+        assert.match(h.node('dialog-body').textContent, /2 original files/);
+        assert.match(h.node('dialog-body').textContent, /source\/projects/);
+        input(h, 'Maximum original read','sample-panel').value = '1';
+        await submit(h);
+        assert.match(h.node('dialog-error').textContent, /expired/);
+        h.api.closeDialog(); assert.equal(posted(h, 'sample').length, 0);
     });
     await check('Method sliders reset to a sensible default and zero stores the same container', async () => {
         const h = harness();
