@@ -317,6 +317,31 @@ def _source_unchanged(before):
     )
 
 
+def _check_mixed_tree(output, fixture):
+    """Reject extra children as well as omissions in the restored source namespace."""
+    root = no_links(output / fixture["namespace"])
+    expected = sorted(
+        (unicodedata.normalize("NFC", name), directory)
+        for directory, paths in ((True, fixture["directories"]), (False, fixture["files"]))
+        for name in paths
+        if name
+    )
+    observed = []
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            require(len(observed) < len(expected), "CROSS_TREE", "Unexpected restored entry")
+            path = no_links(path)
+            directory = path.is_dir()
+            require(directory or path.is_file(), "CROSS_TREE", "Unexpected restored file type")
+            observed.append(
+                (unicodedata.normalize("NFC", path.relative_to(root).as_posix()), directory)
+            )
+            if directory:
+                pending.append(path)
+    require(sorted(observed) == expected, "CROSS_TREE", "Mixed restored namespace differs")
+
+
 def _ordinary_metadata(output, fixture):
     """Independent stat oracle; do not turn OS precision/mode loss into fidelity."""
     checked = 0
@@ -979,6 +1004,8 @@ def verify(inputs, output, *, allow_dirty=False, expected_hosts=HOSTS):
                                 "Independent cross-host restore failed",
                                 stderr=process.stderr[-4096:],
                             )
+                            if name == "mixed":
+                                _check_mixed_tree(destination, fixture)
                             oracle_fixture = (
                                 fixture if policy != "discard" else {**fixture, "metadata": {}}
                             )

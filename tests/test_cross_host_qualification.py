@@ -197,6 +197,25 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         with mock.patch.object(cross, "MAX_MEMBERS", 1):
             self.rejected_before_output(archive, code="CROSS_MEMBER")
 
+    def test_mixed_recovery_rejects_extra_missing_and_wrong_kind(self):
+        fixture = self.manifest["entries"][0]["fixture"]
+        root = self.root / fixture["namespace"]
+        root.mkdir()
+        with self.assertRaises(Problem):
+            cross._check_mixed_tree(self.root, fixture)
+        file = root / "plain.txt"
+        file.write_bytes(self.body)
+        cross._check_mixed_tree(self.root, fixture)
+        extra = root / "unexpected"
+        extra.mkdir()
+        with self.assertRaises(Problem):
+            cross._check_mixed_tree(self.root, fixture)
+        extra.rmdir()
+        file.unlink()
+        file.mkdir()
+        with self.assertRaises(Problem):
+            cross._check_mixed_tree(self.root, fixture)
+
     def test_mixed_payload_checks_actual_method_size_and_count_before_restore(self):
         path = self.root / "payload.zip"
         with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
