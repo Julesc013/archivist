@@ -67,6 +67,22 @@ class SampleMix(Fixture):
             a["population"]["class_bytes"], {"compressed": 4200080, "text": 400, "unknown": 20}
         )
 
+    def test_shortening_distant_repetitions_cannot_invent_gzip_dictionary_matches(self):
+        import hashlib
+
+        payload = hashlib.shake_256(b"repeated file").digest(32000)
+        for i in range(8):
+            self.file(str(i), payload)
+        plan = self.plan(codec="gzip")
+        result = approved_call(
+            self.app, "sample", dict(plan_id=plan["id"], package_id="P000001", max_bytes=32768)
+        )
+        projected = next(r for r in result["results"] if r["planned"])
+        self.assertGreater(projected["forecast_encoded_bytes"], 8 * len(payload) * 0.95)
+        self.assertGreaterEqual(
+            projected["no_further_savings_bytes"], projected["forecast_encoded_bytes"]
+        )
+
     def test_zip_restarts_per_file_and_weights_by_population(self):
         self.file("data.txt", b"x" * 40000)
         self.file("data2.txt", b"x" * 40000)
@@ -162,6 +178,7 @@ class PlanAdvice(Fixture):
         self.assertEqual(row["basis"], "SAMPLED")
         self.assertFalse(row["capacity_guarantee"])
         self.assertLess(row["forecast_encoded_bytes"], len(data) // 10)
+        self.assertGreater(row["no_further_savings_bytes"], len(data) * 0.95)
         after = allocate(10**8)
         self.assertEqual(before["package_footprints"], after["package_footprints"])
         too_small = after["media"][0]["used"] - len(data) // 2

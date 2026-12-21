@@ -182,11 +182,16 @@ def selection(store, plan_id, package_id, maximum, progress=None):
 
 def project(basis, codec, dialect, trials=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
-    payload = framing = framed = 0
+    payload = framing = framed = exposure = 0
     zipped = codec.startswith("zip-")
     for key, group in basis["groups"].items():
         size, files = group["bytes"], group["files"]
         trial = (trials or {}).get(key)
+        if trial:
+            # Sensitivity case: keep the observed ratio only on bytes actually
+            # read and assume no further savings. Framing remains uncertain.
+            seen = trial["input_bytes"]
+            exposure += (size - seen) * max(0, seen - trial["encoded_payload_bytes"]) // seen
         if trial and "framed_bytes" in trial:
             framed += (files * trial["framed_bytes"] + trial["files"] - 1) // trial["files"]
             continue
@@ -224,6 +229,7 @@ def project(basis, codec, dialect, trials=None):
         framing += 96
     return {
         "forecast_encoded_bytes": payload + framing + framed,
+        **({"no_further_savings_bytes": payload + framing + framed + exposure} if trials else {}),
         "projected_framed_groups_bytes": framed,
         "projected_data_bytes": payload,
         "assumed_framing_bytes": framing,

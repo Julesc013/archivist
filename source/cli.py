@@ -1069,7 +1069,7 @@ def print_result(value, machine=False):
         for row in sorted(value["results"], key=lambda row: row["forecast_encoded_bytes"]):
             print(
                 f"{row['codec']}:{row['level']}  projected={sizes(row['forecast_encoded_bytes'])}  "
-                f"sample={sizes(row['output_bytes'])}  encode={row['encode_seconds']:.4f}s  decode={row['decode_seconds']:.4f}s"
+                f"no further savings={sizes(row['no_further_savings_bytes'])}  sample={sizes(row['output_bytes'])}  encode={row['encode_seconds']:.4f}s  decode={row['decode_seconds']:.4f}s"
                 + ("  planned" if row["planned"] else "")
                 + ("  trial" if row["trial"] else "")
             )

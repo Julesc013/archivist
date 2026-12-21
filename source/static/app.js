@@ -2476,8 +2476,8 @@ $('sample-codec').onclick = safe(() => {
         out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
         if (pick) out.append(el('p', 'Suggested setting · ' + encodingLabel(pick.codec, pick.level) + ' · ' + byteLabel(pick.forecast_encoded_bytes) + ' projected', 'review-note'), el('p', pick.criterion, 'muted'));
         out.append(el('p', 'Smallest projected archive first. Review a setting before saving a new revision. Capacity checks keep the full budget.'),
-            reportTable(['Method', 'Projected archive', 'Sample output', 'Sample ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
-                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.forecast_encoded_bytes), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',
+            reportTable(['Method', 'Projected archive', 'If unread bytes do not compress', 'Sample output', 'Sample ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
+                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.forecast_encoded_bytes), byteLabel(v.no_further_savings_bytes), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',
                 (v.encode_seconds * 1000).toFixed(1) + ' ms', (v.decode_seconds * 1000).toFixed(1) + ' ms',
                 v.planned ? 'Current' : button('Review ' + encodingLabel(v.codec, v.level), async () => {
                     if (!current()) throw new Error('Select the sampled package again.');
@@ -2485,6 +2485,7 @@ $('sample-codec').onclick = safe(() => {
                 }, 'link')
             ])));
         out.append(el('p', r.basis, 'muted'));
+        out.append(el('p', 'The unread-bytes scenario keeps the assumed framing and removes predicted savings on the rest of the data. It is not a limit.', 'muted'));
         const planned = r.results.find(row => row.planned);
         if (planned && planned.bands) {
             out.append(el('h3', 'Sample coverage'), reportTable(['Type / size', 'Files sampled', 'Bytes sampled', 'Total bytes'], Object.keys(r.population.groups).map(key => {

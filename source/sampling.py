@@ -152,8 +152,21 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
         encoded = data
         label = "Input bytes, no wrapper or TAR framing"
     elif codec == "gzip":
-        encoded = gzip.compress(data, compresslevel=level, mtime=0)
-        label = "Python gzip / linked zlib"
+        if lengths:
+            # Widely separated members must not gain dictionary matches simply
+            # because the sampler removed the intervening original bytes.
+            offset = 0
+            encoded = bytearray()
+            for length in lengths:
+                progress.check()
+                encoded.extend(
+                    gzip.compress(data[offset : offset + length], compresslevel=level, mtime=0)
+                )
+                offset += length
+            label = "Python gzip / independent windows per distant member"
+        else:
+            encoded = gzip.compress(data, compresslevel=level, mtime=0)
+            label = "Python gzip / linked zlib"
     elif codec == "zstd":
         encoded = run_codec(native_command_recipes.zstd_encode(exe, level), data, progress)
         label = version
@@ -237,7 +250,12 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         progress.check()
         end = offset + sum(band["lengths"])
         block = data[offset:end]
-        part = _measure(block, codec, level, exe, version, progress, band["lengths"])
+        lengths = band["lengths"]
+        if codec == "gzip":
+            header = 1536 if dialect == "pax" else 512
+            if not any(node["size"] + header >= 32768 for _, node in band["nodes"]):
+                lengths = None
+        part = _measure(block, codec, level, exe, version, progress, lengths)
         # _measure has compared every decoded byte with this input.
         verified.update(block)
         part["mean_path_bytes"] = round(band["paths"] / len(band["lengths"]))
