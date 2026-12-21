@@ -362,7 +362,7 @@ def locked(path: Path) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def regular_source(root: Path, relative: str, *, max_bytes=MAX_MEMBER_PATH_BYTES):
+def regular_source(root: Path, relative: str, *, max_bytes=MAX_MEMBER_PATH_BYTES, buffering=-1):
     """No-follow descriptor traversal on POSIX; checked path traversal on Windows.
 
     Windows path validation is best effort against concurrent hostile replacement;
@@ -387,7 +387,7 @@ def regular_source(root: Path, relative: str, *, max_bytes=MAX_MEMBER_PATH_BYTES
         else:
             target = no_links(root.joinpath(*parts))
             final = os.open(target, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-        with os.fdopen(final, "rb") as stream:
+        with os.fdopen(final, "rb", buffering=buffering) as stream:
             st = os.fstat(stream.fileno())
             require(
                 stat.S_ISREG(st.st_mode) and not is_link(st),

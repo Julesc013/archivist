@@ -327,26 +327,31 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         band["nodes"].append((name, node))
         band["partial"] |= band["lengths"][-1] != node["size"]
         band["paths"] += len(name.encode("utf-8"))
-        with regular_source(root, relative) as (stream, st):
+        # Request only the reviewed offsets even for sub-block trials. The OS
+        # and device may still read ahead independently of this process.
+        with regular_source(root, relative, buffering=0) as (stream, st):
             source_check(st, node, json.loads(src["identity"]).get("rebound", False))
             for offset, length in regions:
                 progress.check()
                 stream.seek(offset)
-                block = stream.read(length)
-                require(len(block) == length, "SAMPLE_CHANGED", "Short read during sampling")
+                start = len(data)
+                while len(data) - start < length:
+                    progress.check()
+                    chunk = stream.read(min(1024**2, length - (len(data) - start)))
+                    require(chunk, "SAMPLE_CHANGED", "Short read during sampling")
+                    data.extend(chunk)
+                    progress.advance(len(chunk), relative)
                 if offset == 0:
                     signatures.append(
                         {
                             "path": relative,
                             "extension_class": node["class"],
-                            **inspect_prefix(block),
+                            **inspect_prefix(data[start : start + min(4096, length)]),
                         }
                     )
-                data.extend(block)
                 samples.append(
-                    {"path": relative, "offset": offset, "bytes": len(block), "band": node["band"]}
+                    {"path": relative, "offset": offset, "bytes": length, "band": node["band"]}
                 )
-                progress.advance(len(block), relative)
             after = os.fstat(stream.fileno())
             require(
                 (st.st_size, st.st_mtime_ns, st.st_ctime_ns)

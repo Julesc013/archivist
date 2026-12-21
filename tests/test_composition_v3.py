@@ -83,6 +83,37 @@ class SampleMix(Fixture):
             projected["no_further_savings_bytes"], projected["forecast_encoded_bytes"]
         )
 
+    def test_tiny_budget_reads_exact_unbuffered_regions_once_across_all_recipes(self):
+        from contextlib import contextmanager
+        from unittest import mock
+        from archivist import sampling
+
+        self.file("test.bin", b"1234" * 100000)
+        plan = self.plan(codec="gzip")
+        observed = []
+        original = sampling.regular_source
+
+        @contextmanager
+        def traced(*args, **kwargs):
+            self.assertEqual(kwargs.get("buffering"), 0)
+            with original(*args, **kwargs) as (reader, st):
+                wrapper = mock.Mock(wraps=reader)
+
+                def read(n):
+                    observed.append((reader.tell(), n))
+                    return reader.read(n)
+
+                wrapper.read.side_effect = read
+                yield wrapper, st
+
+        with mock.patch.object(sampling, "regular_source", traced):
+            report = approved_call(
+                self.app, "sample", dict(plan_id=plan["id"], package_id="P000001", max_bytes=1024)
+            )
+        self.assertEqual(observed, [(p["offset"], p["bytes"]) for p in report["positions"]])
+        self.assertEqual(sum(n for _, n in observed), 1024)
+        self.assertGreater(len(report["results"]), 2)
+
     def test_zip_restarts_per_file_and_weights_by_population(self):
         self.file("data.txt", b"x" * 40000)
         self.file("data2.txt", b"x" * 40000)
