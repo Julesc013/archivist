@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import compression, membership, recovery
+from . import compression, composition, recovery
 from . import execution_evidence
 import gzip
 import io
@@ -51,28 +51,7 @@ def run_codec(arguments, payload, progress):
         proc.communicate()
 
 
-def _windows(rows, maximum):
-    """Choose disjoint regions. Middle and tail can overlap in small files."""
-    remaining = maximum
-    for node in rows:
-        if not remaining:
-            break
-        length = node["size"]
-        take = min(1024**2, remaining, length)
-        regions = []
-        end = 0
-        for start in sorted({0, (length - take) // 2, length - take}):
-            offset = max(start, end)
-            count = min(remaining, start + take - offset)
-            if count > 0:
-                regions.append((offset, count))
-                remaining -= count
-                end = offset + count
-        if regions:
-            yield node, regions
-
-
-def _inputs(store, plan_id, package_id, max_bytes, trial=None):
+def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None):
     require(
         type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024**2,
         "SAMPLE_LIMIT",
@@ -125,9 +104,9 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None):
                 recovery.wrapper_module(codec)
             except recovery.RecoveryError as exc:
                 require(False, "CODEC_MISSING", str(exc))
-    windows = list(_windows(membership.sample(store, plan_id, package_id), max_bytes))
+    basis, windows = composition.selection(store, plan_id, package_id, max_bytes, progress)
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
-    return package, src, windows, exe, experiments, selected, extra
+    return package, src, windows, exe, experiments, selected, extra, basis
 
 
 def review(store, args):
@@ -137,7 +116,7 @@ def review(store, args):
         "ARGUMENTS",
         "Unknown sample field",
     )
-    package, src, windows, exe, experiments, _, _ = _inputs(
+    package, src, windows, exe, experiments, _, _, basis = _inputs(
         store,
         args.get("plan_id"),
         args.get("package_id"),
@@ -154,6 +133,7 @@ def review(store, args):
         "source": src["root"],
         "source_identity": digest(src["identity"]),
         "files": len(windows),
+        "population": basis,
         "read_bytes": sum(n for _, regions in windows for _, n in regions),
         "selection_sha256": digest(
             [[row["id"], store.path(row["id"]), regions] for row, regions in windows]
@@ -228,8 +208,8 @@ def _measure(data, codec, level, exe, version, progress):
 
 
 def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None):
-    package, src, windows, exe, experiments, selected, extra = _inputs(
-        store, plan_id, package_id, max_bytes, trial
+    package, src, windows, exe, experiments, selected, extra, basis = _inputs(
+        store, plan_id, package_id, max_bytes, trial, progress
     )
     root = Path(src["root"])
     samples = []
@@ -255,7 +235,9 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
                         }
                     )
                 data.extend(block)
-                samples.append({"path": relative, "offset": offset, "bytes": len(block)})
+                samples.append(
+                    {"path": relative, "offset": offset, "bytes": len(block), "band": node["band"]}
+                )
                 progress.advance(len(block), relative)
             after = os.fstat(stream.fileno())
             require(
@@ -289,10 +271,11 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "sample_bytes": len(data),
         "sample_sha256": original,
         "positions": samples,
+        "population": basis,
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Disjoint windows from up to 16 large files, concatenated once. TAR headers are excluded. ZIP includes one framed member. Ratios apply only to this sample. No settings changed.",
+        "basis": "Disjoint windows from up to 48 files across extension and size bands, concatenated once. TAR headers are excluded. ZIP includes one framed member. Ratios apply only to this sample. No settings changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(

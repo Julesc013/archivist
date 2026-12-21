@@ -383,7 +383,7 @@ decision and uses the existing plan. Review the source,
 planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 
-The service takes disjoint windows from up to 16 large files and reuses them
+The service takes disjoint windows from up to 48 files selected across extension families and size bands and reuses them
 for every encoder. It checks the decoded bytes and saves measurements in the
 workspace. ZIP tests use one combined member. The sample does not model
 per-file headers or the distribution of the entire collection. Use the

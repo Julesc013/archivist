@@ -66,7 +66,7 @@ DOMAINS = {
     "plan": (
         "Planning",
         "Assign original entry IDs, apply locks, validate recipe costs and freeze repeatable placement.",
-        "planning membership packing capacity forecast selections allocation_freeze analytics review sampling",
+        "planning membership packing capacity forecast selections allocation_freeze analytics review sampling composition",
     ),
     "archive": (
         "Formats",

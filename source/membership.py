@@ -248,16 +248,11 @@ def count(store, plan_id, package_id):
     ).fetchone()[0]
 
 
-def sample(store, plan_id, package_id):
-    return store.rows(
-        "SELECT n.*" + _PACKAGE + "AND n.size>0 ORDER BY n.size DESC,n.id LIMIT 16",
-        (plan_id, package_id),
-    )
-
-
-def class_sizes(store, plan_id, package_id):
-    return store.rows(
-        "SELECT n.class,SUM(n.size) amount" + _PACKAGE + "AND n.kind='file' GROUP BY n.class",
+def composition(store, plan_id, package_id):
+    """Project only what the offline forecast and bounded sampler use."""
+    return _stream(
+        store,
+        "SELECT n.id,n.size,n.class,n.extension,n.name" + _PACKAGE + "AND n.kind='file'",
         (plan_id, package_id),
     )
 

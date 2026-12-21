@@ -1,0 +1,124 @@
+"""Bounded, deterministic file populations shared by offline advice and sample review."""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+
+from . import membership
+from .inventory import classify
+
+MAX_FILES = 48
+TABLES = frozenset("csv tsv json jsonl xml sql log".split())
+ARCHIVES = frozenset("zip 7z rar gz bz2 xz zst lz4 docx xlsx pptx".split())
+
+
+def _group(category, suffix, size):
+    # Fixed vocabulary bounds memory even with a distinct suffix on every file.
+    family = category
+    if category == "text" and suffix in TABLES:
+        family = "structured"
+    elif category == "compressed" and suffix in ARCHIVES:
+        family = "archive"
+    width = "small" if size < 65536 else "medium" if size < 1048576 else "large"
+    return family + "/" + width
+
+
+def population(store, plan_id, package_id, progress=None, *, select=False):
+    counts = {"text": 0, "compressed": 0, "unknown": 0}
+    groups = {}
+    candidates = {}
+    with membership.composition(store, plan_id, package_id) as rows:
+        for index, (node, size, category, extension, name) in enumerate(rows):
+            if progress and index % 1024 == 0:
+                progress.check()
+            if category not in counts:
+                category = "unknown"
+            counts[category] += size
+            key = _group(category, extension or classify(name)[0], size)
+            group = groups.get(key)
+            if group is None:
+                group = groups[key] = dict(files=0, bytes=0, padding=0)
+            group["files"] += 1
+            group["bytes"] += size
+            group["padding"] += (-size) % 512
+            if not select or not size:
+                continue
+            # Uniform bottom-k per band. Do not depend on query order, random()
+            # or the host's hash seed. Only materialise chosen node records later.
+            priority = int.from_bytes(
+                hashlib.blake2b(node.to_bytes(8, "big"), digest_size=8).digest(), "big"
+            )
+            heap = candidates.setdefault(key, [])
+            item = (-priority, node, size)
+            if len(heap) < MAX_FILES:
+                heapq.heappush(heap, item)
+            else:
+                heapq.heappushpop(heap, item)
+    total = sum(counts.values())
+    dominant = max(counts, key=counts.get)
+    bucket = "empty" if not total else dominant if counts[dominant] * 5 >= total * 4 else "mixed"
+    return {
+        "class": bucket,
+        "class_bytes": counts,
+        "groups": dict(sorted(groups.items())),
+        "classification": "Filename-extension classes by logical bytes. Dominance requires 80%. Size bands start at 0, 64 KiB and 1 MiB.",
+    }, candidates
+
+
+def _shares(weights, limits, budget, minimum=1):
+    """Proportional integer apportionment with saturation and redistribution."""
+    shares = dict.fromkeys(weights, 0)
+    remaining = min(budget, sum(limits.values()))
+    # Reserve coverage before rounding. A huge first group could otherwise
+    # consume all but one slot and silently starve the following groups.
+    for key in weights:
+        if remaining and limits[key]:
+            shares[key] = min(remaining, limits[key], minimum)
+            remaining -= shares[key]
+    while remaining:
+        active = [key for key in weights if shares[key] < limits[key]]
+        total = sum(weights[key] for key in active)
+        available = remaining
+        for key in active:
+            amount = min(
+                remaining, limits[key] - shares[key], max(1, available * weights[key] // total)
+            )
+            remaining -= amount
+            shares[key] += amount
+    return shares
+
+
+def _regions(size, count):
+    if size == count or count < 3:
+        return [(0, count)]
+    edge = count // 3
+    middle = count - 2 * edge
+    return [(0, edge), ((size - middle) // 2, middle), (size - edge, edge)]
+
+
+def selection(store, plan_id, package_id, maximum, progress=None):
+    """Cover each nonempty band, then favour bands holding more of the data."""
+    basis, candidates = population(store, plan_id, package_id, progress, select=True)
+    weights = {k: v["bytes"] for k, v in basis["groups"].items() if v["bytes"]}
+    if not weights:
+        return basis, []
+    slots = min(MAX_FILES, max(len(weights), maximum // 4096))
+    counts = _shares(weights, {k: len(candidates[k]) for k in weights}, slots)
+    chosen = {
+        key: {node: size for _, node, size in sorted(candidates[key], reverse=True)[: counts[key]]}
+        for key in weights
+    }
+    budgets = _shares(
+        weights,
+        {k: sum(files.values()) for k, files in chosen.items()},
+        maximum,
+        min(4096, maximum // (2 * len(weights))),
+    )
+    windows = []
+    for key, files in chosen.items():
+        for node, count in _shares(files, files, budgets[key]).items():
+            if count:
+                row = store.one("SELECT * FROM observed_nodes WHERE id=?", (node,))
+                windows.append((dict(row, band=key), _regions(files[node], count)))
+    return basis, windows

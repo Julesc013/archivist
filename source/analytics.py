@@ -13,7 +13,7 @@ import math
 import sqlite3
 from typing import Any
 
-from . import capacity, membership
+from . import capacity, composition, membership
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
@@ -146,18 +146,8 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
     }
 
 
-def data_basis(store: Store, plan_id: str, package_id: str) -> dict[str, Any]:
-    counts = {"text": 0, "compressed": 0, "unknown": 0}
-    for row in membership.class_sizes(store, plan_id, package_id):
-        counts[row["class"] if row["class"] in counts else "unknown"] += row["amount"]
-    total = sum(counts.values())
-    dominant = max(counts, key=counts.get)
-    bucket = "empty" if not total else dominant if counts[dominant] * 5 >= total * 4 else "mixed"
-    return {
-        "class": bucket,
-        "class_bytes": counts,
-        "classification": "Filename-extension classes; dominant requires at least 80% of logical bytes",
-    }
+def data_basis(store: Store, plan_id: str, package_id: str, progress=None) -> dict[str, Any]:
+    return composition.population(store, plan_id, package_id, progress)[0]
 
 
 def _checked_build(store: Store, bundle: str, progress: Progress):
@@ -221,7 +211,7 @@ def _record(
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
                 continue
-            basis = data_basis(store, index["plan_id"], package["id"])
+            basis = data_basis(store, index["plan_id"], package["id"], progress)
             measured = CompressionMeasurement(
                 receipt["artifact_sha256"],
                 receipt["codec"],
@@ -394,7 +384,7 @@ def estimates(
         (plan_id, page.limit, page.offset),
     ):
         p.check()
-        basis = data_basis(store, plan_id, package["id"])
+        basis = data_basis(store, plan_id, package["id"], p)
         key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
         candidates = history.get(key, []) if package["kind"] == "data" else []
         # An order-of-magnitude workload change is not silently treated as the

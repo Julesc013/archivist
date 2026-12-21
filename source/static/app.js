@@ -2457,7 +2457,7 @@ $('sample-codec').onclick = safe(() => {
         return request;
     };
     contextTask('sample-panel', 'Read compression samples', [
-        limit.label, compare.label, extra.panel, el('p', 'Compare the planned setting with common levels using the same bytes from up to 16 large files. The review shows the source and byte count before reading.', 'review-note')
+        limit.label, compare.label, extra.panel, el('p', 'Compare the planned setting with common levels using the same bytes from up to 48 files across types and sizes. The review shows the source and byte count before reading.', 'review-note')
     ], 'Review sample', 'sample', args, r => {
         const out = clear($('sample-results'));
         const ranked = r.results.slice().sort((a, b) => a.output_bytes - b.output_bytes || a.encode_seconds - b.encode_seconds);
