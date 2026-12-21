@@ -148,6 +148,19 @@ class RangeTests(Fixture):
             self.assertEqual(ids(other, a), source[::2])
             self.assertEqual(ids(other, b), sorted(target + source[1::2]))
             self.assertEqual(ids(original, a), source)
+            restored = planning.revise_plan(
+                store, other["id"], Progress(), move={"node_ids": source[1::2], "target": a}
+            )
+            self.assertEqual(ids(restored, a), source)
+            self.assertEqual(ids(restored, b), target)
+            self.assertEqual(
+                store.rows(
+                    "SELECT span FROM plan_ranges WHERE plan_id=? AND package_id=?",
+                    (restored["id"], a),
+                ),
+                [{"span": 64}],
+            )
+            self.assertEqual(ids(other, a), source[::2])
             undo = planning.revert_plan(store, other["id"], original["id"], Progress())
             self.assertEqual(undo["fingerprint"], original["fingerprint"])
             self.assertEqual(ids(undo, a), source)

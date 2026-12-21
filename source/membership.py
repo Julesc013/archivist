@@ -16,6 +16,7 @@ class Draft:
         self.db = store.db
         self.plan_id = plan_id
         self._last = self._keys = None
+        self._tail = None
 
     def keys(self, package_id):
         if self._keys is not None and self._last == package_id:
@@ -42,10 +43,21 @@ class Draft:
 
     def add(self, package_id, node):
         plan, package = self.keys(package_id)
+        if self._tail:
+            owner, first, length = self._tail
+            if owner == package and first + length == node and length < MAX_SPAN:
+                updated = self.db.execute(
+                    "UPDATE members SET span=span+1 WHERE plan_key=? AND node_id=? AND package_key=? AND span=?",
+                    (plan, first, package, length),
+                )
+                require(updated.rowcount == 1, "MEMBERSHIP", "Draft tail changed")
+                self._tail = (package, first, length + 1)
+                return
         self.db.execute(
             "INSERT INTO members(plan_key,node_id,package_key) VALUES (?,?,?)",
             (plan, node, package),
         )
+        self._tail = (package, node, 1)
 
     def assign(self, package_id, query, params, progress, *, counted=None):
         """Pack a proven set of unique IDs from the frozen graph, never a path prefix."""
@@ -173,6 +185,46 @@ def move(store, plan_id, target, ids, progress):
                     ((plan, a, key, n) for a, key, n in parts if n),
                 )
             start = last + 1
+
+
+def coalesce(store, plan_id, target, progress):
+    """Merge adjacent runs of one detached owner, never its immutable parent."""
+    db = store.db
+    plan, owner = Draft(store, plan_id).keys(target)
+
+    def flush(first, end, pieces):
+        if pieces < 2:
+            return
+        deleted = db.execute(
+            "DELETE FROM members WHERE plan_key=? AND package_key=? AND node_id>? AND node_id<?",
+            (plan, owner, first, end),
+        )
+        require(deleted.rowcount == pieces - 1, "MEMBERSHIP", "Edited ranges changed")
+        changed = db.execute(
+            "UPDATE members SET span=? WHERE plan_key=? AND package_key=? AND node_id=?",
+            (end - first, plan, owner, first),
+        )
+        require(changed.rowcount == 1, "MEMBERSHIP", "Edited range disappeared")
+
+    # Finish the read cursor before rewriting its input. The active run can
+    # straddle batches, but needs only two endpoints and an integer count.
+    after = first = end = pieces = 0
+    while True:
+        progress.check()
+        batch = db.execute(
+            "SELECT node_id,span FROM members WHERE plan_key=? AND package_key=? AND node_id>? ORDER BY node_id LIMIT 512",
+            (plan, owner, after),
+        ).fetchall()
+        if not batch:
+            flush(first, end, pieces)
+            return
+        for node, span in batch:
+            if node != end or node + span - first > MAX_SPAN:
+                flush(first, end, pieces)
+                first, pieces = node, 0
+            end = node + span
+            pieces += 1
+        after = batch[-1][0]
 
 
 def transfer(store, plan_id, source, target):

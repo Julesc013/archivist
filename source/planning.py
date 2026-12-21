@@ -1059,6 +1059,7 @@ def _move_members(store, plan_id, move, policy, progress):
             "PLAN_CHANGED",
             "Folder membership differs from its recorded count",
         )
+    membership.coalesce(store, plan_id, target, progress)
     store.db.execute(
         "UPDATE packages SET reason='MANUAL_MOVE' WHERE plan_id=? AND id=?", (plan_id, target)
     )
@@ -1129,6 +1130,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             for r in rows[1:]:
                 membership.transfer(store, new, r["id"], first["id"])
                 store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (new, r["id"]))
+            membership.coalesce(store, new, first["id"], progress)
             store.db.execute(
                 "UPDATE packages SET reason='MANUAL_MERGE',anchor='' WHERE plan_id=? AND id=?",
                 (new, first["id"]),
