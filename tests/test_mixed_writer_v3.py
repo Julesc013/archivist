@@ -56,6 +56,12 @@ class MixedWriterTests(Fixture):
         self.assertEqual(result["state"], "COMPLETE")
         stage = Path(result["path"])
         index = recovery.validate_kit(stage)["index"]
+        self.assertIn(
+            "python RESTORE.py . --scratch", (stage / "README.txt").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "python RESTORE.py . --scratch", (stage / "ARCHIVE.html").read_text(encoding="utf-8")
+        )
         ns = index["sources"][0]["namespace"]
         codecs = []
         for ref in index["packages"]:
