@@ -151,7 +151,10 @@ class AllocationClosureTests(Fixture):
             row for row in packages if row["kind"] == "data" and row["id"] != first["id"]
         )
         self.assertEqual(unbuilt["footprint"]["basis"], "estimated")
-        self.assertEqual(unbuilt["footprint"]["artifact_bytes"], unbuilt["estimated_bytes"])
+        raw = unbuilt["estimated_bytes"]
+        self.assertEqual(unbuilt["footprint"]["artifact_bytes"], raw + raw // 100 + 65536)
+        self.assertEqual(unbuilt["footprint"]["conservative_tar_bytes"], raw)
+        self.assertNotIn("codec_allowance_bytes", metadata["footprint"])
         kit = measurement["recovery_kit"]["recovery_kit_bytes"] + capacity.COPY_SET_ALLOWANCE_BYTES
         media = [
             {

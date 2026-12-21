@@ -142,16 +142,31 @@ def require_readable_count(count):
     )
 
 
-def estimated_footprint(package: dict) -> dict:
+def codec_allowance(package, tar_bytes):
+    """Planning margin for TAR wrappers, never an encoder size guarantee.
+
+    ZIP already has its own per-member expansion and framing in estimated_bytes.
+    Plain TAR needs no extra wrapper. Charge before PAR2 and reserve checks.
+    """
+    codec = package["codec"] if "codec" in package.keys() else "none"
+    return (
+        0 if codec == "none" or codec in recovery.ZIP_METHODS else _bytes(tar_bytes) // 100 + 65536
+    )
+
+
+def estimated_footprint(package: dict, *, extra_tar_bytes=0) -> dict:
     """Conservative planning inputs, with no predicted compression credit."""
     members = _bytes(package["file_count"]) + _bytes(package["dir_count"])
     require_readable_count(members)
-    return package_footprint(
-        package["estimated_bytes"],
+    margin = codec_allowance(package, package["estimated_bytes"] + _bytes(extra_tar_bytes))
+    result = package_footprint(
+        package["estimated_bytes"] + margin,
         members * MANIFEST_ENTRY_ESTIMATE_BYTES,
         RECEIPT_ESTIMATE_BYTES,
         basis="estimated",
     )
+    result["codec_allowance_bytes"] = margin
+    return result
 
 
 def recovery_kit_footprint(root: str | Path) -> dict:
@@ -213,12 +228,26 @@ def staging_requirement(
     extended_metadata_by_package=None,
 ) -> dict:
     """Budget all selected packages retained in the build; no rolling eviction."""
-    footprints = [estimated_footprint(package) for package in packages]
+    metadata = extended_metadata_by_package or {}
+    footprints = [
+        estimated_footprint(
+            package,
+            extra_tar_bytes=metadata.get(package["id"], 0)
+            if preservation == recovery.XATTR_PROFILE
+            else 0,
+        )
+        for package in packages
+    ]
     fields = {
         key: sum(item[key] for item in footprints)
-        for key in ("artifact_bytes", "manifest_bytes", "receipt_bytes", "package_bytes")
+        for key in (
+            "artifact_bytes",
+            "manifest_bytes",
+            "receipt_bytes",
+            "package_bytes",
+            "codec_allowance_bytes",
+        )
     }
-    metadata = extended_metadata_by_package or {}
     require(
         preservation == "logical-files-v1"
         or all(package["id"] in metadata for package in packages),

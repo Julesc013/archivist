@@ -13,7 +13,7 @@ import math
 import sqlite3
 from typing import Any
 
-from . import membership
+from . import capacity, membership
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
@@ -124,8 +124,12 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
     tar_allowance = members * XATTR_TAR_ALLOWANCE_PER_MEMBER if extended else 0
     native = preservation in recovery.NATIVE_PROFILES
     manifest_allowance = members * recovery.MAX_LINE * 2 if extended or native else 0
+    tar_bytes = package["estimated_bytes"] + tar_allowance
+    margin = capacity.codec_allowance(package, tar_bytes)
     return {
         "base_tar_estimate_bytes": package["estimated_bytes"],
+        "codec_allowance_bytes": margin,
+        "estimated_artifact_bytes": tar_bytes + margin,
         "extended_metadata_allowance_bytes": tar_allowance,
         "extended_manifest_allowance_bytes": manifest_allowance,
         "extended_total_allowance_bytes": tar_allowance + manifest_allowance,
@@ -138,7 +142,7 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
             else "Baseline profile; no user-xattr allowance requested"
         ),
         "native_stream_bytes_known": not native,
-        "conservative_tar_bytes": package["estimated_bytes"] + tar_allowance,
+        "conservative_tar_bytes": tar_bytes,
     }
 
 

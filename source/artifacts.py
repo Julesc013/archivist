@@ -495,7 +495,6 @@ def preflight_build(
     file_limit = storage_capabilities.effective_file_limit(None, storage)
     largest_estimate = 0
     for package in remaining:
-        footprint = capacity.estimated_footprint(package)
         extra = metadata_review["package_bytes"].get(package["id"], 0) if metadata_review else 0
         native_bytes = (
             metadata_review.get("stream_bytes_by_package", {}).get(package["id"], 0)
@@ -503,13 +502,9 @@ def preflight_build(
             else 0
         )
         manifest_extra = extra - native_bytes
-        encoded = footprint["artifact_bytes"] + (
-            manifest_extra if preservation == preservation_profiles.XATTRS else 0
-        )
-        # Never authorize a FAT-family build by predicting compression savings.
-        # This remains a conservative forecast, not a guarantee about an encoder.
-        if package["codec"] != "none":
-            encoded += encoded // 100 + 65536
+        tar_extra = manifest_extra if preservation == preservation_profiles.XATTRS else 0
+        footprint = capacity.estimated_footprint(package, extra_tar_bytes=tar_extra)
+        encoded = footprint["artifact_bytes"] + tar_extra
         manifest = footprint["manifest_bytes"] + manifest_extra
         largest = max(
             encoded,

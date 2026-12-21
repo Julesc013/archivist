@@ -254,8 +254,11 @@ def allocate(
     preservation="logical-files-v1",
     parity_percent=0,
 ):
+    from .planning import Policy
+
     pool = get_pool(store, pool_id)
     plan = store.need("plans", plan_id)
+    policy = Policy(**json.loads(plan["policy"]))
     parity.check_options(parity_percent, require_tool=False)
     require(
         preservation in preservation_profiles.PROFILES,
@@ -287,9 +290,7 @@ def allocate(
         )
         bound = analytics.tar_estimate_bound(package, preservation)
         base = capacity.estimated_footprint(package)
-        encoded = bound["conservative_tar_bytes"]
-        if package["codec"] != "none":
-            encoded += encoded // 100 + 65536
+        encoded = bound["estimated_artifact_bytes"]
         manifest = base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"]
         sidecars = parity.estimate_bytes(encoded + manifest, parity_percent)
         footprints[ident] = encoded + manifest + base["receipt_bytes"] + sidecars
@@ -322,7 +323,8 @@ def allocate(
                     and receipt["plan_id"] == plan_id
                     and receipt["logical_package_id"] == package["logical_id"]
                     and receipt["codec"] == package["codec"]
-                    and receipt["level"] == package["level"],
+                    and receipt["level"] == package["level"]
+                    and receipt.get("tar_format", "pax") == policy.headers(package),
                     "RESUME_MISMATCH",
                     "Existing staging package does not implement the saved recipe",
                 )

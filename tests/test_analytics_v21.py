@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import analytics, catalogue, recovery, review
+from archivist import analytics, capacity, catalogue, parity, planning, recovery, review
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
@@ -18,6 +18,45 @@ from archivist.util import Problem, digest, no_links, now
 
 
 class AnalyticsTests(Fixture):
+    def test_wrapper_margin_is_counted_once_before_parity_and_replaced_by_measurements(self):
+        self.file("data.bin", b"compressible" * 20000)
+        sid = self.scan()["snapshot_id"]
+        for codec in ("none", "gzip", "bzip2", "xz", "zstd", "zip-store", "zip-deflate"):
+            plan = self.plan(sid, codec=codec)
+            with Store(self.workspace) as store:
+                packages, _ = planning.allocation_packages(store, plan["id"])
+                package = next(p for p in packages if p["kind"] == "data")
+                base = package["estimated_bytes"]
+                margin = base // 100 + 65536 if codec in ("gzip", "bzip2", "xz", "zstd") else 0
+                budget = capacity.staging_requirement([package], parity_percent=5)
+                self.assertEqual(budget["codec_allowance_bytes"], margin)
+                self.assertEqual(budget["artifact_bytes"], base + margin)
+                self.assertEqual(package["footprint"]["artifact_bytes"], budget["artifact_bytes"])
+                self.assertEqual(
+                    budget["sidecar_bytes"],
+                    parity.estimate_bytes(base + margin + budget["manifest_bytes"], 5),
+                )
+                self.assertEqual(
+                    budget["required_bytes"],
+                    package["allocation_bytes"]
+                    + budget["sidecar_bytes"]
+                    + budget["set_allowance_bytes"],
+                )
+                self.assertEqual(
+                    review.plan_review(store, plan["id"])["staging"]["codec_allowance_bytes"],
+                    margin,
+                )
+            if codec == "gzip":
+                request = {"plan_id": plan["id"], "output": str(self.base / "committed")}
+                preflight = self.app.call("preflight_build", request)
+                self.assertEqual(preflight["capacity_breakdown"]["codec_allowance_bytes"], margin)
+                bundle = self.build(plan, output=request["output"])["path"]
+                with Store(self.workspace) as store:
+                    measured, _ = planning.allocation_packages(store, plan["id"], bundle=bundle)
+                    actual = next(p for p in measured if p["kind"] == "data")
+                    self.assertLess(actual["footprint"]["artifact_bytes"], base)
+                    self.assertNotIn("codec_allowance_bytes", actual["footprint"])
+
     def test_extended_allowance_bounds_maximum_valid_binary_pax_values(self):
         names = ["user." + str(i).zfill(2) + "n" * 248 for i in range(recovery.MAX_XATTRS)]
         value = b"\xff" * (recovery.MAX_XATTR_BYTES // len(names))

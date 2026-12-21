@@ -1509,7 +1509,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
                 native_review["stream_bytes_by_package"][package["id"]] if native_review else 0
             )
             footprint = capacity.package_footprint(
-                bound["conservative_tar_bytes"],
+                bound["estimated_artifact_bytes"],
                 base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"],
                 base["receipt_bytes"],
                 basis="estimated",
