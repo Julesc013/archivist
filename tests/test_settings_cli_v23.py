@@ -123,7 +123,8 @@ class SettingsCliTests(Fixture):
             "none",
         )
         scan = self.cli("scan", str(self.source))
-        plan = self.cli("plan", scan["snapshot_id"], "--target", "25000")
+        plan = self.cli("plan", scan["snapshot_id"], "--target", "25000", "--tar-format", "ustar")
+        self.assertEqual(plan["policy"]["tar_format"], "ustar")
         self.assertEqual(plan["policy"]["minimum"], 0)
         self.assertEqual(plan["policy"]["target"], 25000)
         self.assertEqual(plan["policy"]["maximum"], 30000)

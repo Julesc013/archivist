@@ -298,13 +298,32 @@ readback and check that the restored names are usable on the intended host.
   from a passing software fixture.
 - [Validation](../validation/README.md) for exact release evidence and limits.
 
+### Choose TAR headers independently of compression
+
+Use **Advanced grouping and compression → TAR file headers** or
+`plan SNAPSHOT --tar-format gnu --codec gzip --level 6`. PAX is the default.
+This plan-wide setting affects TAR file groups, including groups changed
+from ZIP later. ZIP files use their own headers. Directory metadata stays PAX.
+To change the TAR dialect, create another plan from the same recorded inventory.
+
+| Header | Use | Limits |
+| --- | --- | --- |
+| PAX | Default, including supported extended metadata | Use the matching preservation profile at build time. |
+| USTAR | Strict legacy consumers | Files below 8 GiB, nonnegative seconds below 2³³, name up to 100 encoded bytes and optional directory prefix up to 155 bytes. The namespace counts. |
+| GNU | Long file names and large sizes | Ordinary files only. GNU-specific readers are needed for extensions. |
+
+GNU and USTAR use whole seconds. Use the independent recovery kit to restore
+the recorded nanoseconds where the destination allows it. Incompatible
+headers stop the plan before any original payload is needed. The V7 reader
+is for ordinary input only.
+
 ### Change compression without rescanning
 
 A new workspace uses Zstandard at level 3. Gzip, ZIP Deflate and XZ start at 6.
 The bzip2 default is 9.
 Zstandard accepts levels 1–22. Levels 20–22 trade additional time and memory
 for a possible reduction in size. Gzip, ZIP Deflate, XZ and bzip2 accept 1–9. XZ and bzip2 need the Python `lzma` and `bz2` modules respectively on both hosts. High XZ levels can require substantial memory. Level zero
-selects plain PAX or ZIP Store in the same container. Automatic is an optional
+selects plain TAR or ZIP Store in the same container. Automatic is an optional
 planning rule based on recorded file classes. A missing encoder stops the
 build. Replan or revise before proceeding. Keep the decoder available on the
 recovery host.

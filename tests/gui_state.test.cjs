@@ -39,9 +39,9 @@ class Element {
 }
 
 const profiles = {
-    zstd: { label: 'PAX TAR + Zstandard', maximum: 22, default: 3, store: 'none' },
-    gzip: { label: 'PAX TAR + gzip', maximum: 9, default: 6, store: 'none' },
-    none: { label: 'Plain PAX TAR', maximum: 0, default: 0, store: 'none' },
+    zstd: { label: 'TAR + Zstandard', maximum: 22, default: 3, store: 'none' },
+    gzip: { label: 'TAR + gzip', maximum: 9, default: 6, store: 'none' },
+    none: { label: 'Plain TAR', maximum: 0, default: 0, store: 'none' },
     'zip-store': { label: 'ZIP Store', maximum: 0, default: 0, store: 'zip-store' },
     'zip-deflate': { label: 'ZIP Deflate', maximum: 9, default: 6, store: 'zip-store' },
     auto: { label: 'Automatic', maximum: 22, default: 3, store: 'none' }
@@ -623,9 +623,10 @@ async function check(name, fn) {
     await check('Advanced plan options are explicit per-job values and leave saved defaults intact', async () => {
         const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
         const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
+        assert.equal(input(h, 'TAR file headers').value, 'pax'); input(h, 'TAR file headers').value = 'gnu';
         input(h,'Outer directory depth').value='0'; input(h,'Prefer grouping at depth').value='16'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
         await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); assert.equal(posted(h,'plan')[0].args.approval, 'fixture-plan-approval'); const policy = posted(h,'plan')[0].args.policy;
-        assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
+        assert.equal(policy.tar_format, 'gnu'); assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
         for (const [name,value] of [['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {

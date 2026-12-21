@@ -7,11 +7,11 @@ from .util import require
 # Zero on a slider stores bytes in the same container. Automatic is a planning
 # rule only. It picks Zstandard or plain PAX from the observed file classes.
 PROFILES = {
-    "zstd": dict(label="PAX TAR + Zstandard", default=3, maximum=22, store="none"),
-    "gzip": dict(label="PAX TAR + gzip", default=6, maximum=9, store="none"),
-    "bzip2": dict(label="PAX TAR + bzip2", default=9, maximum=9, store="none"),
-    "xz": dict(label="PAX TAR + XZ", default=6, maximum=9, store="none"),
-    "none": dict(label="Plain PAX TAR", default=0, maximum=0, store="none"),
+    "zstd": dict(label="TAR + Zstandard", default=3, maximum=22, store="none"),
+    "gzip": dict(label="TAR + gzip", default=6, maximum=9, store="none"),
+    "bzip2": dict(label="TAR + bzip2", default=9, maximum=9, store="none"),
+    "xz": dict(label="TAR + XZ", default=6, maximum=9, store="none"),
+    "none": dict(label="Plain TAR", default=0, maximum=0, store="none"),
     "zip-deflate": dict(label="ZIP Deflate", default=6, maximum=9, store="zip-store"),
     "zip-store": dict(label="ZIP Store", default=0, maximum=0, store="zip-store"),
     "auto": dict(
