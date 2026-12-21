@@ -1334,6 +1334,7 @@ def main():
                         "zip-store" if a.mixed_zip else "none"
                     )
                     page.get_by_text("Advanced grouping and compression", exact=True).click()
+                    expect(page.get_by_label("TAR file headers", exact=True)).to_have_value("pax")
                     page.get_by_label("Automatic text share · %", exact=True).fill("0")
                     page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
                     page.get_by_role("button", name="Create plan", exact=True).click()
@@ -1420,6 +1421,33 @@ def main():
                     page.wait_for_timeout(500)
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
                     passed("One dark/light appearance setting; no theme framework")
+                    if a.mixed_zip:
+                        original_id = page.locator("#plan-select").input_value()
+                        page.locator("#sample-codec").click()
+                        page.get_by_label("Maximum original read", exact=True).select_option("1")
+                        page.get_by_label(
+                            "Try another setting on the same bytes", exact=True
+                        ).check()
+                        sample_slider = page.locator("#sample-panel input[type=range]")
+                        sample_slider.press("ArrowLeft")
+                        sample_slider.press("ArrowLeft")
+                        expect(sample_slider).to_have_value("4")
+                        page.get_by_role("button", name="Review sample", exact=True).click()
+                        expect(page.locator("#dialog-body")).to_contain_text("original files")
+                        expect(page.locator("#dialog-body")).to_contain_text("gzip · 4")
+                        page.locator("#dialog-submit").click()
+                        result = page.locator("#sample-results")
+                        expect(result).to_contain_text("trial", timeout=30000)
+                        result.get_by_role(
+                            "button", name="Review TAR + gzip · 4", exact=True
+                        ).click()
+                        expect(page.locator("#encoding-editor input[type=range]")).to_have_value(
+                            "4"
+                        )
+                        expect(page.locator("#plan-select")).to_have_value(original_id)
+                        passed(
+                            "Approved one original sample and opened the measured trial without applying a revision"
+                        )
                     page.get_by_role("button", name="Encoding…", exact=True).click()
                     expect(page.locator("#encoding-editor")).to_be_visible()
                     expect(page.locator("#dialog")).not_to_be_visible()

@@ -320,7 +320,7 @@ _arguments(
 )
 _arguments("settings_check", "tool root es instance timeout", tool="everything")
 _arguments(
-    "sample", "plan_id package_id max_bytes", "plan_id package_id", max_bytes=32 * 1024 * 1024
+    "sample", "plan_id package_id max_bytes trial", "plan_id package_id", max_bytes=32 * 1024 * 1024
 )
 _arguments(
     "recovery_find",
@@ -856,7 +856,7 @@ LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
-    "policy criteria selection manifest changes compression codec_changes move arguments draft intent bindings".split()
+    "policy criteria selection manifest changes compression trial codec_changes move arguments draft intent bindings".split()
 )
 SECRET_FIELDS = frozenset(
     "approval workspace_approval write_approval token session_token session_id idempotency_key password credential credentials authorization api_key".split()

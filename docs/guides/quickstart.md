@@ -374,8 +374,12 @@ operation only changes a new plan revision.
 ### Compare compression on a small source sample
 
 Select a payload archive, choose **Test compression**, set the read limit,
-then choose **Review sample**. The same offline review is available with
-`sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --review-only`. Review the source,
+and optionally select **Try another setting on the same bytes**. Choose
+**Review sample**. The equivalent CLI preview for XZ level 4 is
+`sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --try-codec xz --try-level 4 --review-only`.
+Results include the uncompressed input and are sorted by size in the desktop.
+**Review** beside a result opens the revision editor. Saving is a separate
+decision and uses the existing plan. Review the source,
 planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 

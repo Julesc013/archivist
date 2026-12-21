@@ -659,6 +659,14 @@ def parser():
     s.add_argument("plan_id")
     s.add_argument("package_id")
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
+    s.add_argument(
+        "--try-codec",
+        choices=[c for c in compression.PROFILES if c != "auto"],
+        help="Compare one additional method without changing the plan or reading the sample again",
+    )
+    s.add_argument(
+        "--try-level", type=int, help="Trial level for --try-codec. Omit for that method's default"
+    )
     s = sub.add_parser(
         "review", help="Review plan/media decisions and export a bounded JSON or HTML report"
     )
@@ -1785,8 +1793,13 @@ def execute(argv, *, session_app=None):
             "reservations": "staging_reservations",
             "release": "staging_release",
         }[operation]
-    if command == "sample" and args.pop("review_only", False):
-        command = "preflight_sample"
+    if command == "sample":
+        trial, level = args.pop("try_codec"), args.pop("try_level")
+        require(trial or level is None, "SAMPLE_TRIAL", "--try-level requires --try-codec")
+        if trial:
+            args["trial"] = {"codec": trial, **({"level": level} if level is not None else {})}
+        if args.pop("review_only", False):
+            command = "preflight_sample"
     if command == "compare-source":
         command = "preflight_compare_source" if args.pop("review_only", False) else "compare_source"
     command = {

@@ -156,7 +156,17 @@ class SettingsCliTests(Fixture):
         self.file("source-file", b"xyz" * 1000)
         plan = self.plan(codec="gzip", level=8)
         self.source.rename(self.base / "unplugged")
-        args = ("sample", plan["id"], "P000001", "--max-bytes", "1024")
+        args = (
+            "sample",
+            plan["id"],
+            "P000001",
+            "--max-bytes",
+            "1024",
+            "--try-codec",
+            "xz",
+            "--try-level",
+            "1",
+        )
         review = self.cli(*args, "--review-only")
         self.assertEqual(review["read_bytes"], 1024)
         self.assertIn({"codec": "gzip", "level": 8}, review["experiments"])
@@ -164,6 +174,9 @@ class SettingsCliTests(Fixture):
         result = self.cli(*args)
         self.assertEqual(result["sample_bytes"], 1024)
         self.assertTrue(any(r["planned"] for r in result["results"]))
+        self.assertEqual(
+            [(r["codec"], r["level"]) for r in result["results"] if r["trial"]], [("xz", 1)]
+        )
 
     def test_reset_schema_and_no_ambiguous_duplicate_keys(self):
         schema = self.cli("settings", "schema")

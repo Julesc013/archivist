@@ -231,6 +231,36 @@ class Recipes(Fixture):
         self.assertEqual(path.read_bytes(), payload)
         self.assertEqual(self.app.call("plans")[0]["fingerprint"], parent["fingerprint"])
 
+    def test_optional_trial_is_unique_validated_and_reviewed_before_original_access(self):
+        self.file("source", b"example" * 500)
+        plan = self.plan(codec="gzip", level=8)
+        args = {"plan_id": plan["id"], "package_id": "P000001"}
+        for trial in (
+            [],
+            {},
+            {"codec": "auto"},
+            {"codec": "xz", "level": None},
+            {"codec": "xz", "bad": 1},
+        ):
+            self.assert_problem("SAMPLE_TRIAL", "preflight_sample", {**args, "trial": trial})
+        request = {**args, "trial": {"codec": "gzip", "level": 8}}
+        review = self.app.call("preflight_sample", request)
+        self.assertEqual(review["experiments"].count(request["trial"]), 1)
+        with mock.patch(
+            "archivist.sampling.regular_source", side_effect=AssertionError("read before approval")
+        ):
+            self.assert_problem(
+                "APPROVAL",
+                "sample",
+                {**args, "trial": {"codec": "gzip", "level": 7}, "approval": review["approval"]},
+            )
+        report = self.app.call("sample", {**request, "approval": review["approval"]})
+        self.assertEqual(sum(r["trial"] and r["planned"] for r in report["results"]), 1)
+        self.assertEqual(
+            next(r["output_bytes"] for r in report["results"] if r["codec"] == "none"),
+            report["sample_bytes"],
+        )
+
     def test_selected_tar_encoders_sample_nonstandard_levels(self):
         self.file("entry", b"text " * 200)
         sid = self.scan()["snapshot_id"]

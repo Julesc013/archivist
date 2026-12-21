@@ -2365,20 +2365,23 @@ async function members() {
     planActions();
 }
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
-$('edit-codec').onclick = safe(async () => {
+$('edit-codec').onclick = safe(() => openEncoding());
+async function openEncoding(suggestion) {
     if (!S.package) throw new Error('Select a package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const p = await packageDetail();
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     if (!current() || p.id !== packageId) return;
     if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
-    const encoding = encodingControls(p.codec, p.level, 'one');
+    if (suggestion) closeContextPanel('sample-panel');
+    const recipe = suggestion || p;
+    const encoding = encodingControls(recipe.codec, recipe.level, 'one');
     const args = () => ({ plan_id: planId, codec_changes: { [packageId]: encoding.read() } });
     contextTask('encoding-editor', 'Encoding · ' + packageId, [
         el('p', 'Current archive budget · ' + size(p.estimated_bytes), 'review-note'),
         encoding.panel, el('p', 'Save a new revision using the same original paths and membership.', 'muted')
     ], 'Save revision', 'revise', args, edited, $('edit-codec'), current);
-});
+}
 $('bulk-codec').onclick = safe(() => {
     const planId = S.plan, workspace = workspaceVersion, selected = [...S.selected];
     if (!planId) throw new Error('Select a plan.');
@@ -2443,14 +2446,30 @@ $('sample-codec').onclick = safe(() => {
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     const limit = select('Maximum original read', [1, 4, 16, 32, 64].map(n => [String(n), n + ' MiB']), '32');
+    const compare = checkbox('Try another setting on the same bytes');
+    compare.input.setAttribute('aria-label', 'Try another setting on the same bytes');
+    const extra = encodingControls('gzip', S.status.compression_profiles.gzip.default, 'one');
+    extra.panel.hidden = true;
+    compare.input.onchange = () => { extra.panel.hidden = !compare.input.checked; };
+    const args = () => {
+        const request = { plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 };
+        if (compare.input.checked) request.trial = extra.read();
+        return request;
+    };
     contextTask('sample-panel', 'Read compression samples', [
-        limit.label, el('p', 'Compare the planned setting with common levels using the same bytes from up to 16 large files. The review shows the source and byte count before reading.', 'review-note')
-    ], 'Review sample', 'sample', () => ({ plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 }), r => {
+        limit.label, compare.label, extra.panel, el('p', 'Compare the planned setting with common levels using the same bytes from up to 16 large files. The review shows the source and byte count before reading.', 'review-note')
+    ], 'Review sample', 'sample', args, r => {
         const out = clear($('sample-results'));
+        const ranked = r.results.slice().sort((a, b) => a.output_bytes - b.output_bytes || a.encode_seconds - b.encode_seconds);
         out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes)),
-            reportTable(['Method', 'Size ratio', 'Encode', 'Decode'], r.results.map(v => [
-                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : ''), (100 * v.encoded_input_ratio).toFixed(1) + '%',
-                (v.encode_seconds * 1000).toFixed(1) + ' ms', (v.decode_seconds * 1000).toFixed(1) + ' ms'
+            el('p', 'Smallest output first. Review a setting in the editor before saving a new revision.'),
+            reportTable(['Method', 'Output', 'Size ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
+                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',
+                (v.encode_seconds * 1000).toFixed(1) + ' ms', (v.decode_seconds * 1000).toFixed(1) + ' ms',
+                v.planned ? 'Current' : button('Review ' + encodingLabel(v.codec, v.level), async () => {
+                    if (!current()) throw new Error('Select the sampled package again.');
+                    await openEncoding(v);
+                }, 'link')
             ])));
         out.append(el('p', r.basis, 'muted'));
         if (Array.isArray(r.content_signatures) && r.content_signatures.length) {

@@ -1593,7 +1593,12 @@ class Application:
             return evidence.migrate_legacy(s, a["input"], p)
         if action == "sample":
             return sampling.sample(
-                s, a["plan_id"], a["package_id"], p, a.get("max_bytes", 32 * 1024 * 1024)
+                s,
+                a["plan_id"],
+                a["package_id"],
+                p,
+                a.get("max_bytes", 32 * 1024 * 1024),
+                a.get("trial"),
             )
         if action == "export_inventory":
             return evidence.export_inventory(s, a["snapshot_id"], a["output"], p)

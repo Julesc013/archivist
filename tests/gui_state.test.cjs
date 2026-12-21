@@ -433,6 +433,28 @@ async function check(name, fn) {
         assert.match(h.node('dialog-error').textContent, /expired/);
         h.api.closeDialog(); assert.equal(posted(h, 'sample').length, 0);
     });
+    await check('A trial result opens the editor without saving or reading originals twice', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(url => {
+            if (readAction(url) !== 'preflight_sample') return baseRead(url);
+            const args = readArgs(url);
+            assert.deepEqual(args.trial, {codec: 'gzip', level: 4});
+            return { operation: 'sample', arguments: args, write_targets: [], approval: 'reviewed', files: 1, read_bytes: 2048, source: '/projects', experiments: [args.trial] };
+        });
+        h.respondWork(() => ({ sample_bytes: 2048, basis: 'Measured', results: [
+            {codec: 'gzip',level: 4,output_bytes: 400,encoded_input_ratio: 0.195,encode_seconds: 0.002,decode_seconds: 0.001,trial: true}
+        ] }));
+        await h.node('sample-codec').onclick();
+        const compare = input(h, 'Try another setting on the same bytes', 'sample-panel');
+        compare.checked = true; compare.onchange();
+        input(h, 'Compression level', 'sample-panel').value = '4';
+        await clickIn(h, 'sample-panel', 'Review sample'); await submit(h);
+        await clickIn(h, 'sample-results', 'Review TAR + gzip · 4');
+        assert.equal(input(h, 'Encoding', 'encoding-editor').value, 'gzip');
+        assert.equal(Number(input(h, 'Compression level', 'encoding-editor').value), 4);
+        assert.equal(posted(h, 'sample').length, 1); assert.equal(posted(h, 'revise').length, 0);
+    });
     await check('Method sliders reset to a sensible default and zero stores the same container', async () => {
         const h = harness();
         Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });

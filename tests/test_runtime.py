@@ -408,7 +408,8 @@ class FailureBoundaryTests(Fixture):
         result = approved_call(
             self.app, "sample", {"plan_id": p["id"], "package_id": pkg["id"], "max_bytes": 65536}
         )
-        self.assertEqual(len(result["results"]), 5)
+        self.assertEqual(len(result["results"]), 6)
+        self.assertEqual([r["codec"] for r in result["results"] if r["planned"]], ["none"])
         self.assertTrue(
             all(x["roundtrip_sha256"] == result["sample_sha256"] for x in result["results"])
         )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import membership, recovery
+from . import compression, membership, recovery
 from . import execution_evidence
 import gzip
 import io
@@ -72,7 +72,7 @@ def _windows(rows, maximum):
             yield node, regions
 
 
-def _inputs(store, plan_id, package_id, max_bytes):
+def _inputs(store, plan_id, package_id, max_bytes, trial=None):
     require(
         type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024**2,
         "SAMPLE_LIMIT",
@@ -94,30 +94,55 @@ def _inputs(store, plan_id, package_id, max_bytes):
         "SOURCE_UNBOUND",
         "Bind the source before reading samples",
     )
-    windows = list(_windows(membership.sample(store, plan_id, package_id), max_bytes))
-    require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
+    extra = None
+    if trial is not None:
+        require(
+            isinstance(trial, dict)
+            and "codec" in trial
+            and set(trial) <= {"codec", "level"}
+            and trial["codec"] != "auto"
+            and ("level" not in trial or type(trial["level"]) is int),
+            "SAMPLE_TRIAL",
+            "Choose a trial method and optionally its level",
+        )
+        extra = compression.recipe(trial["codec"], trial.get("level"))
     exe = shutil.which("zstd")
     require(
-        package["codec"] != "zstd" or exe,
+        (package["codec"] != "zstd" and (not extra or extra[0] != "zstd")) or exe,
         "ZSTD_MISSING",
-        "Install zstd to sample the planned method",
+        "Install zstd to sample the requested methods",
     )
     experiments = [("gzip", 3), ("gzip", 6)]
     if exe:
         experiments.extend(("zstd", level) for level in (1, 3, 6))
-    selected = (package["codec"], package["level"])
-    if selected[0] != "none" and selected not in experiments:
-        experiments.append(selected)
-    return package, src, windows, exe, experiments
+    selected = compression.recipe(package["codec"], package["level"])
+    for choice in (selected, extra, ("none", 0)):
+        if choice and choice not in experiments:
+            experiments.append(choice)
+    for codec, _ in experiments:
+        if codec in recovery.TAR_FILTERS:
+            try:
+                recovery.wrapper_module(codec)
+            except recovery.RecoveryError as exc:
+                require(False, "CODEC_MISSING", str(exc))
+    windows = list(_windows(membership.sample(store, plan_id, package_id), max_bytes))
+    require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
+    return package, src, windows, exe, experiments, selected, extra
 
 
 def review(store, args):
     """Resolve actual read intervals from the offline catalogue only."""
     require(
-        set(args) <= {"plan_id", "package_id", "max_bytes"}, "ARGUMENTS", "Unknown sample field"
+        set(args) <= {"plan_id", "package_id", "max_bytes", "trial"},
+        "ARGUMENTS",
+        "Unknown sample field",
     )
-    package, src, windows, exe, experiments = _inputs(
-        store, args.get("plan_id"), args.get("package_id"), args.get("max_bytes", 32 * 1024**2)
+    package, src, windows, exe, experiments, _, _ = _inputs(
+        store,
+        args.get("plan_id"),
+        args.get("package_id"),
+        args.get("max_bytes", 32 * 1024**2),
+        args.get("trial"),
     )
     value = {
         "operation": "sample",
@@ -142,7 +167,10 @@ def review(store, args):
 
 def _measure(data, codec, level, exe, version, progress):
     start = time.perf_counter()
-    if codec == "gzip":
+    if codec == "none":
+        encoded = data
+        label = "Input bytes, no wrapper or TAR framing"
+    elif codec == "gzip":
         encoded = gzip.compress(data, compresslevel=level, mtime=0)
         label = "Python gzip / linked zlib"
     elif codec == "zstd":
@@ -170,7 +198,9 @@ def _measure(data, codec, level, exe, version, progress):
     elapsed = time.perf_counter() - start
     progress.check()
     start = time.perf_counter()
-    if codec == "gzip":
+    if codec == "none":
+        decoded = encoded
+    elif codec == "gzip":
         decoded = gzip.decompress(encoded)
     elif codec == "zstd":
         decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
@@ -197,8 +227,10 @@ def _measure(data, codec, level, exe, version, progress):
     }
 
 
-def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2):
-    package, src, windows, exe, experiments = _inputs(store, plan_id, package_id, max_bytes)
+def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None):
+    package, src, windows, exe, experiments, selected, extra = _inputs(
+        store, plan_id, package_id, max_bytes, trial
+    )
     root = Path(src["root"])
     samples = []
     signatures = []
@@ -244,7 +276,8 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2):
     for codec, level in experiments:
         progress.check()
         result = _measure(data, codec, level, exe, version, progress)
-        result["planned"] = (codec, level) == (package["codec"], package["level"])
+        result["planned"] = (codec, level) == selected
+        result["trial"] = (codec, level) == extra
         results.append(result)
         progress.update(len(results))
     progress.check()
@@ -259,7 +292,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2):
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Disjoint windows from up to 16 large files, concatenated once. ZIP uses one member. Ratios apply only to this sample. No settings changed.",
+        "basis": "Disjoint windows from up to 16 large files, concatenated once. TAR headers are excluded. ZIP includes one framed member. Ratios apply only to this sample. No settings changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(
