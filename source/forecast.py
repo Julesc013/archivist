@@ -1,7 +1,7 @@
 """Read-only, count-based scenarios for direct acquisition and ordinary PAX work.
 
 The reference observations and coefficient choices live in
-docs/validation/3.0-beta.1-index-options.md. No result grants write authority.
+docs/validation/3.0-beta.1-compact-runtime.md. No result grants write authority.
 """
 
 from __future__ import annotations
@@ -173,23 +173,25 @@ def _index_budget(values, totals):
             label=title, option=key, bytes=amount if values[key] else 0, enabled_bytes=amount
         )
 
+    # Fit stored components and indexes separately. Round once over each
+    # population, never via float or per name. Inputs can exceed 2**53.
     files = [
-        dict(label="File records and index overhead", bytes=190 * n),
-        dict(label="File names and lookup keys", bytes=4 * file_bytes),
+        dict(label="File records and index overhead", bytes=112 * n),
+        dict(label="File names and lookup keys", bytes=(19 * file_bytes + 7) // 8),
         choice("cache_extensions", "Extension cache", suffix_bytes),
         choice("cache_fingerprints", "Metadata fingerprints", 34 * n),
-        choice("hash_files", "SHA-256 evidence", 68 * n),
+        choice("hash_files", "SHA-256 evidence", 34 * n),
     ]
     file_cost = sum(row["bytes"] for row in files)
     parts = {
         "scan": files
         + [
-            dict(label="Folder records and names", bytes=380 * d + 4 * folder_bytes),
-            dict(label="Workspace setup", bytes=450000),
+            dict(label="Folder records and names", bytes=255 * d + (7 * folder_bytes + 1) // 2),
+            dict(label="Workspace setup", bytes=500000),
         ],
         "plan": [
-            dict(label="File membership", bytes=84 * n),
-            dict(label="Folder membership and names", bytes=320 * d + folder_bytes),
+            dict(label="File membership", bytes=28 * n),
+            dict(label="Folder membership and names", bytes=360 * d + folder_bytes),
             dict(label="Package allowance", bytes=4096 * values.get("packages", 2)),
         ],
     }
@@ -387,8 +389,12 @@ def evaluate(store, arguments):
                 "Using recorded name and suffix totals where available. Means are rounded up for display."
             )
         notes.append(
-            "The breakdown estimates a new workspace and one plan with two packages. Actual page allocation varies."
+            "Estimates cover a fresh schema 7 workspace and one plan. Folder costs allow for grouping. Extra revisions, migration backups, fragmentation and unusually many packages can need more space."
         )
+        if values["files"] > 100000 or values["directories"] > 10001:
+            notes.append(
+                "Storage extrapolates beyond the compact workspace calibration. Check a smaller representative tree first."
+            )
     if "logical_bytes" not in values:
         notes.append("Add logical bytes for content times, staging and restore space.")
     if (

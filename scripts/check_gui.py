@@ -632,7 +632,7 @@ def main():
                         "Cache extensions for file type reports", exact=True
                     )
                     expect(extension_choice).to_be_checked()
-                    expect(page.locator(".forecast-result")).to_contain_text("429 B")
+                    expect(page.locator(".forecast-result")).to_contain_text("249 B")
                     expect(page.locator(".forecast-result")).to_contain_text(
                         "Source payload passes through staging · 2"
                     )
@@ -647,22 +647,22 @@ def main():
                         "Archive verification needs 0 source bytes"
                     )
                     early.check()
-                    expect(page.locator(".forecast-result")).to_contain_text("429 B")
+                    expect(page.locator(".forecast-result")).to_contain_text("249 B")
                     page.get_by_text("Where the space goes", exact=True).click()
                     costs = page.locator(".forecast-result table")
                     expect(costs).to_contain_text("Extension cache")
                     expect(costs).to_contain_text("File membership")
                     suffix = page.get_by_label("Average suffix bytes per file", exact=True)
                     suffix.fill("10")
-                    expect(page.locator(".forecast-result")).to_contain_text("436 B")
+                    expect(page.locator(".forecast-result")).to_contain_text("256 B")
                     suffix.fill("")
                     extension_choice.uncheck()
-                    expect(page.locator(".forecast-result")).to_contain_text("426 B")
+                    expect(page.locator(".forecast-result")).to_contain_text("246 B")
                     page.get_by_label(
                         "Cache metadata fingerprints for repeat planning", exact=True
                     ).check()
                     page.get_by_label("Cache extensions for file type reports", exact=True).check()
-                    expect(page.locator(".forecast-result")).to_contain_text("463 B")
+                    expect(page.locator(".forecast-result")).to_contain_text("283 B")
                     page.get_by_label("Estimated files", exact=True).fill("9007199254740993")
                     expect(page.locator(".forecast-result")).to_contain_text("9007199254740993")
                     expect(page.locator(".forecast-result .error")).to_be_visible()

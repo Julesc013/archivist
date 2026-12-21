@@ -94,7 +94,7 @@ class ForecastTests(Fixture):
             self.assertEqual(reads["archive_verify_source_bytes"], 0)
             self.assertEqual(reads["extra_pass_seconds"], [10000.805, 10001.61])
         self.assertEqual(direct["steps"][1:], hashed["steps"][1:])
-        self.assertEqual(hashed["settled_control_bytes"] - direct["settled_control_bytes"], 680000)
+        self.assertEqual(hashed["settled_control_bytes"] - direct["settled_control_bytes"], 340000)
         self.assertEqual(
             forecast.evaluate(None, {"files": 0})["source_reads"]["payload_passes_through_build"], 0
         )
@@ -154,7 +154,7 @@ class ForecastTests(Fixture):
             result = forecast.evaluate(None, opts)
             parts = result["index_breakdown"]
             self.assertEqual(
-                result["file_row_budget_bytes"], 218 + 68 * bool(mask & 4) + 34 * bool(mask & 2)
+                result["file_row_budget_bytes"], 129 + 34 * bool(mask & 4) + 34 * bool(mask & 2)
             )
             for phase in result["steps"][:2]:
                 self.assertEqual(
@@ -165,8 +165,33 @@ class ForecastTests(Fixture):
                 result["settled_control_bytes"],
             )
             self.assertEqual(
-                web.desktop_values(result)["index_breakdown"]["scan"][0]["bytes"], str(190 * n)
+                web.desktop_values(result)["index_breakdown"]["scan"][0]["bytes"], str(112 * n)
             )
+
+    def test_compact_reference_and_scale_warning_do_not_grant_approval(self):
+        for n, d, names, hashes, measured in (
+            (100000, 101, 42, False, 23744514),
+            (100000, 101, 42, True, 27148290),
+            (100000, 2, 42, False, 22532098),
+            (10000, 10001, 42, False, 9011202),
+            (20000, 21, 16, False, 3862530),
+            (20000, 21, 240, False, 14422018),
+        ):
+            result = forecast.evaluate(
+                None,
+                dict(
+                    files=n,
+                    directories=d,
+                    name_bytes=names,
+                    directory_name_bytes=9,
+                    hash_files=hashes,
+                    cache_extensions=True,
+                ),
+            )
+            self.assertLess(abs(result["settled_control_bytes"] - measured), measured // 10)
+            self.assertFalse(result["grants_approval"])
+        scenario = forecast.evaluate(None, {"files": 100001})
+        self.assertIn("extrapolates", " ".join(scenario["notes"]))
 
     def test_recorded_bytes_prevent_rounding_up_every_name_and_suffix(self):
         self.file("a", b"")
@@ -179,10 +204,8 @@ class ForecastTests(Fixture):
         off = self.app.call("forecast", dict(args, cache_extensions=False))
         on = self.app.call("forecast", dict(args, cache_extensions=True))
         self.assertEqual(on["settled_control_bytes"] - off["settled_control_bytes"], 3)
-        self.assertEqual(
-            on["steps"][0]["control_bytes"], 450000 + 190 * 4 + 4 * 17 + 3 + 2 * 380 + 4 * 6
-        )
-        self.assertEqual(on["steps"][1]["control_bytes"], 4 * 84 + 2 * 320 + 6 + 8192)
+        self.assertEqual(on["steps"][0]["control_bytes"], 500000 + 112 * 4 + 41 + 3 + 2 * 255 + 21)
+        self.assertEqual(on["steps"][1]["control_bytes"], 4 * 28 + 2 * 360 + 6 + 8192)
         self.assertNotIn("index_breakdown", forecast.evaluate(None, {"files": 1, "ordinary": True}))
 
     def test_listing_counts_each_inferred_parent_only_once(self):
@@ -213,7 +236,7 @@ class ForecastTests(Fixture):
         )
         short, long = model(9, 20001), model(180, 20001)
         self.assertEqual(
-            long["settled_control_bytes"] - short["settled_control_bytes"], 5 * 171 * 20000
+            long["settled_control_bytes"] - short["settled_control_bytes"], 9 * 171 * 20000 // 2
         )
         self.assertEqual(short["source_content_bytes"], long["source_content_bytes"])
 
