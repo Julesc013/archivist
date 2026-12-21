@@ -28,6 +28,12 @@ observations must remain distinct.
 
 ## Local checks
 
+Use `python3 scripts/run_tests.py --workers 4 --quiet` on a development machine
+with spare CPU, memory and temporary space. Workers run whole modules in
+separate interpreters. The combined result checks discovery against all case IDs.
+Use the serial default to isolate timing issues. The optional projection and
+member-page benchmarks are described in the [development results](docs/validation/3.0-beta.1-projections.md).
+
 From the repository root:
 
 ```sh
@@ -35,8 +41,8 @@ python3 scripts/run_tests.py --json-out /path/to/local-test-results.json
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check:syntax
 npm test
-ruff check source scripts tests archivist.py
-ruff format --check source scripts tests archivist.py
+ruff check source scripts tests archivist.py install.py
+ruff format --check source scripts tests archivist.py install.py
 python3 -m mypy --strict --python-version 3.8 --follow-imports=skip source/contracts.py
 python3 -m compileall -q source scripts tests
 ```

@@ -12,6 +12,8 @@ Use the [roadmap](../../../ROADMAP.md) to time the matrix. Complete the software
 
 ## Incoming evidence
 
+The [compression, paging and installation tests](../../validation/3.0-beta.1-projections.md) are development controls. Repeat them on the proposed release. Include an incorrectly optimistic sample in capacity tests and exercise upgrades across real prior kits. Verify that program rollback leaves workspaces and staged sets alone.
+
 The [expanded archive matrix](../../validation/3.0-beta.1-range-workflow.md#cross-host-mixed-recovery) keeps the 30 original policy cases and requires nine additional mixed replica restores. Bind all 39 outcomes to the exact checkout and all three generated corpora. Keep the nine portable plan handoffs separate. An expected native refusal or recorded metadata degradation is never evidence of full metadata fidelity.
 
 Use [the option comparison](../../validation/3.0-beta.1-index-options.md) to distinguish launch defaults, measured storage and unqualified forecasts. Test every combination through restore and retain the same-source integrity checks. Require measured forecast errors across hosts and distributions, including peak scratch and large output, before treating an estimate as a capacity bound.

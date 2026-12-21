@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [22 December · projections, paging and private installation](3.0-beta.1-projections.md) includes all five measurement series, the separate validation population and remaining limits.
+
 - [Compression, folder edits and TAR profiles](3.0-beta.1-compression.md) records equal-input comparisons, provider dependencies, offline edits and independent restore checks.
 
 - [Catalogue ranges and mixed archives](3.0-beta.1-range-workflow.md) covers schema 8, one million real files, 20,000,001 synthetic rows, explicit source comparison, ZIP64 boundaries and independently restored mixed sets.

@@ -10,7 +10,9 @@ Publish Beta 1 once its software is complete and the exact candidate passes soft
 
 **Physical qualification follows the last beta and precedes RC 1.** This timing supersedes earlier plans. Each beta still exercises native hosts, disposable files, image devices, generated scale cases, failure injection, clean recovery and distribution packages. Mark hardware results pending. Neither early user testing nor a successful simulator run qualifies physical media.
 
-Beta 1 takes the complete former 3.0 software target. Every later beta retains previous functionality, resolves feedback and absorbs the scope formerly aimed at the next minor. In general, planned 3.n work belongs to Beta n+1. Earlier plans grouped extensions under 3.x without assigning most to specific minor releases. The following grouping is an engineering allocation by dependency. It is not a record of previously announced dates or versions.
+Beta 1 takes the former 3.0 software target. Treat the later rows as cumulative coverage deadlines. Bring work forward whenever its dependencies and recovery path are ready. Test the effect on earlier choices, including data layout, editing, footprint, failure recovery and the operator experience. Replace earlier designs when the evidence supports a better one. Breaking changes remain possible until RC 1. Preserve published recovery fixtures and document how to leave a development workspace behind safely.
+
+The [live queue](TODO.md) tracks software still required for Beta 1. The [foundation examples](docs/plans/3.0/Foundation.md) exercise later needs before contracts freeze. Use the same implementation and evidence across the series.
 
 | Milestone | Required additions | Exit demonstration |
 | --- | --- | --- |

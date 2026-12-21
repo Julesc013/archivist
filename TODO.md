@@ -6,22 +6,27 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Compression projections and lookup measurements](docs/validation/3.0-beta.1-projections.md) cover 154 actual builds across design, repeat and validation runs. See [how to compare settings](docs/guides/review-and-calibration.md#compression-history). Full-plan estimates use the same evidence as package review. Never spend a predicted saving in placement.
+- [Private installation](docs/guides/installation.md) supports doctor, install, upgrade, validate, rollback, repair and uninstall. The source and portable package checks exercise it. Use [parallel tests](CONTRIBUTING.md#local-checks) to shorten local iteration.
+
 - [Encoding and folder edits](docs/guides/quickstart.md#change-compression-without-rescanning) cover the whole plan, selected groups and individual overrides. Move recorded files and subtrees without renaming. Sample the planned and trial settings on one bounded source read. [Measurements and reader limits](docs/validation/3.0-beta.1-compression.md).
 - [Schema 8, mixed sets and original comparison](docs/validation/3.0-beta.1-range-workflow.md) cover streaming membership, integer keys, binary digests, directory indexing, range ownership, preference depth, shared revisions, PAX and ZIP payloads and explicit original comparison. [Read budgeting and continuation](docs/guides/scan-options.md#compare-current-originals-on-dev).
 - [Acquisition and delivery](docs/validation/3.0-beta.1-workflow.md) cover the operating desktop, sidebar, scan options, staging, copies and independent restore. Each recorded result applies only to its tested tree and environment.
 
 ## Remaining Beta 1 software
 
+Bring later work into this beta when it is ready. Review changes against the [cumulative roadmap](ROADMAP.md), including deferred verification, repeated media turns, snapshots, segmentation and recovery without a workspace. Physical testing follows the complete beta series.
+
 | Area | Finish and demonstrate |
 | --- | --- |
 | Inventory and resources | Stress directories, short and long names, sparse exceptions and alternating owners. Compare adaptive ownership pages and compressed observation blocks against an independent expanded list. Verify lookup, reverse ownership, cancellation, migration and rollback. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend checked long opens to complete enumeration and restoration. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
-| Planner and layout | Complete locks, inheritance and exceptions, split, merge, whole-subtree and residual placement. Keep exact membership through fragmented edits. Prove estimates on independent populations and use measured package sizes for placement. Test recovery costs alongside storage and time. |
+| Planner and layout | Complete locks, inheritance and exceptions, split, merge, whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Measure tail errors separately for small and repetitive files. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
 | Formats and conversion | Qualify 7z Copy and LZMA2 for bounded independent reading before writing. Extend TAR and ZIP64 interoperability and metadata coverage. Exercise large offsets, counts, times, names, unsupported variants and missing providers. Finish conversion, recompression and merge or split across generations without overwriting an accepted set. |
 | Build, transfer and recovery | Complete multi-location reservations, partial sets, evidence and cross-location restore. Interrupt staging and copy on both sides of publication. Reconcile prior attempts without duplicating writes. Verify contents and metadata in a clean restore with source, project and stage unavailable. Repeat all nine native producer/consumer pairs for ordinary and mixed sets. |
 | Media and providers | Exercise disk, parity, native metadata, Everything, snapshot, LTFS, sequential tape and image paths in the software matrix. Withhold a volume, change attachment and exhaust scratch. Report exactly which data can still be recovered. Hardware tests belong after the beta series. |
 | CLI, jobs and desktop | Finish the shared operation path, exact CLI equivalents, interruption handling and durable cancellation. Cover the remaining actions below. Finish Windows workspace launch, project switching, task views, readable errors, keyboard, focus, zoom, touch, screen-reader and narrow-window tests. Remove obsolete routes after parity checks. |
-| Packaging and distribution | Exercise the [future-feature examples](docs/plans/3.0/Foundation.md) before freezing data contracts. Prepare the actual 3.0.0-beta.1 source, portable ZIP and TAR.GZ, 3.0.0b1 wheel and source distribution, matching recovery kit, operator instructions, dependency notes and release receipt. Test clean installs and standalone readback on the exact candidate. Publish the qualified prerelease through main. |
+| Packaging and distribution | Exercise the [future-feature examples](docs/plans/3.0/Foundation.md) before freezing data contracts. Prepare the actual 3.0.0-beta.1 source, portable ZIP and TAR.GZ, 3.0.0b1 wheel and source distribution, matching recovery kit, operator instructions, dependency notes and release receipt. Repeat clean installs, early interruption, update, rollback, uninstall and standalone readback on all target hosts using the exact candidate. Publish the qualified prerelease through main. |
 
 ## Outstanding operation decisions
 

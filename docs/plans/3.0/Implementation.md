@@ -15,6 +15,8 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 ## Current engineering priorities
 
+The [compression and scaling results](../../validation/3.0-beta.1-projections.md) supersede the earlier largest-file trial and conservative-only display. Preserve file mix summaries, the sensitivity scenario, measured ZIP sizes and checked capacity as separate evidence. Include the [private installer](../../guides/installation.md) in cross-platform delivery exercises. Later beta work can ship early. Revisit storage layout and failure recovery as capabilities are added, through the RC 1 contract freeze.
+
 Keep the [shared membership interface](../../../source/membership.py) and compare schema 8 with the [depth and owner controls](../../validation/3.0-beta.1-owner-pages.md). Address alternating ownership and independently decodable observation blocks next. Verify reverse lookup, cancellation and shared revisions before changing storage. Treat layout depth, preferred grouping and observed coverage separately.
 
 Keep [the three independent choices](../../guides/scan-options.md) additive. Metadata-only scans must keep enough evidence for offline planning, source revalidation, direct staging and recovery. Cache changes must never change membership. Use the [index trials](../../validation/3.0-beta.1-index-options.md) for comparison. Repeat cost measurements for long names, directories, ordinary readers and different storage providers. Keep estimates separate from admission checks, user constants separate from observations and incomplete evidence visible. Next reduce the repeated name and per-file row costs, preserving an independently readable recovery set and testing errors at each write boundary.
