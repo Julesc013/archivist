@@ -1,0 +1,190 @@
+{
+  "outer_depth": [
+    {
+      "assignments": 514,
+      "data_anchors": [
+        [
+          "d"
+        ]
+      ],
+      "directories": 258,
+      "files": 256,
+      "outer_depth": 0
+    },
+    {
+      "assignments": 514,
+      "data_anchors": [
+        [
+          "d"
+        ]
+      ],
+      "directories": 258,
+      "files": 256,
+      "outer_depth": 4
+    },
+    {
+      "assignments": 514,
+      "data_anchors": [
+        [
+          "d"
+        ]
+      ],
+      "directories": 258,
+      "files": 256,
+      "outer_depth": 16
+    },
+    {
+      "assignments": 514,
+      "data_anchors": [
+        [
+          "d"
+        ]
+      ],
+      "directories": 258,
+      "files": 256,
+      "outer_depth": 32
+    }
+  ],
+  "owner_trials": [
+    {
+      "environment": {
+        "baseline": "e9cc902bca0b10543fdd46d9b0fe5b9d8001678f",
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0"
+      },
+      "membership_bytes": 8626176,
+      "workspace_bytes": 43999234
+    },
+    {
+      "assignments": 100101,
+      "case": "actual",
+      "database_bytes": 2670592,
+      "dense": 0,
+      "layout": "rows",
+      "spans": 100101
+    },
+    {
+      "assignments": 100101,
+      "case": "actual",
+      "database_bytes": 20480,
+      "dense": 0,
+      "layout": "runs",
+      "spans": 101
+    },
+    {
+      "assignments": 100101,
+      "case": "actual",
+      "database_bytes": 28672,
+      "dense": 0,
+      "layout": "hybrid",
+      "spans": 296
+    },
+    {
+      "assignments": 100101,
+      "case": "one_move",
+      "database_bytes": 2670592,
+      "dense": 0,
+      "layout": "rows",
+      "spans": 100101
+    },
+    {
+      "assignments": 100101,
+      "case": "one_move",
+      "database_bytes": 20480,
+      "dense": 0,
+      "layout": "runs",
+      "spans": 103
+    },
+    {
+      "assignments": 100101,
+      "case": "one_move",
+      "database_bytes": 28672,
+      "dense": 0,
+      "layout": "hybrid",
+      "spans": 298
+    },
+    {
+      "assignments": 100101,
+      "case": "every_100",
+      "database_bytes": 2658304,
+      "dense": 0,
+      "layout": "rows",
+      "spans": 100101
+    },
+    {
+      "assignments": 100101,
+      "case": "every_100",
+      "database_bytes": 77824,
+      "dense": 0,
+      "layout": "runs",
+      "spans": 2001
+    },
+    {
+      "assignments": 100101,
+      "case": "every_100",
+      "database_bytes": 90112,
+      "dense": 0,
+      "layout": "hybrid",
+      "spans": 2189
+    },
+    {
+      "assignments": 100101,
+      "case": "alternating",
+      "database_bytes": 2433024,
+      "dense": 0,
+      "layout": "rows",
+      "spans": 100101
+    },
+    {
+      "assignments": 100101,
+      "case": "alternating",
+      "database_bytes": 2379776,
+      "dense": 0,
+      "layout": "runs",
+      "spans": 100001
+    },
+    {
+      "assignments": 100101,
+      "case": "alternating",
+      "database_bytes": 143360,
+      "dense": 196,
+      "layout": "hybrid",
+      "spans": 0
+    },
+    {
+      "assignments": 100101,
+      "case": "rotating",
+      "database_bytes": 2740224,
+      "dense": 0,
+      "layout": "rows",
+      "spans": 100101
+    },
+    {
+      "assignments": 100101,
+      "case": "rotating",
+      "database_bytes": 2723840,
+      "dense": 0,
+      "layout": "runs",
+      "spans": 100001
+    },
+    {
+      "assignments": 100101,
+      "case": "rotating",
+      "database_bytes": 356352,
+      "dense": 196,
+      "layout": "hybrid",
+      "spans": 0
+    }
+  ],
+  "identical_owner_trials": 2
+}
