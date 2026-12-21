@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -120,11 +122,46 @@ def measure(root, workload, files, codec):
     )
 
 
+def holdout():
+    # Different series and file counts from the design cases above. Keep
+    # incompressible data, repeating binary blocks and ambiguous suffixes.
+    raw = hashlib.shake_256(b"second series").digest(2150000)
+    table = "".join(
+        f"{i * i},{raw[i]},{i % 31:02d}:{i % 59:02d},boot {i // 17}\n" for i in range(52000)
+    ).encode()
+    yield (
+        "sparse-binary",
+        {"device.img": (bytes(4096) + raw[0:1536]) * 320, "index.bin": raw[2000:39000]},
+    )
+    yield (
+        "logs-and-archives",
+        {
+            "events.jsonl": table,
+            "events.gz": gzip.compress(table, mtime=0),
+            "photo.png": raw[:850000],
+            "info": b"*" * 8192,
+        },
+    )
+    yield (
+        "mixed-same-suffix",
+        {
+            f"item-{i:03}.dat": (
+                raw[i * 7000 : (i + 1) * 7000] if i % 4 == 0 else table[i * 7000 : (i + 1) * 7000]
+            )
+            for i in range(170)
+        },
+    )
+    yield "repeated-objects", {f"file-{i:03}.txt": raw[:32000] for i in range(72)}
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--holdout", action="store_true")
+    options = parser.parse_args()
     if not shutil.which("zstd"):
         raise SystemExit("Install zstd to measure all recipes")
     rows = []
-    for workload, files in inputs():
+    for workload, files in holdout() if options.holdout else inputs():
         for codec in compression.PROFILES:
             if codec == "auto":
                 continue
