@@ -127,7 +127,7 @@ class PathCacheBehaviorTests(Fixture):
                     )
                 }
                 membership = store.db.execute(
-                    "SELECT COUNT(*),COUNT(DISTINCT node_id) FROM members WHERE plan_id=?",
+                    "SELECT COUNT(*),COUNT(DISTINCT node_id) FROM owned_members WHERE plan_id=?",
                     (evicting_plan["id"],),
                 ).fetchone()
 

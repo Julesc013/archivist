@@ -451,7 +451,7 @@ def application_worker(spec):
             (observation["snapshot_id"],),
         )
         included = store.db.execute(
-            "SELECT COUNT(*) FROM members WHERE plan_id=?", (plan["id"],)
+            "SELECT COUNT(*) FROM owned_members WHERE plan_id=?", (plan["id"],)
         ).fetchone()[0]
         state = store.one("SELECT state FROM snapshots WHERE id=?", (observation["snapshot_id"],))[
             "state"

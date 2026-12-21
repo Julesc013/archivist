@@ -5,6 +5,59 @@ from __future__ import annotations
 from contextlib import contextmanager, suppress
 import sqlite3
 
+from .util import require
+
+
+class Draft:
+    """Assign a draft inside one transaction. Cache only the active package."""
+
+    def __init__(self, store, plan_id):
+        self.db = store.db
+        self.plan_id = plan_id
+        self._last = self._keys = None
+
+    def keys(self, package_id):
+        if self._keys is not None and self._last == package_id:
+            return self._keys
+        row = self.db.execute(
+            "SELECT plan_key,id FROM owner_keys WHERE plan_id=? AND package_id=?",
+            (self.plan_id, package_id),
+        ).fetchone()
+        if row is None:
+            self.db.execute(
+                "INSERT INTO plan_keys(plan_id) VALUES (?) ON CONFLICT(plan_id) DO NOTHING",
+                (self.plan_id,),
+            )
+            plan = self.db.execute(
+                "SELECT id FROM plan_keys WHERE plan_id=?", (self.plan_id,)
+            ).fetchone()[0]
+            package = self.db.execute(
+                "INSERT INTO owner_keys(plan_key,plan_id,package_id) VALUES (?,?,?)",
+                (plan, self.plan_id, package_id),
+            ).lastrowid
+            row = plan, package
+        self._last, self._keys = package_id, tuple(row)
+        return self._keys
+
+    def add(self, package_id, node):
+        plan, package = self.keys(package_id)
+        self.db.execute("INSERT INTO members VALUES (?,?,?)", (plan, node, package))
+
+
+def transfer(store, plan_id, source, target):
+    """Move all members between two existing physical groups in the same draft."""
+    rows = store.db.execute(
+        "SELECT plan_key,id,package_id FROM owner_keys WHERE plan_id=? AND package_id IN (?,?)",
+        (plan_id, source, target),
+    )
+    keys = {pid: (plan, key) for plan, key, pid in rows}
+    require(len(keys) == 2, "MEMBERSHIP", "Missing draft ownership")
+    store.db.execute(
+        "UPDATE members SET package_key=? WHERE plan_key=? AND package_key=?",
+        (keys[target][1], *keys[source]),
+    )
+
+
 _JOIN = " FROM plan_members m JOIN observed_nodes n ON n.id=m.node_id "
 _PACKAGE = _JOIN + "WHERE m.plan_id=? AND m.package_id=? "
 

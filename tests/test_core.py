@@ -308,7 +308,7 @@ class PlanningTests(Fixture):
                     tuple(
                         r["node_id"]
                         for r in db.rows(
-                            "SELECT node_id FROM members WHERE plan_id=? AND package_id=? ORDER BY node_id",
+                            "SELECT node_id FROM owned_members WHERE plan_id=? AND package_id=? ORDER BY node_id",
                             (plan["id"], p["id"]),
                         )
                     )
@@ -330,7 +330,7 @@ class PlanningTests(Fixture):
                 parents = {
                     db.path(r["node_id"]).split("/")[0]
                     for r in db.rows(
-                        "SELECT node_id FROM members WHERE plan_id=? AND package_id=?",
+                        "SELECT node_id FROM owned_members WHERE plan_id=? AND package_id=?",
                         (p["id"], package["id"]),
                     )
                 }
@@ -452,7 +452,7 @@ class PlanningTests(Fixture):
                     ids = [
                         r[0]
                         for r in db.db.execute(
-                            "SELECT node_id FROM members WHERE plan_id=?", (p["id"],)
+                            "SELECT node_id FROM owned_members WHERE plan_id=?", (p["id"],)
                         )
                     ]
                     self.assertEqual(len(ids), len(set(ids)))

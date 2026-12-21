@@ -1,6 +1,7 @@
 """Portable, data-only evidence transfers and explicit one-way V12/V13 migration."""
 
 from __future__ import annotations
+
 import gzip
 import hashlib
 import json
@@ -11,7 +12,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
-from . import recovery, source_media, write_access
+from . import owner_schema, recovery, source_media, write_access
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
@@ -69,7 +70,7 @@ def readonly(path):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, 5, SCHEMA_VERSION),
+        and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -83,7 +84,9 @@ def check_database(db):
         "SQL_REFERENCES",
         "Broken evidence references",
     )
-    compact = db.execute("PRAGMA user_version").fetchone()[0] >= 6
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    compact = version >= 6
+    owned = "(" + owner_schema.OWNED + ")" if version >= 7 else "members"
     key = "snapshot_key" if compact else "snapshot_id"
     if compact:
         require(
@@ -103,7 +106,7 @@ def check_database(db):
     )
     require(
         not db.execute(
-            "SELECT m.node_id FROM members m JOIN nodes n ON n.id=m.node_id JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id "
+            f"SELECT m.node_id FROM {owned} m JOIN nodes n ON n.id=m.node_id JOIN packages p ON p.plan_id=m.plan_id AND p.id=m.package_id "
             + (
                 "LEFT JOIN observation_keys k ON k.id=n.snapshot_key WHERE k.snapshot_id IS NOT p.snapshot_id"
                 if compact
@@ -117,13 +120,13 @@ def check_database(db):
 
     if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
         require(
-            not db.execute("""SELECT 1 FROM shared_packages s
+            not db.execute(f"""SELECT 1 FROM shared_packages s
                 JOIN packages p ON p.plan_id=s.plan_id AND p.id=s.package_id
                 JOIN packages o ON o.plan_id=s.owner_id AND o.id=s.package_id
                 WHERE o.snapshot_id<>p.snapshot_id OR o.logical_id<>p.logical_id OR o.kind<>p.kind
                    OR o.file_count<>p.file_count OR o.dir_count<>p.dir_count
                    OR EXISTS(SELECT 1 FROM shared_packages x WHERE x.plan_id=s.owner_id AND x.package_id=s.package_id)
-                   OR EXISTS(SELECT 1 FROM members m WHERE m.plan_id=s.plan_id AND m.package_id=s.package_id)
+                   OR EXISTS(SELECT 1 FROM {owned} m WHERE m.plan_id=s.plan_id AND m.package_id=s.package_id)
                 LIMIT 1""").fetchone(),
             "MEMBERSHIP",
             "Invalid shared package references",
@@ -236,6 +239,7 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
                     "AP20Workspace/4",
                     "AP20Workspace/5",
                     "AP20Workspace/6",
+                    "AP20Workspace/7",
                 )
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
@@ -701,7 +705,8 @@ def migrate_legacy(store, source, progress):
                     (snapshot,),
                 )["id"]
                 if not store.one(
-                    "SELECT node_id FROM members WHERE plan_id=? AND node_id=?", (planner.id, root)
+                    "SELECT node_id FROM owned_members WHERE plan_id=? AND node_id=?",
+                    (planner.id, root),
                 ):
                     pid = planner.new_package(
                         snapshot, "directories", "", "SOURCE_ROOT_METADATA", "none"

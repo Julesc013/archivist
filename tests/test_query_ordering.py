@@ -25,7 +25,7 @@ class PreviousOrdering:
             "plan_members m JOIN observed_nodes n ON n.id=m.node_id" in sql
             and "ORDER BY m.node_id" in sql
         ):
-            sql = sql.replace("FROM plan_members m", "FROM members m")
+            sql = sql.replace("FROM plan_members m", "FROM owned_members m")
             sql = sql.replace("ORDER BY m.node_id", "ORDER BY n.id")
             self.replacements += 1
         return self.connection.execute(sql, *arguments)
@@ -44,7 +44,7 @@ class QueryOrderingTests(Fixture):
     def test_all_members_and_paged_values_match_previous_order_with_plan_scope(self):
         first, second = self.query_fixture()
         columns = "n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
-        join = " FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=?"
+        join = " FROM owned_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=?"
         with Store(self.workspace) as store:
             for plan in (first, second):
                 for package in store.rows("SELECT id FROM packages WHERE plan_id=?", (plan["id"],)):

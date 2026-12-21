@@ -47,7 +47,7 @@ class AllocationClosureTests(Fixture):
         with Store(self.workspace) as store:
             packages, measurement = planning.allocation_packages(store, plan["id"])
             before = store.rows(
-                "SELECT * FROM members WHERE plan_id=? ORDER BY node_id", (plan["id"],)
+                "SELECT * FROM owned_members WHERE plan_id=? ORDER BY node_id", (plan["id"],)
             )
         metadata = next(row for row in packages if row["kind"] == "directories")
         payloads = [row for row in packages if row["kind"] == "data"]
@@ -97,7 +97,7 @@ class AllocationClosureTests(Fixture):
             self.assertEqual(copied["verification"]["scope"], "PARTIAL_PLAN")
         with Store(self.workspace) as store:
             after = store.rows(
-                "SELECT * FROM members WHERE plan_id=? ORDER BY node_id", (plan["id"],)
+                "SELECT * FROM owned_members WHERE plan_id=? ORDER BY node_id", (plan["id"],)
             )
         self.assertEqual(before, after)
         together = self.app.call(

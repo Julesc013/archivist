@@ -13,11 +13,11 @@ import os
 import shutil
 import sqlite3
 
-from . import node_schema
+from . import node_schema, owner_schema
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -220,7 +220,7 @@ CREATE TEMP VIEW plan_members AS
 SELECT p.plan_id, m.node_id, p.id AS package_id
 FROM main.packages p LEFT JOIN main.shared_packages r
 ON r.plan_id=p.plan_id AND r.package_id=p.id
-JOIN main.members m ON m.plan_id=COALESCE(r.owner_id,p.plan_id) AND m.package_id=p.id
+JOIN temp.owned_members m ON m.plan_id=COALESCE(r.owner_id,p.plan_id) AND m.package_id=p.id
 """
 
 EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA + FLEET_SCHEMA + REVISION_SCHEMA
@@ -374,6 +374,7 @@ def migrate_v1(db, root):
                 )
         seed_history(db)
         node_schema.compact(db)
+        owner_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -429,6 +430,7 @@ def migrate_v2(db, root):
             db.execute(statement)
         seed_history(db)
         node_schema.compact(db)
+        owner_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -457,7 +459,9 @@ def _extend(db, root, version, script):
     try:
         for statement in statements(script):
             db.execute(statement)
-        node_schema.compact(db)
+        if version < 6:
+            node_schema.compact(db)
+        owner_schema.compact(db)
         require(
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "MIGRATION_REFERENCES",
@@ -476,7 +480,7 @@ def upgrade(db, root, version):
     # foreign_key_check inside the transaction before publishing its version.
     db.execute("PRAGMA foreign_keys=OFF")
     try:
-        if version == 5:
+        if version in (5, 6):
             _extend(db, root, version, "")
         else:
             {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)

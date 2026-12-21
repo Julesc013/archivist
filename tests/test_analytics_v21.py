@@ -83,12 +83,16 @@ class AnalyticsTests(Fixture):
         future = self.plan(codec="gzip", level=6)
         with Store(self.workspace) as store:
             before = store.need("plans", future["id"])
-            rows = list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (future["id"],)))
+            rows = list(
+                store.db.execute("SELECT * FROM owned_members WHERE plan_id=?", (future["id"],))
+            )
             result = analytics.estimates(store, future["id"])
             self.assertEqual(before, store.need("plans", future["id"]))
             self.assertEqual(
                 rows,
-                list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (future["id"],))),
+                list(
+                    store.db.execute("SELECT * FROM owned_members WHERE plan_id=?", (future["id"],))
+                ),
             )
         row = self.data_row(result)
         self.assertEqual(row["basis"], "CALIBRATED")
@@ -309,11 +313,15 @@ class AnalyticsTests(Fixture):
         plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
         first.write_bytes(b"changed")
         with Store(self.workspace) as store:
-            before = list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (plan["id"],)))
+            before = list(
+                store.db.execute("SELECT * FROM owned_members WHERE plan_id=?", (plan["id"],))
+            )
             result = analytics.duplicates(store, plan["id"], member_limit=1)
             self.assertEqual(
                 before,
-                list(store.db.execute("SELECT * FROM members WHERE plan_id=?", (plan["id"],))),
+                list(
+                    store.db.execute("SELECT * FROM owned_members WHERE plan_id=?", (plan["id"],))
+                ),
             )
         self.assertEqual(result["coverage"]["hashed_files"], 3)
         self.assertEqual(result["total"], 1)

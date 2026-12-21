@@ -27,7 +27,7 @@ class AutomaticPacking(Fixture):
                 paths = frozenset(
                     store.path(r[0])
                     for r in store.db.execute(
-                        "SELECT node_id FROM members WHERE plan_id=? AND package_id=?",
+                        "SELECT node_id FROM owned_members WHERE plan_id=? AND package_id=?",
                         (plan["id"], package["id"]),
                     )
                 )

@@ -943,6 +943,7 @@ def bind(
     store.db.execute("CREATE TEMP TABLE handoff_excluded(id INTEGER PRIMARY KEY)")
     dirs = PathCache()
     package = None
+    draft = membership.Draft(store, plan_id)
     differences = {"metadata": 0, "unhashed": 0}
     examples = []
     issue_cursors = {
@@ -1068,7 +1069,7 @@ def bind(
                         "observed": {key: n[key] for key in ("mtime_ns", "mode")},
                     }
                 )
-        store.db.execute("INSERT INTO members VALUES (?,?,?)", (plan_id, n["id"], package))
+        draft.add(package, n["id"])
 
     try:
         checked = inspect(input, progress, visitor=visit)

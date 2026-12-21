@@ -30,7 +30,8 @@ class MembershipReaderTests(Fixture):
                 pid = group["id"]
                 rows = store.db.execute(
                     "SELECT n.* FROM members m JOIN nodes n ON n.id=m.node_id "
-                    "WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
+                    "JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key "
+                    "WHERE k.plan_id=? AND k.package_id=? ORDER BY m.node_id",
                     (base["id"], pid),
                 ).fetchall()
                 expected[pid] = [r["name"] for r in rows]

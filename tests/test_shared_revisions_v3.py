@@ -54,7 +54,7 @@ class SharedRevisionTests(Fixture):
             self.assertEqual(store.rows("PRAGMA foreign_key_check"), [])
             with self.assertRaises(sqlite3.IntegrityError):
                 store.db.execute(
-                    "INSERT INTO members SELECT * FROM members WHERE plan_id=? LIMIT 1",
+                    "INSERT INTO members SELECT * FROM members WHERE plan_key=(SELECT id FROM plan_keys WHERE plan_id=?) LIMIT 1",
                     (plan["id"],),
                 )
 
@@ -82,7 +82,7 @@ class SharedRevisionTests(Fixture):
             def reject_leaf_reads(action, table, column, *args):
                 if action == sqlite3.SQLITE_READ and (
                     table == "nodes"
-                    or (table == "members" and column not in ("plan_id", "package_id"))
+                    or (table == "members" and column not in ("plan_key", "package_key"))
                 ):
                     return sqlite3.SQLITE_DENY
                 return sqlite3.SQLITE_OK
@@ -108,9 +108,9 @@ class SharedRevisionTests(Fixture):
         with Store(self.workspace) as store:
             for revised in revisions + [restored]:
                 self.assertEqual(
-                    store.one("SELECT count(*) n FROM members WHERE plan_id=?", (revised["id"],))[
-                        "n"
-                    ],
+                    store.one(
+                        "SELECT count(*) n FROM owned_members WHERE plan_id=?", (revised["id"],)
+                    )["n"],
                     0,
                 )
                 self.assertEqual(
@@ -149,10 +149,15 @@ class SharedRevisionTests(Fixture):
         )
         with Store(self.workspace) as store:
             self.assertEqual(
-                store.one("SELECT COUNT(*) n FROM members WHERE plan_id=?", (child["id"],))["n"], 10
+                store.one("SELECT COUNT(*) n FROM owned_members WHERE plan_id=?", (child["id"],))[
+                    "n"
+                ],
+                10,
             )
             self.assertEqual(
-                store.one("SELECT COUNT(*) n FROM members WHERE plan_id=?", (changed["id"],))["n"],
+                store.one("SELECT COUNT(*) n FROM owned_members WHERE plan_id=?", (changed["id"],))[
+                    "n"
+                ],
                 0,
             )
             self.assertEqual(
@@ -195,7 +200,8 @@ class SharedRevisionTests(Fixture):
         )
         with Store(self.workspace) as store:
             store.db.execute(
-                "DELETE FROM members WHERE plan_id=? AND package_id=?", (base["id"], ids[1])
+                "DELETE FROM members WHERE package_key=(SELECT id FROM owner_keys WHERE plan_id=? AND package_id=?)",
+                (base["id"], ids[1]),
             )
             store.commit()
         from archivist.util import Problem
@@ -243,15 +249,15 @@ class SharedRevisionTests(Fixture):
         with Store(self.workspace) as store:
             nodes = [
                 store.one(
-                    "SELECT max(node_id) node FROM members WHERE plan_id=? AND package_id=?",
+                    "SELECT max(node_id) node FROM owned_members WHERE plan_id=? AND package_id=?",
                     (base["id"], old),
                 )["node"]
                 for old in ids[:2]
             ]
             for node, new in zip(nodes, ids[1::-1]):
                 store.db.execute(
-                    "UPDATE members SET package_id=? WHERE plan_id=? AND node_id=?",
-                    (new, base["id"], node),
+                    "UPDATE members SET package_key=(SELECT id FROM owner_keys WHERE package_id=? AND plan_id=?) WHERE plan_key=(SELECT id FROM plan_keys WHERE plan_id=?) AND node_id=?",
+                    (new, base["id"], base["id"], node),
                 )
             store.commit()
             with self.assertRaises(Problem) as failure:

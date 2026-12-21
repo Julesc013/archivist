@@ -10,7 +10,7 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import node_schema, workspace_access
+from . import node_schema, owner_schema, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
@@ -20,9 +20,6 @@ from .schema import (
 )
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
 
-# New stores cluster membership by (plan_id,node_id). No reader uses the
-# hidden rowid. Existing schema-five stores retain their original physical
-# index without requiring an upgrade or another copy of the database.
 SCHEMA = (
     """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -38,8 +35,9 @@ CREATE INDEX issue_scan ON issues(snapshot_id);
 CREATE TABLE plans(id TEXT PRIMARY KEY, label TEXT NOT NULL, created TEXT NOT NULL, policy TEXT NOT NULL, fingerprint TEXT NOT NULL, parent_plan TEXT, state TEXT NOT NULL, counts TEXT NOT NULL, provenance TEXT NOT NULL);
 CREATE TABLE plan_sources(plan_id TEXT NOT NULL REFERENCES plans(id), snapshot_id TEXT NOT NULL REFERENCES snapshots(id), namespace TEXT NOT NULL, PRIMARY KEY(plan_id,snapshot_id), UNIQUE(plan_id,namespace));
 CREATE TABLE packages(plan_id TEXT NOT NULL REFERENCES plans(id), id TEXT NOT NULL, logical_id TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), kind TEXT NOT NULL, anchor TEXT NOT NULL, reason TEXT NOT NULL, codec TEXT NOT NULL, level INTEGER NOT NULL, logical_bytes INTEGER NOT NULL, estimated_bytes INTEGER NOT NULL, file_count INTEGER NOT NULL, dir_count INTEGER NOT NULL, status TEXT NOT NULL, PRIMARY KEY(plan_id,id));
-CREATE TABLE members(plan_id TEXT NOT NULL, node_id INTEGER NOT NULL REFERENCES nodes(id), package_id TEXT NOT NULL, PRIMARY KEY(plan_id,node_id), FOREIGN KEY(plan_id,package_id) REFERENCES packages(plan_id,id)) WITHOUT ROWID;
-CREATE INDEX package_members ON members(plan_id,package_id,node_id);
+"""
+    + owner_schema.SCHEMA
+    + """
 CREATE TABLE builds(id TEXT PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plans(id), path TEXT NOT NULL UNIQUE, state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE destinations(id TEXT PRIMARY KEY, label TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, identity TEXT NOT NULL, capacity INTEGER, max_file INTEGER, reserve INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE replicas(id TEXT PRIMARY KEY, build_id TEXT, destination_id TEXT, path TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL);
@@ -165,7 +163,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, 4, 5, SCHEMA_VERSION),
+                and version in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -177,6 +175,7 @@ class Store:
                 )
                 upgrade(self.db, self.root, version)
             self.db.execute(node_schema.VIEW)
+            self.db.execute(owner_schema.VIEW)
             self.db.execute(MEMBERS_VIEW)
             wanted_mode = workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()

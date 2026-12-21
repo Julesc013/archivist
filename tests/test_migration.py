@@ -31,7 +31,7 @@ class LegacyMigrationTests(Fixture):
                 )
             ]
             assigned = db.db.execute(
-                "SELECT count(*) FROM members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
+                "SELECT count(*) FROM owned_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
                 (pid,),
             ).fetchone()[0]
         self.assertEqual(files, [("Photos/note.txt", 15)])

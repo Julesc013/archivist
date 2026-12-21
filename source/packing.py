@@ -7,7 +7,7 @@ Only the final assignment rewrites membership. Work in one source at a time.
 from __future__ import annotations
 
 import sqlite3
-from . import recovery
+from . import membership, recovery
 
 
 def _common(a, b):
@@ -175,7 +175,7 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
         """)
         for row in store.db.execute(
             """SELECT p.id,p.anchor,p.reason,p.codec,p.level,SUM(n.size) size,SUM(n.total_cost) cost,COUNT(*) members
-               FROM packages p CROSS JOIN members m ON m.plan_id=p.plan_id AND m.package_id=p.id
+               FROM packages p CROSS JOIN owned_members m ON m.plan_id=p.plan_id AND m.package_id=p.id
                CROSS JOIN nodes n ON n.id=m.node_id
                WHERE p.plan_id=? AND p.snapshot_id=? AND p.kind='data' GROUP BY p.id""",
             (plan, snapshot),
@@ -201,10 +201,7 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
         # assignment a second time. Metadata and saved revisions never participate.
         for unit, owner in db.execute("SELECT id,owner FROM assignments WHERE id<>owner"):
             progress.check()
-            store.db.execute(
-                "UPDATE members SET package_id=? WHERE plan_id=? AND package_id=?",
-                (owner, plan, unit),
-            )
+            membership.transfer(store, plan, unit, owner)
             store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (plan, unit))
         counts = db.execute("SELECT count(*) FROM bins").fetchone()[0]
         for row in db.execute("SELECT * FROM bins"):

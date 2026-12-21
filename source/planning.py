@@ -194,6 +194,7 @@ class Planner:
         self.s, self.policy, self.p = store, policy.validate(), progress
         self.id = uid("plan")
         self.seq = 0
+        self.draft = membership.Draft(store, self.id)
         store.db.execute(
             "INSERT INTO plans VALUES (?,?,?,?,?,?,?, ?,?)",
             (
@@ -239,14 +240,14 @@ class Planner:
         return pid
 
     def add_node(self, pid, node):
-        self.s.db.execute("INSERT INTO members VALUES (?,?,?)", (self.id, node, pid))
+        self.draft.add(pid, node)
 
     def add_subtree(self, pid, node):
         self.s.db.execute(
             """WITH RECURSIVE tree(id) AS (
           SELECT ? UNION ALL SELECT n.id FROM nodes n JOIN tree t ON n.parent=t.id WHERE n.eligible=1
         ) INSERT INTO members SELECT ?,n.id,? FROM nodes n JOIN tree t ON n.id=t.id WHERE n.kind='file' AND n.eligible=1""",
-            (node, self.id, pid),
+            (node, *self.draft.keys(pid)),
         )
 
     def split_by_count(self, node, anchor, remaining):
@@ -275,7 +276,7 @@ class Planner:
                 inserted = self.s.db.execute(
                     """INSERT INTO members SELECT ?,id,? FROM nodes WHERE parent=?
                        AND kind='file' AND eligible=1 AND name>? AND name<=?""",
-                    (self.id, pid, node["id"], cursor, row["last"]),
+                    (*self.draft.keys(pid), node["id"], cursor, row["last"]),
                 )
                 require(
                     inserted.rowcount == batch,
@@ -322,7 +323,7 @@ class Planner:
             )
             s.db.execute(
                 "INSERT INTO members SELECT ?,id,? FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
-                (self.id, pid, node["id"]),
+                (*self.draft.keys(pid), node["id"]),
             )
             return
         # Only files immediately in THIS directory may be split by classification.
@@ -766,9 +767,9 @@ def _detach(store, plan_id, pid, progress):
         package=pid,
     )
     rows = store.db.execute(
-        """INSERT INTO members SELECT ?,node_id,package_id
-        FROM members WHERE plan_id=? AND package_id=?""",
-        (plan_id, owner["owner_id"], pid),
+        """INSERT INTO members SELECT ?,node_id,?
+        FROM owned_members WHERE plan_id=? AND package_id=?""",
+        (*membership.Draft(store, plan_id).keys(pid), owner["owner_id"], pid),
     )
     require(
         rows.rowcount == package["file_count"] + package["dir_count"],
@@ -832,10 +833,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             for pid in merge:
                 _detach(store, new, pid, progress)
             for r in rows[1:]:
-                store.db.execute(
-                    "UPDATE members SET package_id=? WHERE plan_id=? AND package_id=?",
-                    (first["id"], new, r["id"]),
-                )
+                membership.transfer(store, new, r["id"], first["id"])
                 store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (new, r["id"]))
             store.db.execute(
                 "UPDATE packages SET reason='MANUAL_MERGE',anchor='' WHERE plan_id=? AND id=?",
@@ -877,9 +875,10 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             )
             for pid in sorted({target, *(r["package_id"] for r in rows)}):
                 _detach(store, new, pid, progress)
+            plan_key, package_key = membership.Draft(store, new).keys(target)
             store.db.executemany(
-                "UPDATE members SET package_id=? WHERE plan_id=? AND node_id=?",
-                [(target, new, r["id"]) for r in rows],
+                "UPDATE members SET package_key=? WHERE plan_key=? AND node_id=?",
+                ((package_key, plan_key, r["id"]) for r in rows),
             )
             store.db.execute(
                 "UPDATE packages SET reason='MANUAL_MOVE' WHERE plan_id=? AND id=?", (new, target)

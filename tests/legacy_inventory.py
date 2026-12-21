@@ -1,13 +1,31 @@
-"""Build a test-only schema 4/5 inventory using the frozen physical layout."""
+"""Build a test-only schema 4/5/6 inventory using the frozen physical layout."""
 
 from pathlib import Path
 
 
 def legacy_nodes(db, version):
-    assert version in (4, 5)
+    assert version in (4, 5, 6)
     sql = (Path(__file__).parent / "fixtures/workspace-v3.sql").read_text()
     ddl = sql[sql.index("CREATE TABLE nodes") : sql.index("CREATE TABLE issues")]
     db.execute("PRAGMA foreign_keys=OFF")
+    member = sql[sql.index("CREATE TABLE members(") : sql.index("CREATE TABLE builds(")]
+    db.execute("ALTER TABLE members RENAME TO current_members")
+    db.execute("DROP INDEX package_members")
+    for statement in member.split(";"):
+        if statement.strip():
+            db.execute(statement)
+    db.execute("""
+        INSERT INTO members
+        SELECT k.plan_id,m.node_id,k.package_id FROM current_members m
+        JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
+    """)
+    db.execute("DROP TABLE current_members")
+    db.execute("DROP TABLE owner_keys")
+    db.execute("DROP TABLE plan_keys")
+    if version == 6:
+        db.execute("PRAGMA user_version=6")
+        db.commit()
+        return
     db.execute(ddl.split(";")[0].replace("CREATE TABLE nodes(", "CREATE TABLE previous_nodes("))
     db.execute("""
         INSERT INTO previous_nodes

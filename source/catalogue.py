@@ -300,7 +300,7 @@ _DIFF_SIDES = """
 _DIFF_FIRST = (
     _DIFF_SIDES
     + """
-    SELECT min((SELECT node_id FROM members m
+    SELECT min((SELECT node_id FROM owned_members m
                 WHERE m.plan_id=c.owner AND m.package_id=c.package AND m.node_id>?3
                 ORDER BY m.node_id LIMIT 1))
     FROM changed c
@@ -317,7 +317,7 @@ _DIFF_WINDOW = (
                max(CASE WHEN side=1 THEN codec END) AS after_codec,
                max(CASE WHEN side=0 THEN level END) AS before_level,
                max(CASE WHEN side=1 THEN level END) AS after_level
-        FROM changed c CROSS JOIN members m ON m.plan_id=c.owner AND m.package_id=c.package
+        FROM changed c CROSS JOIN owned_members m ON m.plan_id=c.owner AND m.package_id=c.package
         WHERE m.node_id BETWEEN ?3 AND ?4
         GROUP BY m.node_id
     )
