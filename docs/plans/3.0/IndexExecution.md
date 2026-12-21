@@ -4,6 +4,10 @@
 
 [Field order and all eight costs](../../validation/3.0-beta.1-index-bytes.md) · [Candidate field widths and grouping rules](DirectoryPlans.md) · [Node experiments](../../validation/3.0-beta.1-node-prices.md) · [Source-read repeat](../../validation/3.0-beta.1-source-repeat.md) · [Gates](Delivery.md)
 
+## Implementation checkpoint
+
+[Schema 7 results](../../validation/3.0-beta.1-compact-runtime.md) cover integrated steps 1–4, the preferred grouping boundary and layout preview from step 6, and a first recalibration. Keep `membership.ordered` and the set-based projections as the control. The implementation still uses one integer assignment per owned entry. Stable ordinals, range ownership, bounded fragmented pages, compressed blocks, durable comparison and full execution and media qualification remain open. The sequence below records the original plan.
+
 ## First change
 
 Introduce one ordered SQL cursor for the exact query currently duplicated by `planning._measure_group` and `artifacts.build_package`. Record passing controls first. The first patch must leave schema, data order, public IDs, plan hashes, archive bytes, output refusals and approval inputs unchanged. Use the current view on the same transaction. Compare ordered tuples, errors, cancellation and the exported manifest against independent expected results. Next migrate handoff. Keep independent recovery free of workspace imports.

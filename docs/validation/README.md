@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Integrated compact storage and verification](3.0-beta.1-compact-runtime.md) records schema 7, the 750,000-file check, all eight indexing choices, forecast errors and twelve source-offline restores.
+
 - [Outer depth and membership experiments](3.0-beta.1-owner-pages.md) compare offline plans for a 256-level tree and forward and reverse indexes for 100,101 assignments.
 
 - [Inventory byte ledger and source-read evidence](3.0-beta.1-index-bytes.md) reconciles every field and index, compares matched million-file acquisitions and separates optional source reads from independent recovery.

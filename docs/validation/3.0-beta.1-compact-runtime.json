@@ -1,0 +1,4953 @@
+{
+  "date": "2026-12-21 AEDT",
+  "trials": {
+    "old-default": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "b9ac55b23298ea4fc32bdee98bc9e58e35bd9c58",
+        "tree": "37c98a9ceec99ccfc70bcaec825309f775180e17",
+        "source": "7448e0687f89f97c530b3ee79c4d230ba795d839"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 6.6572092949999995,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 35381248,
+          "logical_bytes": 35373058
+        },
+        "memory": {
+          "current_rss_bytes": 37928960,
+          "peak_rss_bytes": 37597184
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 40032904,
+        "wall": 7.453489592997357
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.5566405420000002,
+        "footprint": {
+          "allocated_bytes": 44019712,
+          "logical_bytes": 44011522
+        },
+        "memory": {
+          "current_rss_bytes": 37994496,
+          "peak_rss_bytes": 37597184
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 52782840,
+        "wall": 2.8143074239997077
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.18735707399901003
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 14548992,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 9084928,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "old-hashed": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": true,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "b9ac55b23298ea4fc32bdee98bc9e58e35bd9c58",
+        "tree": "37c98a9ceec99ccfc70bcaec825309f775180e17",
+        "source": "7448e0687f89f97c530b3ee79c4d230ba795d839"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 20.991259472000003,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 42299392,
+          "logical_bytes": 42291202
+        },
+        "memory": {
+          "current_rss_bytes": 38846464,
+          "peak_rss_bytes": 38846464
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 46375096,
+        "wall": 33.027085614998214
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.4448004449999985,
+        "footprint": {
+          "allocated_bytes": 50937856,
+          "logical_bytes": 50929666
+        },
+        "memory": {
+          "current_rss_bytes": 38916096,
+          "peak_rss_bytes": 38846464
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 59700984,
+        "wall": 2.7329369809995114
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.11458838899852708
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 4112384,
+          "nodes": 21467136,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 9084928,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "old-wide": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 100000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "b9ac55b23298ea4fc32bdee98bc9e58e35bd9c58",
+        "tree": "37c98a9ceec99ccfc70bcaec825309f775180e17",
+        "source": "7448e0687f89f97c530b3ee79c4d230ba795d839"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100001,
+          "directories": 2,
+          "directory_name_bytes": 9,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 13,
+          "frontier_peak_entries": 1,
+          "frontier_spilled": 0,
+          "input_rows": 100001,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100002,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 10.887181416999999,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 34201600,
+          "logical_bytes": 34193410
+        },
+        "memory": {
+          "current_rss_bytes": 41209856,
+          "peak_rss_bytes": 44097536
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 46120696,
+        "wall": 21.032362687998102
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 2,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 2,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 3.0613337140000034,
+        "footprint": {
+          "allocated_bytes": 42622976,
+          "logical_bytes": 42614786
+        },
+        "memory": {
+          "current_rss_bytes": 41279488,
+          "peak_rss_bytes": 44097536
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 51167744,
+        "wall": 7.814142991999688
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.1416721330024302
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4214784,
+          "node_children": 6549504,
+          "node_root": 4096,
+          "node_scan": 4108288,
+          "nodes": 14520320,
+          "package_members": 4214784,
+          "packages": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 8581120,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "old-folders": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 10000,
+        "fanout": 1,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "b9ac55b23298ea4fc32bdee98bc9e58e35bd9c58",
+        "tree": "37c98a9ceec99ccfc70bcaec825309f775180e17",
+        "source": "7448e0687f89f97c530b3ee79c4d230ba795d839"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20000,
+          "directories": 10001,
+          "directory_name_bytes": 90000,
+          "eligible_bytes": 1283080,
+          "eligible_files": 10000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 30000,
+          "file_name_bytes": 422748,
+          "files": 10000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 130000,
+          "frontier_peak_entries": 10000,
+          "frontier_spilled": 0,
+          "input_rows": 20000,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20001,
+          "observed_bytes": 1283080,
+          "outside_root_rows": 0
+        },
+        "cpu": 3.5397965130000006,
+        "file_name_bytes": 422748,
+        "footprint": {
+          "allocated_bytes": 8359936,
+          "logical_bytes": 8351746
+        },
+        "memory": {
+          "current_rss_bytes": 39661568,
+          "peak_rss_bytes": 41168896
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 14626344,
+        "wall": 9.058579920998454
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 10001,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 10000,
+          "logical_bytes": 1283080,
+          "packages": 10001,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 1.6327056979999996,
+        "footprint": {
+          "allocated_bytes": 12328960,
+          "logical_bytes": 12320770
+        },
+        "memory": {
+          "current_rss_bytes": 40230912,
+          "peak_rss_bytes": 41168896
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 12426264,
+        "wall": 2.610542816000816
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.05756070700226701
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 798720,
+          "node_children": 1490944,
+          "node_root": 4096,
+          "node_scan": 864256,
+          "nodes": 3567616,
+          "package_members": 851968,
+          "packages": 1904640,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 1994752,
+          "sqlite_autoindex_packages_1": 430080,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "s6-default": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3ee0ec15d04c0d2798c07206e6efe6ffe6e96461",
+        "tree": "d31b828e58b95a00cc35d07a510984f84dc663b0",
+        "source": "c0b4079c0a108b553b452e6613769e54d3829be7"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 6.606955993000001,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 28434432,
+          "logical_bytes": 28426242
+        },
+        "memory": {
+          "current_rss_bytes": 38150144,
+          "peak_rss_bytes": 37982208
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 31852496,
+        "wall": 6.719327554998017
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 1.8142780729999988,
+        "footprint": {
+          "allocated_bytes": 37072896,
+          "logical_bytes": 37064706
+        },
+        "memory": {
+          "current_rss_bytes": 38207488,
+          "peak_rss_bytes": 38113280
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 45836024,
+        "wall": 1.8401721510017524
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.10741661899737664
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12312576,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 6791168,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "s6-hashed": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": true,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3ee0ec15d04c0d2798c07206e6efe6ffe6e96461",
+        "tree": "d31b828e58b95a00cc35d07a510984f84dc663b0",
+        "source": "c0b4079c0a108b553b452e6613769e54d3829be7"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 19.967623589,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 31842304,
+          "logical_bytes": 31834114
+        },
+        "memory": {
+          "current_rss_bytes": 38518784,
+          "peak_rss_bytes": 38146048
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 35463088,
+        "wall": 20.151804463002918
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.3040345050000006,
+        "footprint": {
+          "allocated_bytes": 40480768,
+          "logical_bytes": 40472578
+        },
+        "memory": {
+          "current_rss_bytes": 38580224,
+          "peak_rss_bytes": 38146048
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 49243896,
+        "wall": 2.3245140629987873
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.11751633899984881
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 7192576,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 15720448,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 6791168,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "s6-wide": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 100000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3ee0ec15d04c0d2798c07206e6efe6ffe6e96461",
+        "tree": "d31b828e58b95a00cc35d07a510984f84dc663b0",
+        "source": "c0b4079c0a108b553b452e6613769e54d3829be7"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100001,
+          "directories": 2,
+          "directory_name_bytes": 9,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 13,
+          "frontier_peak_entries": 1,
+          "frontier_spilled": 0,
+          "input_rows": 100001,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100002,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 7.405087641999999,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 27111424,
+          "logical_bytes": 27103234
+        },
+        "memory": {
+          "current_rss_bytes": 41377792,
+          "peak_rss_bytes": 44150784
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 37707952,
+        "wall": 8.039545124000142
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 2,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 2,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.703818363,
+        "footprint": {
+          "allocated_bytes": 35532800,
+          "logical_bytes": 35524610
+        },
+        "memory": {
+          "current_rss_bytes": 41439232,
+          "peak_rss_bytes": 44150784
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 44077568,
+        "wall": 2.721442907997698
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.11339505800060579
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4214784,
+          "node_children": 6549504,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12279808,
+          "package_members": 4214784,
+          "packages": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 6144000,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "s6-folders": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 10000,
+        "fanout": 1,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3ee0ec15d04c0d2798c07206e6efe6ffe6e96461",
+        "tree": "d31b828e58b95a00cc35d07a510984f84dc663b0",
+        "source": "c0b4079c0a108b553b452e6613769e54d3829be7"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20000,
+          "directories": 10001,
+          "directory_name_bytes": 90000,
+          "eligible_bytes": 1283080,
+          "eligible_files": 10000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 30000,
+          "file_name_bytes": 422748,
+          "files": 10000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 130000,
+          "frontier_peak_entries": 10000,
+          "frontier_spilled": 0,
+          "input_rows": 20000,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20001,
+          "observed_bytes": 1283080,
+          "outside_root_rows": 0
+        },
+        "cpu": 2.4816835619999997,
+        "file_name_bytes": 422748,
+        "footprint": {
+          "allocated_bytes": 6549504,
+          "logical_bytes": 6541314
+        },
+        "memory": {
+          "current_rss_bytes": 37916672,
+          "peak_rss_bytes": 39493632
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 11031952,
+        "wall": 2.6381992930000706
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 10001,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 10000,
+          "logical_bytes": 1283080,
+          "packages": 10001,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 1.012024594,
+        "footprint": {
+          "allocated_bytes": 10518528,
+          "logical_bytes": 10510338
+        },
+        "memory": {
+          "current_rss_bytes": 38481920,
+          "peak_rss_bytes": 41312256
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 10615832,
+        "wall": 1.0272894449990417
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.013012086998060113
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 798720,
+          "node_children": 1490944,
+          "node_root": 4096,
+          "node_scan": 380928,
+          "nodes": 2916352,
+          "package_members": 851968,
+          "packages": 1904640,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_nodes_1": 1310720,
+          "sqlite_autoindex_packages_1": 430080,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "index-default": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "385d9fdee4708e686d1360f9687b7eda8ae214e6",
+        "tree": "87c808b2b8a85cc00cd1b6357e2d3514781ab502",
+        "source": "72f5256a4cc296609d3bd4477081cf96558a6b00"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 7.131564906000001,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 21118976,
+          "logical_bytes": 21110786
+        },
+        "memory": {
+          "current_rss_bytes": 38998016,
+          "peak_rss_bytes": 38653952
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 25241456,
+        "wall": 10.156674478999776
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.2845122890000003,
+        "footprint": {
+          "allocated_bytes": 29757440,
+          "logical_bytes": 29749250
+        },
+        "memory": {
+          "current_rss_bytes": 39059456,
+          "peak_rss_bytes": 38653952
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 38520568,
+        "wall": 5.562800564999634
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.20795811200150638
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 4096,
+          "node_name": 6660096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12316672,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "index-hashed": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": true,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "385d9fdee4708e686d1360f9687b7eda8ae214e6",
+        "tree": "87c808b2b8a85cc00cd1b6357e2d3514781ab502",
+        "source": "72f5256a4cc296609d3bd4477081cf96558a6b00"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 20.647365024000003,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 24526848,
+          "logical_bytes": 24518658
+        },
+        "memory": {
+          "current_rss_bytes": 38858752,
+          "peak_rss_bytes": 38481920
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 26331976,
+        "wall": 22.99389089199758
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.0099051679999995,
+        "footprint": {
+          "allocated_bytes": 33165312,
+          "logical_bytes": 33157122
+        },
+        "memory": {
+          "current_rss_bytes": 38924288,
+          "peak_rss_bytes": 38481920
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 41928440,
+        "wall": 2.2661953380011255
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.20587418600189267
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4399104,
+          "node_children": 4096,
+          "node_name": 6660096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 15724544,
+          "package_members": 4227072,
+          "packages": 24576,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "index-wide": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 100000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "385d9fdee4708e686d1360f9687b7eda8ae214e6",
+        "tree": "87c808b2b8a85cc00cd1b6357e2d3514781ab502",
+        "source": "72f5256a4cc296609d3bd4477081cf96558a6b00"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100001,
+          "directories": 2,
+          "directory_name_bytes": 9,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 13,
+          "frontier_peak_entries": 1,
+          "frontier_spilled": 0,
+          "input_rows": 100001,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100002,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 9.150383465,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 20381696,
+          "logical_bytes": 20373506
+        },
+        "memory": {
+          "current_rss_bytes": 42270720,
+          "peak_rss_bytes": 44093440
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 28382624,
+        "wall": 11.029886546999478
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 2,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 2,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.615267351,
+        "footprint": {
+          "allocated_bytes": 28803072,
+          "logical_bytes": 28794882
+        },
+        "memory": {
+          "current_rss_bytes": 42336256,
+          "peak_rss_bytes": 44093440
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 37347840,
+        "wall": 2.8433663430005254
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.12186183800076833
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 4214784,
+          "node_children": 4096,
+          "node_name": 5959680,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12279808,
+          "package_members": 4214784,
+          "packages": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "index-folders": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 10000,
+        "fanout": 1,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "385d9fdee4708e686d1360f9687b7eda8ae214e6",
+        "tree": "87c808b2b8a85cc00cd1b6357e2d3514781ab502",
+        "source": "72f5256a4cc296609d3bd4477081cf96558a6b00"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20000,
+          "directories": 10001,
+          "directory_name_bytes": 90000,
+          "eligible_bytes": 1283080,
+          "eligible_files": 10000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 30000,
+          "file_name_bytes": 422748,
+          "files": 10000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 130000,
+          "frontier_peak_entries": 10000,
+          "frontier_spilled": 0,
+          "input_rows": 20000,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20001,
+          "observed_bytes": 1283080,
+          "outside_root_rows": 0
+        },
+        "cpu": 2.9159083719999996,
+        "file_name_bytes": 422748,
+        "footprint": {
+          "allocated_bytes": 5222400,
+          "logical_bytes": 5214210
+        },
+        "memory": {
+          "current_rss_bytes": 34783232,
+          "peak_rss_bytes": 37511168
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 8559096,
+        "wall": 3.7903890310008137
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 10001,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 10000,
+          "logical_bytes": 1283080,
+          "packages": 10001,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 1.4506364600000001,
+        "footprint": {
+          "allocated_bytes": 9191424,
+          "logical_bytes": 9183234
+        },
+        "memory": {
+          "current_rss_bytes": 35807232,
+          "peak_rss_bytes": 40837120
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 9288728,
+        "wall": 1.5104712419997668
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.01379665900094551
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 798720,
+          "node_children": 200704,
+          "node_name": 1273856,
+          "node_root": 4096,
+          "node_scan": 380928,
+          "nodes": 2916352,
+          "package_members": 851968,
+          "packages": 1904640,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_packages_1": 430080,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      }
+    },
+    "keys-default": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 7.652802205999999,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 21159936,
+          "logical_bytes": 21151746
+        },
+        "memory": {
+          "current_rss_bytes": 38907904,
+          "peak_rss_bytes": 38764544
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 25282416,
+        "wall": 18.22226061999754
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.237525905,
+        "footprint": {
+          "allocated_bytes": 23752704,
+          "logical_bytes": 23744514
+        },
+        "memory": {
+          "current_rss_bytes": 38965248,
+          "peak_rss_bytes": 38764544
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 23866664,
+        "wall": 4.991187993000494
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.19778394999957527
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 1384448,
+          "node_children": 4096,
+          "node_name": 6660096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12328960,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 1196032,
+          "packages": 24576,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 100000,
+          "directories": 101,
+          "name_bytes": 42,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 24849357,
+        "file_row_budget_bytes": 215,
+        "working_allowance_bytes": 54698714,
+        "error_percent": 4.653
+      }
+    },
+    "keys-hashed": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": true,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 100100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100101,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 21.454399354000003,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 24563712,
+          "logical_bytes": 24555522
+        },
+        "memory": {
+          "current_rss_bytes": 38440960,
+          "peak_rss_bytes": 38367232
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 26368816,
+        "wall": 28.241978858000948
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.1509916559999986,
+        "footprint": {
+          "allocated_bytes": 27156480,
+          "logical_bytes": 27148290
+        },
+        "memory": {
+          "current_rss_bytes": 38502400,
+          "peak_rss_bytes": 38367232
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 27270440,
+        "wall": 2.2907518960018933
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.11731781199705438
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 1384448,
+          "node_children": 4096,
+          "node_name": 6660096,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 15732736,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 1196032,
+          "packages": 24576,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 100000,
+          "directories": 101,
+          "name_bytes": 42,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": true,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 28249357,
+        "file_row_budget_bytes": 249,
+        "working_allowance_bytes": 61498714,
+        "error_percent": 4.0558
+      }
+    },
+    "keys-wide": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 100000,
+        "fanout": 100000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 100001,
+          "directories": 2,
+          "directory_name_bytes": 9,
+          "eligible_bytes": 12842320,
+          "eligible_files": 100000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 300000,
+          "file_name_bytes": 4228932,
+          "files": 100000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 13,
+          "frontier_peak_entries": 1,
+          "frontier_spilled": 0,
+          "input_rows": 100001,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 100002,
+          "observed_bytes": 12842320,
+          "outside_root_rows": 0
+        },
+        "cpu": 7.816627512999999,
+        "file_name_bytes": 4228932,
+        "footprint": {
+          "allocated_bytes": 20410368,
+          "logical_bytes": 20402178
+        },
+        "memory": {
+          "current_rss_bytes": 41218048,
+          "peak_rss_bytes": 44011520
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 28411296,
+        "wall": 8.24079353200068
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 2,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 100000,
+          "logical_bytes": 12842320,
+          "packages": 2,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 2.3886128739999997,
+        "footprint": {
+          "allocated_bytes": 22540288,
+          "logical_bytes": 22532098
+        },
+        "memory": {
+          "current_rss_bytes": 41283584,
+          "peak_rss_bytes": 44011520
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 22651536,
+        "wall": 2.8658887679994223
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.20054021599935368
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 1069056,
+          "node_children": 4096,
+          "node_name": 5959680,
+          "node_root": 4096,
+          "node_scan": 1687552,
+          "nodes": 12279808,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 1069056,
+          "packages": 4096,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 100000,
+          "directories": 2,
+          "name_bytes": 42,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 24784463,
+        "file_row_budget_bytes": 215,
+        "working_allowance_bytes": 54568926,
+        "error_percent": 9.9963
+      }
+    },
+    "keys-folders": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 10000,
+        "fanout": 1,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20000,
+          "directories": 10001,
+          "directory_name_bytes": 90000,
+          "eligible_bytes": 1283080,
+          "eligible_files": 10000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 30000,
+          "file_name_bytes": 422748,
+          "files": 10000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 130000,
+          "frontier_peak_entries": 10000,
+          "frontier_spilled": 0,
+          "input_rows": 20000,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20001,
+          "observed_bytes": 1283080,
+          "outside_root_rows": 0
+        },
+        "cpu": 3.3972735229999995,
+        "file_name_bytes": 422748,
+        "footprint": {
+          "allocated_bytes": 5251072,
+          "logical_bytes": 5242882
+        },
+        "memory": {
+          "current_rss_bytes": 33787904,
+          "peak_rss_bytes": 37736448
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 8587768,
+        "wall": 3.496931041001517
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 10001,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 10000,
+          "logical_bytes": 1283080,
+          "packages": 10001,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 1.5016612389999997,
+        "footprint": {
+          "allocated_bytes": 9019392,
+          "logical_bytes": 9011202
+        },
+        "memory": {
+          "current_rss_bytes": 38047744,
+          "peak_rss_bytes": 41111552
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 9140240,
+        "wall": 1.518384941999102
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.014443092997680651
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 258048,
+          "node_children": 200704,
+          "node_name": 1273856,
+          "node_root": 4096,
+          "node_scan": 380928,
+          "nodes": 2916352,
+          "observation_keys": 4096,
+          "owner_keys": 389120,
+          "package_members": 253952,
+          "packages": 1904640,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 430080,
+          "sqlite_autoindex_owner_keys_2": 131072,
+          "sqlite_autoindex_packages_1": 430080,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 10000,
+          "directories": 10001,
+          "name_bytes": 42,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 9491307,
+        "file_row_budget_bytes": 215,
+        "working_allowance_bytes": 23982614,
+        "error_percent": 5.3279
+      }
+    },
+    "keys-short": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 20000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "short",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20020,
+          "directories": 21,
+          "directory_name_bytes": 180,
+          "eligible_bytes": 0,
+          "eligible_files": 20000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 60000,
+          "file_name_bytes": 320000,
+          "files": 20000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 260,
+          "frontier_peak_entries": 20,
+          "frontier_spilled": 0,
+          "input_rows": 20020,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20021,
+          "observed_bytes": 0,
+          "outside_root_rows": 0
+        },
+        "cpu": 1.4530013400000001,
+        "file_name_bytes": 320000,
+        "footprint": {
+          "allocated_bytes": 3403776,
+          "logical_bytes": 3395586
+        },
+        "memory": {
+          "current_rss_bytes": 31145984,
+          "peak_rss_bytes": 31051776
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 4141704,
+        "wall": 3.3461636710017046
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 21,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 20000,
+          "logical_bytes": 0,
+          "packages": 21,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 0.49241760899999987,
+        "footprint": {
+          "allocated_bytes": 3870720,
+          "logical_bytes": 3862530
+        },
+        "memory": {
+          "current_rss_bytes": 31215616,
+          "peak_rss_bytes": 31199232
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 3972224,
+        "wall": 1.116751255998679
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.04239918200255488
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 249856,
+          "node_children": 4096,
+          "node_name": 757760,
+          "node_root": 4096,
+          "node_scan": 323584,
+          "nodes": 1839104,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 225280,
+          "packages": 4096,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 20000,
+          "directories": 21,
+          "name_bytes": 16,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 4141917,
+        "file_row_budget_bytes": 153,
+        "working_allowance_bytes": 13283834,
+        "error_percent": 7.2333
+      }
+    },
+    "keys-long": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 20000,
+        "fanout": 1000,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "long",
+        "sqlite": "3.55.0",
+        "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+        "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+        "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 20020,
+          "directories": 21,
+          "directory_name_bytes": 180,
+          "eligible_bytes": 0,
+          "eligible_files": 20000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 60000,
+          "file_name_bytes": 4800000,
+          "files": 20000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 260,
+          "frontier_peak_entries": 20,
+          "frontier_spilled": 0,
+          "input_rows": 20020,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 20021,
+          "observed_bytes": 0,
+          "outside_root_rows": 0
+        },
+        "cpu": 1.697139736,
+        "file_name_bytes": 4800000,
+        "footprint": {
+          "allocated_bytes": 13942784,
+          "logical_bytes": 13934594
+        },
+        "memory": {
+          "current_rss_bytes": 36315136,
+          "peak_rss_bytes": 37470208
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 17250832,
+        "wall": 3.9170356490030827
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 21,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 20000,
+          "logical_bytes": 0,
+          "packages": 21,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 0.558404811,
+        "footprint": {
+          "allocated_bytes": 14430208,
+          "logical_bytes": 14422018
+        },
+        "memory": {
+          "current_rss_bytes": 36384768,
+          "peak_rss_bytes": 37470208
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 14531832,
+        "wall": 1.2599805059981009
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.06162652499915566
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 270336,
+          "node_children": 4096,
+          "node_name": 6279168,
+          "node_root": 4096,
+          "node_scan": 323584,
+          "nodes": 6856704,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 225280,
+          "packages": 4096,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 20000,
+          "directories": 21,
+          "name_bytes": 240,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 14781917,
+        "file_row_budget_bytes": 685,
+        "working_allowance_bytes": 34563834,
+        "error_percent": 2.4955
+      }
+    },
+    "keys-holdout": {
+      "environment": {
+        "cache_extensions": true,
+        "cache_fingerprints": false,
+        "count": 750000,
+        "fanout": 7500,
+        "filesystem": "ext4",
+        "folder_bytes": 9,
+        "hashed": false,
+        "phase": "environment",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "shape": "spread",
+        "sqlite": "3.55.0",
+        "commit": "d3ba27d4ab55a2d93d7ca21a26b13d749a277fd3",
+        "tree": "e0f4969a9ddf9ba84f359b82a99db856f8349d14",
+        "source": "bfae778521a09fb7745cf28020fc12d49b3feb1c"
+      },
+      "scan": {
+        "counts": {
+          "accepted_rows": 750100,
+          "directories": 101,
+          "directory_name_bytes": 900,
+          "eligible_bytes": 96367960,
+          "eligible_files": 750000,
+          "errors": 0,
+          "excluded": 0,
+          "excluded_rows": 0,
+          "extension_bytes": 2250000,
+          "file_name_bytes": 31717584,
+          "files": 750000,
+          "frontier_memory_budget": 1048576,
+          "frontier_peak_bytes": 1300,
+          "frontier_peak_entries": 100,
+          "frontier_spilled": 0,
+          "input_rows": 750100,
+          "invalid_rows": 0,
+          "issues": 0,
+          "observations": 750101,
+          "observed_bytes": 96367960,
+          "outside_root_rows": 0
+        },
+        "cpu": 55.607568386000004,
+        "file_name_bytes": 31717584,
+        "footprint": {
+          "allocated_bytes": 151838720,
+          "logical_bytes": 151826434
+        },
+        "memory": {
+          "current_rss_bytes": 39530496,
+          "peak_rss_bytes": 39104512
+        },
+        "phase": "scan",
+        "sampled_catalogue_bytes": 156704520,
+        "wall": 57.09217117799926
+      },
+      "plan": {
+        "counts": {
+          "blocked_packages": 0,
+          "directories": 101,
+          "exact_once": true,
+          "excluded_observations": 0,
+          "files": 750000,
+          "logical_bytes": 96367960,
+          "packages": 101,
+          "small_packages": 0,
+          "source_errors": 0
+        },
+        "cpu": 17.319273608000003,
+        "footprint": {
+          "allocated_bytes": 170057728,
+          "logical_bytes": 170045442
+        },
+        "memory": {
+          "current_rss_bytes": 39596032,
+          "peak_rss_bytes": 39104512
+        },
+        "phase": "plan",
+        "sampled_catalogue_bytes": 188510928,
+        "wall": 17.357040383998537
+      },
+      "types": {
+        "phase": "types",
+        "wall": 0.8557061479987169
+      },
+      "btree": {
+        "bytes": {
+          "issue_scan": 4096,
+          "issues": 4096,
+          "members": 9179136,
+          "node_children": 4096,
+          "node_name": 46166016,
+          "node_root": 4096,
+          "node_scan": 12890112,
+          "nodes": 92295168,
+          "observation_keys": 4096,
+          "owner_keys": 4096,
+          "package_members": 9027584,
+          "packages": 24576,
+          "plan_keys": 4096,
+          "plan_sources": 4096,
+          "plans": 4096,
+          "sqlite_autoindex_observation_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_1": 4096,
+          "sqlite_autoindex_owner_keys_2": 4096,
+          "sqlite_autoindex_packages_1": 4096,
+          "sqlite_autoindex_plan_keys_1": 4096,
+          "sqlite_autoindex_plan_keys_2": 4096,
+          "sqlite_autoindex_plan_sources_1": 4096,
+          "sqlite_autoindex_plan_sources_2": 4096,
+          "sqlite_autoindex_plans_1": 4096
+        },
+        "phase": "btree"
+      },
+      "prediction": {
+        "inputs": {
+          "files": 750000,
+          "directories": 101,
+          "name_bytes": 42,
+          "directory_name_bytes": 9,
+          "extension_bytes": 3,
+          "cache_extensions": true,
+          "hash_files": false,
+          "cache_fingerprints": false
+        },
+        "settled_control_bytes": 182636857,
+        "file_row_budget_bytes": 215,
+        "working_allowance_bytes": 370273714,
+        "error_percent": 7.4047
+      }
+    }
+  },
+  "ledger": {
+    "environment": {
+      "python": "3.12.16",
+      "sqlite": "3.55.0",
+      "filesystem": "ext4",
+      "count": 10000,
+      "shape": "spread",
+      "fanout": 1000,
+      "folder_bytes": 9,
+      "commit": "3a3407810dd54381ade45c57347a574548a638e9",
+      "tree": "70887fe9fb1ff72bd2b0bf9723a187abea2a341b",
+      "source": "6f5d3febde304d03e8a6f2a2532d37d3bc78efba"
+    },
+    "cases": {
+      "0": {
+        "scan": {
+          "allocated_bytes": 2523136,
+          "logical_bytes": 2514946
+        },
+        "plan": {
+          "allocated_bytes": 2744320,
+          "logical_bytes": 2736130
+        },
+        "type_seconds": 0.09662926300006802,
+        "scan_seconds": 1.943334108000272,
+        "plan_seconds": 0.5873100360004173,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              0,
+              70000,
+              0,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              0
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1196032,
+            1115207,
+            25039,
+            55786
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26134,
+            398232,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 2736128
+      },
+      "1": {
+        "scan": {
+          "allocated_bytes": 2555904,
+          "logical_bytes": 2547714
+        },
+        "plan": {
+          "allocated_bytes": 2777088,
+          "logical_bytes": 2768898
+        },
+        "type_seconds": 0.05945999899995513,
+        "scan_seconds": 2.2744140209979378,
+        "plan_seconds": 0.6167218310001772,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              30000,
+              70000,
+              0,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              0
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1228800,
+            1145207,
+            27187,
+            56406
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26130,
+            398236,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 2768896
+      },
+      "2": {
+        "scan": {
+          "allocated_bytes": 2859008,
+          "logical_bytes": 2850818
+        },
+        "plan": {
+          "allocated_bytes": 3080192,
+          "logical_bytes": 3072002
+        },
+        "type_seconds": 0.0807644850028737,
+        "scan_seconds": 1.5226864309988741,
+        "plan_seconds": 0.37381355999968946,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              0,
+              70000,
+              0,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              320000
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1531904,
+            1435207,
+            32015,
+            64682
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26130,
+            398236,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3072000
+      },
+      "3": {
+        "scan": {
+          "allocated_bytes": 2895872,
+          "logical_bytes": 2887682
+        },
+        "plan": {
+          "allocated_bytes": 3117056,
+          "logical_bytes": 3108866
+        },
+        "type_seconds": 0.031520386997726746,
+        "scan_seconds": 2.7796194599977753,
+        "plan_seconds": 0.33888276200013934,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              30000,
+              70000,
+              0,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              320000
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1568768,
+            1465207,
+            38366,
+            65195
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26129,
+            398237,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3108864
+      },
+      "4": {
+        "scan": {
+          "allocated_bytes": 2859008,
+          "logical_bytes": 2850818
+        },
+        "plan": {
+          "allocated_bytes": 3080192,
+          "logical_bytes": 3072002
+        },
+        "type_seconds": 0.05673960099738906,
+        "scan_seconds": 6.087004988999979,
+        "plan_seconds": 0.683080393999262,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              0,
+              70000,
+              320000,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              0
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1531904,
+            1435207,
+            32015,
+            64682
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26131,
+            398235,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3072000
+      },
+      "5": {
+        "scan": {
+          "allocated_bytes": 2895872,
+          "logical_bytes": 2887682
+        },
+        "plan": {
+          "allocated_bytes": 3117056,
+          "logical_bytes": 3108866
+        },
+        "type_seconds": 0.03159163999953307,
+        "scan_seconds": 4.919208991999767,
+        "plan_seconds": 0.5009934329973476,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              30000,
+              70000,
+              320000,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              0
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1568768,
+            1465207,
+            38366,
+            65195
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26130,
+            398236,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3108864
+      },
+      "6": {
+        "scan": {
+          "allocated_bytes": 3194880,
+          "logical_bytes": 3186690
+        },
+        "plan": {
+          "allocated_bytes": 3416064,
+          "logical_bytes": 3407874
+        },
+        "type_seconds": 0.05817107899929397,
+        "scan_seconds": 6.867150406000292,
+        "plan_seconds": 0.7109559339987754,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              0,
+              70000,
+              320000,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              320000
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1867776,
+            1755207,
+            45363,
+            67206
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26129,
+            398237,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3407872
+      },
+      "7": {
+        "scan": {
+          "allocated_bytes": 3223552,
+          "logical_bytes": 3215362
+        },
+        "plan": {
+          "allocated_bytes": 3444736,
+          "logical_bytes": 3436546
+        },
+        "type_seconds": 0.05727049399865791,
+        "scan_seconds": 7.486534183000913,
+        "plan_seconds": 0.5303184689983027,
+        "columns": [
+          "id",
+          "snapshot_key",
+          "parent",
+          "name",
+          "kind",
+          "size",
+          "mtime_ns",
+          "ctime_ns",
+          "mode",
+          "device",
+          "inode",
+          "attributes",
+          "eligible",
+          "extension",
+          "class",
+          "sha256",
+          "inferred",
+          "total_bytes",
+          "total_files",
+          "total_cost",
+          "text_bytes",
+          "digest"
+        ],
+        "page_size": 4096,
+        "counts": {
+          "directory": 11,
+          "file": 10000
+        },
+        "fields": {
+          "directory": [
+            [
+              0,
+              0,
+              0,
+              90,
+              99,
+              0,
+              88,
+              80,
+              22,
+              55,
+              66,
+              0,
+              0,
+              0,
+              77,
+              0,
+              0,
+              33,
+              22,
+              34,
+              0,
+              352
+            ],
+            [
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11,
+              11
+            ]
+          ],
+          "file": [
+            [
+              0,
+              0,
+              10000,
+              422748,
+              40000,
+              14991,
+              80000,
+              80000,
+              20000,
+              50000,
+              60000,
+              0,
+              0,
+              30000,
+              70000,
+              320000,
+              0,
+              14991,
+              0,
+              20000,
+              0,
+              320000
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              11206,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ]
+        },
+        "trees": {
+          "nodes": [
+            1896448,
+            1785207,
+            43923,
+            67318
+          ],
+          "node_name": [
+            679936,
+            493982,
+            153933,
+            32021
+          ],
+          "node_scan": [
+            163840,
+            110048,
+            23283,
+            30509
+          ],
+          "node_children": [
+            4096,
+            144,
+            3911,
+            41
+          ],
+          "node_root": [
+            4096,
+            3,
+            4082,
+            11
+          ],
+          "members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "package_members": [
+            114688,
+            68949,
+            15374,
+            30365
+          ],
+          "observation_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "owner_keys": [
+            4096,
+            363,
+            3681,
+            52
+          ],
+          "plan_keys": [
+            4096,
+            24,
+            4060,
+            12
+          ],
+          "sqlite_autoindex_observation_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_owner_keys_1": [
+            4096,
+            362,
+            3693,
+            41
+          ],
+          "sqlite_autoindex_owner_keys_2": [
+            4096,
+            64,
+            3991,
+            41
+          ],
+          "sqlite_autoindex_plan_keys_1": [
+            4096,
+            24,
+            4061,
+            11
+          ],
+          "sqlite_autoindex_plan_keys_2": [
+            4096,
+            25,
+            4060,
+            11
+          ],
+          "other": [
+            425984,
+            26127,
+            398239,
+            1618
+          ]
+        },
+        "free": 0,
+        "database": 3436544
+      }
+    }
+  },
+  "transfers": [
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "none",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 16,
+      "retained_stage_bytes": 134430265,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.305259,
+        "build": 2.30277,
+        "build_review": 0.05227,
+        "compare_original": 0.114181,
+        "copy": 0.891778,
+        "copy_review": 0.009129,
+        "destination": 0.016689,
+        "destination_review": 0.005817,
+        "extra_hash_scan": 0.430466,
+        "plan": 0.114002,
+        "plan_review": 0.031999,
+        "restore": 2.435949,
+        "scan": 0.066569
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59494400,
+        "build": 59494400,
+        "build_review": 59232256,
+        "compare_original": 59494400,
+        "copy": 59494400,
+        "copy_review": 59494400,
+        "destination": 59494400,
+        "destination_review": 59494400,
+        "extra_hash_scan": 59494400,
+        "plan": 59232256,
+        "plan_review": 59232256,
+        "restore_child": 59494400,
+        "scan": 59232256
+      }
+    },
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "none",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 16,
+      "retained_stage_bytes": 134430266,
+      "scan_opens": 16,
+      "scan_stream_bytes": 134217728,
+      "seconds": {
+        "additional_verify": 0.645144,
+        "build": 1.612883,
+        "build_review": 0.017876,
+        "compare_original": 0.2351,
+        "copy": 0.90502,
+        "copy_review": 0.044322,
+        "destination": 0.056565,
+        "destination_review": 0.022431,
+        "extra_hash_scan": 0.244283,
+        "plan": 0.047244,
+        "plan_review": 0.004546,
+        "restore": 1.955199,
+        "scan": 0.251404
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59568128,
+        "build": 59568128,
+        "build_review": 59305984,
+        "compare_original": 59568128,
+        "copy": 59568128,
+        "copy_review": 59568128,
+        "destination": 59568128,
+        "destination_review": 59568128,
+        "extra_hash_scan": 59568128,
+        "plan": 59305984,
+        "plan_review": 59305984,
+        "restore_child": 59568128,
+        "scan": 59305984
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "none",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 815106,
+        "build": 811010,
+        "build_review": 802818,
+        "compare_original": 811010,
+        "copy": 815106,
+        "copy_review": 811010,
+        "destination": 811010,
+        "destination_review": 811010,
+        "plan": 802818,
+        "plan_review": 761858,
+        "scan": 761858
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 2000,
+      "retained_stage_bytes": 4398614,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.395195,
+        "build": 3.579378,
+        "build_review": 0.151978,
+        "compare_original": 0.218924,
+        "copy": 0.847649,
+        "copy_review": 0.012814,
+        "destination": 0.04512,
+        "destination_review": 0.00528,
+        "extra_hash_scan": 0.483178,
+        "plan": 0.199907,
+        "plan_review": 0.041579,
+        "restore": 12.639866,
+        "scan": 0.378414
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38756352,
+        "build": 37576704,
+        "build_review": 34885632,
+        "compare_original": 37576704,
+        "copy": 38756352,
+        "copy_review": 37576704,
+        "destination": 37576704,
+        "destination_review": 37576704,
+        "extra_hash_scan": 38756352,
+        "plan": 34754560,
+        "plan_review": 34754560,
+        "restore_child": 38756352,
+        "scan": 34754560
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "none",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 876546,
+        "build": 872450,
+        "build_review": 864258,
+        "compare_original": 872450,
+        "copy": 876546,
+        "copy_review": 872450,
+        "destination": 872450,
+        "destination_review": 872450,
+        "plan": 864258,
+        "plan_review": 823298,
+        "scan": 823298
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 2000,
+      "retained_stage_bytes": 4398188,
+      "scan_opens": 2000,
+      "scan_stream_bytes": 1024000,
+      "seconds": {
+        "additional_verify": 0.347281,
+        "build": 2.130541,
+        "build_review": 0.046966,
+        "compare_original": 0.131256,
+        "copy": 0.633071,
+        "copy_review": 0.013945,
+        "destination": 0.026407,
+        "destination_review": 0.005166,
+        "extra_hash_scan": 0.420568,
+        "plan": 0.199521,
+        "plan_review": 0.018357,
+        "restore": 6.956692,
+        "scan": 0.674566
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38932480,
+        "build": 38785024,
+        "build_review": 35139584,
+        "compare_original": 38785024,
+        "copy": 38928384,
+        "copy_review": 38785024,
+        "destination": 38785024,
+        "destination_review": 38785024,
+        "extra_hash_scan": 38932480,
+        "plan": 35008512,
+        "plan_review": 35008512,
+        "restore_child": 38932480,
+        "scan": 35008512
+      }
+    },
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "gzip",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 16,
+      "retained_stage_bytes": 67634657,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.296263,
+        "build": 2.686915,
+        "build_review": 0.011258,
+        "compare_original": 0.11119,
+        "copy": 0.571778,
+        "copy_review": 0.008949,
+        "destination": 0.017556,
+        "destination_review": 0.006119,
+        "extra_hash_scan": 0.153584,
+        "plan": 0.019179,
+        "plan_review": 0.007479,
+        "restore": 0.949709,
+        "scan": 0.025334
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59559936,
+        "build": 59559936,
+        "build_review": 59297792,
+        "compare_original": 59559936,
+        "copy": 59559936,
+        "copy_review": 59559936,
+        "destination": 59559936,
+        "destination_review": 59559936,
+        "extra_hash_scan": 59559936,
+        "plan": 59297792,
+        "plan_review": 59297792,
+        "restore_child": 59559936,
+        "scan": 59297792
+      }
+    },
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "gzip",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 16,
+      "retained_stage_bytes": 67634648,
+      "scan_opens": 16,
+      "scan_stream_bytes": 134217728,
+      "seconds": {
+        "additional_verify": 0.314099,
+        "build": 2.725343,
+        "build_review": 0.01476,
+        "compare_original": 0.106463,
+        "copy": 0.727814,
+        "copy_review": 0.014474,
+        "destination": 0.032142,
+        "destination_review": 0.009513,
+        "extra_hash_scan": 0.134707,
+        "plan": 0.026657,
+        "plan_review": 0.00507,
+        "restore": 0.782356,
+        "scan": 0.130609
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59559936,
+        "build": 59559936,
+        "build_review": 59297792,
+        "compare_original": 59559936,
+        "copy": 59559936,
+        "copy_review": 59559936,
+        "destination": 59559936,
+        "destination_review": 59559936,
+        "extra_hash_scan": 59559936,
+        "plan": 59297792,
+        "plan_review": 59297792,
+        "restore_child": 59559936,
+        "scan": 59297792
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "gzip",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 815106,
+        "build": 811010,
+        "build_review": 802818,
+        "compare_original": 811010,
+        "copy": 815106,
+        "copy_review": 811010,
+        "destination": 811010,
+        "destination_review": 811010,
+        "plan": 802818,
+        "plan_review": 761858,
+        "scan": 761858
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 2000,
+      "retained_stage_bytes": 898517,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.413121,
+        "build": 1.804948,
+        "build_review": 0.047881,
+        "compare_original": 0.165023,
+        "copy": 0.473848,
+        "copy_review": 0.008962,
+        "destination": 0.021322,
+        "destination_review": 0.007855,
+        "extra_hash_scan": 0.428907,
+        "plan": 0.07412,
+        "plan_review": 0.006215,
+        "restore": 12.107757,
+        "scan": 0.16767
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38797312,
+        "build": 37580800,
+        "build_review": 34754560,
+        "compare_original": 37580800,
+        "copy": 38797312,
+        "copy_review": 37580800,
+        "destination": 37580800,
+        "destination_review": 37580800,
+        "extra_hash_scan": 38797312,
+        "plan": 34754560,
+        "plan_review": 34754560,
+        "restore_child": 38797312,
+        "scan": 34754560
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "gzip",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 876546,
+        "build": 872450,
+        "build_review": 864258,
+        "compare_original": 872450,
+        "copy": 876546,
+        "copy_review": 872450,
+        "destination": 872450,
+        "destination_review": 872450,
+        "plan": 864258,
+        "plan_review": 823298,
+        "scan": 823298
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 2000,
+      "retained_stage_bytes": 899930,
+      "scan_opens": 2000,
+      "scan_stream_bytes": 1024000,
+      "seconds": {
+        "additional_verify": 0.854439,
+        "build": 2.858738,
+        "build_review": 0.061248,
+        "compare_original": 0.496492,
+        "copy": 1.43424,
+        "copy_review": 0.047548,
+        "destination": 0.117551,
+        "destination_review": 0.011135,
+        "extra_hash_scan": 0.367609,
+        "plan": 0.135397,
+        "plan_review": 0.00871,
+        "restore": 14.821481,
+        "scan": 0.443375
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38694912,
+        "build": 38649856,
+        "build_review": 35012608,
+        "compare_original": 38649856,
+        "copy": 38690816,
+        "copy_review": 38649856,
+        "destination": 38649856,
+        "destination_review": 38649856,
+        "extra_hash_scan": 38694912,
+        "plan": 35012608,
+        "plan_review": 35012608,
+        "restore_child": 38694912,
+        "scan": 35012608
+      }
+    },
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "zstd",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 16,
+      "retained_stage_bytes": 67316539,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.708705,
+        "build": 1.580981,
+        "build_review": 0.008261,
+        "compare_original": 0.110505,
+        "copy": 1.327631,
+        "copy_review": 0.015063,
+        "destination": 0.036581,
+        "destination_review": 0.007482,
+        "extra_hash_scan": 0.147086,
+        "plan": 0.026138,
+        "plan_review": 0.013654,
+        "restore": 1.738231,
+        "scan": 0.051836
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59564032,
+        "build": 59564032,
+        "build_review": 59301888,
+        "compare_original": 59564032,
+        "copy": 59564032,
+        "copy_review": 59564032,
+        "destination": 59564032,
+        "destination_review": 59564032,
+        "extra_hash_scan": 59564032,
+        "plan": 59301888,
+        "plan_review": 59301888,
+        "restore_child": 59564032,
+        "scan": 59301888
+      }
+    },
+    {
+      "build_stream_bytes": 134217728,
+      "codec": "zstd",
+      "compare_stream_bytes": 134217728,
+      "control_logical_bytes": {
+        "additional_verify": 499714,
+        "build": 495618,
+        "build_review": 487426,
+        "compare_original": 495618,
+        "copy": 499714,
+        "copy_review": 495618,
+        "destination": 495618,
+        "destination_review": 495618,
+        "plan": 487426,
+        "plan_review": 487426,
+        "scan": 487426
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 16,
+      "retained_stage_bytes": 67316536,
+      "scan_opens": 16,
+      "scan_stream_bytes": 134217728,
+      "seconds": {
+        "additional_verify": 0.370063,
+        "build": 1.484873,
+        "build_review": 0.007248,
+        "compare_original": 0.09414,
+        "copy": 0.85727,
+        "copy_review": 0.012539,
+        "destination": 0.021735,
+        "destination_review": 0.007722,
+        "extra_hash_scan": 0.119347,
+        "plan": 0.014699,
+        "plan_review": 0.004246,
+        "restore": 1.171535,
+        "scan": 0.162787
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 59559936,
+        "build": 59559936,
+        "build_review": 59428864,
+        "compare_original": 59559936,
+        "copy": 59559936,
+        "copy_review": 59559936,
+        "destination": 59559936,
+        "destination_review": 59559936,
+        "extra_hash_scan": 59559936,
+        "plan": 59297792,
+        "plan_review": 59297792,
+        "restore_child": 60162048,
+        "scan": 59297792
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "zstd",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 815106,
+        "build": 811010,
+        "build_review": 802818,
+        "compare_original": 811010,
+        "copy": 815106,
+        "copy_review": 811010,
+        "destination": 811010,
+        "destination_review": 811010,
+        "plan": 802818,
+        "plan_review": 761858,
+        "scan": 761858
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": false,
+      "matched": 2000,
+      "retained_stage_bytes": 863084,
+      "scan_opens": 0,
+      "scan_stream_bytes": 0,
+      "seconds": {
+        "additional_verify": 0.322135,
+        "build": 1.5929,
+        "build_review": 0.061462,
+        "compare_original": 0.187315,
+        "copy": 0.647235,
+        "copy_review": 0.020348,
+        "destination": 0.037426,
+        "destination_review": 0.00556,
+        "extra_hash_scan": 0.469087,
+        "plan": 0.048914,
+        "plan_review": 0.008633,
+        "restore": 8.034267,
+        "scan": 0.150276
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38854656,
+        "build": 37584896,
+        "build_review": 34758656,
+        "compare_original": 37584896,
+        "copy": 38854656,
+        "copy_review": 37584896,
+        "destination": 37584896,
+        "destination_review": 37584896,
+        "extra_hash_scan": 38854656,
+        "plan": 34758656,
+        "plan_review": 34758656,
+        "restore_child": 38854656,
+        "scan": 34758656
+      }
+    },
+    {
+      "build_stream_bytes": 1024000,
+      "codec": "zstd",
+      "compare_stream_bytes": 1024000,
+      "control_logical_bytes": {
+        "additional_verify": 876546,
+        "build": 872450,
+        "build_review": 864258,
+        "compare_original": 872450,
+        "copy": 876546,
+        "copy_review": 872450,
+        "destination": 872450,
+        "destination_review": 872450,
+        "plan": 864258,
+        "plan_review": 823298,
+        "scan": 823298
+      },
+      "copy": "COPY_READBACK",
+      "format": "AP20Archive/1",
+      "hash_scan": true,
+      "matched": 2000,
+      "retained_stage_bytes": 862403,
+      "scan_opens": 2000,
+      "scan_stream_bytes": 1024000,
+      "seconds": {
+        "additional_verify": 0.365121,
+        "build": 1.342618,
+        "build_review": 0.0342,
+        "compare_original": 0.184956,
+        "copy": 0.576515,
+        "copy_review": 0.013457,
+        "destination": 0.045211,
+        "destination_review": 0.008229,
+        "extra_hash_scan": 0.698773,
+        "plan": 0.049089,
+        "plan_review": 0.005186,
+        "restore": 6.534427,
+        "scan": 0.442754
+      },
+      "source_tree": "bfae778521a09fb7745cf28020fc12d49b3feb1c",
+      "worker_peak_rss_bytes": {
+        "additional_verify": 38846464,
+        "build": 37564416,
+        "build_review": 34951168,
+        "compare_original": 37564416,
+        "copy": 38846464,
+        "copy_review": 37564416,
+        "destination": 37564416,
+        "destination_review": 37564416,
+        "extra_hash_scan": 38846464,
+        "plan": 34951168,
+        "plan_review": 34951168,
+        "restore_child": 38846464,
+        "scan": 34951168
+      }
+    }
+  ],
+  "qualification": {
+    "commit": "d3ba27d4ab55a2d93d7ca21a26b13d749a277fd3",
+    "python": {
+      "created_utc": "2026-12-21T01:24:09.313289+00:00",
+      "product_version": "2.5.0-rc.1",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 1533,
+      "passed": 1514,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "seconds": 382.50626740000007
+    },
+    "skips": [
+      {
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+        "reason": "Requires actual macOS resource-fork APIs"
+      },
+      {
+        "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+        "reason": "Requires actual Windows ADS APIs"
+      },
+      {
+        "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+        "reason": "Requires a native macOS mounted volume"
+      },
+      {
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+        "reason": "Directory data streams require Windows"
+      },
+      {
+        "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+        "reason": "Native streams require their host OS"
+      },
+      {
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+        "reason": "Native PowerShell qualification runs on Windows"
+      },
+      {
+        "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+        "reason": "Native PowerShell qualification runs on Windows"
+      },
+      {
+        "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+        "reason": "Native Windows launcher execution requires Windows"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+        "reason": "The owned fixture filesystem is case-sensitive"
+      },
+      {
+        "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+        "reason": "Required native backing is unavailable: Cannot establish native source-media separation"
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+        "reason": "Darwin header ABI oracle requires macOS"
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+        "reason": "Darwin volume capabilities require macOS"
+      },
+      {
+        "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+        "reason": "Darwin header ABI oracle requires macOS"
+      },
+      {
+        "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+        "reason": "Requires actual Windows junction/reparse semantics"
+      }
+    ],
+    "desktop": {
+      "source_dirty": false,
+      "status": "PASS",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "playwright_version": "1.62.0",
+      "parity_percent": 5,
+      "user_xattrs_requested": true,
+      "javascript_errors": [],
+      "failure": null
+    }
+  }
+}

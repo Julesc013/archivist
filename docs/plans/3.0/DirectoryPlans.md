@@ -2,7 +2,7 @@
 
 21 December 2026 AEDT · Beta 1 implementation sequence · Proposed internal representation
 
-[Measured ownership trials](../../validation/3.0-beta.1-owner-pages.md) · [Current SQLite ledger](../../validation/3.0-beta.1-index-bytes.md) · [Scale architecture](ScaleArchitecture.md) · [Qualification](ScaleQualification.md) · [Delivery](Delivery.md)
+[Measured ownership trials](../../validation/3.0-beta.1-owner-pages.md) · [Schema 7 measurements](../../validation/3.0-beta.1-compact-runtime.md) · [Earlier SQLite ledger](../../validation/3.0-beta.1-index-bytes.md) · [Scale architecture](ScaleArchitecture.md) · [Qualification](ScaleQualification.md) · [Delivery](Delivery.md)
 
 ## Decision
 
