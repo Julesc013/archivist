@@ -67,8 +67,9 @@ def verify(db, args, plan_id, sid):
                 (root, parent),
             ).fetchone()[0]
         row = db.execute(
-            "SELECT n.size,n.sha256,m.package_id FROM nodes n JOIN members m ON m.node_id=n.id "
-            "WHERE n.snapshot_id=? AND n.parent=? AND n.name=? AND n.kind='file' AND m.plan_id=?",
+            "SELECT n.size,CASE WHEN n.sha256 IS NOT NULL THEN lower(hex(n.sha256)) END,m.package_id "
+            "FROM nodes n JOIN members m ON m.node_id=n.id JOIN observation_keys k ON k.id=n.snapshot_key "
+            "WHERE k.snapshot_id=? AND n.parent=? AND n.name=? AND n.kind='file' AND m.plan_id=?",
             (sid, parent_id, name, plan_id),
         ).fetchone()
         expected = (len(payload), hashlib.sha256(payload).hexdigest() if args.hash else None)

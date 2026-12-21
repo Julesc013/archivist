@@ -10,7 +10,11 @@ import sys
 import tempfile
 
 from fixture import ROOT
-from archivist.store import SCHEMA
+from archivist.node_schema import VIEW
+
+# Use the historical text-key DDL as a fixed control, independent of the
+# current runtime representation.
+SCHEMA = (ROOT/"tests/fixtures/workspace-v3.sql").read_text()
 
 
 def check(condition):
@@ -23,6 +27,7 @@ def project(source, target, keys, binary, shared):
     with closing(sqlite3.connect(target, uri=True)) as db:
         db.execute("PRAGMA page_size=4096")
         db.execute("ATTACH ? AS control", (source.as_uri() + "?mode=ro",))
+        db.execute(VIEW.replace("main.", "control."))
         ddl = SCHEMA[SCHEMA.index("CREATE TABLE nodes"):SCHEMA.index("CREATE TABLE issues")]
         if keys:
             ddl = ddl.replace("snapshot_id TEXT", "snapshot_id INTEGER")
@@ -45,13 +50,14 @@ def project(source, target, keys, binary, shared):
             encode["sha256"] = "CASE WHEN sha256 IS NOT NULL THEN raw_digest(sha256) END"
             decode["sha256"] = "CASE WHEN sha256 IS NOT NULL THEN lower(hex(sha256)) END"
         db.execute("INSERT INTO main.nodes SELECT " + ",".join(encode.values())
-                   + " FROM control.nodes ORDER BY id")
+                   + " FROM observed_nodes ORDER BY id")
         db.commit()
     with closing(sqlite3.connect(target, uri=True)) as db:
         db.execute("ATTACH ? AS control", (source.as_uri() + "?mode=ro",))
+        db.execute(VIEW.replace("main.", "control."))
         check(db.execute("PRAGMA main.integrity_check").fetchall() == [("ok",)])
         actual = db.execute("SELECT " + ",".join(decode.values()) + " FROM main.nodes ORDER BY id")
-        expected = db.execute("SELECT * FROM control.nodes ORDER BY id")
+        expected = db.execute("SELECT * FROM observed_nodes ORDER BY id")
         count = 0
         for row in expected:
             check(next(actual, None) == row)

@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-from node_prices import ROOT, check, project
+from node_prices import ROOT, VIEW, check, project
 
 QUERY = "SELECT * FROM nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name"
 
@@ -33,7 +33,8 @@ def main():
             parents = [row[0] for row in control.execute(
                 "SELECT id FROM nodes WHERE kind='directory' ORDER BY id"
             )]
-            expected = lookup(control, parents)[1]
+            control.execute(VIEW)
+            expected = [(p,row) for p in parents for row in control.execute(QUERY.replace("FROM nodes", "FROM observed_nodes"), (p,))]
             check(len(parents) == 101 and len(expected) == 100)
         variants = ["control", "shared", "partial"]
         connections = {}

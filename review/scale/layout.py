@@ -20,6 +20,7 @@ import zlib
 from fixture import emit, rss
 from archivist.inventory import classify, node_digest, tar_cost
 from archivist.util import canonical
+from archivist.node_schema import VIEW
 
 # Each fixture has a single source and one plan, with root and immediate folders first.
 # Keep directory facts and aggregates, derive the file-only caches at readback.
@@ -40,7 +41,7 @@ CREATE TABLE blocks(first INTEGER PRIMARY KEY, parent, count, payload BLOB, seal
 CREATE INDEX children ON blocks(parent,first);
 """
 SELECT_FILES = """SELECT id,parent,name,size,mtime_ns,ctime_ns,mode,device,inode,attributes,
-    eligible,inferred,sha256 FROM nodes WHERE kind='file' ORDER BY id"""
+    eligible,inferred,sha256 FROM observed_nodes WHERE kind='file' ORDER BY id"""
 DIGEST_KEYS = (
     "name",
     "kind",
@@ -223,7 +224,7 @@ def logical_observations(source, sid):
     extensions = options.get("cache_extensions", True)
     rows = source.cursor()
     rows.row_factory = sqlite3.Row
-    for row in rows.execute("SELECT * FROM nodes ORDER BY id"):
+    for row in rows.execute("SELECT * FROM observed_nodes ORDER BY id"):
         expected = dict(row)
         if row["kind"] == "file":
             check((row["digest"] is not None) == fingerprints, "unexpected leaf digest storage")
@@ -300,6 +301,7 @@ def probes(db, source, mode, library):
 
 def trial(base, mode, limit):
     source = sqlite3.connect((base / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
+    source.execute(VIEW)
     library, version = codec(mode)
     with tempfile.TemporaryDirectory(dir=base) as tmp:
         path = Path(tmp) / "test.sqlite"

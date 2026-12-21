@@ -80,7 +80,7 @@ def trial(base, depth, width, scan, filename):
                 elapsed = time.monotonic() - start
                 with Store(path) as store:
                     rows = store.db.execute(
-                        "SELECT id,parent,name,kind,sha256 FROM nodes ORDER BY id"
+                        "SELECT id,parent,name,kind,sha256 FROM observed_nodes ORDER BY id"
                     )
                     previous = None
                     for i in range(depth + 2):

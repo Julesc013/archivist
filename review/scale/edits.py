@@ -60,7 +60,7 @@ def edit_summary(store, base, kind, origin, destination, node):
             cost = PACKAGE_OVERHEAD
             for ident in heapq.merge((r[0] for r in members), extra):
                 fact = store.one(
-                    "SELECT * FROM nodes WHERE id=?",
+                    "SELECT * FROM observed_nodes WHERE id=?",
                     (ident,),
                 )
                 check(
