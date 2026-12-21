@@ -64,7 +64,7 @@ def account(path):
             raise ValueError("Unaccounted database pages")
         focus = (
             "nodes",
-            "sqlite_autoindex_nodes_1",
+            "node_name",
             "node_scan",
             "node_children",
             "node_root",

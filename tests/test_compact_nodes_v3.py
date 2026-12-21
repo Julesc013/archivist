@@ -122,3 +122,43 @@ class CompactNodesTests(Fixture):
         for value in (b"a" * 32, 123, "a" * 63, "Z" * 64, "AA" * 32, " "):
             with self.assertRaises(Problem):
                 node_schema.encode_hash(value)
+
+    def test_shared_child_key_and_partial_directory_index(self):
+        self.file("folder/text")
+        for i in range(300):
+            self.file(f"{i:04}.bin")
+        for _ in range(2):
+            sid = self.scan()["snapshot_id"]
+            with Store(self.workspace) as store:
+                root = store.one(
+                    "SELECT id FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (sid,)
+                )["id"]
+                for query, index in (
+                    (
+                        "SELECT * FROM observed_nodes WHERE parent=? AND kind='directory' AND eligible=1 ORDER BY name",
+                        "node_children",
+                    ),
+                    (
+                        "SELECT id FROM nodes WHERE parent=? AND kind='file' AND eligible=1 AND name>'01' ORDER BY name LIMIT 20",
+                        "node_name",
+                    ),
+                ):
+                    detail = " ".join(
+                        row[3] for row in store.db.execute("EXPLAIN QUERY PLAN " + query, (root,))
+                    )
+                    self.assertIn(index, detail)
+                    self.assertNotIn("TEMP B-TREE", detail)
+                self.assertEqual(
+                    store.one("SELECT count(*) AS n FROM nodes WHERE parent=?", (root,))["n"], 301
+                )
+                self.assertEqual(
+                    store.one(
+                        "SELECT count(*) AS n FROM observed_nodes WHERE snapshot_id=?", (sid,)
+                    )["n"],
+                    303,
+                )
+                with self.assertRaises(sqlite3.IntegrityError):
+                    store.db.execute(
+                        "INSERT INTO nodes(snapshot_key,parent,name,kind,eligible) SELECT snapshot_key, parent, name, kind, 1 FROM nodes WHERE parent=? LIMIT 1",
+                        (root,),
+                    )

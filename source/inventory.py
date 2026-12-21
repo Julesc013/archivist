@@ -7,7 +7,7 @@ from . import execution_evidence
 from . import recovery
 import csv
 from contextlib import ExitStack
-from itertools import groupby, islice
+from itertools import chain, groupby, islice
 from operator import itemgetter
 import datetime as dt
 import hashlib
@@ -424,13 +424,24 @@ class InventoryBuilder:
     def portable_names(self):
         """Preserve (parent, NFC casefold, name) order with bounded buffers.
 
-        The workspace disables anonymous SQLite spills. Stream the existing
-        (snapshot_id,parent,name) index, sorting one small directory at a time.
-        Oversized siblings share an explicitly approved scratch index.
+        Seek the parent/name index between this observation's ID bounds.
+        Parent IDs are global. Keep a separate observation filter in case
+        concurrent or imported ranges overlap. Roots sort before all children.
         """
-        rows = self.s.db.execute(
-            "SELECT id,parent,name FROM nodes WHERE snapshot_key=? ORDER BY parent,name",
-            (self.snapshot_key,),
+        db = self.s.db
+        bounds = db.execute(
+            "SELECT min(id),max(id) FROM nodes WHERE snapshot_key=?", (self.snapshot_key,)
+        ).fetchone()
+        rows = chain(
+            db.execute(
+                "SELECT id,parent,name FROM nodes WHERE snapshot_key=? AND parent IS NULL",
+                (self.snapshot_key,),
+            ),
+            db.execute(
+                "SELECT id,parent,name FROM nodes INDEXED BY node_name "
+                "WHERE parent BETWEEN ? AND ? AND snapshot_key=? ORDER BY parent,name",
+                (*bounds, self.snapshot_key),
+            ),
         )
         scratch = None
         with ExitStack() as contexts:

@@ -29,14 +29,14 @@ CREATE TABLE nodes(
     inferred INTEGER NOT NULL DEFAULT 0,
     total_bytes INTEGER NOT NULL DEFAULT 0, total_files INTEGER NOT NULL DEFAULT 0,
     total_cost INTEGER NOT NULL DEFAULT 0, text_bytes INTEGER NOT NULL DEFAULT 0,
-    digest BLOB,
-    UNIQUE(snapshot_key,parent,name)
+    digest BLOB
 );
 """
 
 INDEXES = """
 CREATE UNIQUE INDEX node_root ON nodes(snapshot_key) WHERE parent IS NULL;
-CREATE INDEX node_children ON nodes(parent,kind,name);
+CREATE UNIQUE INDEX node_name ON nodes(parent,name);
+CREATE INDEX node_children ON nodes(parent,name) WHERE kind='directory' AND eligible=1;
 CREATE INDEX node_scan ON nodes(snapshot_key,kind,eligible);
 """
 
