@@ -167,7 +167,7 @@ def _record(
     from .planning import Policy
 
     policy = Policy(**json.loads(store.need("plans", index["plan_id"])["policy"]))
-    recorded = reused = ignored = ignored_zip = 0
+    recorded = reused = ignored = verified_zip = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
         # Reserve the writer before reading a snapshot. Payload verification
@@ -204,9 +204,23 @@ def _record(
                     "Fresh build receipt is not decode verified",
                 )
             if receipt["codec"] in recovery.ZIP_METHODS:
-                # An ordinary ZIP has no decoded TAR length. Keep this out of
-                # the TAR-only calibration model even after a full verification.
-                ignored_zip += 1
+                # ZIP has no decoded TAR length. Keep a separate exact-match
+                # observation instead of inventing a TAR ratio for it.
+                key = _zip_key(store, package)
+                observation = {
+                    "format": "ArchivistZipMeasurement/1",
+                    "logical_id": package["logical_id"],
+                    "artifact_bytes": receipt["artifact_bytes"],
+                    "artifact_sha256": receipt["artifact_sha256"],
+                    "receipt_sha256": ref["receipt_sha256"],
+                }
+                cursor = store.db.execute(
+                    "INSERT OR IGNORE INTO measurements VALUES (?,?,?,?,?)",
+                    (key, index["plan_id"], package["id"], now(), canonical(observation).decode()),
+                )
+                verified_zip += 1
+                recorded += cursor.rowcount
+                reused += not cursor.rowcount
                 continue
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
@@ -228,6 +242,8 @@ def _record(
             report = {
                 "format": MEASUREMENT_FORMAT,
                 "measurement": asdict(measured),
+                "logical_id": package["logical_id"],
+                "namespace": _namespace(store, package),
                 "tar_format": policy.headers(package),
                 "data_basis": basis,
                 "build_id": index.get("build_id"),
@@ -260,11 +276,12 @@ def _record(
         "recorded": recorded,
         "already_recorded": reused,
         "ignored_metadata_or_empty": ignored,
-        "ignored_zip_packages": ignored_zip,
+        "verified_zip_packages": verified_zip,
+        "ignored_zip_packages": 0,
         "payload_verified": True,
         **recovery.selection_evidence(index, refs),
         "verified_package_ids": [ref["package_id"] for ref in refs],
-        "basis": "Measured encoded/decoded TAR lengths, exact codec/level and recorded data class",
+        "basis": "Verified TAR lengths and mix, or matching ZIP artifact sizes",
         "plan_changed": False,
     }
 
@@ -321,7 +338,7 @@ def _record_verified_build(
 
 def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
     """Bounded history; malformed explicit measurement records fail visibly."""
-    groups: dict[tuple, list[CompressionMeasurement]] = {}
+    groups = {}
     scanned = 0
     rows = store.db.execute(
         "SELECT report FROM measurements WHERE id LIKE 'compression-%' "
@@ -350,9 +367,89 @@ def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
         require(
             dialect in ("pax",) + recovery.TAR_HEADERS, "MEASUREMENT", "Unknown stored TAR format"
         )
-        groups.setdefault((*measured.key, dialect), []).append(measured)
+        groups.setdefault((*measured.key, dialect), []).append((measured, report))
         scanned += 1
     return groups, scanned, truncated
+
+
+def _namespace(store, package):
+    return store.one(
+        "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+        (package["plan_id"], package["snapshot_id"]),
+    )["namespace"]
+
+
+def _zip_key(store, package):
+    return "zip-" + digest(
+        [package["logical_id"], _namespace(store, package), package["codec"], package["level"]]
+    )
+
+
+def _sample(store, package, basis, dialect):
+    namespace = _namespace(store, package)
+    key = composition.sample_key(package["logical_id"], namespace, dialect)
+    # Seek directly into the measurement primary key. Do not parse every path in
+    # every sample in the project just to display one page of estimates.
+    for row in store.db.execute(
+        "SELECT report FROM measurements WHERE id GLOB ? ORDER BY id DESC LIMIT 8",
+        (key + "*",),
+    ):
+        report = json.loads(row["report"])
+        require(
+            report.get("format") == "ArchivistSample/2"
+            and report.get("logical_id") == package["logical_id"]
+            and report.get("namespace") == namespace
+            and report.get("tar_format") == dialect
+            and report.get("population") == basis
+            and report.get("logical_bytes") == package["logical_bytes"],
+            "MEASUREMENT",
+            "Saved sample does not match the package population",
+        )
+        for result in report["results"]:
+            if (result["codec"], result["level"]) != (package["codec"], package["level"]):
+                continue
+            require(
+                result["roundtrip_sha256"] == report["sample_sha256"]
+                and recovery.sha_text(report["sample_sha256"])
+                and 0 < result["input_bytes"] == report["sample_bytes"] <= package["logical_bytes"]
+                and all(
+                    key in result["bands"]
+                    and 0 < result["bands"][key]["input_bytes"] <= group["bytes"]
+                    and result["bands"][key]["encoded_payload_bytes"] > 0
+                    for key, group in basis["groups"].items()
+                    if group["bytes"]
+                ),
+                "MEASUREMENT",
+                "Saved sample has incomplete coverage",
+            )
+            return {
+                **composition.project(basis, package["codec"], dialect, result["bands"]),
+                "basis": "SAMPLED",
+                "reason": "Reviewed sample of the same frozen membership and recipe. Unread regions and framing can differ.",
+                "sample_id": report["id"],
+                "sample_count": 1,
+                "sample_logical_bytes": report["sample_bytes"],
+                "sampled_files": report["sampled_files"],
+                "sample_fraction": report["sample_bytes"] / package["logical_bytes"],
+            }
+    return None
+
+
+def _observed_zip(store, package):
+    row = store.one("SELECT report FROM measurements WHERE id=?", (_zip_key(store, package),))
+    if row:
+        report = json.loads(row["report"])
+        require(
+            report.get("format") == "ArchivistZipMeasurement/1"
+            and report.get("logical_id") == package["logical_id"]
+            and recovery.sha_text(report.get("artifact_sha256"))
+            and type(report.get("artifact_bytes")) is int
+            and report["artifact_bytes"] > 0,
+            "MEASUREMENT",
+            "Invalid ZIP measurement",
+        )
+        return report["artifact_bytes"]
+    return None
 
 
 def estimates(
@@ -387,13 +484,22 @@ def estimates(
         basis = data_basis(store, plan_id, package["id"], p)
         key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
         candidates = history.get(key, []) if package["kind"] == "data" else []
-        # An order-of-magnitude workload change is not silently treated as the
-        # same compression population. The precise restriction is disclosed.
-        measured = [
-            item
-            for item in candidates
-            if item.logical_bytes // 16 <= package["logical_bytes"] <= item.logical_bytes * 16
-        ]
+        measured = []
+        exact = None
+        for item, report in candidates:
+            if not (
+                item.logical_bytes <= package["logical_bytes"] * 16
+                and package["logical_bytes"] <= item.logical_bytes * 16
+            ):
+                continue
+            if report.get("logical_id") == package["logical_id"] and report.get(
+                "namespace"
+            ) == _namespace(store, package):
+                exact = item.encoded_bytes
+                measured = [item]
+                break
+            if composition.similar(basis, report.get("data_basis", {})):
+                measured.append(item)
         bound = tar_estimate_bound(package, profile)
         upper = bound["conservative_tar_bytes"]
         value: dict[str, Any] = {
@@ -405,27 +511,54 @@ def estimates(
             **bound,
             "forecast_encoded_bytes": upper,
             "basis": "HEURISTIC",
-            "sample_count": len(measured),
-            "reason": "No matching measured TAR format, codec, level, profile, data class and size band",
+            "sample_count": 0,
+            "reason": "No applicable baseline projection. Showing the planning allowance.",
             "capacity_guarantee": False,
         }
-        if measured and package["codec"] != "none":
+        baseline = package["kind"] == "data" and profile == recovery.BASE_PROFILE
+        if baseline and package["codec"] in recovery.ZIP_METHODS:
+            exact = _observed_zip(store, package)
+        trial = (
+            _sample(store, package, basis, policy.tar_format)
+            if baseline and exact is None
+            else None
+        )
+        if exact is not None:
+            value.update(
+                basis="CALIBRATED",
+                forecast_encoded_bytes=exact,
+                sample_count=1,
+                exact_observation=True,
+                reason="Verified build of the same observation, paths and setting. A new build can differ.",
+            )
+        elif trial:
+            value.update(trial)
+        elif measured and package["codec"] != "none":
             ratio = sum(item.encoded_bytes for item in measured) / sum(
                 item.tar_bytes for item in measured
             )
             low, high = min(item.ratio for item in measured), max(item.ratio for item in measured)
+            decoded = (
+                composition.project(basis, "none", policy.tar_format)["forecast_encoded_bytes"]
+                if baseline
+                else upper
+            )
             value.update(
-                {
-                    "basis": "CALIBRATED",
-                    "reason": "Historical measured builds with matching parameters",
-                    "forecast_encoded_bytes": math.ceil(upper * ratio),
-                    "observed_ratio_range": [low, high],
-                    "weighted_ratio": ratio,
-                    "observed_projection_bytes": [math.floor(upper * low), math.ceil(upper * high)],
-                    "sample_logical_bytes": sum(item.logical_bytes for item in measured),
-                    "sample_tar_bytes": sum(item.tar_bytes for item in measured),
-                    "sample_encoded_bytes": sum(item.encoded_bytes for item in measured),
-                }
+                basis="CALIBRATED",
+                sample_count=len(measured),
+                reason="Verified builds with matching parameters and overlapping file mix",
+                forecast_encoded_bytes=math.ceil(decoded * ratio),
+                observed_ratio_range=[low, high],
+                weighted_ratio=ratio,
+                observed_projection_bytes=[math.floor(decoded * low), math.ceil(decoded * high)],
+                sample_logical_bytes=sum(item.logical_bytes for item in measured),
+                sample_tar_bytes=sum(item.tar_bytes for item in measured),
+                sample_encoded_bytes=sum(item.encoded_bytes for item in measured),
+            )
+        elif baseline:
+            value.update(composition.project(basis, package["codec"], policy.tar_format))
+            value["reason"] = (
+                "Assumed ratios by extension and size plus framing. No measured evidence for level differences. Sample before choosing."
             )
         rows.append(value)
     return {
@@ -438,7 +571,7 @@ def estimates(
         "history_samples": samples,
         "history_truncated": truncated,
         "history_limit": HISTORY_LIMIT,
-        "sample_match": "Exact TAR format, codec, level, preservation profile and data class; logical size within 16x",
+        "sample_match": "Same verified package, then matching reviewed sample, then verified TAR history with matching method, level, profile, headers and class, at least half the byte mix in common and size within 16x",
         "uncertainty": "Observed ranges are not confidence intervals or limits for future data",
         "allocation_policy": "Authoritative allocation and copy use actual bytes or conservative bounds, never forecast savings",
     }

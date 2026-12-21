@@ -104,14 +104,17 @@ class AnalyticsTests(Fixture):
             with self.assertRaises(Problem):
                 analytics.Page(*args)
 
-    def test_unmeasured_future_is_conservative_and_has_no_savings_claim(self):
+    def test_unmeasured_future_separates_assumptions_from_capacity(self):
         self.file("Project/report.txt", b"a" * 90000)
         plan = self.plan(codec="gzip", level=6)
         with Store(self.workspace) as store:
             result = analytics.estimates(store, plan["id"])
         row = self.data_row(result)
         self.assertEqual(row["basis"], "HEURISTIC")
-        self.assertEqual(row["forecast_encoded_bytes"], row["conservative_tar_bytes"])
+        self.assertLess(row["forecast_encoded_bytes"], row["conservative_tar_bytes"])
+        self.assertIn("Assumed", row["reason"])
+        self.assertEqual(row["projected_data_bytes"], 45000)
+        self.assertGreaterEqual(row["estimated_artifact_bytes"], row["conservative_tar_bytes"])
         self.assertFalse(row["capacity_guarantee"])
 
     def test_verified_history_informs_a_future_plan_without_mutating_it(self):

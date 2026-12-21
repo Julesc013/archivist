@@ -94,3 +94,89 @@ class SampleMix(Fixture):
             },
         )
         self.assertEqual(projection["projected_data_bytes"], 10**7 + 10)
+
+
+class PlanAdvice(Fixture):
+    def estimate(self, plan, **kwargs):
+        result = self.app.call("estimates", {"plan_id": plan["id"], **kwargs})
+        return next(row for row in result["rows"] if row["package_id"] == "P000001")
+
+    def test_offline_recipe_reuse_requires_unchanged_population_and_same_recipe(self):
+        self.file("first.csv", b"line,1\n" * 10000)
+        self.file("second.csv", b"line,2\n" * 10000)
+        plan = self.plan(codec="gzip", level=5)
+        args = {"plan_id": plan["id"], "package_id": "P000001"}
+        report = approved_call(self.app, "sample", {**args, "trial": {"codec": "gzip", "level": 8}})
+        self.source.rename(self.base / "offline")
+        self.assertEqual(self.estimate(plan)["basis"], "SAMPLED")
+        self.assertEqual(
+            self.estimate(plan, preservation="posix-user-xattrs-v1")["basis"], "HEURISTIC"
+        )
+        for level, expected in ((8, "SAMPLED"), (9, "HEURISTIC")):
+            revised = approved_call(
+                self.app,
+                "revise",
+                dict(plan_id=plan["id"], codec_changes={"P000001": {"level": level}}),
+            )
+            row = self.estimate(revised)
+            self.assertEqual(row["basis"], expected)
+            if level == 8:
+                self.assertEqual(row["sample_id"], report["id"])
+                self.assertEqual(
+                    row["forecast_encoded_bytes"],
+                    next(r["forecast_encoded_bytes"] for r in report["results"] if r["trial"]),
+                )
+        first = self.app.call("members", args)["rows"][0]
+        moved = approved_call(
+            self.app, "revise", dict(plan_id=plan["id"], move={"node_ids": [first["id"]]})
+        )
+        self.assertEqual(self.estimate(moved)["basis"], "HEURISTIC")
+
+    def test_misleading_sample_does_not_spend_unverified_savings(self):
+        import hashlib
+
+        data = bytearray(hashlib.shake_256(b"opaque fixture").digest(1500000))
+        for start, amount in composition._regions(len(data), 3072):
+            data[start : start + amount] = bytes(amount)
+        self.file("misleading.txt", data)
+        plan = self.plan(codec="gzip", level=6)
+        args = {"plan_id": plan["id"]}
+
+        def allocate(capacity, **kw):
+            return self.app.call(
+                "allocate", dict(**args, media=[{"id": "disk", "capacity": capacity}], **kw)
+            )
+
+        before = allocate(10**8)
+        approved_call(self.app, "sample", dict(**args, package_id="P000001", max_bytes=3072))
+        row = self.estimate(plan)
+        self.assertEqual(row["basis"], "SAMPLED")
+        self.assertFalse(row["capacity_guarantee"])
+        self.assertLess(row["forecast_encoded_bytes"], len(data) // 10)
+        after = allocate(10**8)
+        self.assertEqual(before["package_footprints"], after["package_footprints"])
+        too_small = after["media"][0]["used"] - len(data) // 2
+        self.assertIn("P000001", allocate(too_small)["unallocated"])
+        build = self.build(plan)
+        measured = allocate(10**8, bundle=build["path"])
+        actual = next(
+            p["artifact_bytes"]
+            for p in measured["package_footprints"]
+            if p["package_id"] == "P000001"
+        )
+        self.assertGreater(actual, row["forecast_encoded_bytes"] * 10)
+        self.assertGreaterEqual(row["estimated_artifact_bytes"], actual)
+        self.assertEqual(self.estimate(plan)["forecast_encoded_bytes"], actual)
+        self.assertIn("P000001", allocate(too_small, bundle=build["path"])["unallocated"])
+
+    def test_zip_calibration_is_observation_specific_and_never_a_tar_ratio(self):
+        self.file("a.csv", b"hello world\n" * 5000)
+        plan = self.plan(codec="zip-deflate", level=7)
+        built = self.build(plan)
+        self.assertEqual(built["compression_measurements"]["verified_zip_packages"], 1)
+        row = self.estimate(plan)
+        self.assertTrue(row["exact_observation"])
+        self.assertNotIn("weighted_ratio", row)
+        self.assertEqual(
+            self.estimate(self.plan(codec="zip-deflate", level=7))["basis"], "HEURISTIC"
+        )
