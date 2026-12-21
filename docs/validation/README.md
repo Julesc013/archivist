@@ -7,7 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
-- [22 December · projections, paging and private installation](3.0-beta.1-projections.md) includes all five measurement series, the separate validation population and remaining limits.
+- [22 December · projections, paging and private installation](3.0-beta.1-projections.md) includes all eight measurement series, dominant files, the separate validation population and remaining limits.
 
 - [Compression, folder edits and TAR profiles](3.0-beta.1-compression.md) records equal-input comparisons, provider dependencies, offline edits and independent restore checks.
 

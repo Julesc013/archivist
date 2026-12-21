@@ -6,9 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
-- [Compression projections and lookup measurements](docs/validation/3.0-beta.1-projections.md) cover 154 actual builds across design, repeat and validation runs. See [how to compare settings](docs/guides/review-and-calibration.md#compression-history). Full-plan estimates use the same evidence as package review. Never spend a predicted saving in placement.
+- [Compression projections and lookup measurements](docs/validation/3.0-beta.1-projections.md) cover 238 actual builds across design, repeat and validation runs. See [how to compare settings](docs/guides/review-and-calibration.md#compression-history). Full-plan estimates use the same evidence as package review. Never spend a predicted saving in placement.
 - [Private installation](docs/guides/installation.md) supports doctor, install, upgrade, validate, rollback, repair and uninstall. The source and portable package checks exercise it. Use [parallel tests](CONTRIBUTING.md#local-checks) to shorten local iteration.
-
 - [Encoding and folder edits](docs/guides/quickstart.md#change-compression-without-rescanning) cover the whole plan, selected groups and individual overrides. Move recorded files and subtrees without renaming. Sample the planned and trial settings on one bounded source read. [Measurements and reader limits](docs/validation/3.0-beta.1-compression.md).
 - [Schema 8, mixed sets and original comparison](docs/validation/3.0-beta.1-range-workflow.md) cover streaming membership, integer keys, binary digests, directory indexing, range ownership, preference depth, shared revisions, PAX and ZIP payloads and explicit original comparison. [Read budgeting and continuation](docs/guides/scan-options.md#compare-current-originals-on-dev).
 - [Acquisition and delivery](docs/validation/3.0-beta.1-workflow.md) cover the operating desktop, sidebar, scan options, staging, copies and independent restore. Each recorded result applies only to its tested tree and environment.

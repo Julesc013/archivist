@@ -77,9 +77,12 @@ Historical ranges describe past builds. They are not prediction intervals.
    approve to run. This step is optional. The first scan never samples content
    automatically. No trial archive is written to the original disk.
 3. Up to 48 nonempty files cover five extension families and three size
-   bands split at 64 KiB and 1 MiB. The estimator weighs each band's encoded
-   ratio by the full bytes in that band. Trials use the same disjoint bytes,
-   compare the decoded result, model ZIP file boundaries and can reproduce
+   bands split at 64 KiB and 1 MiB. Within a band, large contributors
+   can appear separately as **(largest)**. With only one sample slot, a
+   file holding a majority of the band's bytes takes priority. The estimator
+   weighs each measured ratio by the full bytes in its group. Trials use
+   the same disjoint bytes, compare the decoded result, model ZIP file
+   boundaries and can reproduce
    actual PAX records for complete small files. The byte ceiling limits
    application reads. Device and OS read-ahead can increase physical traffic.
 4. Compare projected size, elapsed trial times and the scenario where
