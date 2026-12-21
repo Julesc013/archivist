@@ -322,3 +322,19 @@ package gains a compressor uses that compressor's default. A positive level alon
 leaves uncompressed packages alone. An incompatible level rejects the entire
 edit. Directory metadata remains uncompressed. Check parent and child using
 the revision comparison. Existing staged bytes are unaffected.
+
+### Move files and folders between planned archives
+
+Use `members PLAN_ID PACKAGE_ID` to obtain file IDs or inspect a directory
+metadata package for folder IDs. For example, save
+`{"move":{"node_ids":[41,72],"target":"P000003"}}` as the changes file.
+Use `"target":null` to create a new archive using the saved plan policy.
+An existing destination keeps its own encoding. Its source observation must
+match every selected entry.
+
+A folder selects all eligible descendant files across the observation, even
+when they have been split among multiple archives. Never select both a folder
+and one of its descendants. Empty folders and directory records stay in the
+directory metadata package. The stored source path, including every parent
+component, stays the same. Space and member limits are checked again. This
+operation only changes a new plan revision.

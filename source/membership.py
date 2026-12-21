@@ -110,6 +110,39 @@ def detach(store, plan_id, package_id, owner_id):
     ).fetchone()[0]
 
 
+SUBTREE_FILES = """WITH RECURSIVE tree(id) AS (
+                SELECT ? UNION ALL SELECT d.id FROM tree t JOIN nodes d
+                ON d.parent=t.id WHERE d.eligible=1 AND d.kind='directory'
+            ) SELECT n.id FROM tree t CROSS JOIN nodes n ON n.parent=t.id
+              WHERE n.kind='file' AND n.eligible=1"""
+
+
+def folder_batches(store, node_id, progress):
+    """Only the frozen parent graph defines descendants. Never follow the live tree."""
+    with _cursor(store.db.execute(SUBTREE_FILES, (node_id,))) as rows:
+        while True:
+            progress.check()
+            batch = rows.fetchmany(MAX_SPAN)
+            if not batch:
+                return
+            yield sorted(row[0] for row in batch)
+
+
+def intersecting(store, plan_id, ids):
+    """Find owners per run before editing. Bound the working set to this batch."""
+    owners = set()
+    for low, high in _runs(ids):
+        owners.update(
+            row[0]
+            for row in store.db.execute(
+                """SELECT package_id FROM plan_ranges WHERE plan_id=?
+               AND node_id BETWEEN ? AND ? AND node_id+(span-1)>=?""",
+                (plan_id, max(1, low - MAX_SPAN + 1), high, low),
+            )
+        )
+    return sorted(owners)
+
+
 def move(store, plan_id, target, ids, progress):
     """Replace only intersected runs inside an uncommitted detached revision."""
     db = store.db
@@ -200,7 +233,7 @@ def member(store, plan_id, node_id):
 
 def page(store, plan_id, package_id, limit, offset):
     return store.rows(
-        "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
+        "SELECT n.id,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
         + _PACKAGE
         + _ORDER
         + " LIMIT ? OFFSET ?",

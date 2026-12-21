@@ -186,6 +186,10 @@ def review_change(store, action, arguments):
         "arguments": args,
         "effect": effect,
     }
+    if action == "revise" and "move" in args:
+        _, value["movement"] = _move_request(
+            store, args["plan_id"], args["move"], Policy(**json.loads(plan["policy"]))
+        )
     if action == "revise" and ("compression" in args or "codec_changes" in args):
         require(
             "compression" not in args or isinstance(args["compression"], dict),
@@ -193,7 +197,11 @@ def review_change(store, action, arguments):
             "Compression must be an object",
         )
         value["encoding"] = _encoding_review(
-            store, args["plan_id"], args.get("compression"), args.get("codec_changes")
+            store,
+            args["plan_id"],
+            args.get("compression"),
+            args.get("codec_changes"),
+            value.get("movement"),
         )
     return {**value, "approval": digest(value)}
 
@@ -255,11 +263,7 @@ class Planner:
     def add_subtree(self, pid, node):
         self.draft.assign(
             pid,
-            """WITH RECURSIVE tree(id) AS (
-                SELECT ? UNION ALL SELECT d.id FROM tree t JOIN nodes d
-                ON d.parent=t.id WHERE d.eligible=1 AND d.kind='directory'
-            ) SELECT n.id FROM tree t CROSS JOIN nodes n ON n.parent=t.id
-              WHERE n.kind='file' AND n.eligible=1""",
+            membership.SUBTREE_FILES,
             (node,),
             self.p,
         )
@@ -861,7 +865,7 @@ def _encoding_edits(store, plan_id, batch, overrides):
         yield row, *compression.replacement(row, setting)
 
 
-def _encoding_review(store, plan_id, batch, overrides):
+def _encoding_review(store, plan_id, batch, overrides, movement):
     # Bounded by the number of methods and levels, even for an all-plan edit.
     counts = {}
     changed = total = files = 0
@@ -869,6 +873,8 @@ def _encoding_review(store, plan_id, batch, overrides):
         total += 1
         files += row["file_count"]
         changed += (row["codec"], row["level"]) != (codec, level)
+        if movement and movement["target"] == row["id"]:
+            movement.update(codec=codec, level=level)
         counts[codec, level] = counts.get((codec, level), 0) + 1
     return {
         "packages": total,
@@ -879,6 +885,130 @@ def _encoding_review(store, plan_id, batch, overrides):
             for (codec, level), n in sorted(counts.items())
         ],
     }
+
+
+def _move_request(store, plan_id, move, policy):
+    """Review recorded roots and their summaries without enumerating descendants."""
+    require(
+        isinstance(move, dict) and set(move) <= {"node_ids", "target"},
+        "MOVE",
+        "Choose recorded files or folders and a destination",
+    )
+    ids = move.get("node_ids")
+    require(
+        isinstance(ids, list)
+        and ids
+        and all(type(i) is int and 0 < i < 2**63 for i in ids)
+        and len(ids) == len(set(ids)),
+        "MOVE",
+        "Choose distinct recorded node IDs",
+    )
+    rows = []
+    for ident in ids:
+        row = membership.member(store, plan_id, ident)
+        require(
+            row and row["eligible"] and row["kind"] in ("file", "directory"),
+            "MOVE",
+            "Selection is outside this plan",
+        )
+        require(
+            row["kind"] == "file" or row["total_files"] > 0,
+            "MOVE_EMPTY",
+            "This folder has no payload files. Empty folders stay in directory metadata.",
+        )
+        rows.append(row)
+    snapshot = rows[0]["snapshot_id"]
+    require(
+        all(r["snapshot_id"] == snapshot for r in rows), "MOVE_SCOPE", "Do not mix source snapshots"
+    )
+    folders = {r["id"] for r in rows if r["kind"] == "directory"}
+    if folders and len(rows) > 1:
+        for row in rows:
+            for node in store.ancestry(row["id"]):
+                require(
+                    node["parent"] not in folders,
+                    "MOVE_OVERLAP",
+                    "A chosen folder already includes another selection",
+                )
+    target = move.get("target")
+    size = sum(r["total_bytes"] for r in rows)
+    count = sum(r["total_files"] for r in rows)
+    if target is not None:
+        require(
+            isinstance(target, str) and target,
+            "MOVE_SCOPE",
+            "Choose an existing package or null for a new package",
+        )
+        dest = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, target))
+        require(
+            dest and dest["snapshot_id"] == snapshot and dest["kind"] == "data",
+            "MOVE_SCOPE",
+            "Target must be a payload package from the same scan",
+        )
+        codec, level = dest["codec"], dest["level"]
+    else:
+        codec, level = compression.recipe(
+            codec_for(policy, size, sum(r["text_bytes"] for r in rows)), policy.level
+        )
+    summary = {
+        "snapshot_id": snapshot,
+        "directories": len(folders),
+        "files": count,
+        "logical_bytes": size,
+        "target": target,
+        "codec": codec,
+        "level": level,
+        "examples": [store.observed_path(r) for r in rows[:5]],
+    }
+    return rows, summary
+
+
+def _move_members(store, plan_id, move, policy, progress):
+    rows, summary = _move_request(store, plan_id, move, policy)
+    target = summary["target"]
+    if target is None:
+        target = "P" + str(max(int(r["id"][1:]) for r in _package_pages(store, plan_id)) + 1).zfill(
+            6
+        )
+        store.db.execute(
+            "INSERT INTO packages VALUES (?,?,?,?,?,'','MANUAL_MOVE',?,?,0,0,0,0,'DRAFT')",
+            (
+                plan_id,
+                target,
+                "",
+                summary["snapshot_id"],
+                "data",
+                summary["codec"],
+                summary["level"],
+            ),
+        )
+    _detach(store, plan_id, target, progress)
+    files = [r for r in rows if r["kind"] == "file"]
+    if files:
+        for pid in sorted({r["package_id"] for r in files}):
+            _detach(store, plan_id, pid, progress)
+        membership.move(store, plan_id, target, [r["id"] for r in files], progress)
+    for folder in rows:
+        if folder["kind"] != "directory":
+            continue
+        seen = 0
+        for ids in membership.folder_batches(store, folder["id"], progress):
+            for pid in membership.intersecting(store, plan_id, ids):
+                _detach(store, plan_id, pid, progress)
+            membership.move(store, plan_id, target, ids, progress)
+            seen += len(ids)
+            require(
+                seen <= folder["total_files"], "PLAN_CHANGED", "Folder contains unexpected entries"
+            )
+        require(
+            seen == folder["total_files"],
+            "PLAN_CHANGED",
+            "Folder membership differs from its recorded count",
+        )
+    store.db.execute(
+        "UPDATE packages SET reason='MANUAL_MOVE' WHERE plan_id=? AND id=?", (plan_id, target)
+    )
+    return {**summary, "target": target}
 
 
 def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=None, batch=None):
@@ -948,46 +1078,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "UPDATE packages SET reason='MANUAL_MERGE',anchor='' WHERE plan_id=? AND id=?",
                 (new, first["id"]),
             )
-        if move:
-            ids = move.get("node_ids", [])
-            target = move.get("target")
-            require(
-                ids and len(ids) == len(set(ids)) and all(type(i) is int for i in ids),
-                "MOVE",
-                "Choose distinct member IDs",
-            )
-            rows = []
-            for ident in ids:
-                r = membership.member(store, new, ident)
-                require(
-                    r and r["kind"] == "file", "MOVE", "Only payload members in this plan can move"
-                )
-                rows.append(r)
-            require(
-                len({r["snapshot_id"] for r in rows}) == 1,
-                "MOVE_SCOPE",
-                "Do not merge separate source snapshots",
-            )
-            if not target:
-                target = "P" + str(
-                    max(int(r["id"][1:]) for r in _package_pages(store, new)) + 1
-                ).zfill(6)
-                store.db.execute(
-                    "INSERT INTO packages VALUES (?,?,?,?,?,'','MANUAL_MOVE','none',3,0,0,0,0,'DRAFT')",
-                    (new, target, "", rows[0]["snapshot_id"], "data"),
-                )
-            t = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (new, target))
-            require(
-                t and t["snapshot_id"] == rows[0]["snapshot_id"] and t["kind"] == "data",
-                "MOVE_SCOPE",
-                "Target must be a payload package from the same scan",
-            )
-            for pid in sorted({target, *(r["package_id"] for r in rows)}):
-                _detach(store, new, pid, progress)
-            membership.move(store, new, target, ids, progress)
-            store.db.execute(
-                "UPDATE packages SET reason='MANUAL_MOVE' WHERE plan_id=? AND id=?", (new, target)
-            )
+        moved = _move_members(store, new, move, policy, progress) if move is not None else None
         return finalize(
             store,
             new,
@@ -996,6 +1087,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             {
                 "revision_of": plan_id,
                 "manual_edit": True,
+                **({"movement": moved} if moved else {}),
                 "codec_changes": codec_changes or {},
                 **({"compression": batch} if batch is not None else {}),
             },
