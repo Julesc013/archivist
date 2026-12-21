@@ -1438,12 +1438,21 @@ def main():
                         page.locator("#dialog-submit").click()
                         result = page.locator("#sample-results")
                         expect(result).to_contain_text("trial", timeout=30000)
+                        expect(result).to_contain_text("Projected archive")
+                        expect(result).to_contain_text("Sample coverage")
+                        expect(result).to_contain_text("Suggested setting")
                         result.get_by_role(
                             "button", name="Review TAR + gzip · 4", exact=True
                         ).click()
                         expect(page.locator("#encoding-editor input[type=range]")).to_have_value(
                             "4"
                         )
+                        expect(page.locator("#encoding-editor")).to_contain_text("from this sample")
+                        editor_level = page.locator("#encoding-editor input[type=range]")
+                        editor_level.press("ArrowRight")
+                        expect(page.locator("#encoding-editor")).to_contain_text("not sampled")
+                        editor_level.press("ArrowLeft")
+                        expect(page.locator("#encoding-editor")).to_contain_text("from this sample")
                         expect(page.locator("#plan-select")).to_have_value(original_id)
                         passed(
                             "Approved one original sample and opened the measured trial without applying a revision"

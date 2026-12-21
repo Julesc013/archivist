@@ -442,15 +442,17 @@ async function check(name, fn) {
             assert.deepEqual(args.trial, {codec: 'gzip', level: 4});
             return { operation: 'sample', arguments: args, selection_sha256: 'a'.repeat(64), write_targets: [], approval: 'reviewed', files: 1, read_bytes: 2048, source: '/projects', experiments: [args.trial] };
         });
-        h.respondWork(() => ({ sample_bytes: 2048, basis: 'Measured', results: [
-            {codec: 'gzip',level: 4,output_bytes: 400,encoded_input_ratio: 0.195,encode_seconds: 0.002,decode_seconds: 0.001,trial: true}
+        h.respondWork(() => ({ sample_bytes: 2048, logical_bytes: 4096, basis: 'Measured', recommendation: { codec: 'gzip', level: 4, forecast_encoded_bytes: 910, criterion: 'Measured trial' }, results: [
+            {codec: 'gzip',level: 4,forecast_encoded_bytes: 910,output_bytes: 400,encoded_input_ratio: 0.195,encode_seconds: 0.002,decode_seconds: 0.001,trial: true}
         ] }));
         await h.node('sample-codec').onclick();
         const compare = input(h, 'Try another setting on the same bytes', 'sample-panel');
         compare.checked = true; compare.onchange();
         input(h, 'Compression level', 'sample-panel').value = '4';
         await clickIn(h, 'sample-panel', 'Review sample'); await submit(h);
+        assert(h.node('sample-results').textContent.includes('Suggested setting'));
         await clickIn(h, 'sample-results', 'Review TAR + gzip · 4');
+        assert(h.node('encoding-editor').textContent.includes('910 B'));
         assert.equal(input(h, 'Encoding', 'encoding-editor').value, 'gzip');
         assert.equal(Number(input(h, 'Compression level', 'encoding-editor').value), 4);
         assert.equal(posted(h, 'sample').length, 1); assert.equal(posted(h, 'revise').length, 0);

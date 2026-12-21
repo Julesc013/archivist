@@ -1051,11 +1051,26 @@ def print_result(value, machine=False):
         for note in value["notes"]:
             print(note)
         return
+    if isinstance(value, dict) and value.get("format") == "ArchivistSample/2":
+        print(
+            f"Sampled {sizes(value['sample_bytes'])} of {sizes(value['logical_bytes'])} from {value['sampled_files']} of {value['total_files']} files"
+        )
+        choice = value["recommendation"]
+        print(f"Suggested {choice['codec']}:{choice['level']}  {choice['criterion']}")
+        for row in sorted(value["results"], key=lambda row: row["forecast_encoded_bytes"]):
+            print(
+                f"{row['codec']}:{row['level']}  projected={sizes(row['forecast_encoded_bytes'])}  "
+                f"sample={sizes(row['output_bytes'])}  encode={row['encode_seconds']:.4f}s  decode={row['decode_seconds']:.4f}s"
+                + ("  planned" if row["planned"] else "")
+                + ("  trial" if row["trial"] else "")
+            )
+        print(value["basis"])
+        return
     if isinstance(value, dict) and value.get("format") == "ArchivistEstimates/1":
         for row in value["rows"]:
             print(
                 f"{row['package_id']}  {row['codec']}:{row['level']}  {row['basis']:10}  "
-                f"forecast={sizes(row['forecast_encoded_bytes'])}  samples={row['sample_count']}"
+                f"forecast={sizes(row['forecast_encoded_bytes'])}  archive budget={sizes(row['estimated_artifact_bytes'])}  samples={row['sample_count']}"
             )
             if "observed_projection_bytes" in row:
                 low, high = row["observed_projection_bytes"]

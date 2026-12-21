@@ -2069,7 +2069,7 @@ function encodingLabel(codec, level) {
     return profile && profile.maximum && level ? label + ' · ' + level : label;
 }
 
-function encodingControls(initial, initialLevel, mode) {
+function encodingControls(initial, initialLevel, mode, trials) {
     const profiles = S.status.compression_profiles;
     const options = Object.keys(profiles).filter(key => mode === 'plan' || key !== 'auto');
     const method = select('Encoding', options.map(key => [key, profiles[key].label]), initial);
@@ -2086,6 +2086,11 @@ function encodingControls(initial, initialLevel, mode) {
     panel.append(method.label, level.label);
     const warning = el('p', '', 'review-note');
     panel.append(warning);
+    const projection = el('output', '', 'review-note');
+    if (trials) {
+        projection.setAttribute('aria-live', 'polite');
+        panel.append(projection);
+    }
     function update() {
         const n = Number(level.input.value), profile = profiles[method.input.value];
         const mixed = change.input.value === 'level';
@@ -2100,6 +2105,12 @@ function encodingControls(initial, initialLevel, mode) {
         if (!mixed && method.input.value === 'xz' && n >= 7) notes.push('High XZ levels can use substantial working memory.');
         if (!mixed && method.input.value.startsWith('zip-')) notes.push('ZIP supports ordinary files. Use PAX to preserve native streams.');
         warning.textContent = notes.join(' '); warning.hidden = !notes.length;
+        if (trials) {
+            const selected = read();
+            const tested = trials.find(row => row.codec === selected.codec && row.level === selected.level);
+            projection.textContent = tested ? 'Projected archive · ' + size(tested.forecast_encoded_bytes) + ' from this sample. Space checks use the full budget.' :
+                'This setting was not sampled. Use Try another setting to measure it.';
+        }
     }
     function configure(first) {
         const profile = profiles[method.input.value], mixed = change.input.value === 'level';
@@ -2366,7 +2377,7 @@ async function members() {
 }
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
 $('edit-codec').onclick = safe(() => openEncoding());
-async function openEncoding(suggestion) {
+async function openEncoding(suggestion, trials) {
     if (!S.package) throw new Error('Select a package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const p = await packageDetail();
@@ -2375,7 +2386,7 @@ async function openEncoding(suggestion) {
     if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
     if (suggestion) closeContextPanel('sample-panel');
     const recipe = suggestion || p;
-    const encoding = encodingControls(recipe.codec, recipe.level, 'one');
+    const encoding = encodingControls(recipe.codec, recipe.level, 'one', trials);
     const args = () => ({ plan_id: planId, codec_changes: { [packageId]: encoding.read() } });
     contextTask('encoding-editor', 'Encoding · ' + packageId, [
         el('p', 'Current archive budget · ' + size(p.estimated_bytes), 'review-note'),
@@ -2460,18 +2471,27 @@ $('sample-codec').onclick = safe(() => {
         limit.label, compare.label, extra.panel, el('p', 'Compare the planned setting with common levels using the same bytes from up to 48 files across types and sizes. The review shows the source and byte count before reading.', 'review-note')
     ], 'Review sample', 'sample', args, r => {
         const out = clear($('sample-results'));
-        const ranked = r.results.slice().sort((a, b) => a.output_bytes - b.output_bytes || a.encode_seconds - b.encode_seconds);
-        out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes)),
-            el('p', 'Smallest output first. Review a setting in the editor before saving a new revision.'),
-            reportTable(['Method', 'Output', 'Size ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
-                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',
+        const ranked = r.results.slice().sort((a, b) => a.forecast_encoded_bytes - b.forecast_encoded_bytes || a.encode_seconds - b.encode_seconds);
+        const pick = r.recommendation;
+        out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
+        if (pick) out.append(el('p', 'Suggested setting · ' + encodingLabel(pick.codec, pick.level) + ' · ' + byteLabel(pick.forecast_encoded_bytes) + ' projected', 'review-note'), el('p', pick.criterion, 'muted'));
+        out.append(el('p', 'Smallest projected archive first. Review a setting before saving a new revision. Capacity checks keep the full budget.'),
+            reportTable(['Method', 'Projected archive', 'Sample output', 'Sample ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
+                encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.forecast_encoded_bytes), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',
                 (v.encode_seconds * 1000).toFixed(1) + ' ms', (v.decode_seconds * 1000).toFixed(1) + ' ms',
                 v.planned ? 'Current' : button('Review ' + encodingLabel(v.codec, v.level), async () => {
                     if (!current()) throw new Error('Select the sampled package again.');
-                    await openEncoding(v);
+                    await openEncoding(v, r.results);
                 }, 'link')
             ])));
         out.append(el('p', r.basis, 'muted'));
+        const planned = r.results.find(row => row.planned);
+        if (planned && planned.bands) {
+            out.append(el('h3', 'Sample coverage'), reportTable(['Type / size', 'Files sampled', 'Bytes sampled', 'Total bytes'], Object.keys(r.population.groups).map(key => {
+                const group = r.population.groups[key], band = planned.bands[key] || {};
+                return [key, (band.files || 0) + ' of ' + group.files, byteLabel(band.input_bytes || 0), byteLabel(group.bytes)];
+            })));
+        }
         if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
             out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
             if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
@@ -2548,7 +2568,11 @@ async function planReport(action, offset = 0) {
     } else if (action === 'estimates') {
         out.append(resourcePanel('Estimate resources for the full plan', () => ({ plan_id: args.plan_id })));
         out.append(el('h2', 'Compression estimates'), el('p', `${result.history_samples} measured history samples${result.history_truncated ? ' (history window truncated)' : ''}. Matching: ${result.sample_match}.`, 'muted'));
-        out.append(reportTable(['Package', 'Evidence basis', 'Forecast encoded size', 'Conservative TAR bound', 'Extra PAX allowance', 'Matching samples'], result.rows.map(row => [row.package_id, row.basis === 'CALIBRATED' ? 'Forecast from measured history' : 'Heuristic / no matching history', size(row.forecast_encoded_bytes), size(row.conservative_tar_bytes), size(row.extended_metadata_allowance_bytes), row.sample_count])));
+        const evidence = row => row.exact_observation ? 'Same package verified' :
+            row.basis === 'CALIBRATED' ? 'Forecast from measured history' :
+            row.basis === 'SAMPLED' ? 'Sample · ' + byteLabel(row.sample_logical_bytes) + ' read' : 'Assumptions only';
+        out.append(reportTable(['Package', 'Evidence basis', 'Projected archive', 'Archive budget', 'Extra PAX allowance', 'Matching samples'], result.rows.map(row => [row.package_id, evidence(row), size(row.forecast_encoded_bytes), size(row.estimated_artifact_bytes), size(row.extended_metadata_allowance_bytes), row.sample_count])));
+        out.append(el('p', 'Assumptions use extension families and size bands. Select an archive and sample it to compare levels. The archive budget excludes other set files and reserves.', 'muted'));
         for (const basis of new Set(result.rows.filter(row => row.extended_metadata_allowance_bytes).map(row => row.extended_metadata_allowance_basis))) if (basis) out.append(el('p', basis, 'muted'));
         out.append(el('p', result.uncertainty, 'muted'), el('p', result.allocation_policy, 'muted'));
     } else {
