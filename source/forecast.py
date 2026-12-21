@@ -372,7 +372,7 @@ def _scenario(values, scope, totals):
     return steps, unit, parts, rates, reads
 
 
-def evaluate(store, arguments):
+def evaluate(store, arguments, progress=None):
     """Only consult fixed-size recorded summaries, never enumerate the tree or the archive."""
     require(
         isinstance(arguments, dict) and set(arguments) <= set(KEYS),
@@ -443,8 +443,22 @@ def evaluate(store, arguments):
             notes.append(
                 "Outside the measured restore population. Reader metadata and path budgets can reject an archive even within the count limit."
             )
-    else:
+    elif scope in ("manual", "snapshot"):
         notes.append("Assumes a direct filesystem walk and plain PAX on mounted storage.")
+    projection = None
+    if scope == "plan" and "archive_bytes" not in values:
+        from .analytics import plan_projection
+
+        projection = plan_projection(store, values["plan_id"], progress)
+        require(
+            all(values[key] == projection[key] for key in ("files", "packages", "logical_bytes")),
+            "PLAN_CHANGED",
+            "Plan totals differ from the saved package rows",
+        )
+        values["archive_bytes"] = projection["archive_projection_bytes"]
+        notes.append(
+            "Copy volume uses projected archive sizes. Staging allowance includes estimated manifests, receipts and set overhead before optional preservation, parity and reserves. Codec time is uncalibrated. Only a build review checks space."
+        )
     steps, unit, parts, rates, reads = _scenario(values, scope, totals)
     report = dict(
         format=FORMAT,
@@ -455,6 +469,8 @@ def evaluate(store, arguments):
         effective_bytes_per_second=rates,
         grants_approval=False,
     )
+    if projection is not None:
+        report["compression"] = projection
     if scope in ("manual", "snapshot"):
         # WAL space is workload-sensitive. Display headroom separately from
         # settled forecasts. This allowance cannot replace free-space checks.

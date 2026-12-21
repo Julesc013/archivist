@@ -55,6 +55,12 @@ function resourceSummary(report) {
         }
     }
     if (report.allowance_exceeds_free) panel.append(el('p', report.notes[0], 'error'));
+    if (report.compression) {
+        const c = report.compression, e = c.evidence;
+        panel.append(el('p', 'Projected archives · ' + byteLabel(c.archive_projection_bytes) + ' · Archive budget · ' + byteLabel(c.archive_budget_bytes)),
+            el('p', 'Staging allowance · ' + byteLabel(c.staging_allowance_bytes) + ' before optional metadata, parity and reserves. Review the build to check space.', 'review-note'),
+            el('p', e.verified + ' verified · ' + e.sampled + ' sampled · ' + e.history + ' from history · ' + e.assumed + ' assumed · ' + e.metadata + ' metadata', 'field-help'));
+    }
     const phases = el('div', undefined, 'forecast-phases');
     for (const row of report.steps) {
         const phase = el('div', undefined, 'forecast-phase');

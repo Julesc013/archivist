@@ -448,6 +448,131 @@ def _observed_zip(store, package):
     return None
 
 
+def _estimate(store, package, profile, policy, history, p):
+    p.check()
+    basis = composition.lookup(store, package, p)
+    key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
+    candidates = history.get(key, []) if package["kind"] == "data" else []
+    measured = []
+    exact = None
+    for item, report in candidates:
+        if not (
+            item.logical_bytes <= package["logical_bytes"] * 16
+            and package["logical_bytes"] <= item.logical_bytes * 16
+        ):
+            continue
+        if report.get("logical_id") == package["logical_id"] and report.get(
+            "namespace"
+        ) == _namespace(store, package):
+            exact = item.encoded_bytes
+            measured = [item]
+            break
+        if composition.similar(basis, report.get("data_basis", {})):
+            measured.append(item)
+    bound = tar_estimate_bound(package, profile)
+    upper = bound["conservative_tar_bytes"]
+    value: dict[str, Any] = {
+        "package_id": package["id"],
+        "codec": package["codec"],
+        "level": package["level"],
+        "preservation": profile,
+        "data_basis": basis,
+        **bound,
+        "forecast_encoded_bytes": upper,
+        "basis": "HEURISTIC",
+        "sample_count": 0,
+        "reason": "No applicable baseline projection. Showing the planning allowance.",
+        "capacity_guarantee": False,
+    }
+    baseline = package["kind"] == "data" and profile == recovery.BASE_PROFILE
+    if baseline and package["codec"] in recovery.ZIP_METHODS:
+        exact = _observed_zip(store, package)
+    trial = (
+        _sample(store, package, basis, policy.tar_format) if baseline and exact is None else None
+    )
+    if exact is not None:
+        value.update(
+            basis="CALIBRATED",
+            forecast_encoded_bytes=exact,
+            sample_count=1,
+            exact_observation=True,
+            reason="Verified build of the same observation, paths and setting. A new build can differ.",
+        )
+    elif trial:
+        value.update(trial)
+    elif measured and package["codec"] != "none":
+        ratio = sum(item.encoded_bytes for item in measured) / sum(
+            item.tar_bytes for item in measured
+        )
+        low, high = min(item.ratio for item in measured), max(item.ratio for item in measured)
+        decoded = (
+            composition.project(basis, "none", policy.tar_format)["forecast_encoded_bytes"]
+            if baseline
+            else upper
+        )
+        value.update(
+            basis="CALIBRATED",
+            sample_count=len(measured),
+            reason="Verified builds with matching parameters and overlapping file mix",
+            forecast_encoded_bytes=math.ceil(decoded * ratio),
+            observed_ratio_range=[low, high],
+            weighted_ratio=ratio,
+            observed_projection_bytes=[math.floor(decoded * low), math.ceil(decoded * high)],
+            sample_logical_bytes=sum(item.logical_bytes for item in measured),
+            sample_tar_bytes=sum(item.tar_bytes for item in measured),
+            sample_encoded_bytes=sum(item.encoded_bytes for item in measured),
+        )
+    elif baseline:
+        value.update(composition.project(basis, package["codec"], policy.tar_format))
+        value["reason"] = (
+            "Assumed ratios by extension and size plus framing. No measured evidence for level differences. Sample before choosing."
+        )
+    return value
+
+
+def plan_projection(store, plan_id, progress=None):
+    """Summarise a whole plan through one ordered cursor, including every page."""
+    from .planning import Policy
+
+    p = progress or Progress()
+    policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
+    history, _, truncated = _history(store, p)
+    projected = budget = reserved = logical = sampled = files = 0
+    counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0}
+    for package in store.db.execute(
+        "SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,)
+    ):
+        row = _estimate(store, package, recovery.BASE_PROFILE, policy, history, p)
+        key = "assumed"
+        if package["kind"] != "data":
+            key = "metadata"
+        elif row.get("exact_observation"):
+            key = "verified"
+        elif row["basis"] == "CALIBRATED":
+            key = "history"
+        elif row["basis"] == "SAMPLED":
+            key = "sampled"
+            sampled += row["sample_logical_bytes"]
+        counts[key] += 1
+        logical += package["logical_bytes"]
+        files += package["file_count"]
+        projected += row["forecast_encoded_bytes"]
+        budget += row["estimated_artifact_bytes"]
+        reserved += capacity.estimated_footprint(package)["package_bytes"]
+    return dict(
+        archive_projection_bytes=projected,
+        archive_budget_bytes=budget,
+        staging_allowance_bytes=reserved + capacity.STAGING_SET_ALLOWANCE_BYTES,
+        logical_bytes=logical,
+        files=files,
+        packages=sum(counts.values()),
+        evidence=counts,
+        sampled_payload_bytes=sampled,
+        history_truncated=truncated,
+        capacity_guarantee=False,
+    )
+
+
 def estimates(
     store: Store,
     plan_id: str,
@@ -476,87 +601,7 @@ def estimates(
         "SELECT * FROM packages WHERE plan_id=? ORDER BY id LIMIT ? OFFSET ?",
         (plan_id, page.limit, page.offset),
     ):
-        p.check()
-        basis = composition.lookup(store, package, p)
-        key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
-        candidates = history.get(key, []) if package["kind"] == "data" else []
-        measured = []
-        exact = None
-        for item, report in candidates:
-            if not (
-                item.logical_bytes <= package["logical_bytes"] * 16
-                and package["logical_bytes"] <= item.logical_bytes * 16
-            ):
-                continue
-            if report.get("logical_id") == package["logical_id"] and report.get(
-                "namespace"
-            ) == _namespace(store, package):
-                exact = item.encoded_bytes
-                measured = [item]
-                break
-            if composition.similar(basis, report.get("data_basis", {})):
-                measured.append(item)
-        bound = tar_estimate_bound(package, profile)
-        upper = bound["conservative_tar_bytes"]
-        value: dict[str, Any] = {
-            "package_id": package["id"],
-            "codec": package["codec"],
-            "level": package["level"],
-            "preservation": profile,
-            "data_basis": basis,
-            **bound,
-            "forecast_encoded_bytes": upper,
-            "basis": "HEURISTIC",
-            "sample_count": 0,
-            "reason": "No applicable baseline projection. Showing the planning allowance.",
-            "capacity_guarantee": False,
-        }
-        baseline = package["kind"] == "data" and profile == recovery.BASE_PROFILE
-        if baseline and package["codec"] in recovery.ZIP_METHODS:
-            exact = _observed_zip(store, package)
-        trial = (
-            _sample(store, package, basis, policy.tar_format)
-            if baseline and exact is None
-            else None
-        )
-        if exact is not None:
-            value.update(
-                basis="CALIBRATED",
-                forecast_encoded_bytes=exact,
-                sample_count=1,
-                exact_observation=True,
-                reason="Verified build of the same observation, paths and setting. A new build can differ.",
-            )
-        elif trial:
-            value.update(trial)
-        elif measured and package["codec"] != "none":
-            ratio = sum(item.encoded_bytes for item in measured) / sum(
-                item.tar_bytes for item in measured
-            )
-            low, high = min(item.ratio for item in measured), max(item.ratio for item in measured)
-            decoded = (
-                composition.project(basis, "none", policy.tar_format)["forecast_encoded_bytes"]
-                if baseline
-                else upper
-            )
-            value.update(
-                basis="CALIBRATED",
-                sample_count=len(measured),
-                reason="Verified builds with matching parameters and overlapping file mix",
-                forecast_encoded_bytes=math.ceil(decoded * ratio),
-                observed_ratio_range=[low, high],
-                weighted_ratio=ratio,
-                observed_projection_bytes=[math.floor(decoded * low), math.ceil(decoded * high)],
-                sample_logical_bytes=sum(item.logical_bytes for item in measured),
-                sample_tar_bytes=sum(item.tar_bytes for item in measured),
-                sample_encoded_bytes=sum(item.encoded_bytes for item in measured),
-            )
-        elif baseline:
-            value.update(composition.project(basis, package["codec"], policy.tar_format))
-            value["reason"] = (
-                "Assumed ratios by extension and size plus framing. No measured evidence for level differences. Sample before choosing."
-            )
-        rows.append(value)
+        rows.append(_estimate(store, package, profile, policy, history, p))
     return {
         "format": "ArchivistEstimates/1",
         "plan_id": plan_id,

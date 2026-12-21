@@ -741,7 +741,7 @@ class Application:
         if action.startswith("preflight_") and action[10:] in operations.PLAN_CHANGES:
             return planning.review_change(s, action[10:], a)
         if action == "forecast":
-            return forecast.evaluate(s, a)
+            return forecast.evaluate(s, a, p)
         if action.startswith("preflight_") and action[10:] in operations.SETTINGS_WRITES:
             return configuration.review_change(s, action[10:], a)
         if action == "preflight_scan":

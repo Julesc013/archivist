@@ -988,6 +988,15 @@ def print_result(value, machine=False):
         print(
             f"Estimate for {value['inputs']['files']:,} files and {value['inputs']['directories']:,} directories"
         )
+        if "compression" in value:
+            c = value["compression"]
+            print(
+                f"Projected archives {sizes(c['archive_projection_bytes'])}  Archive budget {sizes(c['archive_budget_bytes'])}"
+            )
+            print(
+                f"Staging allowance {sizes(c['staging_allowance_bytes'])} before optional metadata, parity and reserves"
+            )
+            print("  ".join(f"{n} {key}" for key, n in c["evidence"].items()))
         if "settled_control_bytes" in value:
             print(
                 f"Estimated scan cost per file {value['file_row_budget_bytes']:,} B plus folders and fixed costs"

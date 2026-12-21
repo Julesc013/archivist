@@ -222,3 +222,31 @@ class CachedAdvice(Fixture):
             )
             store.commit()
         self.assertEqual(basis(parent), expected)
+
+    def test_full_plan_uses_every_page_and_separates_projection_from_staging(self):
+        for i in range(103):
+            self.file(f"p-{i}/data.log", b"row\n" * 700)
+        plan = self.plan(codec="gzip")
+        args = {"plan_id": plan["id"]}
+        rows = self.app.call("estimates", dict(args, limit=1000))["rows"]
+        self.assertGreater(len(rows), 100)
+        cold = self.app.call("forecast", args)
+        self.assertEqual(
+            cold["compression"]["archive_projection_bytes"],
+            sum(r["forecast_encoded_bytes"] for r in rows),
+        )
+        approved_call(self.app, "sample", dict(args, package_id="P000001"))
+        self.source.rename(self.base / "offline")
+        forecast = self.app.call("forecast", args)
+        mix = forecast["compression"]
+        self.assertEqual(mix["evidence"]["sampled"], 1)
+        self.assertEqual(mix["evidence"]["assumed"], 102)
+        self.assertEqual(mix["packages"], len(rows))
+        self.assertLess(
+            mix["archive_projection_bytes"], cold["compression"]["archive_projection_bytes"]
+        )
+        self.assertEqual(mix["archive_budget_bytes"], cold["compression"]["archive_budget_bytes"])
+        self.assertEqual(
+            mix["staging_allowance_bytes"], cold["compression"]["staging_allowance_bytes"]
+        )
+        self.assertGreater(mix["staging_allowance_bytes"], mix["archive_budget_bytes"])
