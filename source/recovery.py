@@ -44,6 +44,8 @@ MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
 ZIP_METHODS = {"zip-store": zipfile.ZIP_STORED, "zip-deflate": zipfile.ZIP_DEFLATED}
 ZIP_FEATURE = "zip-payload-v1"
+TAR_HEADER_FEATURE = "ordinary-tar-headers-v1"
+TAR_HEADERS = ("ustar", "gnu")
 TAR_FILTERS = ("bzip2", "xz")
 TAR_FILTER_FEATURE = "bzip2-xz-payload-v1"
 MAX_ZIP_MEMBERS = 65_536
@@ -64,6 +66,7 @@ HELPER_CAPABILITIES = (
     NATIVE_FEATURE,
     ZIP_FEATURE,
     TAR_FILTER_FEATURE,
+    TAR_HEADER_FEATURE,
     WRITE_APPROVAL_CAPABILITY,
 )
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
@@ -282,6 +285,14 @@ def format_features(document, kind):
         expected.add(ZIP_FEATURE)
     if kind == "Package" and document.get("codec") in TAR_FILTERS:
         expected.add(TAR_FILTER_FEATURE)
+    if "tar_format" in document:
+        check(
+            document["tar_format"] in TAR_HEADERS
+            and profile == BASE_PROFILE
+            and (kind == "Archive" or document.get("codec") not in tuple(ZIP_METHODS)),
+            "Unsupported TAR header profile",
+        )
+        expected.add(TAR_HEADER_FEATURE)
     if "tar_filters" in document:
         filters = document["tar_filters"]
         check(
@@ -329,6 +340,10 @@ def format_features(document, kind):
         check(
             "exclusive-copy-v1" in capabilities,
             "The sealed helper does not declare exclusive-copy support",
+        )
+    if kind == "Archive" and TAR_HEADER_FEATURE in expected:
+        check(
+            TAR_HEADER_FEATURE in capabilities, "Sealed helper cannot read this TAR header profile"
         )
     if kind == "Archive" and TAR_FILTER_FEATURE in expected:
         check(
@@ -2393,6 +2408,39 @@ class LimitedTarInfo(tarfile.TarInfo):
         return super()._proc_gnulong(tarfile_obj)
 
 
+class UstarPayloadInfo(LimitedTarInfo):
+    """Restrict legacy payloads to the headers the corresponding writer emits."""
+
+    magic = tarfile.POSIX_MAGIC
+    allowed_types = (tarfile.REGTYPE,)
+
+    @classmethod
+    def _checked(cls, buf, member):
+        check(
+            buf[257:265] == cls.magic and member.type in cls.allowed_types,
+            "TAR header differs from the selected ordinary-file format",
+        )
+        return member
+
+    # Recent tarfile patch releases route nested GNU headers through
+    # _frombuf with a dircheck keyword. Older supported builds use frombuf.
+    if hasattr(tarfile.TarInfo, "_frombuf"):
+
+        @classmethod
+        def _frombuf(cls, buf, *args, **kwargs):
+            return cls._checked(buf, super()._frombuf(buf, *args, **kwargs))
+    else:
+
+        @classmethod
+        def frombuf(cls, buf, encoding, errors):
+            return cls._checked(buf, super().frombuf(buf, encoding, errors))
+
+
+class GnuPayloadInfo(UstarPayloadInfo):
+    magic = tarfile.GNU_MAGIC
+    allowed_types = (tarfile.REGTYPE, tarfile.GNUTYPE_LONGNAME)
+
+
 def validate_tar_trailer(tar, tar_bytes, progress=None):
     """Consume the parser's buffered stream, not its underlying input.
 
@@ -2419,12 +2467,16 @@ def validate_tar_trailer(tar, tar_bytes, progress=None):
     )
 
 
-def validate_member_metadata(entry, row, profile=BASE_PROFILE):
+def validate_member_metadata(entry, row, profile=BASE_PROFILE, tar_format="pax"):
     """Keep ordinary TAR recovery and manifest-guided recovery consistent."""
     check(entry.mode == row["mode"], "TAR mode differs from manifest: " + row["name"])
     try:
         timestamp = Decimal(entry.pax_headers.get("mtime", str(entry.mtime)))
-        expected = Decimal(row["mtime_ns"]) / Decimal(1_000_000_000)
+        if tar_format in TAR_HEADERS:
+            check(not entry.pax_headers and row["kind"] == "file", "Unexpected TAR extensions")
+            expected = Decimal(row["mtime_ns"] // 1_000_000_000)
+        else:
+            expected = Decimal(row["mtime_ns"]) / Decimal(1_000_000_000)
         matches = timestamp.is_finite() and timestamp == expected
     except (InvalidOperation, TypeError, ValueError):
         matches = False
@@ -2660,6 +2712,11 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         receipt = read_json(located(root, ref["receipt"]))
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
+        if "tar_format" in receipt:
+            check(
+                receipt["tar_format"] == index.get("tar_format"),
+                "Catalogue and package TAR profiles differ",
+            )
         if receipt.get("codec") in TAR_FILTERS:
             check(
                 receipt["codec"] in index.get("tar_filters", []),
@@ -3480,7 +3537,13 @@ def _payload_rows(artifact, r, expected, profile, progress):
         yield from _zip_rows(artifact, r, expected)
         return
     with decoded(artifact, r["codec"], r["tar_bytes"]) as raw:
-        with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
+        tar_format = r.get("tar_format", "pax")
+        reader = {"pax": LimitedTarInfo, "ustar": UstarPayloadInfo, "gnu": GnuPayloadInfo}[
+            tar_format
+        ]
+        with tarfile.open(
+            fileobj=raw, mode="r|", tarinfo=reader, bufsize=CHUNK, encoding="utf-8"
+        ) as tar:
             # Prevent tarfile from retaining millions of previously read TarInfo objects.
             for entry in tar:
                 tar.members.clear()
@@ -3496,7 +3559,7 @@ def _payload_rows(artifact, r, expected, profile, progress):
                 )
                 check(entry.size == row["size"], "TAR member length differs")
                 check(not entry.issparse(), "Sparse TAR members are not part of this profile")
-                validate_member_metadata(entry, row, profile)
+                validate_member_metadata(entry, row, profile, tar_format)
                 if entry.isdir():
                     yield row, None
                 else:
