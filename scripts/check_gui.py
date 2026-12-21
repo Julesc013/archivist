@@ -180,7 +180,14 @@ def main():
     p.add_argument(
         "--user-xattrs", action="store_true", help="Exercise native user xattrs through the GUI"
     )
+    p.add_argument(
+        "--mixed-zip",
+        action="store_true",
+        help="Use ZIP Store and ZIP Deflate alongside PAX directory metadata",
+    )
     a = p.parse_args()
+    if a.mixed_zip and a.user_xattrs:
+        p.error("--mixed-zip requires ordinary logical files")
     from playwright.sync_api import expect, sync_playwright
 
     out = Path(a.output)
@@ -1309,7 +1316,9 @@ def main():
                     page.get_by_label("Minimum goal · GB", exact=True).fill("0")
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
-                    page.get_by_label("Encoding", exact=True).select_option("none")
+                    page.get_by_label("Encoding", exact=True).select_option(
+                        "zip-store" if a.mixed_zip else "none"
+                    )
                     page.get_by_text("Advanced grouping and compression", exact=True).click()
                     page.get_by_label("Automatic text share · %", exact=True).fill("0")
                     page.get_by_label("Automatic text minimum · GB", exact=True).fill("0")
@@ -1401,9 +1410,10 @@ def main():
                     expect(page.locator("#encoding-editor")).to_be_visible()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     expect(page.locator("#member-rows")).to_be_visible()
-                    page.locator("#encoding-editor select").select_option("gzip")
+                    edited_codec = "zip-deflate" if a.mixed_zip else "gzip"
+                    page.locator("#encoding-editor select").select_option(edited_codec)
                     page.get_by_role("button", name="Save revision", exact=True).click()
-                    expect(page.locator("#dialog-body")).to_contain_text("gzip level")
+                    expect(page.locator("#dialog-body")).to_contain_text(edited_codec + " level")
                     page.get_by_role("button", name="Confirm revision", exact=True).click()
                     expect(page.locator("#notice")).to_contain_text(
                         "Saved a new plan revision", timeout=15000
@@ -1668,7 +1678,6 @@ def main():
                     passed(
                         "Continue build retains metadata options and completes one staging set from another disk"
                     )
-                    passed("Build preflight, explicit confirmation and real TAR/gzip verification")
                     built_index = json.loads((staging / "ARCHIVE.json").read_text())
                     built_receipts = [
                         json.loads((staging / ref["receipt"]).read_text())
@@ -1679,6 +1688,19 @@ def main():
                         == ("posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1")
                         for receipt in built_receipts
                     )
+                    if a.mixed_zip:
+                        assert {receipt["codec"] for receipt in built_receipts} == {
+                            "none",
+                            "zip-store",
+                            "zip-deflate",
+                        }
+                        passed(
+                            "Desktop saved and verified PAX metadata, ZIP Store and ZIP Deflate in one generation"
+                        )
+                    else:
+                        passed(
+                            "Build preflight, explicit confirmation and real TAR/gzip verification"
+                        )
                     if a.parity_percent:
                         assert all(receipt.get("sidecars") for receipt in built_receipts)
                         passed(
@@ -3496,6 +3518,7 @@ def main():
                         "forced_dialog_fallback": a.force_fallback_dialog,
                         "parity_percent": a.parity_percent,
                         "user_xattrs_requested": a.user_xattrs,
+                        "mixed_zip_requested": a.mixed_zip,
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
                         "workspace_permission_workflow": workspace_permission_workflow,
