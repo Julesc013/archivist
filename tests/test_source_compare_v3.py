@@ -95,6 +95,18 @@ class CompareTests(Fixture):
         self.assertEqual(self.app.call("history")[0]["result"], result)
         self.assertEqual(recovery.run(self.base / "build")["state"], "CONTENTS_VERIFIED")
 
+    def test_missing_path_from_checked_open_has_the_same_report_as_missing_file(self):
+        self.file("vanished")
+        args = self.args()
+        for cause in (Problem("MISSING_PATH", "gone"), FileNotFoundError("gone")):
+            with self.subTest(cause=type(cause)), patch.object(
+                source_compare, "regular_source", side_effect=cause
+            ):
+                report = self.compare(args)
+                self.assertEqual(report["files_by_outcome"]["missing"], 1)
+                self.assertEqual(report["examples"][0]["reason"], "NOT_FOUND")
+                self.assertEqual(report["source_bytes_read"], 0)
+
     def test_bad_seals_and_missing_receipt_refuse_before_source_open(self):
         self.file("payload")
         args = self.args()

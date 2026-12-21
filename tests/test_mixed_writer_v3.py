@@ -1,5 +1,6 @@
 """A retained mixed generation must survive loss of the entire working host."""
 
+import inspect
 import os
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from unittest import mock
 import test_recovery_v2 as legacy
 from approval_helpers import approved_arguments, approved_call
 from test_core import Fixture
-from archivist import recovery
+from archivist import preservation, recovery
 
 
 class MixedWriterTests(Fixture):
@@ -130,6 +131,62 @@ class MixedWriterTests(Fixture):
             },
             expected,
         )
+
+    def test_manifest_closes_on_cancel_even_with_a_retained_traceback(self):
+        self.file("A/sample", b"actual payload")
+        original = recovery.manifest_rows
+
+        def stop(phase, done, total, path):
+            if phase == "Decode verify" and done:
+                raise recovery.RecoveryError("Stopped during member read")
+
+        for codec in ("none", "zip-store", "zip-deflate"):
+            plan = self.plan(codec=codec)
+            result = self.build(plan, output=str(self.base / codec))
+            root = Path(result["path"])
+            ref = next(
+                ref
+                for ref in recovery.validate_kit(root)["index"]["packages"]
+                if recovery.validate_receipt(root, ref)[0]["logical_bytes"]
+            )
+            readers = []
+
+            def keep(path):
+                readers.append(original(path))
+                return readers[-1]
+
+            try:
+                with self.subTest(codec=codec), mock.patch.object(
+                    recovery, "manifest_rows", side_effect=keep
+                ):
+                    try:
+                        recovery.verify_package(root, ref, progress=stop)
+                    except recovery.RecoveryError as exc:
+                        self.assertIn("Stopped during member read", str(exc))
+                        self.assertTrue(readers)
+                        for reader in readers:
+                            self.assertEqual(inspect.getgeneratorstate(reader), inspect.GEN_CLOSED)
+                    else:
+                        self.fail("Cancellation was ignored")
+            finally:
+                for reader in readers:
+                    reader.close()
+
+    def test_zip_metadata_refusal_precedes_host_capability_probe(self):
+        self.file("data")
+        plan = self.plan(codec="zip-store")
+        with mock.patch.object(preservation, "os") as host:
+            host.name = "nt"
+            self.assert_problem(
+                "ZIP_PROFILE",
+                "preflight_build",
+                {
+                    "plan_id": plan["id"],
+                    "output": str(self.base / "stage"),
+                    "preservation": recovery.XATTR_PROFILE,
+                },
+            )
+        self.assertFalse((self.base / "stage").exists())
 
     def test_split_limit_before_read_and_reject_oversized_merge(self):
         for i in range(5):
