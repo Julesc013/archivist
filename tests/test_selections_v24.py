@@ -238,12 +238,24 @@ class SelectionExecutionTests(Fixture):
         coordinator = Coordinator(self.app)
         try:
             ident = coordinator.submit("build", {**args, "approval": review["approval"]})
-            coordinator.items[ident]["future"].result(timeout=20)
+            # The worker publishes and independently reads several packages.
+            # Allow the same bounded wait as the collection recovery test on
+            # busy Windows runners. Surface the last durable state on a stall.
+            from concurrent.futures import TimeoutError
+
+            try:
+                coordinator.items[ident]["future"].result(timeout=60)
+            except TimeoutError:
+                state = Journal(self.workspace).show(ident)
+                self.fail(f"Queued selection stalled in {state['state']}: {state.get('error')}")
             row = Journal(self.workspace).show(ident)
             self.assertEqual(row["state"], "COMPLETE", row.get("error"))
             self.assertNotIn("packages", row["arguments"])
             self.assertEqual(row["arguments"]["selection"], receipt)
             self.assertEqual(row["result"]["selection"], receipt)
+            with Store(self.workspace) as store:
+                _, expected = selections.resolve(store, receipt, Progress())
+            self.assertCountEqual(row["result"]["verified_package_ids"], expected)
         finally:
             coordinator.close()
 
