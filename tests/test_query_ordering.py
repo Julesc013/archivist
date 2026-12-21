@@ -43,7 +43,7 @@ class QueryOrderingTests(Fixture):
 
     def test_all_members_and_paged_values_match_previous_order_with_plan_scope(self):
         first, second = self.query_fixture()
-        columns = "n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
+        columns = "n.id,n.parent,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
         join = " FROM owned_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=?"
         with Store(self.workspace) as store:
             for plan in (first, second):
