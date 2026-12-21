@@ -154,14 +154,58 @@ def holdout():
     yield "repeated-objects", {f"file-{i:03}.txt": raw[:32000] for i in range(72)}
 
 
+def validation():
+    # Kept separate from the two diagnostic runs. Do not retune on this set.
+    contents = hashlib.shake_256(b"Archivist unseen 3").digest(1800000)
+    rows = "".join(
+        f"{i:07d} {i % 53} {contents[i]} {contents[i + 73]} \n" for i in range(70000)
+    ).encode()
+    yield (
+        "mixed-locales",
+        {
+            "資料.csv": rows,
+            "image.avif": contents[:790000],
+            "inventário.json": b'{"records":[]}\n' * 540,
+        },
+    )
+    yield (
+        "raw-and-deflated",
+        {
+            "part": contents[700000:],
+            "part2.gz": gzip.compress(rows, mtime=0),
+            "notes.log": rows[:104000],
+        },
+    )
+    yield (
+        "many-small",
+        {
+            f"item-{i:03}.bin": contents[i * 787 : i * 787 + 1734]
+            if i % 7 == 1
+            else rows[i * 449 : i * 449 + 1333]
+            for i in range(220)
+        },
+    )
+    yield (
+        "nested-repetition",
+        {
+            "volume.raw": b"".join(
+                bytes(341) + contents[(i % 7) * 1024 : (i % 7 + 1) * 1024] for i in range(1350)
+            )
+        },
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--holdout", action="store_true")
+    series = parser.add_mutually_exclusive_group()
+    series.add_argument("--holdout", action="store_true")
+    series.add_argument("--validation", action="store_true")
     options = parser.parse_args()
     if not shutil.which("zstd"):
         raise SystemExit("Install zstd to measure all recipes")
     rows = []
-    for workload, files in holdout() if options.holdout else inputs():
+    fixtures = validation if options.validation else holdout if options.holdout else inputs
+    for workload, files in fixtures():
         for codec in compression.PROFILES:
             if codec == "auto":
                 continue
