@@ -44,34 +44,56 @@ python archivist.py --workspace ./evidence calibrate ./archive-set
 python archivist.py --workspace ./evidence estimates PLAN_ID
 ```
 
-The original source disks need not be online. Measurements retain encoded and
-decoded TAR lengths, logical lengths, artifact digest, codec, compression level,
-preservation profile, data-class basis and verification provenance. Rechecking
-the same encoded artifact does not turn one sample into several samples.
+The original disks can stay offline for plan estimates and calibration of a
+built set. Rechecking one verified artifact does not give it extra weight.
+Plan estimates pick the first applicable evidence for each archive.
 
-Future forecasts match the codec, level, profile and extension-based data class.
-A class is dominant when it accounts for at least 80% of logical bytes; otherwise
-the package is mixed. Target logical size must also be within a factor of 16 of
-the sample. These are disclosed applicability rules, not statistical proof that
-two datasets compress alike. History inspection retains the latest 4,096
-measurements and reports when older samples were omitted.
+| Priority | Output | Meaning |
+| --- | --- | --- |
+| 1 | `CALIBRATED` with `exact_observation` | Measured bytes from a verified build of the same recorded paths, membership, setting and profile. This includes ordinary ZIP. |
+| 2 | `SAMPLED` | A reviewed trial matching the observation, membership, namespace, TAR policy, method and level. The eight most recent matching-membership experiments are eligible for ordinary files. |
+| 3 | `CALIBRATED` from history | Weighted encoded to decoded TAR ratio for comparable builds. ZIP lengths never enter this ratio. |
+| 4 | `HEURISTIC` | Assumed ratios and framing for ordinary files. Directory metadata and unmodelled profiles retain planning allowances. |
 
-| Basis | Meaning |
-|---|---|
-| `HEURISTIC` | No matching measured history; use the conservative TAR estimate |
-| `CALIBRATED` | Project a weighted encoded/TAR ratio from matching measured builds |
+For historical matches the codec, level, TAR headers, preservation profile
+and dominant class must agree. A class dominates at 80% of logical bytes.
+Otherwise the archive is mixed. Sizes must be within a factor of 16 and
+at least half of the byte shares must overlap in the same type and size
+groups. At most 4,096 recent verified TAR measurements are examined.
+Legacy measurements lacking group information cannot establish this match.
+Historical ranges describe past builds. They are not prediction intervals.
 
-Calibrated results disclose sample counts, sample byte totals and observed ratio
-ranges. Those ranges are not confidence intervals and do not bound future
-content. A forecast includes the estimated TAR framing cost but is not a full
-media footprint: manifests, receipts, recovery kit, parity and media reserve
-still consume space. The allocation operation shows the forecast separately and
-continues to authorize placements using actual bytes or conservative bounds.
-No hardware-compression credit is added.
+### What a trial measures
 
-Use `--preservation posix-user-xattrs-v1` when reviewing a future extended-profile
-build. Baseline and extended-profile measurements are not pooled. Historical
-measurements do not mutate saved grouping, codec or revision decisions.
+1. Use `estimates PLAN_ID` and `forecast --plan PLAN_ID` while offline. The
+   latter covers every page. Without measurements the model assumes 50%
+   retained for text, 35% for structured text and ten percentage points
+   more for either below 64 KiB. It assumes no payload savings on other
+   types. These starting values do not distinguish levels. Names can be
+   misleading, and disabled extension caching still permits classification.
+2. If comparing settings is worth a source read, review
+   `sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --try-codec xz --try-level 4 --review-only`.
+   Check the file count, byte count and methods. Omit `--review-only` and
+   approve to run. This step is optional. The first scan never samples content
+   automatically. No trial archive is written to the original disk.
+3. Up to 48 nonempty files cover five extension families and three size
+   bands split at 64 KiB and 1 MiB. The estimator weighs each band's encoded
+   ratio by the full bytes in that band. Trials use the same disjoint bytes,
+   compare the decoded result, model ZIP file boundaries and can reproduce
+   actual PAX records for complete small files. The byte ceiling limits
+   application reads. Device and OS read-ahead can increase physical traffic.
+4. Compare projected size, elapsed trial times and the scenario where
+   unread bytes give no further savings. Repetition, file order, rare
+   high-entropy regions and long names can defeat the estimate. The trial
+   cannot prove original contents at scan time. A trial is reusable after a
+   level-only edit when that level was tested. Membership edits invalidate it.
+5. Confirm a revision separately. The size suggestion is restricted to the
+   methods tried and timing includes codec startup. Use the reviewed build
+   and its measured, verified artifacts for close fits. Temporary space,
+   manifests, receipts, recovery kit, parity, other writers and reserves
+   remain separate. Allocation never spends speculative compression savings.
+
+[Read the forecast trials and known limits](../validation/3.0-beta.1-projections.md).
 
 ## Non-destructive duplicate review
 

@@ -38,6 +38,7 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
 
 - Download and extract the portable ZIP or TAR.GZ, or clone this repository.
   Keep `archivist.py`, `source/` and `launchers/` together.
+  Development kits also support [private installation, updates and rollback](docs/guides/installation.md).
 - Use Python **3.8+** (prefer a maintained interpreter) with its linked SQLite
   **3.31.0+**. No third-party Python package is required at runtime.
   The development default uses **Zstandard level 3**. Install the `zstd`
@@ -75,6 +76,8 @@ covers the changing interface, remaining gaps and test scope.
    **Edit groups → Compression…** for selected archives or the whole plan.
    [Level zero](docs/guides/quickstart.md#change-compression-without-rescanning)
    switches compression off. Moving files and folders retains their original paths.
+   [Test compression](docs/guides/quickstart.md#compare-compression-on-a-small-source-sample)
+   to compare projected sizes before saving a revision.
 4. **Stage.** Choose **Build this plan**, enter a new output folder inside
    `demo/staging` and confirm after checking the exact paths.
 5. **Copy.** Select the staged set. Register `demo/replica` as a destination,

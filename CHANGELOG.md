@@ -8,6 +8,12 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Forecast each recipe from the recorded file mix, reviewed sample or verified package evidence. Display the full plan projection, the separate budget and the cost of losing estimated savings on unread bytes.
+- Sample up to 48 files across types and sizes. Use disjoint reads across methods, test PAX framing for small files and account for ZIP boundaries and distant gzip members. Keep settings changes explicit.
+- Seek across ownership ranges to display late member pages, coalesce edited runs and share large-package population summaries across revisions.
+- Add optional private installation, validation, runtime diagnosis, upgrades, rollback, matching-kit repair and uninstall. Exercise the manager from both portable distributions and the Python source distribution.
+- Support parallel local module tests with per-case reconciliation and a single combined report.
+
 - Default new plans to PAX TAR with Zstandard level 3. Set one archive, selected groups or every page to a chosen method or level. Keyboard sliders include zero for uncompressed output. Preserve existing plan decisions.
 - Move individual files and complete recorded subtrees between archives in the same observation. Keep restore paths, empty directories and previous revisions.
 - Add bzip2 and XZ, ordinary GNU TAR and USTAR output, header-specific validation and independent recovery. Read compressed TAR in Archive Library without an expanded spool.

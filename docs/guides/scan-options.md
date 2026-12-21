@@ -92,6 +92,7 @@ For an existing workspace, replace the example IDs and paths. The first three ca
 
 ```sh
 python archivist.py --workspace /control forecast --snapshot SCAN_ID
+python archivist.py --workspace /control forecast --plan PLAN_ID
 python archivist.py --workspace /control forecast --plan PLAN_ID --archive-bytes 500GB
 python archivist.py --workspace /control forecast --build BUILD_ID
 python archivist.py --workspace /control settings set defaults.scan.cache_fingerprints true

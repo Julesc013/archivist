@@ -17,6 +17,7 @@ Linux:   launchers/GUI.desktop where supported, GUI.sh or CLI.sh
 macOS:   launchers/GUI.command or launchers/CLI.command
 Check:   python3 archivist.py doctor
 Help:    python3 archivist.py --help
+Optional private installation and rollback are in docs/guides/installation.md.
 GUI:     python3 archivist.py --workspace PATH gui
 Version: python3 archivist.py --version
 

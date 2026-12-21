@@ -7,6 +7,8 @@ explains the complete safety and review model.
 
 ## Run Archivist
 
+For a managed local copy, see [installation, repair and rollback](installation.md).
+
 1. Download the latest stable portable ZIP or TAR.GZ from
    [GitHub Releases](https://github.com/Julesc013/archivist/releases/latest),
    extract everything together, and check the release's `SHA256SUMS` against
@@ -179,7 +181,7 @@ an oversize central directory. Use smaller groups or PAX for those cases.
 ZIP headers have coarse timestamps. The sealed manifest retains nanoseconds
 and ordinary mode bits. Recover with the accompanying `RESTORE.py` for checked
 metadata, paths and contents. An older reader can refuse this feature.
-TAR compression calibration skips ZIP packages.
+ZIP calibration retains the measured artifact length for that observation and setting. TAR history uses its own ratios.
 
 [Compare current originals with the staged files](scan-options.md#compare-current-originals-on-dev)
 only if another read of the original is needed.
@@ -383,9 +385,14 @@ decision and uses the existing plan. Review the source,
 planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 
-The service takes disjoint windows from up to 48 files selected across extension families and size bands and reuses them
-for every encoder. It checks the decoded bytes and saves measurements in the
-workspace. ZIP tests use one combined member. The sample does not model
-per-file headers or the distribution of the entire collection. Use the
-measured size and time together when choosing a level. Only a new revision
-changes what gets built.
+The service selects up to 48 files across extension families and size bands.
+It reads disjoint windows once and reuses the bytes for each encoder. ZIP
+compression restarts per file. Short, fully sampled files can also be tested
+with their actual PAX headers. Every trial is decoded and compared.
+
+The table separates measured sample output from projected archive size.
+**If unread bytes do not compress** shows the effect of losing the assumed
+savings on the remainder. Framing still varies. The suggestion favours the
+fastest measured encode plus decode within 2% of the smallest projected
+archive among the tested options. Untested levels are labelled in the editor.
+Only saving a revision changes what gets built. See [evidence and limitations](review-and-calibration.md#compression-history).

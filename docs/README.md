@@ -9,7 +9,7 @@ in the [validation index](validation/README.md), not in a feature description.
 
 | Task | Guide |
 |---|---|
-| Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) |
+| Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) · [Installation and rollback](guides/installation.md) |
 | Choose scan data, estimate space and time, review observed costs | [Index choices and forecasts](guides/scan-options.md) |
 | Build 3.0 Beta 1 | [Start here](plans/3.0/Implementation.md) · [Design reference](../review/workbench/README.md) · [Foundation](plans/3.0/Foundation.md) · [Delivery](plans/3.0/Delivery.md) |
 | Check current evidence | [Workshop results](validation/workshop-development.md) · [Measurements](validation/acquisition-study.md) · [Field replay](validation/rc1-field-replay.md) |
