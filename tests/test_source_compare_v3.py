@@ -264,3 +264,46 @@ approved_call(app,"compare_source",{"build_id":sys.argv[2]})
             result = self.compare(args)
         self.assertEqual(result["files_by_outcome"]["unstable"], 1)
         self.assertEqual(result["examples"][0]["reason"], "CHANGED_DURING_READ")
+
+    def test_cli_review_copied_intent_and_difference_exit_code(self):
+        from test_core import ROOT
+        import subprocess
+        import sys
+
+        item = self.file("source-one", b"source")
+        args = self.args()
+
+        def call(*cmd, code=0):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "archivist.py"),
+                    "--workspace",
+                    str(self.workspace),
+                    "--json",
+                    "--quiet",
+                    "--yes",
+                    *cmd,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, code, (result.stdout, result.stderr))
+            return json.loads(result.stdout)
+
+        preview = call("compare-source", args["build_id"], "--review-only")
+        self.assertEqual(preview["estimated_source_bytes"], 6)
+        self.assertEqual(
+            preview["approval"], self.app.call("preflight_compare_source", args)["approval"]
+        )
+        self.assertFalse(any(h["kind"] == "compare_source" for h in self.app.call("history")))
+        direct = call("compare-source", args["build_id"])
+        self.assertEqual(direct["state"], "SOURCE_MATCH")
+        described = self.app.describe_operation("compare_source", args)
+        item.write_bytes(b"change")
+        copied = call(
+            "invoke", "--intent-json", json.dumps(described["command"]["decoded_intent"]), code=1
+        )
+        self.assertEqual(copied["state"], "SOURCE_DIFFERENCES")
+        self.assertEqual(copied["binding_sha256"], direct["binding_sha256"])

@@ -548,6 +548,27 @@ def parser():
     s = sub.add_parser("verify", help="Verify receipts, encoded bytes and decoded contents")
     s.add_argument("bundle")
     s.add_argument("--package", dest="packages", action="append")
+    s = sub.add_parser(
+        "compare-source",
+        help="Read current originals against an accepted staged build and save separate evidence",
+    )
+    s.add_argument("build_id", help="Recorded staging build ID from builds")
+    s.add_argument(
+        "--package",
+        dest="packages",
+        action="append",
+        help="Limit to these staged packages. Repeat for more than one.",
+    )
+    s.add_argument(
+        "--resume-from",
+        help="Continue a stopped comparison using its operation ID and the same package selection",
+    )
+    s.add_argument(
+        "--review-only",
+        action="store_true",
+        help="Show selected roots, seals and extra read estimates without reading original file contents",
+    )
+    s.add_argument("--yes", action="store_true")
     s = sub.add_parser("restore", help="Restore into a NEW directory; no silent merging/overwrite")
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
@@ -875,6 +896,42 @@ def parser():
 def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
+        return
+    if isinstance(value, dict) and value.get("format") == "ArchivistSourceComparison/1":
+        print(
+            "Current source comparison",
+            value["build_id"],
+            "generation",
+            value["generation"],
+            value["scope"],
+        )
+        print("Staged packages", value["selected_packages"], "of", value["available_packages"])
+        if value.get("resume_from"):
+            print("Continuation only. Previous observations are separate.", value["resume_from"])
+        if "files_by_outcome" not in value:
+            print(value["effect"])
+            for source in value["sources"]:
+                print(
+                    ascii(source["root"]),
+                    source["remaining_files"],
+                    "files, up to",
+                    source["remaining_logical_bytes"],
+                    "bytes",
+                )
+            print("Total estimated original reads", value["estimated_source_bytes"], "bytes")
+            print("Staged catalogue SHA-256", value["catalogue_sha256"])
+        else:
+            print(
+                value["state"],
+                value["operation_id"],
+                value["source_bytes_read"],
+                "source bytes read",
+            )
+            print(value["basis"])
+            for key, n in value["files_by_outcome"].items():
+                print(key, n, "files,", value["bytes_by_outcome"][key], "logical bytes")
+            for row in value["examples"]:
+                print(row["package_id"], row["node_id"], row["reason"], ascii(row["name"]))
         return
     if isinstance(value, dict) and value.get("format") == "ArchivistOrdinaryContent/1":
         print(f"{value['files_hashed']} files read  {sizes(value['bytes_hashed'])}")
@@ -1689,6 +1746,8 @@ def execute(argv, *, session_app=None):
             "reservations": "staging_reservations",
             "release": "staging_release",
         }[operation]
+    if command == "compare-source":
+        command = "preflight_compare_source" if args.pop("review_only", False) else "compare_source"
     command = {
         "tape-inspect": "tape_inspect",
         "tape-write": "tape_write",
@@ -1895,7 +1954,12 @@ def main(argv=None):
             reconfigure = getattr(stream, "reconfigure", None)
             if reconfigure is not None:
                 reconfigure(errors="backslashreplace")
-        execute(sys.argv[1:] if argv is None else argv)
+        result = execute(sys.argv[1:] if argv is None else argv)
+        if isinstance(result, dict) and result.get("format") == "ArchivistSourceComparison/1":
+            if result.get("state") == "SOURCE_DIFFERENCES":
+                raise SystemExit(1)
+            if result.get("state") == "SOURCE_INDETERMINATE":
+                raise SystemExit(3)
     except KeyboardInterrupt:
         print(
             "CANCELLED: operation interrupted; committed packages and partial evidence are retained.",

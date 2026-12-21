@@ -61,6 +61,7 @@ stage allocate|Beta 1|write|--plan REV --pool ID|Reserve capacity for complete g
 stage build-pool|Beta 1|write|--allocation ID|Build into accepted reserved locations.|staging build
 stage retire|Beta 1|write|ID --action quarantine,undo,reclaim|Review retained evidence before a separate retirement operation.|staging-retire
 archive open|Beta 1|read|FILE [--format auto,FMT] [--limit N] [--cursor TOKEN]|Probe and list an external file. Report uncertain dialect and unsupported features.|archive open
+compare-source|Beta 1|reviewed source read and workspace record|BUILD_ID [--package ID ...] [--resume-from OPERATION_ID] [--review-only]|Read current original content against the accepted stage. Report each attempt separately.|compare_source
 archive verify|Beta 1|read|FILE [--format auto,tar,zip] [--member PATH]... [--expect-sha256 DIGEST]|Read selected file contents or the whole archive. A trusted previous selection digest enables comparison.|archive verify
 archive restore|Beta 1|write|FILE --format tar,zip --to NEW --data-only [--member PATH]...|Review selected data and restore into a new directory with independent byte readback.|archive restore
 archive import|Beta 1|write|FILE [--profile NAME]|Adopt checked external metadata into the local catalogue.|catalogue adopt;register-artifacts
