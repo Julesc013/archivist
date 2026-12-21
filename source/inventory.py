@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .node_schema import encode_hash
+from .node_schema import HASH_VALUE, encode_hash
 from . import execution_evidence
 from . import recovery
 import csv
@@ -519,18 +519,13 @@ class InventoryBuilder:
                 )
             previous, previous_id = key, ident
         self.p.phase("Aggregate", directories, "directories")
-        # Both projections stream the snapshot/parent/name index. Derive
+        # Both projections stream the parent/name index. Derive
         # uncached leaves once, in the same sibling order as cached scans.
         fields = (
             "name,digest"
             if self.cache_fingerprints
             else "name,digest,"
-            + ",".join(
-                "CASE WHEN sha256 IS NOT NULL THEN lower(hex(sha256)) END AS sha256"
-                if key == "sha256"
-                else key
-                for key in FINGERPRINT_FIELDS[1:]
-            )
+            + ",".join(HASH_VALUE if key == "sha256" else key for key in FINGERPRINT_FIELDS[1:])
         )
         for done, row in enumerate(
             self.s.ordered_nodes(self.id, descending=True, directories_only=True), 1

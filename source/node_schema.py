@@ -42,9 +42,12 @@ CREATE INDEX node_scan ON nodes(snapshot_key,kind,eligible);
 
 # Install this read projection from code, never from a workspace or handoff.
 # Keep the exact logical column order. The separate leaf fingerprint remains binary.
-FIELDS = """n.id,k.snapshot_id,n.parent,n.name,n.kind,n.size,n.mtime_ns,n.ctime_ns,n.mode,
+HASH_VALUE = """CASE WHEN sha256 IS NULL THEN NULL
+    WHEN typeof(sha256)='blob' AND length(sha256)=32 THEN lower(hex(sha256))
+    ELSE '' END AS sha256"""
+FIELDS = f"""n.id,k.snapshot_id,n.parent,n.name,n.kind,n.size,n.mtime_ns,n.ctime_ns,n.mode,
     n.device,n.inode,n.attributes,n.eligible,n.extension,n.class,
-    CASE WHEN n.sha256 IS NOT NULL THEN lower(hex(n.sha256)) END AS sha256,
+    {HASH_VALUE},
     n.inferred,n.total_bytes,n.total_files,n.total_cost,n.text_bytes,n.digest"""
 VIEW = (
     "CREATE TEMP VIEW observed_nodes AS SELECT "
@@ -79,11 +82,19 @@ def compact(db):
     require(
         not db.execute("""
         SELECT 1 FROM nodes WHERE sha256 IS NOT NULL AND
-        (typeof(sha256)!='text' OR length(sha256)!=64 OR sha256 GLOB '*[^0-9a-f]*') LIMIT 1
+        (typeof(sha256)!='text' OR length(sha256)!=64 OR length(CAST(sha256 AS BLOB))!=64
+         OR sha256 GLOB '*[^0-9a-f]*') LIMIT 1
         """).fetchone(),
         "MIGRATION_HASH",
         "Invalid recorded SHA-256 in earlier workspace",
     )
+    # Populate indexes as rows arrive. Building them after the copy sorts a
+    # whole index in memory with the workspace's temp_store setting. Rollback
+    # restores the old table and indexes together if conversion fails.
+    for name in ("node_root", "node_name", "node_children", "node_scan"):
+        db.execute("DROP INDEX IF EXISTS " + name)
+    for statement in INDEXES.strip().splitlines():
+        db.execute(statement.replace(" ON nodes(", " ON new_nodes("))
     db.create_function("pack_sha256", 1, bytes.fromhex)
     try:
         db.execute("""
@@ -99,5 +110,3 @@ def compact(db):
         db.create_function("pack_sha256", 1, None)
     db.execute("DROP TABLE nodes")
     db.execute("ALTER TABLE new_nodes RENAME TO nodes")
-    for statement in INDEXES.strip().splitlines():
-        db.execute(statement)

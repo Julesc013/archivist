@@ -557,7 +557,9 @@ class ArchiveTests(Fixture):
         from unittest.mock import patch
 
         self.file("x")
-        for i, (hashed, corrupted) in enumerate(((True, None), (False, ""), (True, "z" * 64))):
+        for i, (hashed, corrupted) in enumerate(
+            ((True, None), (False, ""), (True, "z" * 64), (True, "x" * 32))
+        ):
             with self.subTest(hashed=hashed, corrupted=corrupted):
                 sid = self.scan(hash_files=hashed)["snapshot_id"]
                 with Store(self.workspace) as store:

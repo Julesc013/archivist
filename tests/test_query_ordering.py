@@ -21,7 +21,11 @@ class PreviousOrdering:
         return getattr(self.connection, name)
 
     def execute(self, sql, *arguments):
-        if "members m JOIN nodes n ON n.id=m.node_id" in sql and "ORDER BY m.node_id" in sql:
+        if (
+            "plan_members m JOIN observed_nodes n ON n.id=m.node_id" in sql
+            and "ORDER BY m.node_id" in sql
+        ):
+            sql = sql.replace("FROM plan_members m", "FROM members m")
             sql = sql.replace("ORDER BY m.node_id", "ORDER BY n.id")
             self.replacements += 1
         return self.connection.execute(sql, *arguments)
@@ -70,6 +74,8 @@ class QueryOrderingTests(Fixture):
                         )
                     ]
                     for row in expected:
+                        if row["sha256"] is not None:
+                            row["sha256"] = row["sha256"].hex()
                         row["path"] = store.path(row["id"])
                     for offset in range(0, len(expected) + 2, 2):
                         page = self.app.call(
