@@ -165,3 +165,31 @@ class TestRunnerReportTests(unittest.TestCase):
                 else:
                     self.assertIn("owned fixture error", record["outcomes"][0]["traceback"])
                     self.assertEqual(data["unittest_outcomes"]["errors"], 1)
+
+
+class ParallelReports(unittest.TestCase):
+    def test_parallel_keeps_module_fixtures_and_discovery_order(self):
+        names = ["test_platform_description", "test_release_v2"]
+        suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+        ids = [test.id() for test in run_tests._tests(suite)]
+        rows, run, ok, outcomes = run_tests._parallel(suite, 2, True, None)
+        self.assertTrue(ok, outcomes)
+        self.assertEqual([r["test"] for r in rows], ids)
+        self.assertEqual(run, len(ids))
+        self.assertEqual(outcomes["errors"], 0)
+
+    def test_missing_worker_result_is_not_a_pass(self):
+        suite = unittest.defaultTestLoader.loadTestsFromNames(
+            ["test_platform_description", "test_release_v2"]
+        )
+        with mock.patch.object(run_tests, "ProcessPoolExecutor") as pool, mock.patch.object(
+            sys, "stderr", io.StringIO()
+        ):
+            pool.return_value.__enter__.return_value.submit.return_value.result.return_value = (
+                [],
+                0,
+                True,
+                {},
+            )
+            _, _, passed, _ = run_tests._parallel(suite, 2, True, None)
+        self.assertFalse(passed)

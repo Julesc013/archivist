@@ -2,6 +2,9 @@
 """Run the actual implementation suite and optionally save a machine-readable result."""
 
 import argparse
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
 import faulthandler
 import json
 import math
@@ -173,10 +176,93 @@ def positive_seconds(value):
     return seconds
 
 
+def _run(suite, quiet, stall_seconds):
+    result = unittest.TextTestRunner(
+        verbosity=1 if quiet and stall_seconds is None else 2,
+        resultclass=partial(Result, stall_seconds=stall_seconds),
+    ).run(suite)
+    return (
+        result.records,
+        result.testsRun,
+        result.wasSuccessful(),
+        {
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "skipped": len(result.skipped),
+            "expected_failures": len(result.expectedFailures),
+            "unexpected_successes": len(result.unexpectedSuccesses),
+        },
+    )
+
+
+def _module_worker(names, quiet, stall_seconds):
+    sys.path.insert(0, str(ROOT / "tests"))
+    suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+    return _run(suite, quiet, stall_seconds)
+
+
+def _tests(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _tests(item)
+        else:
+            yield item
+
+
+def _parallel(suite, workers, quiet, stall_seconds):
+    # Keep fixtures together. Re-discover by module in fresh interpreters.
+    cases = list(_tests(suite))
+    expected = [test.id() for test in cases]
+    sizes = Counter(type(test).__module__ for test in cases)
+    if len(sizes) < 2:
+        return _run(suite, quiet, stall_seconds)
+    assignments = [[] for _ in range(min(workers, len(sizes)))]
+    for module, _ in sizes.most_common():
+        min(assignments, key=lambda names: sum(sizes[name] for name in names)).append(module)
+    records = []
+    run = 0
+    passed = True
+    totals = Counter()
+    with ProcessPoolExecutor(
+        max_workers=len(assignments), mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
+        futures = [
+            pool.submit(_module_worker, modules, quiet, stall_seconds) for modules in assignments
+        ]
+        for future in futures:
+            batch, count, ok, stats = future.result()
+            records.extend(batch)
+            run += count
+            passed &= ok
+            totals.update(stats)
+    observed = Counter(r["test"] for r in records if not r.get("fixture"))
+    wanted = Counter(expected)
+    if observed != wanted:
+        passed = False
+        print(
+            "Test discovery mismatch",
+            "missing",
+            dict(wanted - observed),
+            "unexpected",
+            dict(observed - wanted),
+            file=sys.stderr,
+        )
+    order = {key: index for index, key in enumerate(expected)}
+    records.sort(key=lambda item: order.get(item["test"], len(order)))
+    return records, run, passed, dict(totals)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--json-out")
     p.add_argument("--quiet", action="store_true")
+    p.add_argument(
+        "--workers",
+        type=int,
+        choices=range(1, 17),
+        default=1,
+        help="Run whole test modules in isolated processes (default 1)",
+    )
     p.add_argument(
         "--stall-seconds",
         type=positive_seconds,
@@ -185,15 +271,15 @@ def main():
     a = p.parse_args()
     started = time.perf_counter()
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
-    result = unittest.TextTestRunner(
-        verbosity=1 if a.quiet and a.stall_seconds is None else 2,
-        resultclass=partial(Result, stall_seconds=a.stall_seconds),
-    ).run(suite)
+    if a.workers > 1:
+        records, run, passed, outcomes = _parallel(suite, a.workers, a.quiet, a.stall_seconds)
+    else:
+        records, run, passed, outcomes = _run(suite, a.quiet, a.stall_seconds)
     counts = {
-        "passed": sum(item["status"] == "PASS" for item in result.records),
-        "failed": sum(item["status"] in ("FAIL", "XFAIL") for item in result.records),
-        "errors": sum(item["status"] == "ERROR" for item in result.records),
-        "skipped": sum(item["status"] == "SKIP" for item in result.records),
+        "passed": sum(item["status"] == "PASS" for item in records),
+        "failed": sum(item["status"] in ("FAIL", "XFAIL") for item in records),
+        "errors": sum(item["status"] == "ERROR" for item in records),
+        "skipped": sum(item["status"] == "SKIP" for item in records),
     }
     data = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -203,24 +289,21 @@ def main():
         "product_version": __version__,
         "source_commit": os.environ.get("GITHUB_SHA"),
         "runtime": {"zstd": shutil.which("zstd"), "tar": shutil.which("tar")},
-        "run": len(result.records),
+        "run": len(records),
         **counts,
-        "unittest_tests_run": result.testsRun,
-        "unittest_outcomes": {
-            "failures": len(result.failures),
-            "errors": len(result.errors),
-            "skipped": len(result.skipped),
-            "expected_failures": len(result.expectedFailures),
-            "unexpected_successes": len(result.unexpectedSuccesses),
-        },
+        "unittest_tests_run": run,
+        "unittest_outcomes": outcomes,
+        "workers": a.workers,
         "seconds": time.perf_counter() - started,
-        "tests": result.records,
+        "tests": records,
     }
+    if a.workers > 1:
+        print(f"Combined {run} tests in {data['seconds']:.1f}s · {counts}", file=sys.stderr)
     if a.json_out:
         out = Path(a.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    return 0 if result.wasSuccessful() and not counts["failed"] and not counts["errors"] else 1
+    return 0 if passed and not counts["failed"] and not counts["errors"] else 1
 
 
 if __name__ == "__main__":
