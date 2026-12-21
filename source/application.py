@@ -1030,13 +1030,14 @@ class Application:
         if action == "members":
             pid = a["plan_id"]
             package = a["package_id"]
-            rows = membership.page(s, pid, package, limit, offset)
+            total = membership.count(s, pid, package)
+            rows = membership.page(s, pid, package, limit, offset, total=total)
             for r in rows:
                 r["path"] = s.path(r["id"])
                 r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {
                 "rows": rows,
-                "total": membership.count(s, pid, package),
+                "total": total,
             }
         if action == "destinations":
             rows = [

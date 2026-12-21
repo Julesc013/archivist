@@ -1,0 +1,50 @@
+{
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "platform": "linux",
+  "entries": 100000,
+  "spans": 13,
+  "pages": [
+    {
+      "offset": 0,
+      "expanded": {
+        "median_ms": 0.3995,
+        "vm_steps_floor": 2400
+      },
+      "seek": {
+        "median_ms": 0.4062,
+        "vm_steps_floor": 2300
+      }
+    },
+    {
+      "offset": 50000,
+      "expanded": {
+        "median_ms": 4.8835,
+        "vm_steps_floor": 302500
+      },
+      "seek": {
+        "median_ms": 0.4443,
+        "vm_steps_floor": 2500
+      }
+    },
+    {
+      "offset": 99900,
+      "expanded": {
+        "median_ms": 10.8762,
+        "vm_steps_floor": 602000
+      },
+      "seek": {
+        "median_ms": 0.4515,
+        "vm_steps_floor": 2400
+      }
+    }
+  ],
+  "population_walk": {
+    "median_ms": 231.4479,
+    "vm_steps_floor": 1300200
+  },
+  "population_lookup": {
+    "median_ms": 0.0123,
+    "vm_steps_floor": 0
+  }
+}

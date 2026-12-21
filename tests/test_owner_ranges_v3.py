@@ -172,8 +172,19 @@ class RangeTests(Fixture):
             page = membership.page(store, plan["id"], pid, 5, length - 2)
             border = first + length
             self.assertEqual([r["id"] for r in page], list(range(border - 2, border + 3)))
+            for offset in (0, 1, length // 2, length - 1, length, length + 3, length + 5):
+                with self.subTest(offset=offset):
+                    self.assertEqual(
+                        [r["id"] for r in membership.page(store, plan["id"], pid, 5, offset)],
+                        list(range(first + offset, min(first + offset + 5, border + 5))),
+                    )
             child = planning.revise_plan(
                 store, plan["id"], Progress(), move={"node_ids": [border - 1, border]}
+            )
+            late = membership.page(store, child["id"], pid, 5, length - 2)
+            self.assertEqual(
+                [row["id"] for row in late],
+                [border - 2, border + 1, border + 2, border + 3, border + 4],
             )
             diff = catalogue.diff_plans(store, plan["id"], child["id"], exact_total=True)
             self.assertEqual([row["id"] for row in diff["rows"]], [border - 1, border])

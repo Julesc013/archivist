@@ -191,9 +191,15 @@ def transfer(store, plan_id, source, target):
 
 # Keep ranges on the outside of the rowid walk. Expanding plan_members
 # and joining observations again can scan an entire snapshot per fragment.
-_JOIN = """ FROM plan_ranges m CROSS JOIN observed_nodes n
-    ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1) """
-_PACKAGE = _JOIN + "WHERE m.plan_id=? AND m.package_id=? "
+def _join(first="m.node_id"):
+    return f""" FROM plan_ranges m CROSS JOIN observed_nodes n
+        ON n.id BETWEEN {first} AND m.node_id+(m.span-1) """
+
+
+_JOIN = _join()
+_SCOPE = "WHERE m.plan_id=? AND m.package_id=? "
+_PACKAGE = _JOIN + _SCOPE
+_PAGE = _join("max(m.node_id,?)") + _SCOPE + "AND m.node_id>=? "
 _ORDER = "ORDER BY m.node_id,n.id"
 
 
@@ -231,21 +237,46 @@ def member(store, plan_id, node_id):
     )
 
 
-def page(store, plan_id, package_id, limit, offset):
+def page(store, plan_id, package_id, limit, offset, *, total=None):
+    """Skip whole ownership spans from the nearer edge before decoding any node."""
+    total = count(store, plan_id, package_id) if total is None else total
+    if offset >= total or not limit:
+        return []
+    start = 0
+    if offset:
+        reverse = total - offset - 1 < offset
+        left = total - offset - 1 if reverse else offset
+        order = "DESC" if reverse else "ASC"
+        with _stream(
+            store,
+            "SELECT node_id,span FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id "
+            + order,
+            (plan_id, package_id),
+        ) as spans:
+            for first, n in spans:
+                if left < n:
+                    start = first
+                    offset = n - left - 1 if reverse else left
+                    break
+                left -= n
+            else:
+                require(False, "MEMBERSHIP", "Ownership is shorter than the recorded package")
     return store.rows(
         "SELECT n.id,n.parent,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
-        + _PACKAGE
+        + _PAGE
         + _ORDER
-        + " LIMIT ? OFFSET ?",
-        (plan_id, package_id, limit, offset),
+        + " LIMIT ?",
+        (start + offset, plan_id, package_id, start, limit),
     )
 
 
 def count(store, plan_id, package_id):
-    return store.db.execute(
-        "SELECT coalesce(sum(span),0) FROM plan_ranges WHERE plan_id=? AND package_id=?",
+    """Frozen counts are reconciled with the complete member stream at finalisation."""
+    row = store.db.execute(
+        "SELECT file_count+dir_count FROM packages WHERE plan_id=? AND id=?",
         (plan_id, package_id),
-    ).fetchone()[0]
+    ).fetchone()
+    return row[0] if row else 0
 
 
 def composition(store, plan_id, package_id):
