@@ -33,14 +33,19 @@ import tarfile
 import tempfile
 import unicodedata
 import uuid
+import zipfile
 from decimal import Decimal, InvalidOperation
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CHUNK = 1024 * 1024
 MAX_JSON = 16 * 1024 * 1024
 MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
+ZIP_METHODS = {"zip-store": zipfile.ZIP_STORED, "zip-deflate": zipfile.ZIP_DEFLATED}
+ZIP_FEATURE = "zip-payload-v1"
+MAX_ZIP_MEMBERS = 65_536
+MAX_ZIP_CENTRAL = 8 * 1024**2
 MAX_MEMBER_PATH_BYTES = 32_768
 MAX_BYTES = 256 * 1024**4
 BASE_PROFILE = "logical-files-v1"
@@ -264,6 +269,13 @@ def format_features(document, kind):
     percent = document.get("parity_percent", 0)
     check(type(percent) is int and 0 <= percent <= 100, "Invalid parity percentage")
     expected = set()
+    if kind == "Package" and document.get("codec") in tuple(ZIP_METHODS):
+        expected.add(ZIP_FEATURE)
+    if "zip_payloads" in document:
+        check(kind == "Archive" and document["zip_payloads"] is True, "Invalid ZIP declaration")
+        expected.add(ZIP_FEATURE)
+    if ZIP_FEATURE in expected:
+        check(profile == BASE_PROFILE, "ZIP requires the logical-files profile")
     if profile == XATTR_PROFILE:
         expected.add(XATTR_PROFILE)
     elif profile in NATIVE_PROFILES:
@@ -296,6 +308,8 @@ def format_features(document, kind):
             "exclusive-copy-v1" in capabilities,
             "The sealed helper does not declare exclusive-copy support",
         )
+    if kind == "Archive" and ZIP_FEATURE in expected:
+        check(ZIP_FEATURE in capabilities, "Sealed helper does not declare ZIP support")
     if kind == "Archive" and profile in NATIVE_PROFILES:
         check(
             NATIVE_FEATURE in capabilities,
@@ -2562,6 +2576,8 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         receipt = read_json(located(root, ref["receipt"]))
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
+        if receipt.get("codec") in tuple(ZIP_METHODS):
+            check(index.get("zip_payloads") is True, "Catalogue does not declare ZIP payloads")
         check(
             receipt.get("preservation", BASE_PROFILE) == index.get("preservation", BASE_PROFILE)
             and receipt.get("parity_percent", 0) == index.get("parity_percent", 0),
@@ -2692,18 +2708,23 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
         "Invalid package ID",
     )
     check(r["package_id"] == reference["package_id"], "Receipt and catalogue package IDs differ")
-    check(r.get("codec") in ("none", "gzip", "zstd"), "Unsupported codec")
+    check(r.get("codec") in ("none", "gzip", "zstd") + tuple(ZIP_METHODS), "Unsupported codec")
     check(
         sha_text(r.get("artifact_sha256")) and sha_text(r.get("manifest_sha256")),
         "Invalid checksum",
     )
-    for k in ("artifact_bytes", "manifest_bytes", "tar_bytes", "logical_bytes", "member_count"):
+    for k in ("artifact_bytes", "manifest_bytes", "logical_bytes", "member_count"):
         number(r.get(k), k)
     check(r["member_count"] <= MAX_MEMBERS, "Too many members")
-    check(
-        r["tar_bytes"] >= 2 * tarfile.BLOCKSIZE and r["tar_bytes"] % tarfile.BLOCKSIZE == 0,
-        "Invalid recorded TAR framing length",
-    )
+    if r["codec"] in ZIP_METHODS:
+        check("tar_bytes" not in r, "Unexpected TAR length for ZIP")
+        check(0 < r["member_count"] <= MAX_ZIP_MEMBERS, "Invalid ZIP member count")
+    else:
+        number(r.get("tar_bytes"), "tar_bytes")
+        check(
+            r["tar_bytes"] >= 2 * tarfile.BLOCKSIZE and r["tar_bytes"] % tarfile.BLOCKSIZE == 0,
+            "Invalid recorded TAR framing length",
+        )
     for key, receipt_key in (
         ("artifact_sha256", "artifact_sha256"),
         ("actual_bytes", "artifact_bytes"),
@@ -3279,6 +3300,116 @@ def verify_destination_directories(output, db, progress=None, *, relative=None):
     return count
 
 
+class MetadataBudget:
+    """Bound library metadata allocations before the underlying read."""
+
+    def __init__(self, raw, size, maximum_read, maximum_total):
+        self.maximum_read = maximum_read
+        self.maximum_total = maximum_total
+        self.raw = raw
+        self.size = size
+        self.metadata = True
+        self.read_bytes = 0
+
+    def read(self, size=-1):
+        if self.metadata:
+            if size < 0:
+                size = max(0, self.size - self.raw.tell())
+            check(
+                size <= min(self.maximum_read, self.maximum_total - self.read_bytes),
+                "Archive metadata read exceeds the configured inspection budget",
+            )
+        data = self.raw.read(size)
+        if self.metadata:
+            self.read_bytes += len(data)
+        return data
+
+    def seek(self, *args):
+        return self.raw.seek(*args)
+
+    def tell(self):
+        return self.raw.tell()
+
+    def seekable(self):
+        return self.raw.seekable()
+
+
+def zip_time(ns):
+    """The ZIP header has two-second UTC precision. Manifest nanoseconds are authoritative."""
+    stamp = datetime(1970, 1, 1) + timedelta(seconds=ns // 1_000_000_000)
+    stamp = max(datetime(1980, 1, 1), min(datetime(2107, 12, 31, 23, 59, 58), stamp))
+    return stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second & ~1
+
+
+def _zip_rows(artifact, receipt, expected):
+    # ZipFile loads the entire central directory. Bound that read before allocation.
+    with artifact.open("rb") as raw:
+        source = MetadataBudget(
+            raw, receipt["artifact_bytes"], MAX_ZIP_CENTRAL, MAX_ZIP_CENTRAL + 131072
+        )
+        try:
+            with zipfile.ZipFile(source) as archive:
+                source.metadata = False
+                check(
+                    not archive.comment and len(archive.filelist) == receipt["member_count"],
+                    "ZIP entry count or comment differs",
+                )
+                for entry in archive.filelist:
+                    row = next(expected, None)
+                    check(row is not None and row["kind"] == "file", "Unexpected ZIP member")
+                    check(
+                        entry.orig_filename == entry.filename == row["name"],
+                        "ZIP member sequence differs",
+                    )
+                    check(
+                        entry.compress_type == ZIP_METHODS[receipt["codec"]]
+                        and not (entry.flag_bits & ~0x800)
+                        and not entry.comment
+                        and not entry.is_dir()
+                        and entry.create_system == 3
+                        and entry.external_attr == (stat.S_IFREG | row["mode"]) << 16
+                        and entry.date_time == zip_time(row["mtime_ns"])
+                        and entry.file_size == row["size"],
+                        "ZIP method or metadata differs: " + row["name"],
+                    )
+                    with archive.open(entry) as stream:
+                        yield row, stream
+                check(next(expected, None) is None, "ZIP archive is missing manifest members")
+        except zipfile.BadZipFile as exc:
+            raise RecoveryError("Invalid ZIP structure: " + str(exc)) from exc
+
+
+def _payload_rows(artifact, r, expected, profile, progress):
+    if r["codec"] in ZIP_METHODS:
+        yield from _zip_rows(artifact, r, expected)
+        return
+    with decoded(artifact, r["codec"], r["tar_bytes"]) as raw:
+        with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
+            # Prevent tarfile from retaining millions of previously read TarInfo objects.
+            for entry in tar:
+                tar.members.clear()
+                row = next(expected, None)
+                check(row is not None, "Unexpected extra TAR member")
+                name = entry.name.rstrip("/") if entry.isdir() else entry.name
+                check(name == row["name"], "TAR/member sequence differs: " + repr(name))
+                parts(name)
+                check(
+                    (entry.isfile() and row["kind"] == "file")
+                    or (entry.isdir() and row["kind"] == "directory"),
+                    "Link or unsupported TAR object",
+                )
+                check(entry.size == row["size"], "TAR member length differs")
+                check(not entry.issparse(), "Sparse TAR members are not part of this profile")
+                validate_member_metadata(entry, row, profile)
+                if entry.isdir():
+                    yield row, None
+                else:
+                    with tar.extractfile(entry) as stream:
+                        yield row, stream
+            check(next(expected, None) is None, "TAR archive is missing manifest members")
+            validate_tar_trailer(tar, r["tar_bytes"], progress)
+
+
 def verify_package(
     root,
     reference,
@@ -3318,45 +3449,141 @@ def verify_package(
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
         _metadata_application = MetadataApplication(permissions)
-    with contextlib.closing(NativeStreamReader(root, r, progress)) as native_reader, decoded(
-        artifact, r["codec"], r["tar_bytes"]
-    ) as raw:
-        with tarfile.open(fileobj=raw, mode="r|", tarinfo=LimitedTarInfo, bufsize=CHUNK) as tar:
-            # Prevent tarfile from retaining millions of previously read TarInfo objects.
-            for entry in tar:
-                tar.members.clear()
-                row = next(expected, None)
-                check(row is not None, "Unexpected extra TAR member")
-                name = entry.name.rstrip("/") if entry.isdir() else entry.name
-                check(name == row["name"], "TAR/member sequence differs: " + repr(name))
-                parts(name)
-                check(
-                    (entry.isfile() and row["kind"] == "file")
-                    or (entry.isdir() and row["kind"] == "directory"),
-                    "Link or unsupported TAR object",
+    with contextlib.closing(
+        NativeStreamReader(root, r, progress)
+    ) as native_reader, contextlib.closing(
+        _payload_rows(artifact, r, expected, profile, progress)
+    ) as payload:
+        for row, source in payload:
+            name = row["name"]
+            if profile == XATTR_PROFILE:
+                xattrs_count += len(row["xattrs"])
+                excluded_xattrs += len(row["xattr_excluded"])
+            count += 1
+            dst = output.joinpath(*parts(name)) if output else None
+            if row["kind"] == "directory":
+                if _relative:
+                    # Precreated and checked by prepare_destination_directories.
+                    with _relative.directory(name):
+                        pass
+                elif dst:
+                    dst.mkdir(parents=True, exist_ok=True)
+                    no_links(dst)
+                    if (
+                        profile == XATTR_PROFILE
+                        and not discard_xattrs
+                        and not _defer_directory_xattrs
+                    ):
+                        apply_xattrs(dst, row["xattrs"])
+                restore_native_member(
+                    dst,
+                    row,
+                    output,
+                    native_reader,
+                    native_metadata,
+                    progress,
+                    _transactional_work,
                 )
-                check(entry.size == row["size"], "TAR member length differs")
-                check(not entry.issparse(), "Sparse TAR members are not part of this profile")
-                validate_member_metadata(entry, row, profile)
-                if profile == XATTR_PROFILE:
-                    xattrs_count += len(row["xattrs"])
-                    excluded_xattrs += len(row["xattr_excluded"])
-                count += 1
-                dst = output.joinpath(*parts(name)) if output else None
-                if entry.isdir():
-                    if _relative:
-                        # Precreated and checked by prepare_destination_directories.
-                        with _relative.directory(name):
-                            pass
-                    elif dst:
-                        dst.mkdir(parents=True, exist_ok=True)
+                if _restored_files is not None and profile in NATIVE_PROFILES:
+                    _restored_files.execute(
+                        "INSERT INTO restored_native VALUES (?,?)",
+                        (name, canonical(row).decode("ascii")),
+                    )
+                continue
+            sink = None
+            temporary = None
+            try:
+                if _relative:
+                    sink = _relative.create_file(name)
+                elif dst:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    no_links(dst.parent)
+                    if _transactional_work is not None and dst.exists():
                         no_links(dst)
-                        if (
-                            profile == XATTR_PROFILE
-                            and not discard_xattrs
-                            and not _defer_directory_xattrs
-                        ):
-                            apply_xattrs(dst, row["xattrs"])
+                        actual = dst.stat()
+                        check(
+                            stat.S_ISREG(actual.st_mode)
+                            and actual.st_nlink == 1
+                            and actual.st_size == row["size"],
+                            "Existing owned restore member differs: " + name,
+                        )
+                        check(
+                            file_hash(dst, progress, "Check restored member") == row["sha256"],
+                            "Existing owned restore member checksum differs: " + name,
+                        )
+                    elif _transactional_work is not None:
+                        check(
+                            shutil.disk_usage(_transactional_work).free
+                            >= row["size"] + 16 * 1024 * 1024,
+                            "Insufficient space for the next expanded file",
+                        )
+                        temporary = _transactional_work / (
+                            "member-" + uuid.uuid4().hex + ".partial"
+                        )
+                        sink = temporary.open("xb")
+                    else:
+                        sink = dst.open("xb")
+                h = hashlib.sha256()
+                length = 0
+                while block := source.read(CHUNK):
+                    h.update(block)
+                    length += len(block)
+                    done += len(block)
+                    if sink:
+                        sink.write(block)
+                    pulse(
+                        progress,
+                        "Restore" if output else "Decode verify",
+                        done,
+                        r["logical_bytes"],
+                        name,
+                    )
+                check(
+                    length == row["size"] and h.hexdigest() == row["sha256"],
+                    "Member content checksum mismatch: " + name,
+                )
+                if sink:
+                    sink.flush()
+                    written = temporary if temporary is not None else dst
+                    restore_native_member(
+                        written,
+                        row,
+                        output,
+                        native_reader,
+                        native_metadata,
+                        progress,
+                        _transactional_work,
+                    )
+                    if profile == XATTR_PROFILE and not discard_xattrs:
+                        apply_xattrs(written, row["xattrs"])
+                    if _restored_files is None:
+                        if permissions:
+                            os.chmod(written, row["mode"] & 0o777)
+                        os.utime(written, ns=(row["mtime_ns"], row["mtime_ns"]))
+                        _metadata_application.observe(
+                            os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
+                        )
+                    os.fsync(sink.fileno())
+                    if _restored_files is not None:
+                        written_stat = os.fstat(sink.fileno())
+                        _restored_files.execute(
+                            "INSERT INTO restored_files VALUES (?,?,?,?,?,?,?)",
+                            (
+                                name,
+                                str(written_stat.st_dev),
+                                str(written_stat.st_ino),
+                                row["size"],
+                                row["sha256"],
+                                row["mtime_ns"],
+                                row["mode"],
+                            ),
+                        )
+                    if temporary is not None:
+                        sink.close()
+                        sink = None
+                        publish_new(temporary, dst)
+                        sync_directory(dst.parent)
+                else:
                     restore_native_member(
                         dst,
                         row,
@@ -3365,128 +3592,16 @@ def verify_package(
                         native_metadata,
                         progress,
                         _transactional_work,
+                        existing_file=dst is not None,
                     )
-                    if _restored_files is not None and profile in NATIVE_PROFILES:
-                        _restored_files.execute(
-                            "INSERT INTO restored_native VALUES (?,?)",
-                            (name, canonical(row).decode("ascii")),
-                        )
-                    continue
-                sink = None
-                temporary = None
-                try:
-                    if _relative:
-                        sink = _relative.create_file(name)
-                    elif dst:
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        no_links(dst.parent)
-                        if _transactional_work is not None and dst.exists():
-                            no_links(dst)
-                            actual = dst.stat()
-                            check(
-                                stat.S_ISREG(actual.st_mode)
-                                and actual.st_nlink == 1
-                                and actual.st_size == row["size"],
-                                "Existing owned restore member differs: " + name,
-                            )
-                            check(
-                                file_hash(dst, progress, "Check restored member") == row["sha256"],
-                                "Existing owned restore member checksum differs: " + name,
-                            )
-                        elif _transactional_work is not None:
-                            check(
-                                shutil.disk_usage(_transactional_work).free
-                                >= row["size"] + 16 * 1024 * 1024,
-                                "Insufficient space for the next expanded file",
-                            )
-                            temporary = _transactional_work / (
-                                "member-" + uuid.uuid4().hex + ".partial"
-                            )
-                            sink = temporary.open("xb")
-                        else:
-                            sink = dst.open("xb")
-                    source = tar.extractfile(entry)
-                    h = hashlib.sha256()
-                    length = 0
-                    while block := source.read(CHUNK):
-                        h.update(block)
-                        length += len(block)
-                        done += len(block)
-                        if sink:
-                            sink.write(block)
-                        pulse(
-                            progress,
-                            "Restore" if output else "Decode verify",
-                            done,
-                            r["logical_bytes"],
-                            name,
-                        )
-                    check(
-                        length == row["size"] and h.hexdigest() == row["sha256"],
-                        "Member content checksum mismatch: " + name,
+                if _restored_files is not None and profile in NATIVE_PROFILES:
+                    _restored_files.execute(
+                        "INSERT INTO restored_native VALUES (?,?)",
+                        (name, canonical(row).decode("ascii")),
                     )
-                    if sink:
-                        sink.flush()
-                        written = temporary if temporary is not None else dst
-                        restore_native_member(
-                            written,
-                            row,
-                            output,
-                            native_reader,
-                            native_metadata,
-                            progress,
-                            _transactional_work,
-                        )
-                        if profile == XATTR_PROFILE and not discard_xattrs:
-                            apply_xattrs(written, row["xattrs"])
-                        if _restored_files is None:
-                            if permissions:
-                                os.chmod(written, row["mode"] & 0o777)
-                            os.utime(written, ns=(row["mtime_ns"], row["mtime_ns"]))
-                            _metadata_application.observe(
-                                os.fstat(sink.fileno()), name, "file", row["mtime_ns"], row["mode"]
-                            )
-                        os.fsync(sink.fileno())
-                        if _restored_files is not None:
-                            written_stat = os.fstat(sink.fileno())
-                            _restored_files.execute(
-                                "INSERT INTO restored_files VALUES (?,?,?,?,?,?,?)",
-                                (
-                                    name,
-                                    str(written_stat.st_dev),
-                                    str(written_stat.st_ino),
-                                    row["size"],
-                                    row["sha256"],
-                                    row["mtime_ns"],
-                                    row["mode"],
-                                ),
-                            )
-                        if temporary is not None:
-                            sink.close()
-                            sink = None
-                            publish_new(temporary, dst)
-                            sync_directory(dst.parent)
-                    else:
-                        restore_native_member(
-                            dst,
-                            row,
-                            output,
-                            native_reader,
-                            native_metadata,
-                            progress,
-                            _transactional_work,
-                            existing_file=dst is not None,
-                        )
-                    if _restored_files is not None and profile in NATIVE_PROFILES:
-                        _restored_files.execute(
-                            "INSERT INTO restored_native VALUES (?,?)",
-                            (name, canonical(row).decode("ascii")),
-                        )
-                finally:
-                    if sink:
-                        sink.close()
-            check(next(expected, None) is None, "TAR archive is missing manifest members")
-            validate_tar_trailer(tar, r["tar_bytes"], progress)
+            finally:
+                if sink:
+                    sink.close()
         native_reader.finish()
     check(
         count == r["member_count"] and done == r["logical_bytes"], "Verified member totals differ"

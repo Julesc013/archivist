@@ -44,38 +44,6 @@ MAX_LOGICAL_BYTES = recovery.MAX_BYTES
 check = recovery.check
 
 
-class MetadataBudget:
-    """Bound library metadata allocations before the underlying read."""
-
-    def __init__(self, raw, size):
-        self.raw = raw
-        self.size = size
-        self.metadata = True
-        self.read_bytes = 0
-
-    def read(self, size=-1):
-        if self.metadata:
-            if size < 0:
-                size = max(0, self.size - self.raw.tell())
-            check(
-                size <= min(MAX_METADATA_READ, MAX_METADATA_BYTES - self.read_bytes),
-                "Archive metadata read exceeds the configured inspection budget",
-            )
-        data = self.raw.read(size)
-        if self.metadata:
-            self.read_bytes += len(data)
-        return data
-
-    def seek(self, *args):
-        return self.raw.seek(*args)
-
-    def tell(self):
-        return self.raw.tell()
-
-    def seekable(self):
-        return self.raw.seekable()
-
-
 class OrdinaryTarInfo(recovery.LimitedTarInfo):
     """Use the existing bounded TAR header reader, excluding sparse layouts."""
 
@@ -342,7 +310,9 @@ def _inspect(
                 stat.S_ISREG(opened.st_mode) and recovery._native_path_matches(before, opened),
                 "Archive changed while opening",
             )
-            stream = MetadataBudget(raw, opened.st_size)
+            stream = recovery.MetadataBudget(
+                raw, opened.st_size, MAX_METADATA_READ, MAX_METADATA_BYTES
+            )
             if container == "auto":
                 container = _detect(stream)
             if container == "tar":
