@@ -301,6 +301,12 @@ planning rule based on recorded file classes. A missing encoder stops the
 build. Replan or revise before proceeding. Keep the decoder available on the
 recovery host.
 
+For one package, open **Encoding…** in the inspector. To change several, choose
+**Edit groups**, tick the packages, then open **Compression…**. Select all
+pages or the checked set. Use the slider or the arrow keys. Home turns
+compression off and End chooses the maximum. Check the affected package count
+and resulting methods before confirming.
+
 Use `edit PLAN_ID --changes recipes.json` with one of these objects.
 
 | Intended change | Contents of recipes.json |

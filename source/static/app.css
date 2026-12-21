@@ -1574,3 +1574,13 @@ body { font-variant-numeric:tabular-nums; }
   .scan-location .directory-field label input { margin-top:0; }
   .scan-location .choose-folder { margin-top:1.5rem; }
 }
+
+.compression-controls { display:grid; gap:.65rem; min-width:0; }
+.compression-controls label { margin:0; min-width:0; }
+.compression-controls select { max-width:100%; }
+.compression-controls input[type="range"] {
+  width:100%; min-height:2rem; padding:0; margin:.25rem 0;
+  accent-color:var(--accent); cursor:pointer;
+}
+.compression-controls output { font-weight:650; color:var(--accent); font-variant-numeric:tabular-nums; }
+.compression-controls .field-help { display:block; }

@@ -38,6 +38,14 @@ class Element {
     close() { this.removeAttribute('open'); }
 }
 
+const profiles = {
+    zstd: { label: 'PAX TAR + Zstandard', maximum: 22, default: 3, store: 'none' },
+    gzip: { label: 'PAX TAR + gzip', maximum: 9, default: 6, store: 'none' },
+    none: { label: 'Plain PAX TAR', maximum: 0, default: 0, store: 'none' },
+    'zip-store': { label: 'ZIP Store', maximum: 0, default: 0, store: 'zip-store' },
+    'zip-deflate': { label: 'ZIP Deflate', maximum: 9, default: 6, store: 'zip-store' },
+    auto: { label: 'Automatic', maximum: 22, default: 3, store: 'none' }
+};
 function workspaceSettings(overrides = {}) {
     const values = Object.assign({
         'defaults.scan.cache_fingerprints': false, 'defaults.scan.cache_extensions': false,
@@ -116,7 +124,7 @@ function harness(options = {}) {
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
     api = vm.runInContext('({request, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
-    api.S.status = { workspace: '/workspace', operational_settings: workspaceSettings() };
+    api.S.status = { workspace: '/workspace', compression_profiles: profiles, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -129,7 +137,7 @@ const readArgs = url => JSON.parse(new URL(url, 'http://localhost').searchParams
 const readAction = url => new URL(url, 'http://localhost').searchParams.get('action');
 function baseRead(url) {
     const action = readAction(url);
-    if (action === 'status') return { workspace: '/workspace', version: 'test', operational_settings: workspaceSettings() };
+    if (action === 'status') return { workspace: '/workspace', version: 'test', compression_profiles: profiles, operational_settings: workspaceSettings() };
     if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
     return [];
 }
@@ -407,6 +415,38 @@ async function check(name, fn) {
         assert.equal(Number(descendants(h.node('encoding-editor'), 'INPUT')[0].value), 5);
         assert.equal(h.node('dialog').open, false);
         assert.equal(h.requests.length, 1);
+    });
+    await check('Method sliders reset to a sensible default and zero stores the same container', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(baseRead);
+        await h.node('edit-codec').onclick();
+        const slider = input(h, 'Compression level', 'encoding-editor'), codec = input(h, 'Encoding', 'encoding-editor');
+        assert.equal(slider.type, 'range'); assert.equal(slider.max, '9');
+        codec.value = 'zstd'; codec.listeners.change[0]();
+        assert.equal(slider.max, '22'); assert.equal(slider.value, '3');
+        slider.value = '22'; slider.listeners.input[0]();
+        assert.match(h.node('encoding-editor').textContent, /extra memory/);
+        codec.value = 'zip-deflate'; codec.listeners.change[0]();
+        assert.equal(slider.max, '9'); assert.equal(slider.value, '6');
+        slider.value = '0'; slider.listeners.input[0]();
+        await clickIn(h, 'encoding-editor', 'Save revision');
+        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
+        assert.deepEqual(readArgs(review.url).codec_changes, { [fullPackage.id]: { codec: 'zip-store', level: 0 } });
+    });
+    await check('Compression targets all pages or the frozen checked IDs and keeps level-only edits method-free', async () => {
+        for (const checked of [true, false]) {
+            const h = harness(); Object.assign(h.api.S, { plan: plan.id, planRecord: plan, packages: [fullPackage] });
+            if (checked) { h.api.S.selected.add('P000001'); h.api.S.selected.add('P000203'); }
+            h.respond(baseRead); await h.node('bulk-codec').onclick();
+            const change = input(h, 'Change');
+            change.value = 'level'; change.listeners.change[0]();
+            input(h, 'Compression level').value = '4';
+            await submit(h);
+            const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
+            assert.deepEqual(readArgs(review.url).compression, { packages: checked ? ['P000001', 'P000203'] : 'all', level: 4 });
+            assert.equal(posted(h, 'revise').length, 0);
+        }
     });
     await check('Encoding review leaves no job on cancellation and refuses an edited draft', async () => {
         const h = harness();

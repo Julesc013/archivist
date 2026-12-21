@@ -413,6 +413,7 @@ $('plan-go-sources').onclick = () => view('sources');
 $('archive-go-plan').onclick = () => view(S.plans.length || eligibleScans().length ? 'plan' : 'sources');
 function planActions() {
     workflowGuidance();
+    $('bulk-codec').disabled = !S.plan;
     $('merge-packages').disabled = !S.plan || S.selected.size < 2;
     $('open-build').disabled = $('build-plan').disabled = !S.plan;
     for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff']) $(id).disabled = !S.plan;
@@ -1877,10 +1878,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     }
     if (editing) {
         if (!current()) throw new Error('Plan selection changed. Start a new review.');
-        const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id :
-            args.move ? 'Move ' + args.move.node_ids.length + ' files to ' + (args.move.target || 'a new package') :
-            args.merge ? 'Merge ' + args.merge.join(', ') :
-            Object.entries(args.codec_changes).map(([id, options]) => id + ' · ' + (options.codec === 'none' ? 'Uncompressed' : options.codec + ' level ' + options.level)).join(', ');
+        const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id : revisionDecision(args, r);
         clear(target).append(el('h3', 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.workspace, 'path'), el('p', r.effect, 'muted'));
     }
     taskPage(`Review ${label}`, [target, commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
@@ -2058,6 +2056,85 @@ $('snapshot-create').onclick = () => {
     });
     setDialogOperation('snapshot_create', () => ({ source: source.input.value, output: output.input.value }));
 };
+function encodingLabel(codec, level) {
+    const profiles = S.status && S.status.compression_profiles;
+    const profile = profiles && profiles[codec];
+    const label = profile ? profile.label : codec;
+    return profile && profile.maximum && level ? label + ' · ' + level : label;
+}
+
+function encodingControls(initial, initialLevel, mode) {
+    const profiles = S.status.compression_profiles;
+    const options = Object.keys(profiles).filter(key => mode === 'plan' || key !== 'auto');
+    const method = select('Encoding', options.map(key => [key, profiles[key].label]), initial);
+    const level = field('Compression level', 0, 'range');
+    const readout = el('output'), hint = el('span', '', 'field-help');
+    const panel = el('div', undefined, 'compression-controls');
+    level.input.min = '0'; level.input.step = '1';
+    level.label.append(readout, hint);
+    const change = select('Change', [
+        ['both', 'Method and level'], ['method', 'Method only · retain compatible levels'],
+        ['level', 'Level only · retain each method']
+    ], 'both');
+    if (mode === 'bulk') panel.append(change.label);
+    panel.append(method.label, level.label);
+    const warning = el('p', '', 'review-note');
+    panel.append(warning);
+    function update() {
+        const n = Number(level.input.value), profile = profiles[method.input.value];
+        const mixed = change.input.value === 'level';
+        const maximum = Number(level.input.max);
+        readout.textContent = n ? n + ' / ' + maximum + (n === maximum ? ' · maximum' : !mixed && n === profile.default ? ' · default' : '') : 'Off · ' + (mixed ? 'keep container' : profiles[profile.store].label);
+        level.input.setAttribute('aria-valuetext', readout.textContent);
+        hint.textContent = mixed ? 'Zero turns compression off. A level above a method’s maximum cancels the entire edit. Uncompressed archives stay uncompressed.' :
+            '0 · Off   —   ' + maximum + ' · Maximum';
+        const notes = [];
+        if (!level.label.hidden && n > 19) notes.push('Zstandard ultra uses extra memory and a single encoding thread.');
+        if ((mixed || method.input.value === 'auto' || method.input.value === 'zstd') && (n || level.label.hidden)) notes.push('Building and recovering Zstandard archives requires zstd.');
+        if (!mixed && method.input.value.startsWith('zip-')) notes.push('ZIP supports ordinary files. Use PAX to preserve native streams.');
+        warning.textContent = notes.join(' '); warning.hidden = !notes.length;
+    }
+    function configure(first) {
+        const profile = profiles[method.input.value], mixed = change.input.value === 'level';
+        method.label.hidden = mixed;
+        level.label.hidden = change.input.value === 'method' || (!mixed && !profile.maximum);
+        level.input.max = String(mixed ? profiles.zstd.maximum : profile.maximum);
+        level.input.value = String(!profile.maximum && !mixed ? 0 : first ? initialLevel : mixed ? profiles.zstd.default : profile.default);
+        update();
+    }
+    const read = () => {
+        const codec = method.input.value, n = Number(level.input.value);
+        if (change.input.value === 'level') return { level: n };
+        if (change.input.value === 'method') return { codec, keep_level: true };
+        return n && profiles[codec].maximum ? { codec, level: n } : { codec: profiles[codec].store, level: 0 };
+    };
+    method.input.addEventListener('change', () => configure(false));
+    change.input.addEventListener('change', () => configure(false));
+    level.input.addEventListener('input', update);
+    configure(true);
+    return { panel, read };
+}
+
+function revisionDecision(args, review) {
+    const lines = [];
+    if (args.move) lines.push('Move ' + args.move.node_ids.length + ' files to ' + (args.move.target || 'a new package'));
+    if (args.merge) lines.push('Merge ' + args.merge.join(', '));
+    if (args.compression) {
+        const choice = args.compression;
+        const count = choice.packages === 'all' ? 'All payload packages' : choice.packages.length + ' selected packages';
+        lines.push(count + ' · ' + (choice.codec || 'Keep each method') + (choice.keep_level ? ' · retain compatible levels' : ' · level ' + choice.level));
+    }
+    if (args.codec_changes) {
+        for (const [id, options] of Object.entries(args.codec_changes)) lines.push(id + ' · ' + (options.level ? options.codec + ' level ' + options.level : encodingLabel(options.codec, 0)));
+    }
+    if (review.encoding) {
+        const r = review.encoding;
+        lines.push(r.changed + ' of ' + r.packages + ' recipes change across ' + r.files + ' files');
+        for (const row of r.recipes) lines.push(row.packages + ' × ' + encodingLabel(row.codec, row.level));
+    }
+    return lines.join(' • ');
+}
+
 function newPlan() {
     const workspace = workspaceVersion, eligible = eligibleScans();
     if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
@@ -2070,7 +2147,7 @@ function newPlan() {
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     const label = field('Plan name', 'Archive plan');
     const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
-    const codec = select('Encoding', [['auto', 'Automatic · Zstandard for text-dominant groups'], ['none', 'Plain PAX TAR'], ['zstd', 'Zstandard for all data packages'], ['gzip', 'gzip for all data packages'], ['zip-store', 'ZIP Store · ordinary files'], ['zip-deflate', 'ZIP Deflate · ordinary files']], policyDefaults.codec), level = field('Compression level', policyDefaults.level, 'number');
+    const encoding = encodingControls(policyDefaults.codec, policyDefaults.level, 'plan');
     const group = field('Prefer grouping at depth', policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
@@ -2090,10 +2167,10 @@ function newPlan() {
     const selection = el('details'); selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
     function selectedPolicy() {
-        return Object.assign({}, policyDefaults, { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), codec: codec.input.value, level: Number(level.input.value), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        return Object.assign({}, policyDefaults, encoding.read(), { minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
-    advanced.append(level.label, heuristic);
-    taskPage('Create directory-first plan', [selection, label.label, row, codec.label, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
+    advanced.append(heuristic);
+    taskPage('Create directory-first plan', [selection, label.label, row, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
@@ -2101,10 +2178,9 @@ function newPlan() {
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
-        if (!Number.isInteger(policy.level) || policy.level < 1 || policy.level > (['gzip', 'zip-deflate'].includes(policy.codec) ? 9 : 19)) throw new Error('Compression level must be 1–9 for gzip or ZIP Deflate and 1–19 for Zstandard.');
         if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
         const args = { snapshots, label: label.input.value, policy };
-        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '.', async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '. ' + encodingLabel(policy.codec, policy.level), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
     });
     setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: selectedPolicy() }));
 }
@@ -2212,7 +2288,7 @@ async function packages() { if (!S.plan)
         gauge.setAttribute('aria-label', title + ' · ' + gauge.title);
         name.append(gauge);
     }
-    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', byteLabel(p.logical_bytes)), el('td', p.codec === 'none' ? 'TAR (uncompressed)' : `TAR + ${p.codec}`));
+    tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', byteLabel(p.logical_bytes)), el('td', encodingLabel(p.codec, p.level)));
     const status = el('td');
     status.append(badge(p.status));
     tr.append(status);
@@ -2224,7 +2300,7 @@ async function packages() { if (!S.plan)
     } };
     rows.append(tr);
 }
-    storageMap('plan-space', 'Estimated TAR bytes on this page', r.packages.map((p, i) => ({
+    storageMap('plan-space', 'Estimated archive bytes on this page', r.packages.map((p, i) => ({
         key: p.id, row: rows.children[i], bytes: p.estimated_bytes,
         label: p.id + ' · ' + (p.anchor || (p.kind === 'directories' ? 'Directory records' : 'Root and grouped files'))
     })), pageScope(offset, r.packages.length, r.total), item => {
@@ -2250,17 +2326,36 @@ async function members() { if (!S.package)
 async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
 $('edit-codec').onclick = safe(async () => {
     if (!S.package) throw new Error('Select a package.');
-    const p = await packageDetail(), planId = S.plan, packageId = p.id, workspace = workspaceVersion;
+    const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
+    const p = await packageDetail();
+    const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
+    if (!current() || p.id !== packageId) return;
     if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
-    const codec = select('Encoding', [['none', 'Plain PAX TAR'], ['zstd', 'PAX TAR + Zstandard'], ['gzip', 'PAX TAR + gzip'], ['zip-store', 'ZIP Store · ordinary files'], ['zip-deflate', 'ZIP Deflate · ordinary files']], p.codec), level = field('Level', p.level, 'number');
-    const args = () => {
-        if (workspace !== workspaceVersion || S.plan !== planId || S.package !== packageId) throw new Error('The selected package or workspace changed; reopen encoding.');
-        return { plan_id: planId, codec_changes: { [packageId]: { codec: codec.input.value, level: Number(level.input.value) } } };
-    };
+    const encoding = encodingControls(p.codec, p.level, 'one');
+    const args = () => ({ plan_id: planId, codec_changes: { [packageId]: encoding.read() } });
     contextTask('encoding-editor', 'Encoding · ' + packageId, [
-        el('p', 'Current conservative archive budget: ' + size(p.estimated_bytes) + '. This is not a predicted compressed size.', 'review-note'),
-        codec.label, level.label, el('p', 'Save creates a new immutable plan revision and recalculates its budget. Original membership and directory metadata remain unchanged.', 'muted')
-    ], 'Save revision', 'revise', args, edited, $('edit-codec'), () => workspace === workspaceVersion && S.plan === planId && S.package === packageId);
+        el('p', 'Current archive budget · ' + size(p.estimated_bytes), 'review-note'),
+        encoding.panel, el('p', 'Save a new revision using the same original paths and membership.', 'muted')
+    ], 'Save revision', 'revise', args, edited, $('edit-codec'), current);
+});
+$('bulk-codec').onclick = safe(() => {
+    const planId = S.plan, workspace = workspaceVersion, selected = [...S.selected];
+    if (!planId) throw new Error('Select a plan.');
+    const scopes = [['all', 'All payload packages · every page']];
+    if (selected.length) scopes.unshift(['selected', 'Selected packages · ' + selected.length]);
+    const scope = select('Apply to', scopes, scopes[0][0]);
+    const policy = S.planRecord && S.planRecord.policy;
+    const initial = policy && policy.codec && policy.codec !== 'auto' ? policy.codec : 'zstd';
+    const encoding = encodingControls(initial, policy && policy.codec === initial ? policy.level : S.status.compression_profiles[initial].default, 'bulk');
+    const current = () => workspace === workspaceVersion && S.plan === planId && (scope.input.value === 'all' || selected.length === S.selected.size && selected.every(id => S.selected.has(id)));
+    const args = () => ({ plan_id: planId, compression: Object.assign({ packages: scope.input.value === 'all' ? 'all' : selected }, encoding.read()) });
+    taskPage('Change archive compression', [scope.label, encoding.panel,
+        el('p', 'Use Edit groups to tick packages across pages. Directory metadata stays uncompressed. A new plan revision keeps your original paths and leaves staged archives untouched.', 'muted')
+    ], 'Review revision', async () => {
+        if (!current()) throw new Error('The selection changed. Reopen compression.');
+        await reviewAndRun('revise', args(), edited, current);
+    });
+    setDialogOperation('revise', args);
 });
 $('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
     throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id); }); setDialogOperation('revise', args); });
