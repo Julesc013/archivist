@@ -1,4 +1,4 @@
-"""Stream PAX and ZIP archives, commit verified packages, and publish portable catalogues."""
+"""Stream TAR and ZIP archives, commit verified packages, and publish portable catalogues."""
 
 from __future__ import annotations
 
@@ -315,6 +315,11 @@ def preflight_build(
         "ZIP_PROFILE",
         "ZIP packages require ordinary files and paths. Choose PAX for extended or native metadata.",
     )
+    require(
+        preservation == preservation_profiles.BASE or policy.tar_format == "pax",
+        "TAR_PROFILE",
+        "GNU TAR and USTAR store ordinary files. Choose PAX for extended or native metadata.",
+    )
     # Reject a format mismatch consistently, even on a host without xattr capture.
     preservation_profiles.check_profile(preservation, require_capture=False)
     known = {p["id"] for p in all_packages}
@@ -591,7 +596,7 @@ def preflight_build(
 
 
 @contextlib.contextmanager
-def _payload_writer(path, package, progress):
+def _payload_writer(path, package, progress, tar_format):
     if package["codec"] in recovery.ZIP_METHODS:
         with path.open("xb") as raw:
             with zipfile.ZipFile(raw, "w", allowZip64=True) as archive:
@@ -601,7 +606,15 @@ def _payload_writer(path, package, progress):
         return
     with encoded_writer(path, package["codec"], package["level"], progress) as encoded:
         with tarfile.open(
-            fileobj=encoded, mode="w|", format=tarfile.PAX_FORMAT, bufsize=CHUNK
+            fileobj=encoded,
+            mode="w|",
+            encoding="utf-8",
+            format={
+                "pax": tarfile.PAX_FORMAT,
+                "gnu": tarfile.GNU_FORMAT,
+                "ustar": tarfile.USTAR_FORMAT,
+            }[tar_format],
+            bufsize=CHUNK,
         ) as tar:
             tar.copybufsize = CHUNK
             yield tar, encoded
@@ -641,7 +654,19 @@ def build_package(
     parity_percent=0,
     output_guard=None,
     maximum_file=None,
+    tar_format="pax",
 ):
+    require(
+        tar_format == "pax"
+        or (
+            tar_format in recovery.TAR_HEADERS
+            and preservation == preservation_profiles.BASE
+            and package["kind"] == "data"
+            and package["codec"] not in recovery.ZIP_METHODS
+        ),
+        "TAR_PROFILE",
+        "Invalid TAR profile",
+    )
     preservation_profiles.check_profile(preservation)
     zipped = package["codec"] in recovery.ZIP_METHODS
     if zipped:
@@ -679,7 +704,7 @@ def build_package(
             rows = stack.enter_context(
                 gzip.GzipFile(filename="", fileobj=raw_manifest, mode="wb", mtime=0)
             )
-            with _payload_writer(artifact, package, progress) as (archive, encoded):
+            with _payload_writer(artifact, package, progress, tar_format) as (archive, encoded):
                 with membership.ordered(store, plan_id, package["id"]) as member_rows:
                     for row in member_rows:
                         node = dict(row)
@@ -714,7 +739,8 @@ def build_package(
                         )
                         t.mode = mode & 0o777
                         t.mtime = mtime // 1_000_000_000
-                        t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
+                        if tar_format == "pax":
+                            t.pax_headers = {"mtime": str(Decimal(mtime) / Decimal(1_000_000_000))}
                         record = {
                             "name": name,
                             "kind": node["kind"],
@@ -882,7 +908,10 @@ def build_package(
         features.append(recovery.ZIP_FEATURE)
     if package["codec"] in recovery.TAR_FILTERS:
         features.append(recovery.TAR_FILTER_FEATURE)
+    if tar_format != "pax":
+        features.append(recovery.TAR_HEADER_FEATURE)
     receipt = {
+        **({"tar_format": tar_format} if tar_format != "pax" else {}),
         "format": "AP20Package/2" if features else "AP20Package/1",
         "package_id": package["id"],
         "logical_package_id": package["logical_id"],
@@ -1090,6 +1119,7 @@ def build(
                         and receipt["logical_package_id"] == package["logical_id"]
                         and receipt["codec"] == package["codec"]
                         and receipt["level"] == package["level"]
+                        and receipt.get("tar_format", "pax") == policy.headers(package)
                         and receipt.get("preservation", preservation_profiles.BASE) == preservation
                         and receipt.get("parity_percent", 0) == parity_percent,
                         "RESUME_MISMATCH",
@@ -1124,7 +1154,8 @@ def build(
                     r["plan_id"] == plan_id
                     and r["logical_package_id"] == p["logical_id"]
                     and r["codec"] == p["codec"]
-                    and r["level"] == p["level"],
+                    and r["level"] == p["level"]
+                    and r.get("tar_format", "pax") == policy.headers(p),
                     "RESUME_MISMATCH",
                     "Existing package does not match the plan",
                 )
@@ -1159,6 +1190,7 @@ def build(
                     parity_percent,
                     output_guard=check_output,
                     maximum_file=review["effective_max_file_bytes"],
+                    tar_format=policy.headers(p),
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
             source_consistency(store, [src], progress)
@@ -1287,7 +1319,12 @@ def publish_bundle(
     filters = sorted({p["codec"] for p in all_packages if p["codec"] in recovery.TAR_FILTERS})
     if filters:
         features.append(recovery.TAR_FILTER_FEATURE)
+    policy = Policy(**json.loads(plan["policy"]))
+    legacy = any(policy.headers(p) != "pax" for p in all_packages)
+    if legacy:
+        features.append(recovery.TAR_HEADER_FEATURE)
     index = {
+        **({"tar_format": policy.tar_format} if legacy else {}),
         **({"tar_filters": filters} if filters else {}),
         **({"zip_payloads": True} if zipped else {}),
         "format": "AP20Archive/2" if features else "AP20Archive/1",
@@ -1342,6 +1379,11 @@ def publish_bundle(
         "TAR_HELPER",
         "This recovery helper cannot read bzip2/XZ. Build into a new stage.",
     )
+    require(
+        not legacy or recovery.TAR_HEADER_FEATURE in index.get("helper_capabilities", []),
+        "TAR_HELPER",
+        "This recovery helper cannot read the planned TAR headers. Build into a new stage.",
+    )
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (
@@ -1368,7 +1410,9 @@ def publish_bundle(
         "   Follow this included helper's --help; do not replace sealed reader bytes.\n"
         "   .tar.zst requires the zstd command. For .tar.bz2 and .tar.xz use\n"
         "   Python with the bz2 and lzma modules respectively.\n"
-        "5. Without this script: open ZIP directly or decode zstd/gzip/bzip2/XZ and extract PAX TAR\n"
+        "5. Open ZIP directly or decode zstd/gzip/bzip2/XZ and extract TAR\n"
+        "   (PAX, GNU or USTAR). GNU and USTAR store seconds. Use RESTORE.py\n"
+        "   to recover manifest nanoseconds. Extract all selected groups\n"
         "   into one destination; members are source-namespaced relative paths.\n"
         "   Directory-metadata packages follow payloads to restore directory times.\n\n"
         "SHA256SUMS covers receipts and metadata. Receipts hash payloads and gzip\n"

@@ -170,6 +170,9 @@ def _checked_build(store: Store, bundle: str, progress: Progress):
 def _record(
     store: Store, root, index: dict, refs: list, progress: Progress, *, verify: bool
 ) -> dict[str, Any]:
+    from .planning import Policy
+
+    policy = Policy(**json.loads(store.need("plans", index["plan_id"])["policy"]))
     recorded = reused = ignored = ignored_zip = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
@@ -193,6 +196,7 @@ def _record(
                 and receipt.get("logical_package_id") == package["logical_id"]
                 and receipt["codec"] == package["codec"]
                 and receipt.get("level") == package["level"]
+                and receipt.get("tar_format", "pax") == policy.headers(package)
                 and receipt["logical_bytes"] == package["logical_bytes"],
                 "MEASUREMENT_PACKAGE",
                 "Receipt differs from the saved package",
@@ -230,6 +234,7 @@ def _record(
             report = {
                 "format": MEASUREMENT_FORMAT,
                 "measurement": asdict(measured),
+                "tar_format": policy.headers(package),
                 "data_basis": basis,
                 "build_id": index.get("build_id"),
                 "receipt_sha256": ref["receipt_sha256"],
@@ -347,7 +352,11 @@ def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
             require(
                 False, "MEASUREMENT", "Malformed stored compression measurement", error=str(exc)
             )
-        groups.setdefault(measured.key, []).append(measured)
+        dialect = report.get("tar_format", "pax")
+        require(
+            dialect in ("pax",) + recovery.TAR_HEADERS, "MEASUREMENT", "Unknown stored TAR format"
+        )
+        groups.setdefault((*measured.key, dialect), []).append(measured)
         scanned += 1
     return groups, scanned, truncated
 
@@ -362,7 +371,9 @@ def estimates(
     progress: Progress | None = None,
 ) -> dict[str, Any]:
     page, p = Page(limit, offset), progress or Progress()
-    store.need("plans", plan_id)
+    from .planning import Policy
+
+    policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
     history, samples, truncated = _history(store, p)
     total = store.db.execute(
         "SELECT COUNT(*) FROM packages WHERE plan_id=?", (plan_id,)
@@ -380,7 +391,7 @@ def estimates(
     ):
         p.check()
         basis = data_basis(store, plan_id, package["id"])
-        key = package["codec"], package["level"], profile, basis["class"]
+        key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
         candidates = history.get(key, []) if package["kind"] == "data" else []
         # An order-of-magnitude workload change is not silently treated as the
         # same compression population. The precise restriction is disclosed.
@@ -401,7 +412,7 @@ def estimates(
             "forecast_encoded_bytes": upper,
             "basis": "HEURISTIC",
             "sample_count": len(measured),
-            "reason": "No matching measured codec, level, profile, data class and size band",
+            "reason": "No matching measured TAR format, codec, level, profile, data class and size band",
             "capacity_guarantee": False,
         }
         if measured and package["codec"] != "none":
@@ -433,7 +444,7 @@ def estimates(
         "history_samples": samples,
         "history_truncated": truncated,
         "history_limit": HISTORY_LIMIT,
-        "sample_match": "Exact codec, level, preservation profile and data class; logical size within 16x",
+        "sample_match": "Exact TAR format, codec, level, preservation profile and data class; logical size within 16x",
         "uncertainty": "Observed ranges are not confidence intervals or limits for future data",
         "allocation_policy": "Authoritative allocation and copy use actual bytes or conservative bounds, never forecast savings",
     }

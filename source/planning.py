@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import compression, membership
@@ -29,15 +30,29 @@ class Policy:
     text_minimum: int = 1_000_000_000
     outer_depth: int = 4
     group_depth: int = 0
+    tar_format: str = "pax"
 
     def record(self):
         # Preserve the identity of frozen automatic plans, including handoffs.
         values = asdict(self)
         if not self.group_depth:
             del values["group_depth"]
+        if self.tar_format == "pax":
+            del values["tar_format"]
         return values
 
+    def headers(self, package):
+        """ZIP has its own headers. Directory evidence always uses full PAX."""
+        if package["kind"] == "data" and package["codec"] not in recovery.ZIP_METHODS:
+            return self.tar_format
+        return "pax"
+
     def validate(self):
+        require(
+            self.tar_format in ("pax",) + recovery.TAR_HEADERS,
+            "TAR_FORMAT",
+            "Choose pax, ustar or gnu",
+        )
         require(
             all(
                 type(v) is int and 0 <= v < 2**63
@@ -490,7 +505,29 @@ def _hash_package(h, package, logical_id):
     )
 
 
-def _measure_group(store, plan_id, package, progress, checked_members=None):
+def check_legacy_header(dialect, name, size, mtime_ns):
+    """Ask the same library used by the writer to encode the actual namespaced header."""
+    require(type(mtime_ns) is int, "MTIME_UNKNOWN", "The TAR header requires a recorded time")
+    info = tarfile.TarInfo(name)
+    info.mtime = mtime_ns // 1_000_000_000
+    info.size = size
+    try:
+        info.tobuf(
+            format=tarfile.USTAR_FORMAT if dialect == "ustar" else tarfile.GNU_FORMAT,
+            encoding="utf-8",
+            errors="strict",
+        )
+    except (ValueError, OverflowError) as exc:
+        require(
+            False,
+            "TAR_LIMIT",
+            "This name, size or timestamp cannot be stored in " + dialect.upper() + ". Choose PAX.",
+            path=name,
+            reason=str(exc),
+        )
+
+
+def _measure_group(store, plan_id, package, progress, checked_members=None, *, tar_format="pax"):
     """Stream exactly one group. Also used before replacing inherited membership."""
     from .inventory import node_digest, tar_cost
 
@@ -533,6 +570,10 @@ def _measure_group(store, plan_id, package, progress, checked_members=None):
                     node_id=r["id"],
                     encoded_bytes=total,
                     maximum=recovery.MAX_MEMBER_PATH_BYTES,
+                )
+            if tar_format != "pax":
+                check_legacy_header(
+                    tar_format, source["namespace"] + "/" + path, r["size"], r["mtime_ns"]
                 )
             ph.update(canonical([path, node_digest(r).hex()]))
             if zipped:
@@ -619,7 +660,12 @@ def finalize(
             checked_members += files + dirs
         else:
             lid, size, budget, files, dirs = _measure_group(
-                store, plan_id, package, progress, checked_members
+                store,
+                plan_id,
+                package,
+                progress,
+                checked_members,
+                tar_format=policy.headers(package),
             )
             checked_members += files + dirs
         if not files and not dirs:
@@ -1025,8 +1071,9 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             ):
                 # Reprice the changed container against its original immutable
                 # member stream. No copying or rewriting of inherited ranges.
+                changed = {**dict(row), "codec": codec}
                 lid, size, budget, files, dirs = _measure_group(
-                    store, new, {**dict(row), "codec": codec}, progress
+                    store, new, changed, progress, tar_format=policy.headers(changed)
                 )
                 require(
                     (lid, size, files, dirs)
@@ -1346,6 +1393,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     )
     selected_profile = preservation or recovery.BASE_PROFILE
     plan = store.need("plans", plan_id)
+    policy = Policy(**json.loads(plan["policy"]))
     packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
     measurement = {"basis": "estimated", "reason": "No completed build is available"}
     explicit = bundle is not None
@@ -1390,7 +1438,8 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
                 package is not None
                 and receipt["logical_package_id"] == package["logical_id"]
                 and receipt["codec"] == package["codec"]
-                and receipt["level"] == package["level"],
+                and receipt["level"] == package["level"]
+                and receipt.get("tar_format", "pax") == policy.headers(package),
                 "ALLOCATION_PACKAGE",
                 "Measured artifact does not match the saved package",
             )
