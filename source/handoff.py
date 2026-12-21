@@ -14,6 +14,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from . import membership
 from . import __version__, inventory, planning, preservation, recovery, selections, source_media
 from .intent_files import checked_input
 from .path_cache import PathCache
@@ -217,13 +218,10 @@ def _records(store, header, selection, progress):
             **{key: row[key] for key in PACKAGE_FIELDS},
             "selected": selected,
         }
-        for node in store.db.execute(
-            "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id "
-            "WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
-            (plan_id, row["id"]),
-        ):
-            progress.check()
-            yield {"record": "member", **_node(store, node)}
+        with membership.ordered(store, plan_id, row["id"]) as member_rows:
+            for node in member_rows:
+                progress.check()
+                yield {"record": "member", **_node(store, node)}
     _check(current is None, "Selection names a missing package")
     for source in header["sources"]:
         sid = source["snapshot_id"]

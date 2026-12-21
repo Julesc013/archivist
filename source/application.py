@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from . import membership
 from . import __version__
 from . import (
     acquisition,
@@ -1005,19 +1006,13 @@ class Application:
         if action == "members":
             pid = a["plan_id"]
             package = a["package_id"]
-            rows = s.rows(
-                "SELECT n.id,n.name,n.kind,n.size,n.mtime_ns,n.mode,n.class,n.extension,n.sha256 FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id LIMIT ? OFFSET ?",
-                (pid, package, limit, offset),
-            )
+            rows = membership.page(s, pid, package, limit, offset)
             for r in rows:
                 r["path"] = s.path(r["id"])
                 r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {
                 "rows": rows,
-                "total": s.db.execute(
-                    "SELECT COUNT(*) FROM plan_members WHERE plan_id=? AND package_id=?",
-                    (pid, package),
-                ).fetchone()[0],
+                "total": membership.count(s, pid, package),
             }
         if action == "destinations":
             rows = [

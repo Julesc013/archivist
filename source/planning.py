@@ -829,10 +829,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             )
             rows = []
             for ident in ids:
-                r = store.one(
-                    "SELECT n.*,m.package_id FROM nodes n JOIN plan_members m ON n.id=m.node_id WHERE m.plan_id=? AND n.id=?",
-                    (new, ident),
-                )
+                r = membership.member(store, new, ident)
                 require(
                     r and r["kind"] == "file", "MOVE", "Only payload members in this plan can move"
                 )

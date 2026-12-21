@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import membership
 from . import execution_evidence
 import gzip
 import hashlib
@@ -71,10 +72,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024 * 1024):
     data = bytearray()
     # Deterministic large-file sample, with start/middle/end positions. It remains
     # a purposive sample, not a statistical confidence interval or an exact TAR.
-    rows = store.rows(
-        "SELECT n.* FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? AND n.size>0 ORDER BY n.size DESC,n.id LIMIT 16",
-        (plan_id, package_id),
-    )
+    rows = membership.sample(store, plan_id, package_id)
     progress.phase("Read sample", max_bytes, "bytes")
     for node in rows:
         if len(data) >= max_bytes:

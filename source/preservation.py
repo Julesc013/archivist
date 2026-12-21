@@ -15,6 +15,7 @@ import shutil
 import stat
 from pathlib import Path
 
+from . import membership
 from . import recovery
 from .util import canonical, no_links, require, root_identity
 
@@ -197,54 +198,52 @@ def estimate(store, plan_id, packages, sources, progress, *, profile=XATTRS):
     for package in packages:
         root = roots[package["snapshot_id"]]
         extra = stream_bytes = 0
-        for node in store.db.execute(
-            "SELECT n.id,n.kind FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND m.package_id=? ORDER BY m.node_id",
-            (plan_id, package["id"]),
-        ):
-            progress.check()
-            relative = store.path(node["id"])
-            path = no_links(root.joinpath(*relative.split("/")) if relative else root)
-            with recovery.native_owner(path) as descriptor:
-                actual = os.fstat(descriptor)
-                require(
-                    stat.S_ISDIR(actual.st_mode)
-                    if node["kind"] == "directory"
-                    else stat.S_ISREG(actual.st_mode),
-                    "SOURCE_TYPE",
-                    "Source changed type before metadata review",
-                    path=relative,
+        with membership.identities(store, plan_id, package["id"]) as member_rows:
+            for node in member_rows:
+                progress.check()
+                relative = store.path(node["id"])
+                path = no_links(root.joinpath(*relative.split("/")) if relative else root)
+                with recovery.native_owner(path) as descriptor:
+                    actual = os.fstat(descriptor)
+                    require(
+                        stat.S_ISDIR(actual.st_mode)
+                        if node["kind"] == "directory"
+                        else stat.S_ISREG(actual.st_mode),
+                        "SOURCE_TYPE",
+                        "Source changed type before metadata review",
+                        path=relative,
+                    )
+                    if profile in NATIVE:
+                        value = recovery.native_snapshot(path, descriptor, profile)
+                        values, excluded = value["attributes"], value["excluded"]
+                        stream_bytes += sum(item["size"] for item in value["streams"])
+                        observed.update(canonical([node["id"], value]) + b"\n")
+                        # Reserve maximal offset/hash field lengths without reading
+                        # stream bodies or predicting manifest compression gains.
+                        value["streams"] = [
+                            {**item, "offset": recovery.MAX_BYTES, "sha256": "f" * 64}
+                            for item in value["streams"]
+                        ]
+                        extra += len(canonical({"native_metadata": value})) + 1024
+                    else:
+                        values, excluded = read_xattrs(descriptor)
+                metadata = canonical(
+                    {"xattrs": values, "xattr_basis": "build-observed", "xattr_excluded": excluded}
                 )
-                if profile in NATIVE:
-                    value = recovery.native_snapshot(path, descriptor, profile)
-                    values, excluded = value["attributes"], value["excluded"]
-                    stream_bytes += sum(item["size"] for item in value["streams"])
-                    observed.update(canonical([node["id"], value]) + b"\n")
-                    # Reserve maximal offset/hash field lengths without reading
-                    # stream bodies or predicting manifest compression gains.
-                    value["streams"] = [
-                        {**item, "offset": recovery.MAX_BYTES, "sha256": "f" * 64}
-                        for item in value["streams"]
-                    ]
-                    extra += len(canonical({"native_metadata": value})) + 1024
-                else:
-                    values, excluded = read_xattrs(descriptor)
-            metadata = canonical(
-                {"xattrs": values, "xattr_basis": "build-observed", "xattr_excluded": excluded}
-            )
-            if profile == XATTRS:
-                observed.update(canonical([node["id"], values, excluded]) + b"\n")
-                raw_pax = sum(
-                    len(name.encode("utf-8")) + len(value) + 64
-                    for name, value in recovery.xattr_values(values).items()
-                )
-                # Raw manifest bytes + additional PAX records/block rounding;
-                # no assumed compression benefit. Empty profiles need fields.
-                extra += len(metadata) + ((raw_pax + 511) // 512) * 512 + 1024
-            members += 1
-            attributes += len(values)
-            excluded_count += len(excluded)
-            if members % 1024 == 0:
-                progress.update(members, relative)
+                if profile == XATTRS:
+                    observed.update(canonical([node["id"], values, excluded]) + b"\n")
+                    raw_pax = sum(
+                        len(name.encode("utf-8")) + len(value) + 64
+                        for name, value in recovery.xattr_values(values).items()
+                    )
+                    # Raw manifest bytes + additional PAX records/block rounding;
+                    # no assumed compression benefit. Empty profiles need fields.
+                    extra += len(metadata) + ((raw_pax + 511) // 512) * 512 + 1024
+                members += 1
+                attributes += len(values)
+                excluded_count += len(excluded)
+                if members % 1024 == 0:
+                    progress.update(members, relative)
         package_bytes[package["id"]] = extra + stream_bytes
         stream_bytes_by_package[package["id"]] = stream_bytes
     return {

@@ -13,6 +13,7 @@ import math
 import sqlite3
 from typing import Any
 
+from . import membership
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
@@ -143,11 +144,7 @@ def tar_estimate_bound(package, preservation="logical-files-v1") -> dict[str, An
 
 def data_basis(store: Store, plan_id: str, package_id: str) -> dict[str, Any]:
     counts = {"text": 0, "compressed": 0, "unknown": 0}
-    for row in store.db.execute(
-        "SELECT n.class,SUM(n.size) amount FROM plan_members m JOIN nodes n ON n.id=m.node_id "
-        "WHERE m.plan_id=? AND m.package_id=? AND n.kind='file' GROUP BY n.class",
-        (plan_id, package_id),
-    ):
+    for row in membership.class_sizes(store, plan_id, package_id):
         counts[row["class"] if row["class"] in counts else "unknown"] += row["amount"]
     total = sum(counts.values())
     dominant = max(counts, key=counts.get)
@@ -458,10 +455,7 @@ def duplicates(
         "Use 1 to 100 members per group",
     )
     plan = store.need("plans", plan_id)
-    files = store.db.execute(
-        "SELECT COUNT(*) FROM plan_members m JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'",
-        (plan_id,),
-    ).fetchone()[0]
+    files = membership.file_count(store, plan_id)
     scratch = recovery.temporary_database("archivist-duplicates-")
     db = scratch.__enter__()
     db.row_factory = sqlite3.Row
@@ -473,30 +467,26 @@ def duplicates(
     try:
         p.phase("Read content-hash evidence", None, "files")
         if bundle is None:
-            for node in store.db.execute(
-                "SELECT n.id,n.size,n.sha256,m.package_id,ps.namespace FROM plan_members m "
-                "JOIN nodes n ON n.id=m.node_id JOIN plan_sources ps ON ps.plan_id=m.plan_id AND ps.snapshot_id=n.snapshot_id "
-                "WHERE m.plan_id=? AND n.kind='file' AND n.sha256 IS NOT NULL ORDER BY n.id",
-                (plan_id,),
-            ):
-                p.check()
-                require(
-                    recovery.sha_text(node["sha256"]),
-                    "DUPLICATE_HASH",
-                    "Invalid observed content hash",
-                )
-                db.execute(
-                    "INSERT INTO content VALUES (?,?,?,?)",
-                    (
-                        node["sha256"],
-                        node["size"],
-                        node["package_id"],
-                        node["namespace"] + "/" + store.path(node["id"]),
-                    ),
-                )
-                hashed += 1
-                if hashed % 1024 == 0:
-                    p.update(hashed)
+            with membership.recorded_hashes(store, plan_id) as member_rows:
+                for node in member_rows:
+                    p.check()
+                    require(
+                        recovery.sha_text(node["sha256"]),
+                        "DUPLICATE_HASH",
+                        "Invalid observed content hash",
+                    )
+                    db.execute(
+                        "INSERT INTO content VALUES (?,?,?,?)",
+                        (
+                            node["sha256"],
+                            node["size"],
+                            node["package_id"],
+                            node["namespace"] + "/" + store.path(node["id"]),
+                        ),
+                    )
+                    hashed += 1
+                    if hashed % 1024 == 0:
+                        p.update(hashed)
             evidence = "Content hashes recorded in the selected immutable inventory observations"
         else:
             root, index, refs = _checked_build(store, bundle, p)
