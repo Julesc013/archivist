@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import artifacts, conversion, recovery
+from archivist import artifacts, capacity, conversion, recovery
 from archivist.store import Store
-from archivist.util import hash_file, Problem
+from archivist.util import canonical, hash_file, Problem
 
 
 class Conversion(Fixture):
@@ -228,6 +228,16 @@ class Conversion(Fixture):
         args = dict(plan_id=merged["id"], output=str(self.output), from_archive=str(self.parent))
         review = self.app.call("preflight_build", args)
         self.assertEqual(review["conversion_reads"]["maximum_simultaneous_inputs"], 1)
+        extra = review["conversion_reads"]["receipt_lineage_bytes"]
+        self.assertEqual(
+            review["capacity_breakdown"]["receipt_bytes"],
+            len(extra) * capacity.RECEIPT_ESTIMATE_BYTES + sum(extra.values()),
+        )
+        with patch.object(
+            capacity, "RECEIPT_ESTIMATE_BYTES", recovery.MAX_JSON - max(extra.values()) + 1
+        ):
+            self.assert_problem("RECEIPT_LIMIT", "preflight_build", args)
+        self.assertFalse(self.output.exists())
         real = conversion.members
         active = set()
         seen = []
@@ -250,7 +260,13 @@ class Conversion(Fixture):
             )
         self.assertFalse(active)
         self.assertCountEqual([k for k in seen if k in ids], ids)
-        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+        index = recovery.validate_kit(self.output)["index"]
+        for ref in index["packages"]:
+            receipt, _, _ = recovery.validate_receipt(self.output, ref)
+            full = len(canonical(receipt))
+            receipt.pop("converted_from")
+            self.assertEqual(extra[ref["package_id"]], full - len(canonical(receipt)))
+        self.restore_without_parent(index)
 
     def test_changed_membership_requires_all_contributing_input_receipts(self):
         self.seed()

@@ -505,11 +505,13 @@ def preflight_build(
         if preservation != preservation_profiles.BASE
         else None
     )
+    receipt_extras = reads["receipt_lineage_bytes"] if reads else {}
     staging = capacity.staging_requirement(
         remaining,
         parity_percent,
         preservation,
         metadata_review["package_bytes"] if metadata_review else None,
+        receipt_extras=receipt_extras,
     )
     file_limit = storage_capabilities.effective_file_limit(None, storage)
     largest_estimate = 0
@@ -522,7 +524,17 @@ def preflight_build(
         )
         manifest_extra = extra - native_bytes
         tar_extra = manifest_extra if preservation == preservation_profiles.XATTRS else 0
-        footprint = capacity.estimated_footprint(package, extra_tar_bytes=tar_extra)
+        footprint = capacity.estimated_footprint(
+            package,
+            extra_tar_bytes=tar_extra,
+            extra_receipt_bytes=receipt_extras.get(package["id"], 0),
+        )
+        require(
+            footprint["receipt_bytes"] <= recovery.MAX_JSON,
+            "RECEIPT_LIMIT",
+            "Input history exceeds the package receipt allowance. Merge smaller groups first.",
+            package=package["id"],
+        )
         encoded = footprint["artifact_bytes"] + tar_extra
         manifest = footprint["manifest_bytes"] + manifest_extra
         largest = max(
@@ -1031,6 +1043,12 @@ def build_package(
     if output_guard is not None:
         output_guard()
     receipt["verification"] = "DECODE_VERIFIED"
+    require(
+        len(canonical(receipt)) + 1 <= recovery.MAX_JSON,
+        "RECEIPT_LIMIT",
+        "Package receipt exceeds the standalone reader limit",
+        package=package["id"],
+    )
     atomic_json(temp / "receipt.json", receipt)
     fsync_dir(temp)
     if output_guard is not None:

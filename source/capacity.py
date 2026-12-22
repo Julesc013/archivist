@@ -156,7 +156,7 @@ def codec_allowance(package, tar_bytes):
     )
 
 
-def estimated_footprint(package: dict, *, extra_tar_bytes=0) -> dict:
+def estimated_footprint(package: dict, *, extra_tar_bytes=0, extra_receipt_bytes=0) -> dict:
     """Conservative planning inputs, with no predicted compression credit."""
     members = _bytes(package["file_count"]) + _bytes(package["dir_count"])
     require_readable_count(members)
@@ -164,7 +164,7 @@ def estimated_footprint(package: dict, *, extra_tar_bytes=0) -> dict:
     result = package_footprint(
         package["estimated_bytes"] + margin,
         members * MANIFEST_ENTRY_ESTIMATE_BYTES,
-        RECEIPT_ESTIMATE_BYTES,
+        RECEIPT_ESTIMATE_BYTES + _bytes(extra_receipt_bytes),
         basis="estimated",
     )
     result["codec_allowance_bytes"] = margin
@@ -228,12 +228,15 @@ def staging_requirement(
     parity_percent: int = 0,
     preservation: str = "logical-files-v1",
     extended_metadata_by_package=None,
+    *,
+    receipt_extras=None,
 ) -> dict:
     """Budget all selected packages retained in the build; no rolling eviction."""
     metadata = extended_metadata_by_package or {}
     footprints = [
         estimated_footprint(
             package,
+            extra_receipt_bytes=(receipt_extras or {}).get(package["id"], 0),
             extra_tar_bytes=metadata.get(package["id"], 0)
             if preservation == recovery.XATTR_PROFILE
             else 0,

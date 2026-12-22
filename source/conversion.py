@@ -10,7 +10,7 @@ from itertools import islice
 from pathlib import Path
 
 from . import build_history, membership, planning, recovery
-from .util import CHUNK, disjoint, no_links, require, root_identity, within
+from .util import CHUNK, canonical, disjoint, no_links, require, root_identity, within
 
 
 # Each active decoder can retain a dictionary, a central directory or an
@@ -146,9 +146,15 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
     routes = {}
     uses = Counter()
     peak = 1
+    lineage_bytes = {}
     for package in packages:
         progress.check()
         selected = inputs_for(store, binding, refs, package, progress)
+        # Include the added field framing in the receipt budget. The ordinary
+        # estimate still covers verification details and any parity metadata.
+        lineage_bytes[package["id"]] = (
+            len(canonical({"converted_from": lineage(binding, selected)})) - 1
+        )
         if isinstance(selected, tuple):
             if not routes:
                 # Parent membership will determine which payload to open for
@@ -192,6 +198,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
         "repartitioned": routes,
         "distinct_input_packages": len(uses),
         "maximum_simultaneous_inputs": peak,
+        "receipt_lineage_bytes": lineage_bytes,
         "maximum_passes_per_input": 2 * max(uses.values()),
         "input_payload_bytes_upper": sum(2 * refs[k]["actual_bytes"] * n for k, n in uses.items()),
         "repeated_inputs": {k: n for k, n in uses.items() if n > 1},
