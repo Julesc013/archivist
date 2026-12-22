@@ -71,7 +71,7 @@ def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
         and db.execute("PRAGMA user_version").fetchone()[0]
-        in (1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION),
+        in (1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION),
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -88,9 +88,13 @@ def check_database(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     compact = version >= 6
     owned = "members"
-    if version >= 8:
+    if version >= 9:
+        owner_schema.register(db)
         owner_schema.check_spans(db)
         owned = "(" + owner_schema.OWNED + ")"
+    elif version == 8:
+        owner_schema.check_spans(db, legacy=True)
+        owned = "(" + owner_schema.OWNED_V8 + ")"
     elif version == 7:
         owned = "(" + owner_schema.SINGLETONS + ")"
     key = "snapshot_key" if compact else "snapshot_id"
@@ -247,6 +251,7 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
                     "AP20Workspace/6",
                     "AP20Workspace/7",
                     "AP20Workspace/8",
+                    "AP20Workspace/9",
                 )
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",

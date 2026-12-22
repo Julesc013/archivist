@@ -35,7 +35,7 @@ class RangeTests(Fixture):
         reviewed_app(self.workspace)
         with Store(self.workspace) as store:
             self.assertEqual(
-                [(a, b, c, 1) for a, b, c in expected],
+                [(a, b, c, 1, None) for a, b, c in expected],
                 [tuple(row) for row in store.db.execute("SELECT * FROM members ORDER BY node_id")],
             )
             evidence.check_database(store.db)

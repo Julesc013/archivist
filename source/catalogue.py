@@ -322,6 +322,7 @@ _DIFF_WINDOW = (
         FROM changed c CROSS JOIN owned_ranges r ON r.plan_id=c.owner AND r.package_id=c.package
         CROSS JOIN nodes m ON m.id BETWEEN max(?3,r.node_id) AND min(?4,r.node_id+(r.span-1))
         WHERE r.node_id BETWEEN ?3-({MAX_SPAN}-1) AND ?4 AND r.node_id+(r.span-1)>=?3
+        AND (r.mask IS NULL OR owner_has(r.mask,m.id-r.node_id))
         GROUP BY m.id
     )
     SELECT *, CASE WHEN before_package IS NULL THEN 'ADDED'

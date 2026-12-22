@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, suppress
 import sqlite3
 
-from .owner_schema import MAX_SPAN, check_spans
+from .owner_schema import MAX_SPAN, check_spans, unpack
 from .util import require
 
 
@@ -62,7 +62,7 @@ class Draft:
     def assign(self, package_id, query, params, progress, *, counted=None):
         """Pack a proven set of unique IDs from the frozen graph, never a path prefix."""
         plan, package = self.keys(package_id)
-        insert = "INSERT INTO members VALUES (?,?,?,?)"
+        insert = "INSERT INTO members(plan_key,node_id,package_key,span) VALUES (?,?,?,?)"
         if counted is None:
             counted = self.db.execute(
                 "SELECT count(*),min(id),max(id) FROM (" + query + ")", params
@@ -103,20 +103,52 @@ def _runs(ids):
     yield first, last
 
 
-def validate_draft(store, plan_id):
+def validate_draft(store, plan_id, progress=None):
     row = store.db.execute("SELECT id FROM plan_keys WHERE plan_id=?", (plan_id,)).fetchone()
     if row:
-        check_spans(store.db, row[0])
+        check_spans(store.db, row[0], progress=progress)
 
 
-def detach(store, plan_id, package_id, owner_id):
+def _bits(bits):
+    while bits:
+        lowest = bits & -bits
+        yield lowest.bit_length() - 1
+        bits ^= lowest
+
+
+def detach(store, plan_id, package_id, owner_id, progress=None):
+    """Reopen only the edited group as ordinary disjoint runs in its private draft."""
     plan, package = Draft(store, plan_id).keys(package_id)
-    store.db.execute(
-        """INSERT INTO members SELECT ?,node_id,?,span
-        FROM owned_ranges WHERE plan_id=? AND package_id=?""",
-        (plan, package, owner_id, package_id),
+    db = store.db
+    old = db.execute(
+        "SELECT plan_key,id FROM owner_keys WHERE plan_id=? AND package_id=?",
+        (owner_id, package_id),
+    ).fetchone()
+    require(old is not None, "MEMBERSHIP", "Missing physical owner")
+    insert = "INSERT INTO members(plan_key,node_id,package_key,span) "
+    db.execute(
+        insert
+        + """SELECT ?,node_id,?,span FROM members
+        WHERE plan_key=? AND package_key=? AND mask IS NULL""",
+        (plan, package, *old),
     )
-    return store.db.execute(
+    with _cursor(
+        db.execute(
+            """SELECT node_id,span,mask FROM members
+        WHERE plan_key=? AND package_key=? AND mask IS NOT NULL""",
+            tuple(old),
+        )
+    ) as rows:
+        for first, span, mask in rows:
+            if progress:
+                progress.check()
+            bits = unpack(*old, first, span, mask)
+            nodes = [first + i for i in _bits(bits)]
+            db.executemany(
+                insert + "VALUES (?,?,?,?)",
+                ((plan, a, package, b - a + 1) for a, b in _runs(nodes)),
+            )
+    return db.execute(
         "SELECT coalesce(sum(span),0) FROM members WHERE plan_key=? AND package_key=?",
         (plan, package),
     ).fetchone()[0]
@@ -148,8 +180,9 @@ def intersecting(store, plan_id, ids):
             row[0]
             for row in store.db.execute(
                 """SELECT package_id FROM plan_ranges WHERE plan_id=?
-               AND node_id BETWEEN ? AND ? AND node_id+(span-1)>=?""",
-                (plan_id, max(1, low - MAX_SPAN + 1), high, low),
+               AND node_id BETWEEN ? AND ? AND node_id+(span-1)>=?
+               AND (mask IS NULL OR owner_intersects(mask,?-node_id,?-node_id))""",
+                (plan_id, max(1, low - MAX_SPAN + 1), high, low, low, high),
             )
         )
     return sorted(owners)
@@ -181,7 +214,7 @@ def move(store, plan_id, target, ids, progress):
                     (last + 1, previous, high - last),
                 )
                 db.executemany(
-                    "INSERT INTO members VALUES (?,?,?,?)",
+                    "INSERT INTO members(plan_key,node_id,package_key,span) VALUES (?,?,?,?)",
                     ((plan, a, key, n) for a, key, n in parts if n),
                 )
             start = last + 1
@@ -245,7 +278,8 @@ def transfer(store, plan_id, source, target):
 # and joining observations again can scan an entire snapshot per fragment.
 def _join(first="m.node_id"):
     return f""" FROM plan_ranges m CROSS JOIN observed_nodes n
-        ON n.id BETWEEN {first} AND m.node_id+(m.span-1) """
+        ON n.id BETWEEN {first} AND m.node_id+(m.span-1)
+        AND (m.mask IS NULL OR owner_has(m.mask,n.id-m.node_id)) """
 
 
 _JOIN = _join()
@@ -284,7 +318,8 @@ def identities(store, plan_id, package_id):
 def member(store, plan_id, node_id):
     return store.one(
         """SELECT n.*,m.package_id FROM plan_ranges m JOIN observed_nodes n ON n.id=?
-        WHERE m.plan_id=? AND m.node_id BETWEEN ? AND ? AND m.node_id+(m.span-1)>=?""",
+        WHERE m.plan_id=? AND m.node_id BETWEEN ? AND ? AND m.node_id+(m.span-1)>=?
+        AND (m.mask IS NULL OR owner_has(m.mask,n.id-m.node_id))""",
         (node_id, plan_id, max(1, node_id - MAX_SPAN + 1), node_id, node_id),
     )
 
@@ -301,14 +336,21 @@ def page(store, plan_id, package_id, limit, offset, *, total=None):
         order = "DESC" if reverse else "ASC"
         with _stream(
             store,
-            "SELECT node_id,span FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id "
+            "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id "
             + order,
             (plan_id, package_id),
         ) as spans:
-            for first, n in spans:
+            for first, span, mask in spans:
+                if mask is not None:
+                    positions = list(_bits(int.from_bytes(mask[:-8], "little")))
+                    n = len(positions)
+                else:
+                    n = span
                 if left < n:
                     start = first
                     offset = n - left - 1 if reverse else left
+                    if mask is not None:
+                        offset = positions[offset]
                     break
                 left -= n
             else:

@@ -666,7 +666,7 @@ def finalize(
         excluded += counts.get("excluded", 0)
         h.update(canonical([source["snapshot_id"], source["fingerprint"], source["namespace"]]))
     progress.phase("Check coverage", expected_files + expected_dirs, "members")
-    membership.validate_draft(store, plan_id)
+    membership.validate_draft(store, plan_id, progress)
     checked_members = 0
     count = logical = assigned_files = assigned_dirs = blocked = small = 0
     for package in _package_pages(store, plan_id):
@@ -885,7 +885,7 @@ def _detach(store, plan_id, pid, progress):
         "Membership changed before revision",
         package=pid,
     )
-    copied = membership.detach(store, plan_id, pid, owner["owner_id"])
+    copied = membership.detach(store, plan_id, pid, owner["owner_id"], progress)
     require(
         copied == package["file_count"] + package["dir_count"],
         "PLAN_CHANGED",

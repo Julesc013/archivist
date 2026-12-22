@@ -164,7 +164,7 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION),
+                and version in (1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION),
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
@@ -175,6 +175,7 @@ class Store:
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
                 upgrade(self.db, self.root, version)
+            owner_schema.register(self.db)
             self.db.execute(node_schema.VIEW)
             self.db.execute("CREATE TEMP VIEW owned_ranges AS " + owner_schema.RANGES)
             self.db.execute(owner_schema.VIEW)
