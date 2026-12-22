@@ -1,0 +1,80 @@
+{
+  "commit": "28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "zstd": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+  "cases": [
+    {
+      "case": "repeated line",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 98304,
+      "cold": 2097312,
+      "sampled": 2512,
+      "budget": 4314711,
+      "actual": 572
+    },
+    {
+      "case": "repeated line",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 2097152,
+      "cold": 2097312,
+      "sampled": 702,
+      "budget": 4314711,
+      "actual": 577
+    },
+    {
+      "case": "unique printable data",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 98304,
+      "cold": 2097312,
+      "sampled": 3147979,
+      "budget": 4314711,
+      "actual": 3146832
+    },
+    {
+      "case": "unique printable data",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 2097152,
+      "cold": 2097312,
+      "sampled": 3146560,
+      "budget": 4314711,
+      "actual": 3146832
+    },
+    {
+      "case": "two equal sections",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 98304,
+      "cold": 2097312,
+      "sampled": 1581088,
+      "budget": 4314711,
+      "actual": 1573621
+    },
+    {
+      "case": "two equal sections",
+      "codec": "zstd",
+      "level": 3,
+      "files": 1,
+      "logical": 4194304,
+      "read": 2097152,
+      "cold": 2097312,
+      "sampled": 1573690,
+      "budget": 4314711,
+      "actual": 1573621
+    }
+  ]
+}

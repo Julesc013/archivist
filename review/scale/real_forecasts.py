@@ -8,6 +8,7 @@ uses a new scan, project, plan and verified build. Time covers the entire case.
 """
 
 from __future__ import annotations
+import argparse
 import hashlib
 import json
 import platform
@@ -18,7 +19,22 @@ import tempfile
 import time
 from pathlib import Path
 
-repo, bundle = map(lambda value: Path(value).resolve(strict=True), sys.argv[1:])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("checkout", type=Path)
+parser.add_argument("portable", type=Path)
+group = parser.add_mutually_exclusive_group()
+group.add_argument(
+    "--wide",
+    action="store_true",
+    help="Lab only, raise the file ceiling to 256 with 2 and 32 MiB budgets",
+)
+group.add_argument(
+    "--default-budget",
+    action="store_true",
+    help="Measure the 32 MiB user default on the same six compression profiles",
+)
+args = parser.parse_args()
+repo, bundle = (value.resolve(strict=True) for value in (args.checkout, args.portable))
 sys.path.insert(0, str(repo))
 from scripts import benchmark_projection as bench  # noqa: E402
 
@@ -91,8 +107,15 @@ def main():
         packages=receipt["artifacts"],
         schema=1,
     )
+    limits = [32 * 1024**2] if args.default_budget else [98304, 524288, 2097152]
+    if args.wide:
+        from archivist import composition
+
+        assert composition.MAX_FILES == 48
+        composition.MAX_FILES = 256
+        limits = [2 * 1024**2, 32 * 1024**2]
     for name, files in workloads():
-        for limit in [98304, 524288, 2097152]:
+        for limit in limits:
             bench.LIMIT = limit
             for codec, level, default in recipes():
                 if limit != 98304 and (not default or level == 0):
@@ -104,6 +127,7 @@ def main():
                         limit=limit,
                         at_default=default,
                         seconds=round(time.monotonic() - start, 5),
+                        **({"file_limit": 256} if args.wide else {}),
                         **row,
                     )
     assert git("rev-parse", "HEAD").decode().strip() == head and not git("status", "--porcelain")

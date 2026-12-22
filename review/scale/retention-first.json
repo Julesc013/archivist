@@ -1,0 +1,125 @@
+{
+  "commit": "28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5",
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "filesystem": "ext4",
+  "files": 100000,
+  "directories": 199,
+  "logical_bytes": 12842320,
+  "groups": {
+    "structured/small": {
+      "files": 20000,
+      "bytes": 2568400,
+      "padding": 7671600
+    },
+    "text/small": {
+      "files": 20000,
+      "bytes": 2568432,
+      "padding": 7671568
+    },
+    "compressed/small": {
+      "files": 20000,
+      "bytes": 2568464,
+      "padding": 7671536
+    },
+    "archive/small": {
+      "files": 20000,
+      "bytes": 2568496,
+      "padding": 7671504
+    },
+    "unknown/small": {
+      "files": 20000,
+      "bytes": 2568528,
+      "padding": 7671472
+    }
+  },
+  "runs": [
+    {
+      "scan_hashes": false,
+      "scan_seconds": 6.237,
+      "after_scan": {
+        "logical_bytes": 20873218,
+        "allocated_bytes": 20881408
+      },
+      "plan_seconds": 2.043,
+      "after_plan": {
+        "logical_bytes": 20946946,
+        "allocated_bytes": 20955136
+      },
+      "export_seconds": 0.502,
+      "compressed_workspace_bytes": 7565693,
+      "snapshot_bytes": 20946944,
+      "import_seconds": 0.313,
+      "imported": {
+        "logical_bytes": 20947249,
+        "allocated_bytes": 20951040
+      },
+      "ram_copy_rss_delta": 13950976,
+      "import_and_ram_tables_matched": [
+        "issues",
+        "members",
+        "nodes",
+        "packages",
+        "plan_sources",
+        "plans"
+      ]
+    },
+    {
+      "scan_hashes": true,
+      "scan_seconds": 23.9,
+      "after_scan": {
+        "logical_bytes": 24281090,
+        "allocated_bytes": 24289280
+      },
+      "plan_seconds": 2.19,
+      "after_plan": {
+        "logical_bytes": 24354818,
+        "allocated_bytes": 24363008
+      },
+      "export_seconds": 0.561,
+      "compressed_workspace_bytes": 10371725,
+      "snapshot_bytes": 24354816,
+      "import_seconds": 0.327,
+      "imported": {
+        "logical_bytes": 24355121,
+        "allocated_bytes": 24358912
+      },
+      "ram_copy_rss_delta": 3182592,
+      "import_and_ram_tables_matched": [
+        "issues",
+        "members",
+        "nodes",
+        "packages",
+        "plan_sources",
+        "plans"
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "depth": 1,
+      "visible_files": 1000,
+      "rollups": 9,
+      "bytes": 23296
+    },
+    {
+      "depth": 4,
+      "visible_files": 14500,
+      "rollups": 9,
+      "bytes": 330384
+    },
+    {
+      "depth": 16,
+      "visible_files": 68500,
+      "rollups": 9,
+      "bytes": 1557072
+    },
+    {
+      "depth": null,
+      "visible_files": 100000,
+      "rollups": 0,
+      "bytes": 2270926
+    }
+  ]
+}

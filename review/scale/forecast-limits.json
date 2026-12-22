@@ -1,0 +1,164 @@
+{
+  "historical": {
+    "commit": "bf9f1b2f01d386f5d8a44b76e6d1e3c6d87ef3ea",
+    "comparison": {
+      "offline": {
+        "comparisons": 30,
+        "source_read_percent": 0,
+        "weighted_error_percent": 31.667,
+        "median_percent": 103.033,
+        "p95_nearest_rank_percent": 325.234,
+        "worst_percent": 331.763,
+        "below_ten_percent": 6,
+        "at_most_five_percent": 6,
+        "underestimates": 0
+      },
+      "96 KiB": {
+        "comparisons": 30,
+        "source_read_percent": 2.391,
+        "weighted_error_percent": 11.36,
+        "median_percent": 39.266,
+        "p95_nearest_rank_percent": 76.375,
+        "worst_percent": 88.982,
+        "below_ten_percent": 12,
+        "at_most_five_percent": 8,
+        "underestimates": 5
+      },
+      "512 KiB": {
+        "comparisons": 30,
+        "source_read_percent": 12.75,
+        "weighted_error_percent": 5.749,
+        "median_percent": 10.532,
+        "p95_nearest_rank_percent": 34.935,
+        "worst_percent": 41.813,
+        "below_ten_percent": 15,
+        "at_most_five_percent": 8,
+        "underestimates": 2
+      },
+      "2 MiB": {
+        "comparisons": 30,
+        "source_read_percent": 43.97,
+        "weighted_error_percent": 2.19,
+        "median_percent": 2.058,
+        "p95_nearest_rank_percent": 14.786,
+        "worst_percent": 20.083,
+        "below_ten_percent": 26,
+        "at_most_five_percent": 20,
+        "underestimates": 5
+      },
+      "32 MiB": {
+        "comparisons": 30,
+        "source_read_percent": 79.724,
+        "weighted_error_percent": 1.093,
+        "median_percent": 1.089,
+        "p95_nearest_rank_percent": 14.777,
+        "worst_percent": 20.064,
+        "below_ten_percent": 26,
+        "at_most_five_percent": 20,
+        "underestimates": 9
+      },
+      "wide 2 MiB": {
+        "comparisons": 30,
+        "source_read_percent": 51.001,
+        "weighted_error_percent": 3.074,
+        "median_percent": 4.136,
+        "p95_nearest_rank_percent": 20.796,
+        "worst_percent": 23.376,
+        "below_ten_percent": 24,
+        "at_most_five_percent": 21,
+        "underestimates": 0
+      },
+      "wide 32 MiB": {
+        "comparisons": 30,
+        "source_read_percent": 100.0,
+        "weighted_error_percent": 0.699,
+        "median_percent": 0.165,
+        "p95_nearest_rank_percent": 13.285,
+        "worst_percent": 16.719,
+        "below_ten_percent": 28,
+        "at_most_five_percent": 24,
+        "underestimates": 7
+      }
+    }
+  },
+  "matched": {
+    "commit": "28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5",
+    "python": "3.12.16",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "zstd": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+    "cases": [
+      {
+        "case": "repeated line",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 98304,
+        "cold": 2097312,
+        "sampled": 2512,
+        "budget": 4314711,
+        "actual": 577
+      },
+      {
+        "case": "repeated line",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 2097152,
+        "cold": 2097312,
+        "sampled": 702,
+        "budget": 4314711,
+        "actual": 577
+      },
+      {
+        "case": "unique printable data",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 98304,
+        "cold": 2097312,
+        "sampled": 3147979,
+        "budget": 4314711,
+        "actual": 3146832
+      },
+      {
+        "case": "unique printable data",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 2097152,
+        "cold": 2097312,
+        "sampled": 3146560,
+        "budget": 4314711,
+        "actual": 3146832
+      },
+      {
+        "case": "two equal sections",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 98304,
+        "cold": 2097312,
+        "sampled": 1581088,
+        "budget": 4314711,
+        "actual": 1573621
+      },
+      {
+        "case": "two equal sections",
+        "codec": "zstd",
+        "level": 3,
+        "files": 1,
+        "logical": 4194304,
+        "read": 2097152,
+        "cold": 2097312,
+        "sampled": 1573690,
+        "budget": 4314711,
+        "actual": 1573620
+      }
+    ]
+  }
+}

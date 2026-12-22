@@ -1,5 +1,7 @@
 # Catalogue and plan experiments
 
+[Workspace exports, RAM, retained depth and compression accuracy](retention.md)
+
 Compare [read limits and compression ties on application files](forecast-trials.md).
 
 See the [binary and hybrid measurements, deep paths and planner limits](observations.md).
