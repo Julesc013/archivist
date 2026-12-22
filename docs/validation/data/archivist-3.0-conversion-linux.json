@@ -1,0 +1,105 @@
+{
+  "tree": "6a4f4df57bddf81e27d6486142bf0ee4cd8c59b3",
+  "dev_commit": "c02301e713455705f082f3da31ab48a41b12022f",
+  "created_utc": "2026-12-22T04:05:27.005590+00:00",
+  "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+  "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+  "sqlite": "3.55.0",
+  "product_version": "2.5.0-rc.1",
+  "source_commit": "1b140caf17c3a1756ab98c8d2250a7ad0f0d9540",
+  "run": 1639,
+  "passed": 1620,
+  "failed": 0,
+  "errors": 0,
+  "skipped": 19,
+  "seconds": 103.66560175399991,
+  "skip_reasons": [
+    {
+      "test": "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured",
+      "reason": "Requires actual macOS resource-fork APIs"
+    },
+    {
+      "test": "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured",
+      "reason": "Requires actual Windows ADS APIs"
+    },
+    {
+      "test": "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root",
+      "reason": "Requires a native macOS mounted volume"
+    },
+    {
+      "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding",
+      "reason": "Directory data streams require Windows"
+    },
+    {
+      "test": "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged",
+      "reason": "Native streams require their host OS"
+    },
+    {
+      "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip",
+      "reason": "Native PowerShell qualification runs on Windows"
+    },
+    {
+      "test": "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals",
+      "reason": "Native PowerShell qualification runs on Windows"
+    },
+    {
+      "test": "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap",
+      "reason": "Native Windows launcher execution requires Windows"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias",
+      "reason": "The owned fixture filesystem is case-sensitive"
+    },
+    {
+      "test": "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable",
+      "reason": "Required native backing is unavailable: Cannot establish native source-media separation"
+    },
+    {
+      "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers",
+      "reason": "Darwin header ABI oracle requires macOS"
+    },
+    {
+      "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup",
+      "reason": "Darwin volume capabilities require macOS"
+    },
+    {
+      "test": "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers",
+      "reason": "Darwin header ABI oracle requires macOS"
+    },
+    {
+      "test": "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded",
+      "reason": "Requires actual Windows junction/reparse semantics"
+    }
+  ],
+  "gui": {
+    "status": "PASS",
+    "browser": "chromium",
+    "browser_version": "156.0.8078.129",
+    "playwright_version": "1.62.0",
+    "source_dirty": false,
+    "parity_percent": 5,
+    "mixed_seven_requested": true,
+    "passed": 72,
+    "screenshots": 36
+  }
+}

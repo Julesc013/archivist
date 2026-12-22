@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Adaptive membership, forecast checks and offline conversion](3.0-beta.1-conversion.md) records the schema 9 comparison, non-default levels, mixed 7z recovery and limitations of the first conversion workflow.
+
 - [22 December · projections, paging and private installation](3.0-beta.1-projections.md) includes all eight measurement series, dominant files, the separate validation population and remaining limits.
 
 - [Compression, folder edits and TAR profiles](3.0-beta.1-compression.md) records equal-input comparisons, provider dependencies, offline edits and independent restore checks.

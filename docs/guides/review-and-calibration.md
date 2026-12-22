@@ -50,9 +50,9 @@ Plan estimates pick the first applicable evidence for each archive.
 
 | Priority | Output | Meaning |
 | --- | --- | --- |
-| 1 | `CALIBRATED` with `exact_observation` | Measured bytes from a verified build of the same recorded paths, membership, setting and profile. This includes ordinary ZIP. |
+| 1 | `CALIBRATED` with `exact_observation` | Measured bytes from a verified build of the same recorded paths, membership, setting and profile. This includes ordinary ZIP and 7z. |
 | 2 | `SAMPLED` | A reviewed trial matching the observation, membership, namespace, TAR policy, method and level. The eight most recent matching-membership experiments are eligible for ordinary files. |
-| 3 | `CALIBRATED` from history | Weighted encoded to decoded TAR ratio for comparable builds. ZIP lengths never enter this ratio. |
+| 3 | `CALIBRATED` from history | Weighted encoded to decoded TAR ratio for comparable builds. ZIP and 7z lengths never enter this ratio. |
 | 4 | `HEURISTIC` | Assumed ratios and framing for ordinary files. Directory metadata and unmodelled profiles retain planning allowances. |
 
 For historical matches the codec, level, TAR headers, preservation profile
@@ -81,7 +81,7 @@ Historical ranges describe past builds. They are not prediction intervals.
    can appear separately as **(largest)**. With only one sample slot, a
    file holding a majority of the band's bytes takes priority. The estimator
    weighs each measured ratio by the full bytes in its group. Trials use
-   the same disjoint bytes, compare the decoded result, model ZIP file
+   the same disjoint bytes, compare the decoded result, model ZIP and 7z file
    boundaries and can reproduce
    actual PAX records for complete small files. The byte ceiling limits
    application reads. Device and OS read-ahead can increase physical traffic.
@@ -181,3 +181,33 @@ value. An explicitly incompatible profile and `--bundle` fail rather than
 borrowing misleading measured sizes. Unbuilt PAR2 sizes are excluded because
 parity is a build option, not plan membership; build preflight budgets the chosen
 percentage, and a completed bundle supplies measured sidecar lengths for allocation.
+
+### Reading the comparison after a build
+
+On 3.0 development builds, open **Compression estimates** after a verified
+build or run `estimates PLAN_ID`. Look under **Forecast accuracy**. The signed
+difference is verified payload bytes minus projected payload bytes. A positive
+value means the archive needed more space. A negative value means you saved
+more space than the model predicted. Other workspace files and PAR2 are
+accounted for separately.
+
+The first ordinary build replays the estimator against the evidence available
+before calibration adds any packages from this build. This measures the
+model at calibration time. A projection displayed days earlier could have
+used different settings or evidence. Older records, directory-only packages
+and later manual calibration can lack a comparison. Re-verifying an exact
+match does not turn that known size into a perfect forecast.
+
+For Zstandard, XZ and 7z LZMA2 the sampler can compress two halves separately
+and compare their combined cost with compressing the sample once. When
+both halves behave similarly and substantial content repeats, the projection
+charges the estimated common cost once. Compare this result with the straight
+ratio and with the case where all remaining data is incompressible. All
+three depend on assumptions. The trial reads the selected bytes only once.
+Its extra diagnostic codec work is reported separately from the main timing.
+
+The diagnostic applies to at most one single-file group per recipe, with a
+partial sample from 32 KiB through 1 MiB retaining less than 75% of its size.
+It does not transfer a dictionary between files. See the
+[paired measurements](../validation/3.0-beta.1-conversion.md#compression-forecast-checks)
+for how a switch to different content can still defeat a short sample.

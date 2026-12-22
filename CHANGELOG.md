@@ -8,6 +8,11 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ### 3.0 development
 
+- Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.
+- Write and independently restore non-solid 7z Copy and LZMA2 beside TAR and ZIP. Read the tested external 7-Zip directory and encoded-header variants with explicit bounds.
+- Re-encode accepted ordinary packages with `build --from-archive` or the Stage form. Keep selected membership, preserve paths, record parent digests and permit recovery without earlier sets.
+- Estimate recurring data from the same sampled bytes. Compare verified output with the projection before calibration and show signed differences in both clients.
+
 - Forecast each recipe from the recorded file mix, reviewed sample or verified package evidence. Display the full plan projection, the separate budget and the cost of losing estimated savings on unread bytes.
 - Sample up to 48 files across types and sizes. Use disjoint reads across methods, test PAX framing for small files and account for ZIP boundaries and distant gzip members. Keep settings changes explicit.
 - Seek across ownership ranges to display late member pages, coalesce edited runs and share large-package population summaries across revisions.

@@ -2,6 +2,8 @@
 
 **22 December 2026 · Implementation in progress on dev**
 
+Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). An accepted generation can supply matching ordinary packages. The next conversion step must account for changed membership and separate parent locations. Preserve the rejection of missing inputs and the independent readback of every new package.
+
 Resume with [the integrated scale programme](ScaleQualification.md) and [open work](../../../TODO.md). The launch and acquisition cases below are retained controls. Keep the working sidebar, shared revisions and reader limits in [the measured baseline](../../validation/3.0-beta.1-implementation.md). Do not restart completed work.
 
 Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [foundation decisions](Foundation.md) before implementing a production view. The [reference workbench](../../../review/workbench/README.md) sets the layout. [Interface](Interface.md) defines behaviour, [Contracts](Contracts.md) defines invariants and [Delivery](Delivery.md) defines release evidence. Keep those responsibilities separate. The comparison application at [f18ba7a](https://github.com/Julesc013/archivist/tree/f18ba7a4c25a022efbaee782ef2437c591461b72) is the comparison point. No implementation or release is claimed by this handoff.
@@ -17,7 +19,7 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 The [compression and scaling results](../../validation/3.0-beta.1-projections.md) supersede the earlier largest-file trial and conservative-only display. Preserve file mix summaries, the sensitivity scenario, measured ZIP sizes and checked capacity as separate evidence. Include the [private installer](../../guides/installation.md) in cross-platform delivery exercises. Later beta work can ship early. Revisit storage layout and failure recovery as capabilities are added, through the RC 1 contract freeze.
 
-Keep the [shared membership interface](../../../source/membership.py) and compare schema 8 with the [depth and owner controls](../../validation/3.0-beta.1-owner-pages.md). Address alternating ownership and independently decodable observation blocks next. Verify reverse lookup, cancellation and shared revisions before changing storage. Treat layout depth, preferred grouping and observed coverage separately.
+Keep the [shared membership interface](../../../source/membership.py) and compare schema 9 with the [depth and owner controls](../../validation/3.0-beta.1-owner-pages.md). Retain the sparse and dense retrieval controls. Test independently decodable observation blocks next. Verify reverse lookup, cancellation and shared revisions before changing storage. Treat layout depth, preferred grouping and observed coverage separately.
 
 Keep [the three independent choices](../../guides/scan-options.md) additive. Metadata-only scans must keep enough evidence for offline planning, source revalidation, direct staging and recovery. Cache changes must never change membership. Use the [index trials](../../validation/3.0-beta.1-index-options.md) for comparison. Repeat cost measurements for long names, directories, ordinary readers and different storage providers. Keep estimates separate from admission checks, user constants separate from observations and incomplete evidence visible. Next reduce the repeated name and per-file row costs, preserving an independently readable recovery set and testing errors at each write boundary.
 
@@ -27,7 +29,7 @@ Write a failing portable-launch test with isolated user directories, disposable 
 
 The [active queue](../../../TODO.md#outstanding-operation-decisions) identifies actions outside shared review. Use their actual effects to decide whether the current guards suffice. Keep stop controls responsive. Test resolution, refusal and results through all clients. Preserve the [CLI predecessor map](commands.psv) while replacing old commands.
 
-**Extension test.** Use the [TAR and ZIP profiles](../../validation/3.0-beta.1-compression.md) as controls. Keep legal methods, limits, cost, streaming, verification and provider availability in the same decision path for both clients. Qualify a bounded 7z reader before adding the next writer. A mounted target and tape image must share sealed object identities while retaining separate finalisation rules. Never infer recovery support from a writer. Keep archive method, stream wrapper, drive compression and host pacing independent. Reject combinations the reader cannot reproduce. Keep future choices out of the ordinary screens until implemented.
+**Extension test.** Use the [TAR and ZIP profiles](../../validation/3.0-beta.1-compression.md) as controls. Keep legal methods, limits, cost, streaming, verification and provider availability in the same decision path for both clients. Retain the bounded 7z reader and external controls before extending the writer. A mounted target and tape image must share sealed object identities while retaining separate finalisation rules. Never infer recovery support from a writer. Keep archive method, stream wrapper, drive compression and host pacing independent. Reject combinations the reader cannot reproduce. Keep future choices out of the ordinary screens until implemented.
 
 ## Compatibility contract for 3.x
 
