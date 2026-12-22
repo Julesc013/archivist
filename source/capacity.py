@@ -145,12 +145,14 @@ def require_readable_count(count):
 def codec_allowance(package, tar_bytes):
     """Planning margin for TAR wrappers, never an encoder size guarantee.
 
-    ZIP already has its own per-member expansion and framing in estimated_bytes.
+    ZIP or 7z already has its own per-member expansion and framing in estimated_bytes.
     Plain TAR needs no extra wrapper. Charge before PAR2 and reserve checks.
     """
     codec = package["codec"] if "codec" in package.keys() else "none"
     return (
-        0 if codec == "none" or codec in recovery.ZIP_METHODS else _bytes(tar_bytes) // 100 + 65536
+        0
+        if codec == "none" or codec in recovery.CONTAINER_METHODS
+        else _bytes(tar_bytes) // 100 + 65536
     )
 
 

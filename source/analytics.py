@@ -163,7 +163,7 @@ def _record(
     from .planning import Policy
 
     policy = Policy(**json.loads(store.need("plans", index["plan_id"])["policy"]))
-    recorded = reused = ignored = verified_zip = 0
+    recorded = reused = ignored = verified_zip = verified_seven = 0
     store.db.execute("SAVEPOINT compression_measurements")
     try:
         # Reserve the writer before reading a snapshot. Payload verification
@@ -199,12 +199,12 @@ def _record(
                     "MEASUREMENT_BUILD",
                     "Fresh build receipt is not decode verified",
                 )
-            if receipt["codec"] in recovery.ZIP_METHODS:
-                # ZIP has no decoded TAR length. Keep a separate exact-match
+            if receipt["codec"] in recovery.CONTAINER_METHODS:
+                # These containers have no decoded TAR length. Keep a separate exact-match
                 # observation instead of inventing a TAR ratio for it.
-                key = _zip_key(store, package)
+                key = _container_key(store, package)
                 observation = {
-                    "format": "ArchivistZipMeasurement/1",
+                    "format": _measurement_format(package),
                     "logical_id": package["logical_id"],
                     "artifact_bytes": receipt["artifact_bytes"],
                     "artifact_sha256": receipt["artifact_sha256"],
@@ -214,7 +214,10 @@ def _record(
                     "INSERT OR IGNORE INTO measurements VALUES (?,?,?,?,?)",
                     (key, index["plan_id"], package["id"], now(), canonical(observation).decode()),
                 )
-                verified_zip += 1
+                if package["codec"] in recovery.SEVEN_METHODS:
+                    verified_seven += 1
+                else:
+                    verified_zip += 1
                 recorded += cursor.rowcount
                 reused += not cursor.rowcount
                 continue
@@ -273,11 +276,12 @@ def _record(
         "already_recorded": reused,
         "ignored_metadata_or_empty": ignored,
         "verified_zip_packages": verified_zip,
+        "verified_seven_packages": verified_seven,
         "ignored_zip_packages": 0,
         "payload_verified": True,
         **recovery.selection_evidence(index, refs),
         "verified_package_ids": [ref["package_id"] for ref in refs],
-        "basis": "Verified TAR lengths and mix, or matching ZIP artifact sizes",
+        "basis": "Verified TAR lengths and mix, or matching ZIP and 7z artifact sizes",
         "plan_changed": False,
     }
 
@@ -375,8 +379,17 @@ def _namespace(store, package):
     )["namespace"]
 
 
-def _zip_key(store, package):
-    return "zip-" + digest(
+def _measurement_format(package):
+    return (
+        "ArchivistSevenMeasurement/1"
+        if package["codec"] in recovery.SEVEN_METHODS
+        else "ArchivistZipMeasurement/1"
+    )
+
+
+def _container_key(store, package):
+    prefix = "7z-" if package["codec"] in recovery.SEVEN_METHODS else "zip-"
+    return prefix + digest(
         [package["logical_id"], _namespace(store, package), package["codec"], package["level"]]
     )
 
@@ -433,18 +446,18 @@ def _sample(store, package, basis, dialect):
     return None
 
 
-def _observed_zip(store, package):
-    row = store.one("SELECT report FROM measurements WHERE id=?", (_zip_key(store, package),))
+def _observed_container(store, package):
+    row = store.one("SELECT report FROM measurements WHERE id=?", (_container_key(store, package),))
     if row:
         report = json.loads(row["report"])
         require(
-            report.get("format") == "ArchivistZipMeasurement/1"
+            report.get("format") == _measurement_format(package)
             and report.get("logical_id") == package["logical_id"]
             and recovery.sha_text(report.get("artifact_sha256"))
             and type(report.get("artifact_bytes")) is int
             and report["artifact_bytes"] > 0,
             "MEASUREMENT",
-            "Invalid ZIP measurement",
+            "Invalid container measurement",
         )
         return report["artifact_bytes"]
     return None
@@ -487,8 +500,8 @@ def _estimate(store, package, profile, policy, history, p):
         "capacity_guarantee": False,
     }
     baseline = package["kind"] == "data" and profile == recovery.BASE_PROFILE
-    if baseline and package["codec"] in recovery.ZIP_METHODS:
-        exact = _observed_zip(store, package)
+    if baseline and package["codec"] in recovery.CONTAINER_METHODS:
+        exact = _observed_container(store, package)
     trial = (
         _sample(store, package, basis, policy.tar_format) if baseline and exact is None else None
     )

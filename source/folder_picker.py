@@ -18,7 +18,7 @@ window = Tk()
 window.withdraw()
 try:
     if sys.argv[1] == 'archive':
-        path = filedialog.askopenfilename(parent=window, title='Open a TAR or ZIP archive')
+        path = filedialog.askopenfilename(parent=window, title='Open a TAR, ZIP or 7z archive')
     else:
         path = filedialog.askdirectory(parent=window, mustexist=True, title='Choose a folder for Archivist')
     print(json.dumps(path or None, ensure_ascii=True))

@@ -1,8 +1,8 @@
-"""Stream TAR and ZIP archives, commit verified packages, and publish portable catalogues."""
+"""Stream TAR, ZIP and 7z archives, commit verified packages, and publish portable catalogues."""
 
 from __future__ import annotations
 
-from . import membership
+from . import membership, seven
 from . import execution_evidence
 import contextlib
 import gzip
@@ -57,6 +57,7 @@ EXTENSIONS = {
     "xz": ".tar.xz",
     "zstd": ".tar.zst",
     **dict.fromkeys(recovery.ZIP_METHODS, ".zip"),
+    **dict.fromkeys(recovery.SEVEN_METHODS, ".7z"),
 }
 
 
@@ -95,7 +96,9 @@ class CountWriter:
 @contextlib.contextmanager
 def encoded_writer(path, codec, level, progress=None):
     require(
-        codec in EXTENSIONS and codec not in recovery.ZIP_METHODS, "CODEC", "Unsupported encoder"
+        codec in EXTENSIONS and codec not in recovery.CONTAINER_METHODS,
+        "CODEC",
+        "Unsupported encoder",
     )
     proc = None
     stop_monitor = threading.Event()
@@ -316,6 +319,12 @@ def preflight_build(
         "ZIP packages require ordinary files and paths. Choose PAX for extended or native metadata.",
     )
     require(
+        preservation == preservation_profiles.BASE
+        or not any(p["codec"] in recovery.SEVEN_METHODS for p in all_packages),
+        "SEVEN_PROFILE",
+        "7z requires ordinary files. Choose PAX for extended or native metadata.",
+    )
+    require(
         preservation == preservation_profiles.BASE or policy.tar_format == "pax",
         "TAR_PROFILE",
         "GNU TAR and USTAR store ordinary files. Choose PAX for extended or native metadata.",
@@ -532,7 +541,9 @@ def preflight_build(
         available=free,
     )
     for codec in recovery.TAR_FILTERS:
-        if any(p["codec"] == codec for p in selected):
+        if any(
+            p["codec"] == codec or (codec == "xz" and p["codec"] == "7z-lzma2") for p in selected
+        ):
             try:
                 recovery.wrapper_module(codec)
             except recovery.RecoveryError as exc:
@@ -592,10 +603,15 @@ def preflight_build(
 
 @contextlib.contextmanager
 def _payload_writer(path, package, progress, tar_format):
-    if package["codec"] in recovery.ZIP_METHODS:
+    if package["codec"] in recovery.CONTAINER_METHODS:
         with path.open("xb") as raw:
-            with zipfile.ZipFile(raw, "w", allowZip64=True) as archive:
-                yield archive, None
+            if package["codec"] in recovery.SEVEN_METHODS:
+                writer = seven.Writer(raw, package["codec"], package["level"])
+                yield writer, None
+                writer.finish()
+            else:
+                with zipfile.ZipFile(raw, "w", allowZip64=True) as archive:
+                    yield archive, None
             raw.flush()
             os.fsync(raw.fileno())
         return
@@ -669,20 +685,21 @@ def build_package(
             tar_format in recovery.TAR_HEADERS
             and preservation == preservation_profiles.BASE
             and package["kind"] == "data"
-            and package["codec"] not in recovery.ZIP_METHODS
+            and package["codec"] not in recovery.CONTAINER_METHODS
         ),
         "TAR_PROFILE",
         "Invalid TAR profile",
     )
     preservation_profiles.check_profile(preservation)
     zipped = package["codec"] in recovery.ZIP_METHODS
-    if zipped:
+    is_seven = package["codec"] in recovery.SEVEN_METHODS
+    if is_seven or zipped:
         require(
             preservation == preservation_profiles.BASE
             and package["kind"] == "data"
             and 0 < package["file_count"] <= recovery.payload_member_limit(package["codec"]),
-            "ZIP_PROFILE",
-            "Unsupported ZIP package or preservation policy",
+            "SEVEN_PROFILE" if is_seven else "ZIP_PROFILE",
+            "Unsupported container package or preservation policy",
         )
     observation = store.need("snapshots", package["snapshot_id"])
     hash_required = json.loads(observation["provenance"]).get("hash_files", False)
@@ -809,7 +826,9 @@ def build_package(
                                         source, stream.fileno(), preservation
                                     )
                                 reader = HashReader(stream, progress, relative)
-                                if zipped:
+                                if is_seven:
+                                    archive.add(name, record["size"], reader)
+                                elif zipped:
                                     _zip_file(archive, package, record, reader)
                                 else:
                                     archive.addfile(t, reader)
@@ -871,7 +890,7 @@ def build_package(
                         rows.write(encoded_record)
                         member_count += 1
                         # tarfile's writer also retains TarInfo entries unless cleared.
-                        if not zipped:
+                        if encoded is not None:
                             archive.members.clear()
             if native_sink is not None:
                 native_sink.flush()
@@ -907,6 +926,8 @@ def build_package(
     )
     if zipped:
         features.append(recovery.ZIP_FEATURE)
+    if is_seven:
+        features.append(recovery.SEVEN_FEATURE)
     if package["codec"] in recovery.TAR_FILTERS:
         features.append(recovery.TAR_FILTER_FEATURE)
     if tar_format != "pax":
@@ -926,7 +947,7 @@ def build_package(
         "manifest": relative_folder + "/" + manifest.name,
         "manifest_bytes": manifest.stat().st_size,
         "manifest_sha256": hash_file(manifest),
-        **({"tar_bytes": encoded.done} if not zipped else {}),
+        **({"tar_bytes": encoded.done} if encoded is not None else {}),
         "logical_bytes": logical_bytes,
         "member_count": member_count,
         "preservation": preservation,
@@ -1314,6 +1335,9 @@ def publish_bundle(
     features = preservation_profiles.features(preservation) + (
         ["par2-sidecars-v1"] if parity_percent else []
     )
+    has_seven = any(p["codec"] in recovery.SEVEN_METHODS for p in all_packages)
+    if has_seven:
+        features.append(recovery.SEVEN_FEATURE)
     zipped = any(p["codec"] in recovery.ZIP_METHODS for p in all_packages)
     if zipped:
         features.append(recovery.ZIP_FEATURE)
@@ -1328,6 +1352,7 @@ def publish_bundle(
         **({"tar_format": policy.tar_format} if legacy else {}),
         **({"tar_filters": filters} if filters else {}),
         **({"zip_payloads": True} if zipped else {}),
+        **({"seven_payloads": True} if has_seven else {}),
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
         "collection_id": store.db.execute(
@@ -1370,6 +1395,11 @@ def publish_bundle(
         # Updating the application does not silently upgrade that helper's bytes.
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
+    require(
+        not has_seven or recovery.SEVEN_FEATURE in index.get("helper_capabilities", []),
+        "SEVEN_HELPER",
+        "This recovery helper cannot read 7z. Build into a new stage.",
+    )
     require(
         not zipped or recovery.ZIP_FEATURE in index.get("helper_capabilities", []),
         "ZIP_HELPER",

@@ -2103,6 +2103,7 @@ function encodingControls(initial, initialLevel, mode, trials) {
         if (!level.label.hidden && n > 19) notes.push('Zstandard ultra uses extra memory and a single encoding thread.');
         if ((mixed || method.input.value === 'auto' || method.input.value === 'zstd') && (n || level.label.hidden)) notes.push('Building and recovering Zstandard archives requires zstd.');
         if (!mixed && method.input.value === 'xz' && n >= 7) notes.push('High XZ levels can use substantial working memory.');
+        if (!mixed && method.input.value.startsWith('7z-')) notes.push('7z stores ordinary files in separate streams. LZMA2 needs Python lzma. High levels use extra memory. Use PAX for native streams.');
         if (!mixed && method.input.value.startsWith('zip-')) notes.push('ZIP supports ordinary files. Use PAX to preserve native streams.');
         warning.textContent = notes.join(' '); warning.hidden = !notes.length;
         if (trials) {
@@ -2175,7 +2176,7 @@ function newPlan() {
     const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
     const encoding = encodingControls(policyDefaults.codec, policyDefaults.level, 'plan');
     const headers = select('TAR file headers', [['pax', 'PAX · full timestamps'], ['ustar', 'USTAR · strict names and sizes'], ['gnu', 'GNU TAR · long names']], 'pax');
-    const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP is independent. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
+    const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP and 7z use their own headers. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
     const group = field('Prefer grouping at depth', policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
@@ -4142,7 +4143,7 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
     const r = S.doctor; syncOperationChoices();
-    $('environment-summary').textContent = r ? `PAX TAR, gzip and ZIP ready. ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
+    $('environment-summary').textContent = r ? `PAX TAR, gzip, ZIP and 7z Copy ready. ${r.capabilities && r.capabilities.seven_zip && r.capabilities.seven_zip.lzma2 ? '7z LZMA2 ready.' : '7z LZMA2 requires Python lzma.'} ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
 async function activateWorkspace(path, approval, protectedSources = []) {

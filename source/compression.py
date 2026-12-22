@@ -14,6 +14,8 @@ PROFILES = {
     "none": dict(label="Plain TAR", default=0, maximum=0, store="none"),
     "zip-deflate": dict(label="ZIP Deflate", default=6, maximum=9, store="zip-store"),
     "zip-store": dict(label="ZIP Store", default=0, maximum=0, store="zip-store"),
+    "7z-lzma2": dict(label="7z LZMA2 · non-solid", default=6, maximum=9, store="7z-copy"),
+    "7z-copy": dict(label="7z Copy", default=0, maximum=0, store="7z-copy"),
     "auto": dict(
         label="Automatic · Zstandard for text-dominant groups", default=3, maximum=22, store="none"
     ),
@@ -24,6 +26,8 @@ DEFAULT = "zstd"
 def valid_level(codec: str, level: int) -> bool:
     if type(level) is not int or not isinstance(codec, str) or codec not in PROFILES:
         return False
+    if codec == "7z-copy":
+        return level == 0
     maximum = PROFILES[codec]["maximum"]
     # Old plain/Store packages retain an unused positive level in their
     # fingerprints and receipts. Never normalise an already frozen package.

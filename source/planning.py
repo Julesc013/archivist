@@ -8,7 +8,7 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, membership
-from . import capacity, packing, recovery
+from . import capacity, packing, recovery, seven
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
@@ -42,8 +42,8 @@ class Policy:
         return values
 
     def headers(self, package):
-        """ZIP has its own headers. Directory evidence always uses full PAX."""
-        if package["kind"] == "data" and package["codec"] not in recovery.ZIP_METHODS:
+        """ZIP and 7z use their own headers. Directory evidence always uses full PAX."""
+        if package["kind"] == "data" and package["codec"] not in recovery.CONTAINER_METHODS:
             return self.tar_format
         return "pax"
 
@@ -542,7 +542,8 @@ def _measure_group(
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
     zipped = package["codec"] in recovery.ZIP_METHODS
-    central = 0
+    is_seven = package["codec"] in recovery.SEVEN_METHODS
+    central = 128 if is_seven else 0
     size = files = dirs = 0
     groups = {}
     with membership.ordered(store, plan_id, package["id"]) as member_rows:
@@ -581,7 +582,24 @@ def _measure_group(
             ph.update(canonical([path, node_digest(r).hex()]))
             if collect and r["kind"] == "file":
                 composition.include(groups, r["size"], r["class"], r["extension"], r["name"])
-            if zipped:
+            if is_seven:
+                overhead = seven.header_cost(source["namespace"] + "/" + path)
+                central += overhead
+                require(
+                    package["kind"] == "data"
+                    and files < recovery.payload_member_limit(package["codec"])
+                    and central <= recovery.MAX_SEVEN_HEADER,
+                    "SEVEN_LIMIT",
+                    "7z member count or header exceeds the independent reader limit. Split the package or select PAX.",
+                    package=package["id"],
+                    header_bytes=central,
+                    files=files + 1,
+                )
+                budget += r["size"] + overhead
+                if package["codec"] == "7z-lzma2":
+                    # Independent stream termination and allowance for incompressible chunks.
+                    budget += 64 + r["size"] // 100
+            elif zipped:
                 name_bytes = prefix_size + 1 + len(path.encode("utf-8"))
                 # Central header, name and maximum ZIP64 size/offset extra field.
                 central += 46 + name_bytes + 28
@@ -1076,7 +1094,7 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
             progress.check()
             pid = row["id"]
             if codec != row["codec"] and (
-                codec in recovery.ZIP_METHODS or row["codec"] in recovery.ZIP_METHODS
+                codec in recovery.CONTAINER_METHODS or row["codec"] in recovery.CONTAINER_METHODS
             ):
                 # Reprice the changed container against its original immutable
                 # member stream. No copying or rewriting of inherited ranges.

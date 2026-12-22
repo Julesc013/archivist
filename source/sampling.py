@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import compression, composition, recovery
+from . import compression, composition, recovery, seven
 from . import execution_evidence
 import gzip
 import io
@@ -100,9 +100,9 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None):
         if choice and choice not in experiments:
             experiments.append(choice)
     for codec, _ in experiments:
-        if codec in recovery.TAR_FILTERS:
+        if codec in recovery.TAR_FILTERS or codec == "7z-lzma2":
             try:
-                recovery.wrapper_module(codec)
+                recovery.wrapper_module("xz" if codec == "7z-lzma2" else codec)
             except recovery.RecoveryError as exc:
                 require(False, "CODEC_MISSING", str(exc))
     basis, windows = composition.selection(store, plan_id, package_id, max_bytes, progress)
@@ -178,6 +178,17 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
             else module.compress(data, compresslevel=level)
         )
         label = "Python " + module.__name__
+    elif codec in recovery.SEVEN_METHODS:
+        stream = io.BytesIO()
+        writer = seven.Writer(stream, codec, level)
+        source = io.BytesIO(data)
+        for index, length in enumerate(lengths or [len(data)]):
+            progress.check()
+            writer.add(str(index), length, source)
+        compressed = stream.tell() - 32
+        writer.finish()
+        encoded = stream.getvalue()
+        label = "7z non-solid / " + ("Copy" if codec == "7z-copy" else "Python lzma")
     else:
         stream = io.BytesIO()
         with zipfile.ZipFile(
@@ -204,6 +215,14 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
         decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
     elif codec in recovery.TAR_FILTERS:
         decoded = module.decompress(encoded)
+    elif codec in recovery.SEVEN_METHODS:
+        decoded = bytearray()
+        with recovery.SevenArchive(io.BytesIO(encoded), len(encoded), codec) as archive:
+            for entry in archive.infolist():
+                with archive.open(entry) as member:
+                    while chunk := member.read(recovery.CHUNK):
+                        progress.check()
+                        decoded.extend(chunk)
     else:
         with zipfile.ZipFile(io.BytesIO(encoded)) as archive:
             decoded = b"".join(archive.read(member) for member in archive.infolist())
@@ -216,7 +235,9 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
         "level": level,
         "input_bytes": len(data),
         "output_bytes": len(encoded),
-        "encoded_payload_bytes": compressed if codec in recovery.ZIP_METHODS else len(encoded),
+        "encoded_payload_bytes": compressed
+        if codec in recovery.CONTAINER_METHODS
+        else len(encoded),
         "encoded_input_ratio": len(encoded) / len(data),
         "encode_seconds": elapsed,
         "decode_seconds": duration,
@@ -260,7 +281,11 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         verified.update(block)
         part["mean_path_bytes"] = round(band["paths"] / len(band["lengths"]))
         part["files"] = len(band["lengths"])
-        if dialect == "pax" and codec not in recovery.ZIP_METHODS and codec != "none":
+        if codec in recovery.SEVEN_METHODS:
+            part["mean_path_bytes"] = round(
+                sum(len(path.encode("utf-16-le")) for path, _ in band["nodes"]) / part["files"]
+            )
+        if dialect == "pax" and codec not in recovery.CONTAINER_METHODS and codec != "none":
             if "framed" not in band:
                 band["framed"] = _framed(band, block)
             if band["framed"]:
@@ -399,7 +424,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP restarts per sampled file. Framing is estimated. Unread data may differ. No settings or reservations changed.",
+        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. Framing is estimated. Unread data may differ. No settings or reservations changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(

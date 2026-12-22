@@ -260,6 +260,7 @@ def project(basis, codec, dialect, trials=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
     payload = framing = framed = exposure = 0
     zipped = codec.startswith("zip-")
+    seven = codec.startswith("7z-")
     for key, group in basis["groups"].items():
         size, files = group["bytes"], group["files"]
         trial = (trials or {}).get(key)
@@ -271,7 +272,7 @@ def project(basis, codec, dialect, trials=None):
         if trial and "framed_bytes" in trial:
             framed += (files * trial["framed_bytes"] + trial["files"] - 1) // trial["files"]
             continue
-        if not size or codec in ("none", "zip-store"):
+        if not size or codec in ("none", "zip-store", "7z-copy"):
             payload += size
         elif trial:
             # Extrapolate each stratum by its population, not the fraction of
@@ -287,7 +288,10 @@ def project(basis, codec, dialect, trials=None):
             if width == "small" and percent < 100:
                 percent += 10
             payload += (size * percent + 99) // 100
-        if zipped:
+        if seven:
+            name = trial["mean_path_bytes"] if trial else 128
+            framing += files * (name + 18)
+        elif zipped:
             # Local + central fixed headers and two copies of the path.
             name = trial["mean_path_bytes"] if trial else 64
             framing += files * (76 + 2 * name)
@@ -296,7 +300,9 @@ def project(basis, codec, dialect, trials=None):
         else:
             # Wrapper-dependent repetition, long paths and PAX records vary.
             framing += files * (64 if dialect == "pax" else 48)
-    if zipped:
+    if seven:
+        framing += 80
+    elif zipped:
         framing += 22
     elif codec == "none":
         framing += 1024

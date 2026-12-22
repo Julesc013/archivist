@@ -197,7 +197,7 @@ FIELDS = (
         "choice",
         Policy.codec,
         "Planning",
-        "Zstandard is the default and requires zstd for building and recovery. ZIP supports ordinary files. Auto uses recorded file types.",
+        "Zstandard is the default and requires zstd for building and recovery. ZIP and 7z support ordinary files. Auto uses recorded file types.",
         tuple(compression.PROFILES),
     ),
     Field(
@@ -206,7 +206,7 @@ FIELDS = (
         "integer",
         Policy.level,
         "Planning",
-        "Gzip, bzip2, XZ and ZIP Deflate use 1–9. Zstandard uses 1–22. Levels 20–22 require extra memory. Zero means uncompressed.",
+        "Gzip, bzip2, XZ, 7z LZMA2 and ZIP Deflate use 1–9. Zstandard uses 1–22. Levels 20–22 require extra memory. Zero means uncompressed.",
         minimum=0,
         maximum=22,
     ),

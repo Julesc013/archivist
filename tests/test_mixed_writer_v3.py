@@ -140,7 +140,7 @@ class MixedWriterTests(Fixture):
             if phase == "Decode verify" and done:
                 raise recovery.RecoveryError("Stopped during member read")
 
-        for codec in ("none", "zip-store", "zip-deflate"):
+        for codec in ("none", "zip-store", "zip-deflate", "7z-copy", "7z-lzma2"):
             plan = self.plan(codec=codec)
             result = self.build(plan, output=str(self.base / codec))
             root = Path(result["path"])
