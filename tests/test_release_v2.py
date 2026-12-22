@@ -39,7 +39,9 @@ class ReleaseSealTests(unittest.TestCase):
             with mock.patch.object(build_release, "ROOT", root), mock.patch.object(
                 build_release, "inputs", return_value=[source]
             ):
-                with mock.patch.dict(os.environ, {"GITHUB_SHA": "c" * 40}):
+                with mock.patch.dict(os.environ, {"GITHUB_SHA": "c" * 40}), mock.patch.object(
+                    build_release, "__commit__", "c" * 40
+                ):
                     first = build_release.build(root / "first", build_release.DEFAULT_EPOCH)
                     second = build_release.build(root / "second", build_release.DEFAULT_EPOCH)
             self.assertEqual(first["source_commit"], "c" * 40)
@@ -50,6 +52,15 @@ class ReleaseSealTests(unittest.TestCase):
                     (root / "first" / row["file"]).read_bytes(),
                     (root / "second" / row["file"]).read_bytes(),
                 )
+
+    def test_build_cannot_claim_another_ci_revision(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
+            os.environ, {"GITHUB_SHA": "c" * 40}
+        ), mock.patch.object(build_release, "__commit__", "a" * 40):
+            output = Path(temp) / "out"
+            with self.assertRaisesRegex(ValueError, "CI commit"):
+                build_release.build(output, build_release.DEFAULT_EPOCH)
+            self.assertFalse(output.exists())
 
     def test_tar_links_and_traversal_are_refused_before_any_write(self):
         for kind, name in (

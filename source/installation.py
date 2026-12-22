@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 
+from ._version import REVISION, freeze
 from .compat import runtime_capabilities
 from . import compression
 from .recovery import publish_new, sha_text, RecoveryError
@@ -83,6 +85,19 @@ def _regular(path):
     return path
 
 
+def _kit_bytes(root, name):
+    data = _regular(root / name).read_bytes()
+    # A source install loses .git when staged. Only stamp this running checkout.
+    if (
+        name == "source/_version.py"
+        and root == Path(__file__).resolve().parents[1]
+        and (root / ".git").exists()
+        and not (root / "SHA256SUMS").exists()
+    ):
+        return freeze(data, REVISION)
+    return data
+
+
 def _kit_files(root):
     source = no_links(root / "source")
     static = no_links(source / "static")
@@ -90,6 +105,10 @@ def _kit_files(root):
         [root / name for name in ROOT_FILES] + list(source.glob("*.py")) + list(static.iterdir())
     )
     manifest = {p.relative_to(root).as_posix(): hash_file(_regular(p)) for p in files}
+    if "source/_version.py" in manifest:
+        manifest["source/_version.py"] = hashlib.sha256(
+            _kit_bytes(root, "source/_version.py")
+        ).hexdigest()
     required = {
         "source/__init__.py",
         "source/cli.py",
@@ -180,7 +199,7 @@ def _put_kit(kit, folder, files, *, repair=False):
         path = no_links(folder / name, missing_ok=True)
         if repair and path.exists() and hash_file(_regular(path)) == checksum:
             continue
-        _write(path, _regular(kit / name).read_bytes())
+        _write(path, _kit_bytes(kit, name))
     require(_files(folder) == files, "INSTALL_INPUT", "Staged files differ from the selected kit")
 
 

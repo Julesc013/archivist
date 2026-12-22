@@ -16,26 +16,29 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __package_version__, __version__
+from archivist import __version__, package_version
 from scripts.check_release import sha256
 from scripts.release_channel import release_channel
 
-PORTABLE = "archivist-" + __version__
-PACKAGE = "archivist_archive-" + __package_version__
-ASSETS = {
-    PORTABLE + ".zip",
-    PORTABLE + ".tar.gz",
-    PORTABLE + "-tutorial.zip",
-    PACKAGE + "-py3-none-any.whl",
-    PACKAGE + ".tar.gz",
-    "qualification-evidence.zip",
-    "release-receipt.json",
-}
+
+def asset_names(version):
+    portable = "archivist-" + version
+    package = "archivist_archive-" + package_version(version)
+    return {
+        portable + ".zip",
+        portable + ".tar.gz",
+        portable + "-tutorial.zip",
+        package + "-py3-none-any.whl",
+        package + ".tar.gz",
+        "qualification-evidence.zip",
+        "release-receipt.json",
+    }
 
 
 def verify(directory, manifest_digest, commit, run_url):
+    assets = asset_names(__version__)
     files = list(directory.iterdir())
-    if {item.name for item in files} != ASSETS | {"SHA256SUMS"} or any(
+    if {item.name for item in files} != assets | {"SHA256SUMS"} or any(
         item.is_symlink() or not item.is_file() for item in files
     ):
         raise ValueError("Expected exactly eight ordinary release assets")
@@ -47,7 +50,7 @@ def verify(directory, manifest_digest, commit, run_url):
         digest, sep, name = line.partition("  ")
         if (
             not sep
-            or name not in ASSETS
+            or name not in assets
             or name in checked
             or not re.fullmatch("[0-9a-f]{64}", digest)
         ):
@@ -55,7 +58,7 @@ def verify(directory, manifest_digest, commit, run_url):
         if sha256(directory / name) != digest:
             raise ValueError("Published asset mismatch: " + name)
         checked[name] = digest
-    if set(checked) != ASSETS:
+    if set(checked) != assets:
         raise ValueError("Incomplete release manifest")
     receipt = json.loads((directory / "release-receipt.json").read_text(encoding="utf-8"))
     expected = {

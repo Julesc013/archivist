@@ -2,7 +2,7 @@
 
 **3.0 Beta 1 · 22 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
-Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. The development checkout still carries the 2.5.0-rc.1 identifier.
+Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. Development builds use [3.0.0 alpha with the Git revision](docs/guides/installation.md#identify-a-development-build).
 
 ## What works on dev
 

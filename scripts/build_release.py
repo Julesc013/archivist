@@ -21,12 +21,14 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __version__
+from archivist import __commit__, __version__
+from archivist._version import REVISION, freeze
 
 DIRECTORIES = ("source", "launchers", "scripts", "tests", "docs", "examples", ".github")
 ROOT_FILES = (
     "archivist.py",
     "install.py",
+    "setup.py",
     "pyproject.toml",
     "MANIFEST.in",
     ".gitignore",
@@ -82,12 +84,18 @@ def digest(path: Path) -> str:
 def build(output: Path, epoch: int) -> dict:
     if not 315532800 <= epoch <= 4354819198:
         raise ValueError("SOURCE_DATE_EPOCH must fit the ZIP timestamp range (1980–2107)")
+    if os.environ.get("GITHUB_SHA") and __commit__ != os.environ["GITHUB_SHA"]:
+        raise ValueError("Build checkout differs from the requested CI commit")
     output.mkdir(parents=True, exist_ok=True)
     prefix = f"archivist-{__version__}"
     source = inputs()
-    entries = [
-        (path.relative_to(ROOT).as_posix(), path.read_bytes(), mode(path)) for path in source
-    ]
+    entries = []
+    for path in source:
+        name = path.relative_to(ROOT).as_posix()
+        data = path.read_bytes()
+        if name == "source/_version.py":
+            data = freeze(data, REVISION)
+        entries.append((name, data, mode(path)))
     seal = "".join(
         hashlib.sha256(data).hexdigest() + "  " + name + "\n" for name, data, _ in entries
     ).encode()
@@ -118,7 +126,7 @@ def build(output: Path, epoch: int) -> dict:
     result = {
         "version": __version__,
         "product_version": __version__,
-        "source_commit": os.environ.get("GITHUB_SHA"),
+        "source_commit": __commit__,
         "source_date_epoch": epoch,
         "source_files": len(source),
         "input_sha256": hashlib.sha256(seal).hexdigest(),

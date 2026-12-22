@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __version__
+from archivist import __commit__, __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
 from scripts.patch_release_support import adversarial_evidence, cross_host_evidence
 from scripts.release_channel import release_channel
@@ -1519,9 +1519,20 @@ def handoff_evidence(inputs, commit):
     }
 
 
+def assembly_channel(version, commit):
+    """Allow a clean matching alpha to rehearse without opening a publication channel."""
+    if re.fullmatch(r"3\.0\.0-alpha\.g[0-9a-f]{12}", version):
+        require(
+            commit == __commit__ and version.endswith(".g" + commit[:12]),
+            "Development build does not match the rehearsal commit",
+        )
+        return "development"
+    return release_channel(version)
+
+
 def prepare(inputs, output, commit, run_url):
-    channel = release_channel(__version__)
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected an exact source commit")
+    channel = assembly_channel(__version__, commit)
     require(not output.exists(), "Release output must be new")
     qualified = inputs / "qualified-distributions"
     native = sorted(inputs.glob("tests-*/native-validation.json"))
@@ -1682,7 +1693,8 @@ def prepare(inputs, output, commit, run_url):
         "Expected four distinct, qualified distributions",
     )
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    notes = release_notes(changelog, __version__, commit, run_url)
+    heading = "Unreleased" if channel == "development" else __version__
+    notes = release_notes(changelog, heading, commit, run_url)
     output.mkdir(parents=True)
     tutorial_name = "archivist-" + __version__ + "-tutorial.zip"
     tutorial = build_tutorial.build(

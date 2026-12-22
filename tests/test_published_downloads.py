@@ -5,12 +5,21 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from archivist import __version__
-from scripts.check_downloads import ASSETS, sha256, verify
+from unittest import mock
+
+from scripts import check_downloads
+from scripts.check_downloads import sha256, verify
+
+FIXTURE_VERSION = "3.0.0-beta.1"
+ASSETS = check_downloads.asset_names(FIXTURE_VERSION)
 
 
 class PublishedDownloadsTests(unittest.TestCase):
     def setUp(self):
+        # Exercise a publishable version independently of the checkout's alpha.
+        version = mock.patch.object(check_downloads, "__version__", FIXTURE_VERSION)
+        version.start()
+        self.addCleanup(version.stop)
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
@@ -22,10 +31,10 @@ class PublishedDownloadsTests(unittest.TestCase):
         self.receipt.write_text(
             json.dumps(
                 {
-                    "version": __version__,
-                    "product_version": __version__,
+                    "version": FIXTURE_VERSION,
+                    "product_version": FIXTURE_VERSION,
                     "source_commit": self.commit,
-                    "release_channel": "prerelease" if "-" in __version__ else "stable",
+                    "release_channel": "prerelease",
                     "workflow_run": self.run,
                 }
             ),

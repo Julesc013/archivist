@@ -9,7 +9,6 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from archivist import __version__
 from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
 from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
 from test_tutorial_builder import (
@@ -17,6 +16,9 @@ from test_tutorial_builder import (
     synthetic_tutorial_images,
     synthetic_usability,
 )
+
+
+FIXTURE_VERSION = "3.0.0-beta.1"
 
 
 def synthetic_additional_filesystems(commit, core):
@@ -28,7 +30,7 @@ def synthetic_additional_filesystems(commit, core):
         "source_tree_sha": "c" * 40,
         "source_dirty": False,
         "source_unchanged_during_run": True,
-        "product_version": __version__,
+        "product_version": FIXTURE_VERSION,
         "required_core_formats_unchanged": ["fat32", "exfat", "ntfs", "ext4", "xfs", "btrfs"],
         "physical_media_qualification": "NOT_PERFORMED",
         "native_aix_solaris_qualification": "NOT_PERFORMED",
@@ -90,7 +92,7 @@ def synthetic_additional_filesystems(commit, core):
                 "qualification": {
                     "format": "ArchivistFilesystemQualification/1",
                     "source_commit": commit,
-                    "product_version": __version__,
+                    "product_version": FIXTURE_VERSION,
                     "state": "PASS",
                     "success": True,
                     "cleanup_complete": True,
@@ -139,6 +141,9 @@ def unavailable_additional_cells(report, names):
 
 class ReleasePreparationTests(unittest.TestCase):
     def setUp(self):
+        version = mock.patch.object(prepare_release, "__version__", FIXTURE_VERSION)
+        version.start()
+        self.addCleanup(version.stop)
         # Unit fixture only: actual native cross-host evidence is exercised by
         # qualify_handoff.py and the real release workflow, not by fake receipts.
         gate = mock.patch.object(
@@ -155,7 +160,7 @@ class ReleasePreparationTests(unittest.TestCase):
             path = inputs / name
             path.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(value, dict):
-                value = {"source_commit": commit, "product_version": __version__, **value}
+                value = {"source_commit": commit, "product_version": FIXTURE_VERSION, **value}
             path.write_text(json.dumps(value), encoding="utf-8")
 
         # Synthetic gate inputs use actual emitter schemas and declared check
@@ -455,7 +460,7 @@ class ReleasePreparationTests(unittest.TestCase):
         write(
             "qualified-distributions/dist/build-receipt.json",
             {
-                "version": __version__,
+                "version": FIXTURE_VERSION,
                 "artifacts": artifacts[:2],
             },
         )
@@ -463,7 +468,7 @@ class ReleasePreparationTests(unittest.TestCase):
             "qualified-distributions/python-distribution-check/qualification.json",
             {
                 "state": "PASS",
-                "product_version": __version__,
+                "product_version": FIXTURE_VERSION,
                 "artifacts": artifacts[2:],
             },
         )
@@ -471,7 +476,7 @@ class ReleasePreparationTests(unittest.TestCase):
             "python38-distribution-proof/qualification.json",
             {
                 "state": "PASS",
-                "product_version": __version__,
+                "product_version": FIXTURE_VERSION,
             },
         )
         write(
@@ -480,7 +485,7 @@ class ReleasePreparationTests(unittest.TestCase):
                 {
                     "isolated_launcher": "PASS",
                     "source_commit": commit,
-                    "product_version": __version__,
+                    "product_version": FIXTURE_VERSION,
                     "archive": row["file"],
                     "sha256": row["sha256"],
                 }
@@ -890,15 +895,15 @@ class ReleasePreparationTests(unittest.TestCase):
                 "runs": topology_runs,
             },
         )
-        (root / "CHANGELOG.md").write_text("## [" + __version__ + "]\nFixture release.\n")
-        write_adversarial_evidence(inputs, commit, __version__)
-        write_cross_host_evidence(inputs, commit, __version__)
+        (root / "CHANGELOG.md").write_text("## [" + FIXTURE_VERSION + "]\nFixture release.\n")
+        write_adversarial_evidence(inputs, commit, FIXTURE_VERSION)
+        write_cross_host_evidence(inputs, commit, FIXTURE_VERSION)
         for host, system in (("windows-2022", "Windows"), ("macos-15-intel", "Darwin")):
             write(
                 "browser-usability-" + host + "/usability.json",
                 {
                     **synthetic_usability(),
-                    "product_version": __version__,
+                    "product_version": FIXTURE_VERSION,
                     "source_commit": commit,
                     "source_dirty": False,
                     "system": system,

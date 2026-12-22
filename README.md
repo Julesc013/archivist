@@ -60,7 +60,8 @@ python3 archivist.py --help
 
 ### First archive in the GUI
 
-The development interface is labelled **3.0 dev**. Published downloads have
+Development builds show **3.0.0-alpha.g** followed by a short Git ID. See the
+[build identity guide](docs/guides/installation.md#identify-a-development-build). Published downloads have
 their own guides. The [development record](docs/validation/workshop-development.md)
 covers the changing interface, remaining gaps and test scope.
 

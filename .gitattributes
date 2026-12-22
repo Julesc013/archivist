@@ -6,3 +6,4 @@ tests/fixtures/** -text
 *.gz -text
 *.zip -text
 *.png -text
+source/_version.py export-subst

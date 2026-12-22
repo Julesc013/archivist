@@ -124,6 +124,13 @@ def verify(archive: Path) -> dict:
         if run.returncode:
             raise RuntimeError(run.stdout + run.stderr)
         doctor = json.loads(run.stdout)
+        commit = doctor.get("source_commit")
+        if (
+            "source/_version.py" in sealed
+            and os.environ.get("GITHUB_SHA")
+            and commit != os.environ["GITHUB_SHA"]
+        ):
+            raise ValueError("Extracted build does not match the CI commit")
         if "install.py" in sealed:
             check_installer(root, work, doctor["version"])
         if os.name != "nt":
@@ -143,7 +150,9 @@ def verify(archive: Path) -> dict:
             "sealed_files": count,
             "version": doctor["version"],
             "product_version": doctor["version"],
-            "source_commit": os.environ.get("GITHUB_SHA"),
+            "source_commit": commit
+            if "source/_version.py" in sealed
+            else os.environ.get("GITHUB_SHA"),
             "isolated_launcher": "PASS",
             "installer": "PASS" if "install.py" in sealed else "absent from legacy kit",
             "unix_launcher": "PASS" if os.name != "nt" else "not run",

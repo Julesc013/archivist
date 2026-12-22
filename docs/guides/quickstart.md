@@ -68,7 +68,7 @@ limits on mounted drivers, roles, metadata and tape.
 
 ## GUI walkthrough
 
-These steps describe **3.0 dev**. For a published build follow the guide inside
+These steps describe the **3.0.0 alpha**. For a published build follow the guide inside
 that download. Launch the GUI directly or use the following terminal shortcut.
 
 ```sh

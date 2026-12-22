@@ -111,6 +111,11 @@ def build_python_artifacts(root, output):
                 "release-assets",
             ),
         )
+        # Preserve provenance before invoking the backend outside the Git tree.
+        from archivist._version import freeze, revision
+
+        version_file = copied / "source" / "_version.py"
+        version_file.write_bytes(freeze(version_file.read_bytes(), revision(root)))
         script = """
 import json, sys, setuptools, wheel
 from setuptools.build_meta import build_sdist, build_wheel
@@ -254,6 +259,7 @@ for name in ('acquisition.js','app.css','app.js','bootstrap.js','index.html'):
     assets[name] = {'bytes':len(content),'sha256':hashlib.sha256(content).hexdigest()}
 print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.flags.isolated),
     'version':archivist.__version__,'package_version':archivist.__package_version__,
+    'source_commit':archivist.__commit__,
     'metadata_version':metadata.version(sys.argv[1]),'assets':assets,
     'helper_sha256':hashlib.sha256(Path(recovery.__file__).read_bytes()).hexdigest(),
     'foreign_reader_sha256':hashlib.sha256(Path(foreign_archive.__file__).read_bytes()).hexdigest()}))
@@ -266,6 +272,11 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             "Installed package and distribution versions differ",
         )
         check(runtime["version"] == version, "Console and imported runtime versions differ")
+        if os.environ.get("GITHUB_SHA"):
+            check(
+                runtime["source_commit"] == os.environ["GITHUB_SHA"],
+                "Installed wheel differs from the requested CI commit",
+            )
         for name, evidence in runtime["assets"].items():
             check(
                 evidence["sha256"] == inventory["files"]["archivist/static/" + name],
@@ -481,7 +492,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         )
         return {
             "state": "PASS",
-            "source_commit": os.environ.get("GITHUB_SHA"),
+            "source_commit": runtime["source_commit"],
             "python": sys.version,
             "platform": sys.platform,
             "product_version": version,

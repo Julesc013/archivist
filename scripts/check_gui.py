@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application
-from archivist import __version__, handoff, intent_files
+from archivist import __commit__, __version__, handoff, intent_files
 from archivist.compat import platform_description
 from archivist.store import Store
 from archivist.util import canonical
@@ -502,6 +502,10 @@ def main():
                     assert response.status == 200
                     assert "script-src 'self'" in response.headers["content-security-policy"]
                     expect(page.locator("#workspace-name")).not_to_have_text("")
+                    expect(page.locator("#app-version")).to_have_text(__version__)
+                    expect(page.locator("#app-version")).to_have_attribute(
+                        "title", __commit__ or __version__
+                    )
                     page.locator("#app-shell").wait_for(state="visible")
                     page.locator("#compatibility").wait_for(state="hidden")
                     passed(

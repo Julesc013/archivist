@@ -6,7 +6,11 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
+Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable data for development builds.
+
 ### 3.0 development
+
+- Identify development builds by Git revision in the CLI, desktop, portable distributions, private installation and Python packages. Keep alpha builds out of publication. The existing archive and workspace formats are unchanged.
 
 - Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.
 - Write and independently restore non-solid 7z Copy and LZMA2 beside TAR and ZIP. Read the tested external 7-Zip directory and encoded-header variants with explicit bounds.

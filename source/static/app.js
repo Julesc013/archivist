@@ -1425,6 +1425,7 @@ async function refresh() {
     S.status = status; S.destinations = dest; renderSubmissionReceipts(); syncOperationChoices(); operationDetailsCurrent();
     if (settingsRecord && status.operational_settings && settingsRecord.revision !== status.operational_settings.revision) $('settings-state').textContent = 'Saved settings changed to revision ' + status.operational_settings.revision + '. Reload saved settings before saving this draft.';
     $('app-version').textContent = status.version;
+    $('app-version').title = status.source_commit || status.version;
     $('workspace-name').textContent = status.workspace; $('workspace-name').title = status.workspace;
     renderScans(); renderPlanSelector();
     if (S.scan) await tree();

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from . import membership
-from . import __version__
+from . import __commit__, __version__
 from . import (
     acquisition,
     allocation_freeze,
@@ -421,6 +421,7 @@ def diagnose_runtime(workspace=None):
         )
     return {
         "version": __version__,
+        "source_commit": __commit__,
         "python": sys.version,
         "platform": platform_description(),
         "sqlite": sqlite3.sqlite_version,
@@ -838,6 +839,7 @@ class Application:
             }
             return {
                 "version": __version__,
+                "source_commit": __commit__,
                 "workspace": str(s.root),
                 "collection_id": s.db.execute(
                     "SELECT value FROM meta WHERE key='collection_id'"

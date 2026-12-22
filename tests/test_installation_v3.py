@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
-from archivist import installation as setup
+from archivist import __version__, installation as setup
 from archivist.util import Problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +61,7 @@ class Installation(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertFalse(self.prefix.exists())
         installed = json.loads(subprocess.check_output(command + ["--yes"], cwd=self.base))
+        self.assertEqual(installed["version"], __version__)
         first = installed["active"]
         (self.base / "archivist.py").write_text("raise AssertionError('wrong code')")
         launch = (

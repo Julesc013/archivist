@@ -1347,7 +1347,7 @@ tr.storage-focus > td:first-child { box-shadow:inset 4px 0 var(--accent); }
 .brand { display:inline-flex; gap:9px; align-items:center; letter-spacing:-.03em; }
 .appbar .brand { font-size:1.13rem; }
 .brand svg { color:var(--accent); }
-.development-tag { font-size:.77rem; color:var(--muted); font-weight:550; }
+.development-tag { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.77rem; color:var(--muted); font-weight:550; }
 .appbar .appearance,.appbar #connection-state { font-size:.82rem; }
 
 main { max-width:1328px; padding-top:18px; }

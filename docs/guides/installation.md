@@ -72,3 +72,27 @@ use a fresh prefix. Repair covers the active program and its launchers only.
 Uninstall checks all registered versions and refuses unexpected program changes.
 It leaves unrelated files in the installation root. It does not remove Python,
 other providers, workspace databases, staging sets, replicas or original files.
+
+## Identify a development build
+
+Use `python archivist.py --version` or the desktop header. A clean development
+build reports `3.0.0-alpha.g` followed by the first twelve hexadecimal characters
+of its Git commit. The **g** keeps an all-digit prefix unambiguous. The desktop
+tooltip and `python archivist.py --json doctor` give the full commit when known.
+The corresponding Python distribution uses `3.0.0a0+g<short-id>`. A commit
+identifies source. Use the artifact SHA-256 in the build receipt to distinguish
+two different packages built from the same commit.
+
+A checkout checks Git on startup. A modified checkout appends `.dirty` for
+tracked changes or new application and distribution inputs. That suffix does
+not identify the edits. An unstamped copy without usable Git reports
+`3.0.0-alpha.unknown`. The portable builder, Python distribution build, private
+installer and commit-based `git archive` carry the identity outside the checkout.
+A stamp describes the original build. Validate the package before relying on it.
+
+Alpha builds are for development only. The next release target remains
+`3.0.0-beta.1` (`3.0.0b1` for Python). At that point set `BASE_VERSION` in
+`source/_version.py` to the numbered version and add its changelog section.
+Use the same build when replaying version-bound local operations. Review an
+operation again if you change builds. These labels leave workspace and archive
+format numbers unchanged.
