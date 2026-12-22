@@ -511,8 +511,8 @@ class Planner:
             member_count += 1
             cost += entry_cost
 
-    def finish(self, provenance=None):
-        return finalize(self.s, self.id, self.policy, self.p, provenance)
+    def finish(self, provenance=None, *, commit=True):
+        return finalize(self.s, self.id, self.policy, self.p, provenance, commit=commit)
 
 
 def _package_pages(store, plan_id):
@@ -854,14 +854,14 @@ def resolve_policy(policy):
     return Policy(**values).validate()
 
 
-def create_plan(store, snapshots, progress, label="Archive plan", policy=None):
+def create_plan(store, snapshots, progress, label="Archive plan", policy=None, *, commit=True):
     policy = resolve_policy(policy)
     try:
         planner = Planner(store, policy, progress, label, snapshots)
         progress.phase("Plan directories", None, "directories")
         for snapshot in snapshots:
             planner.source(snapshot)
-        return planner.finish()
+        return planner.finish(commit=commit)
     except BaseException:
         store.db.rollback()
         raise

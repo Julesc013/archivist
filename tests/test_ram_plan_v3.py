@@ -292,3 +292,20 @@ class RamPlanTests(Fixture):
                     dict(project=project, output=str(self.base / "invalid"), no_disk_scratch=1),
                 )
         self.app.call("ram_discard", dict(project=project))
+
+    def test_cancel_between_final_membership_and_preview_preserves_prior_save_scope(self):
+        first = self.app.call("ram_plan", dict(self.request(), retain=True))
+        project = first["project"]
+        with mock.patch.object(
+            trial, "preview", side_effect=Problem("CANCELLED", "stop after layout")
+        ):
+            self.assert_problem(
+                "CANCELLED", "ram_plan", dict(project=project, policy=dict(group_depth=7))
+            )
+        self.assertEqual(self.app.call("ram_current")["project"], project)
+        path = self.base / "after-stop.ap20"
+        approved_call(self.app, "export", dict(project=project, output=str(path)))
+        other = self.base / "imported-after-stop"
+        approved_call(self.app, "import", dict(input=str(path), output=str(other)))
+        self.assertEqual([r["id"] for r in reviewed_app(other).call("plans")], [project])
+        self.app.call("ram_discard", dict(project=project))

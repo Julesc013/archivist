@@ -92,6 +92,7 @@ def _plan(store, args, scan, queue, policy, progress):
         progress,
         label=_label(args),
         policy=policy.record(),
+        commit=False,
     )
     result = {
         "format": "ArchivistTrial/1",
@@ -156,8 +157,9 @@ def run(control, args, progress, *, output=None, checked_source=None, retain=Non
                 "SOURCE_CHANGED",
                 "Source changed during the scan",
             )
-            result = _plan(store, args, scan, queue, policy, progress)
-            progress.check()
+            with store.db:
+                result = _plan(store, args, scan, queue, policy, progress)
+                progress.check()
             if output is not None:
                 require(
                     root_identity(no_links(root)) == checked_source,
@@ -198,7 +200,7 @@ class Session:
             "Reopen the current RAM project. This proposal is stale or the session ended.",
         )
 
-    def install(self, store, result):
+    def describe(self, store, result):
         value = dict(
             result,
             project=result["plan"]["id"],
@@ -206,6 +208,10 @@ class Session:
             scope="Retained in this process. Save before closing. Replanning keeps previous proposals.",
             proposals=store.one("SELECT COUNT(*) n FROM plans")["n"],
         )
+        return value
+
+    def install(self, store, result):
+        value = self.describe(store, result)
         self.latest = deepcopy(value)
         self.store = store
         return value
@@ -233,10 +239,22 @@ class Session:
                 policy = planning.resolve_policy(values)
                 with _capacity(self.store.memory_limit), p.sqlite(self.store.db):
                     p.check()
-                    result = _plan(
-                        self.store, args, self.latest["scan"], self.latest["queue_bytes"], policy, p
-                    )
-                    return self.install(self.store, result)
+                    # Keep the proposal invisible until its preview and detached
+                    # client response are both ready. Roll back on a late stop.
+                    with self.store.db:
+                        result = _plan(
+                            self.store,
+                            args,
+                            self.latest["scan"],
+                            self.latest["queue_bytes"],
+                            policy,
+                            p,
+                        )
+                        retained = self.describe(self.store, result)
+                        response = deepcopy(retained)
+                        p.check()
+                    self.latest = retained
+                    return response
             require(args["retain"] is True, "RAM_OPTIONS", "Request retention explicitly")
             require(
                 self.store is None, "RAM_ACTIVE", "Save or discard the current RAM project first"
