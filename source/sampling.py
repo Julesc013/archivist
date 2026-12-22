@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import compression, composition, recovery, seven
+from . import compression, composition, membership, recovery, seven
 from . import execution_evidence
 import gzip
 import io
@@ -15,7 +15,7 @@ import subprocess
 import time
 import tarfile
 from pathlib import Path
-from .artifacts import source_check, tar_info
+from .artifacts import source_check, tar_info, TAR_FORMATS
 from . import native_command_recipes
 from .content_signatures import inspect_prefix
 from .util import canonical, digest, root_identity, now, regular_source, require, uid
@@ -146,7 +146,7 @@ def review(store, args):
     return {**value, "approval": digest(value)}
 
 
-def _measure(data, codec, level, exe, version, progress, lengths=None):
+def _measure(data, codec, level, exe, version, progress, lengths=None, names=None):
     start = time.perf_counter()
     if codec == "none":
         encoded = data
@@ -184,7 +184,7 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
         source = io.BytesIO(data)
         for index, length in enumerate(lengths or [len(data)]):
             progress.check()
-            writer.add(str(index), length, source)
+            writer.add(names[index] if names else str(index), length, source)
         compressed = stream.tell() - 32
         writer.finish()
         encoded = stream.getvalue()
@@ -199,7 +199,9 @@ def _measure(data, codec, level, exe, version, progress, lengths=None):
         ) as archive:
             offset = 0
             for index, length in enumerate(lengths or [len(data)]):
-                archive.writestr(str(index), data[offset : offset + length])
+                archive.writestr(
+                    names[index] if names else str(index), data[offset : offset + length]
+                )
                 offset += length
             compressed = sum(member.compress_size for member in archive.infolist())
         encoded = stream.getvalue()
@@ -261,6 +263,108 @@ def _framed(band, block):
             header.size = node["size"]
             archive.addfile(header, stream)
     return out.getvalue()
+
+
+def _complete_tar(store, package, namespace, data, bands, dialect, progress):
+    """Reassemble complete sampled bytes in the writer's node order. Read no more files."""
+    count = package["file_count"]
+    if len(data) != package["logical_bytes"] or count > composition.MAX_FILES:
+        return None
+    entries = {}
+    offset = 0
+    for band in bands.values():
+        if band["partial"]:
+            return None
+        for name, node in band["nodes"]:
+            entries[node["id"]] = name, node, offset
+            offset += node["size"]
+    require(offset == len(data), "SAMPLE_ROUNDTRIP", "Sample layout differs from the population")
+    if len(entries) < count:
+        # Empty members are absent from the byte sample but still cost headers.
+        with membership.ordered(store, package["plan_id"], package["id"]) as rows:
+            for item in rows:
+                if item["size"] == 0:
+                    node = dict(item)
+                    entries[node["id"]] = (namespace + "/" + store.observed_path(node), node, None)
+    if (
+        len(entries) != count
+        or sum(len(name.encode()) for name, _, _ in entries.values()) > 256 * 1024
+    ):
+        return None
+    frame = io.BytesIO()
+    slices = []
+    payload = memoryview(data)
+    for ident in sorted(entries):
+        progress.check()
+        name, node, start = entries[ident]
+        if node["mtime_ns"] is None:
+            return None
+        header = tar_info(
+            name, node["mode"] if node["mode"] is not None else 0o644, node["mtime_ns"], dialect
+        )
+        size = header.size = node["size"]
+        try:
+            raw = header.tobuf(TAR_FORMATS[dialect], "utf-8", "strict")
+        except (ValueError, OverflowError):
+            # The ordinary planner owns format refusals. Other trials can still be displayed.
+            return None
+        frame.write(raw)
+        if start is not None:
+            slices.append((start, frame.tell(), size))
+            frame.write(payload[start : start + size])
+            frame.write(bytes((-size) % 512))
+    frame.write(bytes(1024))
+    frame.write(bytes((-frame.tell()) % tarfile.RECORDSIZE))
+    framed = frame.getvalue()
+    checked = hashlib.sha256()
+    for start, pos, size in sorted(slices):
+        block = memoryview(framed)[pos : pos + size]
+        require(
+            block == payload[start : start + size],
+            "SAMPLE_ROUNDTRIP",
+            "TAR data differs from approved bytes",
+        )
+        checked.update(block)
+    return framed, checked.hexdigest(), [(name, node["size"]) for name, node, _ in entries.values()]
+
+
+def _stream_experiment(data, frame, bands, codec, level, exe, version, progress):
+    # One codec pass including headers and padding. Verify the decoded stream.
+    raw, payload_digest, members = frame
+    container = codec in recovery.CONTAINER_METHODS
+    if container:
+        # ZIP and non-solid 7z restart for each file. Keep sample order, actual
+        # names and every empty member. A permutation does not change byte cost.
+        names, lengths = zip(*members)
+        result = _measure(data, codec, level, exe, version, progress, lengths, names)
+        extra = {}
+    elif codec == "none":
+        result = _measure(data, codec, level, exe, version, progress)
+        extra = {
+            "framed_input_bytes": len(raw),
+            "framed_roundtrip_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+    else:
+        result = _measure(raw, codec, level, exe, version, progress)
+        extra = {
+            "framed_input_bytes": len(raw),
+            "framed_roundtrip_sha256": result["roundtrip_sha256"],
+        }
+    measured = len(raw) if codec == "none" else result["output_bytes"]
+    coverage = {
+        key: {"input_bytes": sum(band["lengths"]), "files": len(band["nodes"])}
+        for key, band in bands.items()
+    }
+    seen = sum(row["input_bytes"] for row in coverage.values())
+    return {
+        **result,
+        **extra,
+        "roundtrip_sha256": payload_digest,
+        "input_bytes": seen,
+        "encoded_input_ratio": result["output_bytes"] / seen,
+        "bands": coverage,
+        **composition.stream_projection(measured, container=container),
+    }
 
 
 def _experiment(data, bands, basis, codec, level, exe, version, progress, dialect):
@@ -423,6 +527,9 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
             )
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
     original = hashlib.sha256(data).hexdigest()
+    frame = _complete_tar(store, package, namespace, data, bands, policy.tar_format, progress)
+    if frame is not None:
+        require(frame[1] == original, "SAMPLE_ROUNDTRIP", "TAR trial has different input bytes")
     results = []
     progress.phase("Measure codecs", len(experiments), "experiments")
     version = None
@@ -432,9 +539,12 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         ).stdout.strip()
     for codec, level in experiments:
         progress.check()
-        result = _experiment(
-            data, bands, basis, codec, level, exe, version, progress, policy.tar_format
-        )
+        if frame is not None:
+            result = _stream_experiment(data, frame, bands, codec, level, exe, version, progress)
+        else:
+            result = _experiment(
+                data, bands, basis, codec, level, exe, version, progress, policy.tar_format
+            )
         result["planned"] = (codec, level) == selected
         result["trial"] = (codec, level) == extra
         results.append(result)
@@ -461,7 +571,11 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A two-half trial may distinguish recurring data from new bytes. Framing is estimated. Unread data may differ. No settings or reservations changed.",
+        "basis": (
+            "All file data was covered. TAR trials used one ordered stream including headers and padding. ZIP and 7z restarted per file with the actual member names. Sizes remain advisory. No settings or reservations changed."
+            if frame is not None
+            else "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A two-half trial may distinguish recurring data from new bytes. Framing is estimated. Unread data may differ. No settings or reservations changed."
+        ),
         "memory_peak_measured": False,
     }
     store.db.execute(

@@ -284,6 +284,20 @@ def growth_saving(group, trial, codec):
     return linear - total - ((size - seen) * growth + seen - 1) // seen
 
 
+def stream_projection(length, *, container=False):
+    """A single complete archive trial has no unread population to extrapolate."""
+    return {
+        "projection_method": "complete_container" if container else "complete_tar",
+        "forecast_encoded_bytes": length,
+        "no_further_savings_bytes": length,
+        "linear_forecast_bytes": length,
+        "shared_history_adjustment_bytes": 0,
+        "projected_framed_groups_bytes": length,
+        "projected_data_bytes": 0,
+        "assumed_framing_bytes": 0,
+    }
+
+
 def project(basis, codec, dialect, trials=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
     payload = framing = framed = exposure = startup = 0

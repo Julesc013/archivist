@@ -33,6 +33,25 @@ or archive payloads. It does not establish that disks remain online or payloads
 remain intact. The JSON digest identifies the review document's contents; it is
 not a signature or an execution approval.
 
+## When every byte already fits
+
+For a fully covered small group, Archivist reuses the approved bytes. A
+`complete_tar` result assembles the names, actual header dialect, times,
+modes, empty members and block padding in build order. Each setting gets
+one stream trial. A `complete_container` trial restarts at file boundaries
+and uses the actual ZIP or 7z names. The uncompressed reference still shows
+raw sample bytes. The projected archive includes framing. No additional
+source data is opened by this choice.
+
+The optimisation requires coverage of every payload byte, at most 48 members,
+at most 256 KiB of encoded member names and representable TAR headers.
+It needs RAM for the framed stream and codec buffers. Partial reviews still
+extrapolate each population separately. Both kinds of prediction are advisory.
+They describe the payload object. Receipts, directories, parity, file marks,
+filesystem allocation and tape-drive hardware compression are separate.
+An optional experiment can read the whole package when it fits the approved
+budget. The first scan does not perform that experiment.
+
 ## Compression history
 
 Successful builds record their freshly verified package lengths automatically.
@@ -82,9 +101,9 @@ Historical ranges describe past builds. They are not prediction intervals.
    file holding a majority of the band's bytes takes priority. The estimator
    weighs each measured ratio by the full bytes in its group. Trials use
    the same disjoint bytes, compare the decoded result, model ZIP and 7z file
-   boundaries and can reproduce
-   actual PAX records for complete small files. The byte ceiling limits
-   application reads. Device and OS read-ahead can increase physical traffic.
+   boundaries and can reproduce actual PAX records for complete small files.
+   The byte ceiling limits application reads. Device and OS read-ahead can
+   increase physical traffic.
 4. Compare projected size, elapsed trial times and the scenario where
    unread bytes give no further savings. Repetition, file order, rare
    high-entropy regions and long names can defeat the estimate. The trial

@@ -642,6 +642,9 @@ def preflight_build(
     return summary
 
 
+TAR_FORMATS = {"pax": tarfile.PAX_FORMAT, "gnu": tarfile.GNU_FORMAT, "ustar": tarfile.USTAR_FORMAT}
+
+
 @contextlib.contextmanager
 def _payload_writer(path, package, progress, tar_format):
     if package["codec"] in recovery.CONTAINER_METHODS:
@@ -661,11 +664,7 @@ def _payload_writer(path, package, progress, tar_format):
             fileobj=encoded,
             mode="w|",
             encoding="utf-8",
-            format={
-                "pax": tarfile.PAX_FORMAT,
-                "gnu": tarfile.GNU_FORMAT,
-                "ustar": tarfile.USTAR_FORMAT,
-            }[tar_format],
+            format=TAR_FORMATS[tar_format],
             bufsize=CHUNK,
         ) as tar:
             tar.copybufsize = CHUNK
