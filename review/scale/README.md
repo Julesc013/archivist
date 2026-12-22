@@ -89,8 +89,10 @@ done
   The counter reports the logical members rehashed, excluding setup and the independent
   oracle. No chained edits, split, recovery or approval is tested. Use three repetitions
   for each edit. The candidate runs first. Timing excludes the baseline copy,
-  setup and subsequent full comparisons. On schema five, `full_members` counts
-  all logical members and `new_physical_members` counts new assignment rows.
+  setup and subsequent full comparisons. The gzip trial follows the declared default for a method change.
+  `full_members` counts every logical member. With schema 9, `new_logical_members`
+  counts the members in detached packages and `new_physical_members` reports the
+  actual new assignment rows, including ranges and bitmaps.
   `full_s` and `full_growth` refer to the production implementation. The
   candidate's serialized delta is a separate research measurement.
 - `ownership.py` checks interval splits, mistakes and rollbacks without enumerating the

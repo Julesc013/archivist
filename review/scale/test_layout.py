@@ -2,6 +2,7 @@
 
 from contextlib import closing, redirect_stdout
 import io
+import json
 from itertools import product
 from pathlib import Path
 import sqlite3
@@ -33,7 +34,16 @@ class LayoutTests(unittest.TestCase):
                     for mode in ("sql", "zlib"):
                         layout.trial(base, mode, 4)
                     for kind in ("move", "codec"):
-                        edits.trial(base, kind, 0)
+                        with redirect_stdout(io.StringIO()) as report:
+                            edits.trial(base, kind, 0)
+                        result = json.loads(report.getvalue())
+                        if kind == "codec":
+                            self.assertEqual(result["new_physical_members"], 0)
+                            self.assertEqual(result["new_logical_members"], 0)
+                        else:
+                            self.assertEqual(result["new_logical_members"], 16)
+                            self.assertGreater(result["new_physical_members"], 0)
+                            self.assertLess(result["new_physical_members"], 16)
 
     def test_missing_cache_is_not_excused_when_promised(self):
         with tempfile.TemporaryDirectory(dir=fixture.ROOT.parent) as tmp, redirect_stdout(

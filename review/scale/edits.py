@@ -19,6 +19,7 @@ import time
 
 from fixture import Application, emit, rss
 from layout import check
+from archivist.compression import PROFILES
 from archivist.inventory import node_digest
 from archivist.planning import PACKAGE_OVERHEAD, revise_plan
 from archivist.progress import Progress
@@ -46,7 +47,7 @@ def edit_summary(store, base, kind, origin, destination, node):
         pid = p["id"]
         packages += 1
         if kind == "codec" and pid == origin:
-            p.update(codec="gzip", level=3)
+            p.update(codec="gzip", level=PROFILES["gzip"]["default"])
             changed[pid] = p
         if kind == "move" and pid in (origin, destination):
             members = db.execute(
@@ -181,10 +182,15 @@ def trial(base, kind, rep):
             copied = db.execute(
                 "SELECT count(*) FROM owned_members WHERE plan_id=?", (actual["id"],)
             ).fetchone()[0]
+            physical = db.execute(
+                "SELECT count(*) FROM members WHERE plan_key=(SELECT id FROM plan_keys WHERE plan_id=?)",
+                (actual["id"],),
+            ).fetchone()[0]
             check(
                 logical == expected_count
                 and copied == (0 if kind == "codec" else touched)
-                and diff == int(kind == "move"),
+                and diff == int(kind == "move")
+                and (physical == 0 if kind == "codec" else 0 < physical <= copied),
                 "unexpected membership count",
             )
             for row in db.execute("SELECT * FROM packages WHERE plan_id=?", (pid,)):
@@ -206,7 +212,8 @@ def trial(base, kind, rep):
             full_cpu_s=full_cpu,
             full_growth=target.stat().st_size - before,
             full_members=logical,
-            new_physical_members=copied,
+            new_physical_members=physical,
+            new_logical_members=copied,
             candidate_s=duration,
             candidate_cpu_s=cost,
             candidate_db=delta.stat().st_size,
