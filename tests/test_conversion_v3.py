@@ -1,8 +1,10 @@
 """Archive-to-archive conversion uses accepted evidence and the ordinary writer."""
 
+import base64
 from contextlib import contextmanager
 import hashlib
 import io
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -457,17 +459,30 @@ class Conversion(Fixture):
         artifact.write_bytes(data)
         self.assertEqual(approved_call(self.app, "build", args)["state"], "PARTIAL_PLAN")
 
+    def assert_replay_input(self, operation, expected):
+        self.assertTrue(operation["command"]["copyable"], operation["blockers"])
+        self.assertEqual(operation["arguments"]["from_archive"], expected)
+        variants = operation["command"]["alternatives"]
+        # Compare decoded transport arguments. JSON escapes Windows separators
+        # and non-ASCII characters even when no shell quoting is involved.
+        for shell in ("posix", "powershell"):
+            with self.subTest(shell=shell):
+                argv = variants[shell]["argv"]
+                if shell == "powershell":
+                    self.assertEqual(argv[-2], "--intent-base64")
+                    data = base64.urlsafe_b64decode(argv[-1])
+                else:
+                    self.assertEqual(argv[-2], "--intent-json")
+                    data = argv[-1]
+                self.assertEqual(json.loads(data)["arguments"]["from_archive"], expected)
+
     def test_multilocation_replay_job_freeze_and_repeated_cli_input(self):
         from archivist import jobs
 
         paths = self.separate_inputs()
         args = dict(self.args, from_archive=paths)
         description = self.app.describe_operation("build", args)
-        self.assertTrue(description["command"]["copyable"], description["blockers"])
-        self.assertEqual(description["arguments"]["from_archive"], paths)
-        intent = description["command"]["alternatives"]["posix"]["argv"][-1]
-        self.assertIn("north", intent)
-        self.assertIn("south", intent)
+        self.assert_replay_input(description, paths)
         relative = dict(args, from_archive=["disk1", "disk2"])
         jobs._freeze_paths("build", relative)
         self.assertEqual(
@@ -546,9 +561,11 @@ class Conversion(Fixture):
         self.seed()
         self.source.rename(self.base / "offline")
         operation = self.app.describe_operation("build", self.args)
-        self.assertTrue(operation["command"]["copyable"], operation["blockers"])
-        self.assertEqual(operation["arguments"]["from_archive"], str(self.parent))
-        self.assertIn(str(self.parent), operation["command"]["alternatives"]["posix"]["argv"][-1])
+        self.assert_replay_input(operation, str(self.parent))
+        escaped = str(self.base / "Média 東京")
+        self.assert_replay_input(
+            self.app.describe_operation("build", dict(self.args, from_archive=escaped)), escaped
+        )
         queued = dict(self.args, from_archive="relative-input")
         jobs._freeze_paths("build", queued)
         self.assertEqual(queued["from_archive"], str(Path.cwd() / "relative-input"))
