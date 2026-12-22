@@ -1,0 +1,113 @@
+"""Measure file mixes from a clean Archivist checkout and its two sealed packages.
+
+Run with Python -I -B real_forecasts.py CHECKOUT PORTABLE_DIRECTORY > rows.jsonl
+on a trusted checkout. Requires the Archivist runtime dependencies and zstd.
+No source contents are written to the output. Inputs are staged under new names
+with deterministic mtimes in disposable test directories. Each measurement
+uses a new scan, project, plan and verified build. Time covers the entire case.
+"""
+
+from __future__ import annotations
+import hashlib
+import json
+import platform
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+repo, bundle = map(lambda value: Path(value).resolve(strict=True), sys.argv[1:])
+sys.path.insert(0, str(repo))
+from scripts import benchmark_projection as bench  # noqa: E402
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def emit(**row):
+    print(json.dumps(row, sort_keys=True), flush=True)
+
+
+def workloads():
+    paths = sorted(
+        p for p in git("ls-files", "-z", "source", "tests", "docs").decode().split("\0") if p
+    )
+
+    def files(prefix, extensions):
+        match = [p for p in paths if p.startswith(prefix + "/") and Path(p).suffix in extensions]
+        return {
+            f"entry-{n:04}{Path(p).suffix}": (repo / p).read_bytes() for n, p in enumerate(match)
+        }
+
+    application = files("source", {".py", ".js", ".css", ".html"})
+    handbook = files("docs", {".md", ".csv", ".json"})
+    tests = files("tests", {".py", ".cjs", ".txt", ".sqlite"})
+    portable = {
+        p.name: p.read_bytes()
+        for p in sorted(bundle.iterdir())
+        if p.name.endswith((".zip", ".tar.gz"))
+    }
+    assert len(portable) == 2
+    yield "runtime", application
+    yield "documentation-and-measurements", handbook
+    yield "tests", tests
+    yield "portable-distributions", portable
+    yield "runtime-and-distributions", {**application, **portable}
+
+
+def recipes():
+    for method, profile in bench.compression.PROFILES.items():
+        if method == "auto":
+            continue
+        levels = {profile["default"]}
+        if profile["maximum"]:
+            levels.update((1, profile["maximum"]))
+        if method == "zstd":
+            levels.update((9, 15, 19))
+        for level in sorted(levels):
+            yield method, level, level == profile["default"]
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Enable assertions")
+    assert not git("status", "--porcelain")
+    head = git("rev-parse", "HEAD").decode().strip()
+    receipt = json.loads((bundle / "build-receipt.json").read_text())
+    assert receipt["source_commit"] == head
+    for item in receipt["artifacts"]:
+        path = bundle / Path(item["file"]).name
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+    emit(
+        commit=head,
+        tree=git("rev-parse", "HEAD^{tree}").decode().strip(),
+        python=platform.python_version(),
+        sqlite=sqlite3.sqlite_version,
+        platform=sys.platform,
+        zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
+        packages=receipt["artifacts"],
+        schema=1,
+    )
+    for name, files in workloads():
+        for limit in [98304, 524288, 2097152]:
+            bench.LIMIT = limit
+            for codec, level, default in recipes():
+                if limit != 98304 and (not default or level == 0):
+                    continue
+                with tempfile.TemporaryDirectory(prefix="archivist-real-forecast-") as area:
+                    start = time.monotonic()
+                    row = bench.measure(Path(area).resolve(), name, files, codec, level)
+                    emit(
+                        limit=limit,
+                        at_default=default,
+                        seconds=round(time.monotonic() - start, 5),
+                        **row,
+                    )
+    assert git("rev-parse", "HEAD").decode().strip() == head and not git("status", "--porcelain")
+
+
+if __name__ == "__main__":
+    main()

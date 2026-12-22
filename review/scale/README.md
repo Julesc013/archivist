@@ -1,5 +1,7 @@
 # Catalogue and plan experiments
 
+Compare [read limits and compression ties on application files](forecast-trials.md).
+
 See the [binary and hybrid measurements, deep paths and planner limits](observations.md).
 
 These scripts are development measurements. Keep them outside the runtime and recovery kit.
