@@ -1,6 +1,9 @@
 """Replay retained RAM planning with real Chromium. Usage: python ram_desktop.py NEW_SCREENSHOT_DIRECTORY."""
 
+import gzip
+import json
 import os
+import sqlite3
 import sys
 import threading
 import tempfile
@@ -46,10 +49,19 @@ with tempfile.TemporaryDirectory() as td:
             try:
                 page.locator("#survey-source").click()
                 page.get_by_label("Folder to survey", exact=True).fill(str(root))
+                page.get_by_label("Count bytes by file family and size", exact=True).uncheck()
+                report = base / "tree.jsonl.gz"
+                page.get_by_label("New summary file (optional)", exact=True).fill(str(report))
                 page.screenshot(path=work / "depth-options.png")
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-body")).to_contain_text(report.name)
+                assert not report.exists()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("Survey results")
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
+                with gzip.open(report, "rt") as stream:
+                    rows = [json.loads(line) for line in stream]
+                assert rows[-1]["totals"]["files"] == 4 and "groups" not in rows[-1]["totals"]
                 page.screenshot(path=work / "depth-report.png")
                 print("survey PASS")
                 page.locator("#dialog-close").click()
@@ -78,8 +90,13 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")
                 page.get_by_role("button", name="Save project…").click()
                 page.get_by_label("New RAM project file", exact=True).fill(str(base / "saved.ap20"))
+                if callable(getattr(sqlite3.Connection, "serialize", None)):
+                    page.get_by_label(
+                        "Use extra RAM to avoid an uncompressed scratch database", exact=True
+                    ).check()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-body")).to_contain_text("saved.ap20")
+                assert not (base / "saved.ap20").exists()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text(
                     "RAM plan results", timeout=18000

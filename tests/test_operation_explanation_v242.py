@@ -69,6 +69,64 @@ class PassiveExplanationTests(Fixture):
                 result = self.app.describe_operation(action, {})
                 self.assertFalse(result["command"]["copyable"])
 
+    def test_depth_and_ram_options_survive_command_review(self):
+        root = str(self.source)
+        output = str(self.base / "result")
+        ram = dict(root=root, ram_budget=256 << 20, queue_bytes=2 << 20, cross_mounts=False)
+        for depth in (0, 16, 524288, "all"):
+            survey = dict(root=root, mix=False, depth=depth, queue_bytes=2 << 20)
+            for action, args in (
+                ("survey", survey),
+                ("export_inventory", dict(survey, output=output)),
+                ("ram_plan", ram),
+                ("export", dict(ram, output=output, no_disk_scratch=True)),
+            ):
+                with self.subTest(action=action, depth=depth), self.no_operational_io():
+                    report = self.app.describe_operation(action, args)
+                    self.assertTrue(report["command"]["copyable"], report["blockers"])
+                    parsed = explanation.parse_intent(
+                        json.dumps(report["command"]["decoded_intent"])
+                    )
+                    for name, value in args.items():
+                        self.assertEqual(parsed["arguments"][name], value)
+                        self.assertIs(type(parsed["arguments"][name]), type(value))
+
+    def test_in_process_ram_operations_are_reviewable_without_a_standalone_command(self):
+        output = str(self.base / "saved.ap20")
+        for action, args in (
+            ("ram_plan", dict(root=str(self.source), ram_budget=256 << 20, retain=True)),
+            ("ram_plan", dict(project="current", policy=dict(group_depth=4))),
+            ("ram_current", {}),
+            ("ram_discard", dict(project="current")),
+            ("survey", dict(project="current", depth="all", mix=True)),
+            ("export_inventory", dict(project="current", depth=16, mix=False, output=output)),
+            ("export", dict(project="current", output=output, no_disk_scratch=True)),
+            ("export", dict(project="current", output=output, no_disk_scratch=False)),
+        ):
+            with self.subTest(action=action, args=args), self.no_operational_io():
+                report = self.app.describe_operation(action, args)
+                self.assertFalse(report["command"]["copyable"])
+                self.assertIn("RAM_SESSION", {r["code"] for r in report["blockers"]})
+                if action == "export":
+                    effects = {r["code"] for r in report["effects"]}
+                    self.assertEqual("scratch_write" in effects, not args["no_disk_scratch"])
+                with self.assertRaises(Problem):
+                    explanation.parse_intent(json.dumps(report["command"]["decoded_intent"]))
+
+    def test_review_rejects_mistyped_survey_and_ram_options(self):
+        for action, args in (
+            ("survey", dict(depth=True)),
+            ("survey", dict(depth="5")),
+            ("export_inventory", dict(depth=524289)),
+            ("export_inventory", dict(mix=1)),
+            ("survey", dict(queue_bytes="1024")),
+            ("export", dict(no_disk_scratch=1)),
+            ("ram_plan", dict(retain="false")),
+            ("ram_plan", dict(ram_budget=True)),
+        ):
+            with self.subTest(action=action, args=args), self.assertRaises(Problem):
+                self.app.describe_operation(action, args)
+
     def test_new_unclassified_action_refuses_registry(self):
         with self.assertRaises(Problem) as caught:
             explanation.assert_registry(

@@ -10,6 +10,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Accept the actual depth, memory and checkbox values during desktop review of compressed summaries and RAM project saves. Keep retained-session actions in the current process when showing command details.
+
 - Continue filling compatible small groups across nested folders when target flexibility is explicit. Keep a viable final group when another join would strand it.
 - Keep an optional RAM project open in the desktop or shell. Replan offline, save all proposals or a compressed depth summary later and discard with a current proposal ID.
 - Plan once in private SQLite memory with bounded database pages and an optional compressed project save. Check decoded workspace exports before publication and require source rebinding after import.

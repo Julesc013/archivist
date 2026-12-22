@@ -17,6 +17,7 @@ import shlex
 import sys
 
 from . import __version__, forecast, native_command_recipes, operations, settings
+from .planning import MAX_GROUP_DEPTH
 from .util import Problem, canonical, require
 
 FORMAT = "ArchivistOperationExplanation/1"
@@ -871,10 +872,10 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed".split()
+    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
-    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation".split()
+    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget".split()
 )
 LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
@@ -990,7 +991,9 @@ def _typed_arguments(action, arguments):
     for key, value in arguments.items():
         if value is None:
             continue
-        if key in BOOL_FIELDS:
+        if key == "depth":
+            valid = value == "all" or type(value) is int and 0 <= value <= MAX_GROUP_DEPTH
+        elif key in BOOL_FIELDS:
             valid = type(value) is bool
         elif key in INT_FIELDS:
             valid = type(value) is int or (
@@ -1679,6 +1682,18 @@ def _input_blockers(action, arguments):
         or arguments[key] is None
         or (key not in allow_empty and arguments[key] in ("", []))
     ]
+    # A fresh CLI process has no access to the desktop or shell's private connection.
+    if (
+        base in ("ram_current", "ram_discard")
+        or arguments.get("retain") is True
+        or "project" in arguments
+    ):
+        blockers.append(
+            {
+                "code": "RAM_SESSION",
+                "message": "Keep this operation in the current desktop or interactive shell. A copied command starts a different RAM session.",
+            }
+        )
     if base == "archive_restore" and arguments.get("data_only") is not True:
         blockers.append(
             {
