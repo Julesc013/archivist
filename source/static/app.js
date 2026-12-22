@@ -1365,7 +1365,12 @@ async function controlJob(id, action) {
 async function reviewJobRetry(id) {
     const workspace = workspaceVersion, report = await controlJob(id, 'reconcile');
     if (workspace !== workspaceVersion) return;
-    taskPage('Review job recovery', [el('p', report.guidance || 'Review current evidence before another attempt.'), el('p', 'Retry creates a new attempt with the job’s frozen arguments. The service rechecks current approvals, source/destination identities and owned partial work; changed evidence can require a new review.', 'muted'), exactRecord(report, 'Reconciliation evidence')], report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
+    const body = [el('strong', [report.action && String(report.action).replace(/_/g, ' '), id].filter(Boolean).join(' · ')),
+        el('p', report.guidance || 'Review current evidence before another attempt.')];
+    if (report.action === 'copy' && report.review && report.review.target) body.push(el('p', 'Destination · ' + operationVisible(report.review.target), 'path'));
+    if (report.may_retry) body.push(el('p', 'Retry uses the original settings. The service checks the source, destination and approvals again.', 'muted'));
+    body.push(exactRecord(report, 'Reconciliation evidence'));
+    dialog('Review job recovery', body, report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this job again.');
         await controlJob(id, 'resume'); closeDialog();
     } : null);
@@ -1664,6 +1669,7 @@ function reviewSpaces(action, review) {
     } else if (action === 'copy') {
         panels.append(spaceReview('Staging · existing source artifacts', review.archive_set, null, null, 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
+        if (capacity.checked_prefix_bytes > 0) panels.append(el('p', size(capacity.checked_prefix_bytes) + ' of the interrupted copy matched staging. Only the remaining bytes and required overhead count towards additional space. Retry verifies the finished copy.', 'review-note'));
         if (review.configured_remaining_bytes !== null && review.configured_remaining_bytes !== undefined) panels.append(el('p', `Configured destination budget remaining: ${size(review.configured_remaining_bytes)}. This is a separate limit from observed free space.`, 'muted'));
         if (review.metadata_completeness && review.metadata_completeness !== 'complete') panels.append(el('p', recoveryMetadataText(review), 'error'));
     } else if (['transport_write', 'transport_read', 'tape_write', 'tape_capture'].includes(action)) {

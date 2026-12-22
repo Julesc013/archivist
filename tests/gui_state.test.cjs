@@ -1846,6 +1846,7 @@ async function check(name, fn) {
         const h = harness(), controls = [];
         h.respond((url, options) => { if (url === '/api/job-control') { const value = JSON.parse(options.body); controls.push(value); return value.action === 'reconcile' ? { may_retry: true, guidance: 'Owned partial verified; unchanged approval', state: 'PAUSED' } : { state: 'QUEUED' }; } return readAction(url) === 'jobs' ? [] : baseRead(url); });
         await h.api.reviewJobRetry('job-one'); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }]); assert(h.node('dialog-body').textContent.includes('Owned partial verified'));
+        assert(!h.node('dialog').classList.contains('task-page')); assert(h.node('dialog-body').textContent.includes('job-one'));
         await submit(h); assert.deepEqual(controls, [{ id: 'job-one', action: 'reconcile' }, { id: 'job-one', action: 'resume' }]); assert(h.node('notice').textContent.includes('new attempt'));
     });
     await check('Reviewed retry drains preferences and keeps the writer lane until current job status arrives', async () => {

@@ -1084,8 +1084,8 @@ class Journal:
             "payload_verified": False,
             "may_retry": row["state"] != "COMPLETE",
             "automatic_replay": False,
-            "guidance": "Retry is explicit. Completed owned packages are checked by the "
-            "operation's existing recovery protocol; partial streams restart.",
+            "guidance": "Retry starts a new attempt. Completed packages must pass verification. "
+            "Unfinished compression starts over.",
         }
         if not row["local_authority"]:
             report["may_retry"] = False
@@ -1113,6 +1113,13 @@ class Journal:
                 review = app.call(preparation, args, progress=progress)
                 report["review"] = review
                 report["approval_matches"] = approval == review.get("approval")
+                if row["action"] == "copy" and report["approval_matches"]:
+                    prefix = review.get("capacity_breakdown", {}).get("checked_prefix_bytes", 0)
+                    report["guidance"] = (
+                        f"{prefix:,} bytes matched staging. Retry checks them again before continuing. "
+                        if prefix
+                        else "Retry checks the existing copy and any completed objects. "
+                    ) + "The full replica must pass readback."
                 if not report["approval_matches"]:
                     report["may_retry"] = False
                     report["guidance"] = (
@@ -1122,6 +1129,7 @@ class Journal:
             except Exception as exc:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
+                report["guidance"] = "Retry unavailable. " + report["error"]["message"]
         with self.connection() as store:
             self.event(store, ident, "RECONCILED", report)
             store.db.commit()
