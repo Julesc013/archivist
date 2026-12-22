@@ -21,9 +21,9 @@ from . import (
     write_access,
 )
 from .artifacts import recovery_progress
+from .disk_stream import DiskStream
 from .tooling import run_tool
 from .util import (
-    CHUNK,
     atomic_json,
     canonical,
     digest,
@@ -415,20 +415,36 @@ def check_destination(store, ident):
     return dest, path
 
 
-def tree_size(path):
+def _walk_error(error):
+    raise error
+
+
+def tree_size(path, *, incoming=None, progress=None, measure=True):
+    """Include unfinished data in the budget and check legacy debris on the same walk."""
     total = 0
     if not path.exists():
         return 0
-    for root, dirs, files in os.walk(path, followlinks=False):
-        no_links(Path(root))
+    for root, _, files in os.walk(path, followlinks=False, onerror=_walk_error):
+        if progress:
+            progress.check()
+        directory = no_links(Path(root))
+        inspect = incoming is not None and (directory == incoming or incoming in directory.parents)
         for name in files:
-            p = no_links(Path(root) / name)
-            total += p.stat().st_size
+            if inspect:
+                # Older writers left temporary files beside the package.
+                require(
+                    not re.search(r"\.(partial|updating)-[0-9a-f]{8}$", name),
+                    "COPY_CONFLICT",
+                    "Unclaimed temporary file in the incoming copy. Preserve it for inspection and review a different destination.",
+                    path=str(directory / name),
+                )
+            if measure:
+                total += no_links(directory / name).stat().st_size
     return total
 
 
 def partial_copy_credit(
-    partial, files, expected_index, source_kit, approval, destination, progress
+    partial, files, expected_index, source_kit, approval, destination, progress, root, stream
 ):
     """Credit only checked objects owned by this exact interrupted copy.
 
@@ -458,6 +474,7 @@ def partial_copy_credit(
         "COPY_CONFLICT",
         "Partial copy belongs to a different operation",
     )
+    stream.inspect(state, root, files, source_kit, progress)
     package_bytes = 0
     for name, expected in files.items():
         path = no_links(partial.joinpath(*name.split("/")), missing_ok=True)
@@ -615,12 +632,16 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         ltfs_publication.require_available()
     expected_index = selected_index(index, refs, kit, exclusive=exclusive, approval=key)
     protocol_bytes = ltfs_publication.metadata_budget(len(files) + 7) if exclusive else 0
+    stream = DiskStream(partial)
     credit = (
         exclusive_copy_credit(store, root, final, files, expected_index, kit, key, dest, progress)
         if exclusive
-        else partial_copy_credit(partial, files, expected_index, kit, key, destination, progress)
+        else partial_copy_credit(
+            partial, files, expected_index, kit, key, destination, progress, root, stream
+        )
     )
-    remaining = bytes_total - credit["package_bytes"]
+    prefix = stream.length if stream.claim and stream.claim["name"] in files else 0
+    remaining = bytes_total - credit["package_bytes"] - prefix
     capacity_breakdown = capacity.copy_requirement(
         remaining,
         recovery_kit_bytes=kit_footprint["recovery_kit_bytes"],
@@ -631,20 +652,23 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         + capacity_breakdown["set_allowance_bytes"]
         + protocol_bytes
     )
-    metadata_credit = min(credit["metadata_bytes"], metadata_budget)
+    metadata_credit = min(credit["metadata_bytes"] + (stream.length - prefix), metadata_budget)
     capacity_breakdown.update(
         completed_package_bytes=credit["package_bytes"],
+        checked_prefix_bytes=stream.length,
         validated_metadata_credit_bytes=metadata_credit,
         remaining_metadata_budget_bytes=metadata_budget - metadata_credit,
     )
     capacity_breakdown["required_bytes"] -= metadata_credit
     required = capacity_breakdown["required_bytes"]
     free = shutil.disk_usage(path).free - dest["reserve"]
-    capacity_left = (
-        None
-        if dest["capacity"] is None
-        else dest["capacity"] - dest["reserve"] - tree_size(path / DATA)
-    )
+    incoming = partial if not exclusive and partial.is_dir() and not final.exists() else None
+    capacity_left = None
+    if dest["capacity"] is not None:
+        used = tree_size(path / DATA, incoming=incoming, progress=progress)
+        capacity_left = dest["capacity"] - dest["reserve"] - used
+    elif incoming is not None:
+        tree_size(incoming, incoming=incoming, progress=progress, measure=False)
     if not final.exists() or exclusive:
         require(
             free >= required,
@@ -687,14 +711,14 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
             known_metadata_ids=index.get("directory_metadata_packages", ()),
         ),
     }
-    return review, root, index, refs, files, final, partial, kit
+    return review, root, index, refs, files, final, partial, kit, stream
 
 
 def preflight_copy(store, bundle, destination, progress, packages=None, expected_plan_id=None):
     return copy_recipe(store, bundle, destination, packages, progress, expected_plan_id)[0]
 
 
-def copy_file(source, target, expected, progress):
+def copy_file(source, target, expected, progress, *, stream=None, state=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     no_links(target.parent)
     no_links(target, missing_ok=True)
@@ -710,33 +734,12 @@ def copy_file(source, target, expected, progress):
         )
         progress.check()
         return
-    progress.phase("Copy archive object", expected["size"], "bytes")
-    partial = target.with_name("." + target.name + ".partial-" + uuid.uuid4().hex[:8])
-    h = hashlib.sha256()
-    before = source.stat()
-    with source.open("rb") as inp, partial.open("xb") as out:
-        while block := inp.read(CHUNK):
-            progress.check()
-            out.write(block)
-            h.update(block)
-            progress.advance(len(block), str(source))
-        out.flush()
-        os.fsync(out.fileno())
-        after = os.fstat(inp.fileno())
     require(
-        (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns),
-        "ARTIFACT_CHANGED",
-        "Archive changed during copy",
+        stream is not None and state is not None,
+        "COPY_CONFLICT",
+        "Disk copy needs an owned working directory",
     )
-    require(
-        partial.stat().st_size == expected["size"] and h.hexdigest() == expected["sha256"],
-        "COPY_HASH",
-        "Read bytes differ from the package receipt",
-    )
-    progress.check()
-    require(not target.exists(), "COPY_CONFLICT", "Output appeared during copy; refusing overwrite")
-    recovery.publish_new(partial, target)
-    fsync_dir(target.parent)
+    stream.transfer(source, target, expected, progress, state)
 
 
 def reconcile_replica(store, receipt, final, build_id, destination, approval):
@@ -866,7 +869,7 @@ def check_copy_metadata(partial, dest, review, replacements=None, context=None):
 
 
 def copy(store, bundle, destination, progress, approval, packages=None, expected_plan_id=None):
-    review, root, index, refs, files, final, partial, kit = copy_recipe(
+    review, root, index, refs, files, final, partial, kit, stream = copy_recipe(
         store, bundle, destination, packages, progress, expected_plan_id
     )
     require(
@@ -909,21 +912,20 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         partial.mkdir(parents=True, exist_ok=True)
         marker = partial / "COPY.json"
         if marker.exists():
+            state = json_read(no_links(marker), 16384)
             require(
-                json_read(marker).get("approval") == approval,
+                state.get("approval") == approval and state.get("format") == "AP20Copy/1",
                 "COPY_CONFLICT",
                 "Partial copy belongs to a different operation",
             )
         else:
-            atomic_json(
-                marker,
-                {
-                    "format": "AP20Copy/1",
-                    "approval": approval,
-                    "created": now(),
-                    "state": "INCOMPLETE",
-                },
-            )
+            state = {
+                "format": "AP20Copy/1",
+                "approval": approval,
+                "created": now(),
+                "state": "INCOMPLETE",
+            }
+            atomic_json(marker, state)
         progress.phase("Copy archives", sum(f["size"] for f in files.values()), "bytes")
         progress.set_overall(0, len(refs), "copied packages")
         positions = {ref["package_id"]: position for position, ref in enumerate(refs, 1)}
@@ -941,6 +943,8 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
                 partial.joinpath(*name.split("/")),
                 expected,
                 progress,
+                stream=stream,
+                state=state,
             )
         progress.set_overall(len(refs), len(refs), "copied packages")
         progress.set_package(None)
@@ -954,7 +958,10 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
             partial / "RESTORE.py",
             {"sha256": kit["files"]["RESTORE.py"], "size": helper.stat().st_size},
             progress,
+            stream=stream,
+            state=state,
         )
+        require(stream.claim is None, "COPY_CONFLICT", "Interrupted copy was not consumed")
         write_copy_readme(
             no_links(root / "README.txt"),
             partial / "README.txt",

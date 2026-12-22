@@ -126,3 +126,207 @@ class CopyResumeV2Tests(Fixture):
             self.app.call("preflight_copy", arguments)
         self.assertEqual(caught.exception.code, "COPY_CONFLICT")
         self.assertFalse(final.exists())
+
+    def stop_stream(self, request="PAUSE"):
+        from archivist.progress import Progress
+
+        self.file("Music/track.bin", bytes(range(256)) * 10240)
+        plan = self.plan()
+        built = self.build(plan)
+        allocation = self.app.call(
+            "allocate", {"plan_id": plan["id"], "media": [{"id": "one", "capacity": 100_000_000}]}
+        )
+        media = self.base / "medium"
+        media.mkdir()
+        destination = approved_call(
+            self.app,
+            "destination",
+            {
+                "path": str(media),
+                "kind": "disk",
+                "label": "Full medium",
+                "capacity": allocation["media"][0]["used"],
+            },
+        )
+        args = {"bundle": built["path"], "destination": destination["id"]}
+        initial = self.app.call("preflight_copy", args)
+        progress = Progress()
+        advance = progress.advance
+
+        def stop(amount, path=""):
+            advance(amount, path)
+            if progress.name == "Copy archive object" and progress.done == 1024**2:
+                (progress.paused if request == "PAUSE" else progress.cancelled).set()
+
+        progress.advance = stop
+        with self.assertRaises(Problem) as stopped:
+            self.app.call("copy", dict(args, approval=initial["approval"]), progress=progress)
+        self.assertEqual(stopped.exception.code, "PAUSED" if request == "PAUSE" else "CANCELLED")
+        final = Path(initial["target"])
+        self.assertFalse(final.exists())
+        self.assertEqual(self.app.call("replicas"), [])
+        (fragment,) = [p for p in media.rglob("*.partial-*") if p.is_file()]
+        self.assertEqual(fragment.stat().st_size, 1024**2)
+        return args, initial, fragment, final
+
+    def test_reviewed_pause_reuses_only_checked_bytes_at_exact_capacity(self):
+        args, initial, fragment, final = self.stop_stream()
+        old = fragment.stat()
+        review = self.app.call("preflight_copy", args)
+        self.assertEqual(initial["approval"], review["approval"])
+        self.assertEqual(review["estimated_additional_bytes"], review["configured_remaining_bytes"])
+        self.assertEqual(review["capacity_breakdown"]["checked_prefix_bytes"], 1024**2)
+        result = self.app.call("copy", dict(args, approval=review["approval"]))
+        self.assertEqual(result["state"], "COPY_READBACK")
+        self.assertEqual(result["verification"]["state"], "CONTENTS_VERIFIED")
+        self.assertFalse(fragment.exists())
+        self.assertEqual(list(final.parent.rglob("*.partial-*")), [])
+        self.assertTrue(any(f.stat().st_ino == old.st_ino for f in final.rglob("payload.tar")))
+        self.assertEqual(len(self.app.call("replicas")), 1)
+
+    def test_cancelled_copy_rejects_changed_prefix_without_truncation(self):
+        args, initial, fragment, final = self.stop_stream("CANCEL")
+        original = fragment.read_bytes()
+        changed = bytes([original[0] ^ 1]) + original[1:]
+        fragment.write_bytes(changed)
+        for action in ("preflight_copy", "copy"):
+            with self.assertRaises(Problem) as caught:
+                self.app.call(
+                    action,
+                    args
+                    if action == "preflight_copy"
+                    else dict(args, approval=initial["approval"]),
+                )
+            self.assertEqual(caught.exception.code, "COPY_CONFLICT")
+            self.assertEqual(fragment.read_bytes(), changed)
+        self.assertFalse(final.exists())
+
+    def test_matching_bytes_on_a_replacement_are_not_owned(self):
+        args, initial, fragment, final = self.stop_stream()
+        moved = fragment.with_name("original-fragment")
+        fragment.rename(moved)
+        fragment.write_bytes(moved.read_bytes())
+        with self.assertRaises(Problem) as caught:
+            self.app.call("copy", dict(args, approval=initial["approval"]))
+        self.assertEqual(caught.exception.code, "COPY_CONFLICT")
+        self.assertEqual(fragment.read_bytes(), moved.read_bytes())
+        self.assertFalse(final.exists())
+
+    def test_legacy_unclaimed_stream_never_enters_final_replica(self):
+        args, _, partial, final = self.interrupted_copy()
+        legacy = partial / ".payload.tar.partial-1234abcd"
+        legacy.write_bytes(b"")
+        with self.assertRaises(Problem) as caught:
+            self.app.call("preflight_copy", args)
+        self.assertEqual(caught.exception.code, "COPY_CONFLICT")
+        self.assertTrue(legacy.is_file())
+        self.assertFalse(final.exists())
+
+    def test_repeated_pauses_extend_one_stream_and_require_readback(self):
+        from archivist.progress import Progress
+
+        args, initial, fragment, final = self.stop_stream()
+        progress = Progress()
+        advance = progress.advance
+
+        def stop_again(amount, path=""):
+            advance(amount, path)
+            if progress.name == "Copy archive object" and progress.done == 1024**2:
+                progress.paused.set()
+
+        progress.advance = stop_again
+        with self.assertRaises(Problem) as stopped:
+            self.app.call("copy", dict(args, approval=initial["approval"]), progress=progress)
+        self.assertEqual(stopped.exception.code, "PAUSED")
+        self.assertEqual(fragment.stat().st_size, 2 * 1024**2)
+        review = self.app.call("preflight_copy", args)
+        self.assertEqual(review["capacity_breakdown"]["checked_prefix_bytes"], 2 * 1024**2)
+        with mock.patch.object(recovery, "run", wraps=recovery.run) as checked:
+            result = self.app.call("copy", dict(args, approval=initial["approval"]))
+        self.assertEqual(checked.call_count, 1)
+        self.assertEqual(result["state"], "COPY_READBACK")
+        self.assertTrue(final.exists())
+        self.assertFalse(fragment.exists())
+
+    def test_cancel_during_prefix_review_does_not_write(self):
+        from archivist.progress import Progress
+
+        args, initial, fragment, final = self.stop_stream()
+        progress = Progress()
+        advance = progress.advance
+        original = fragment.read_bytes()
+
+        def stop(amount, path=""):
+            advance(amount, path)
+            if progress.name == "Check interrupted copy":
+                progress.cancelled.set()
+
+        progress.advance = stop
+        with self.assertRaises(Problem) as stopped:
+            self.app.call("copy", dict(args, approval=initial["approval"]), progress=progress)
+        self.assertEqual(stopped.exception.code, "CANCELLED")
+        self.assertEqual(fragment.read_bytes(), original)
+        self.assertFalse(final.exists())
+
+    def test_changed_stream_token_cannot_select_another_path(self):
+        args, initial, fragment, final = self.stop_stream()
+        marker = final.with_name("." + final.name + ".partial") / "COPY.json"
+        state = json.loads(marker.read_text())
+        state["stream"]["token"] = "../unexpected"
+        marker.write_text(json.dumps(state))
+        original = fragment.read_bytes()
+        with self.assertRaises(Problem) as stopped:
+            self.app.call("copy", dict(args, approval=initial["approval"]))
+        self.assertEqual(stopped.exception.code, "COPY_CONFLICT")
+        self.assertEqual(fragment.read_bytes(), original)
+        self.assertFalse(final.exists())
+
+    def test_single_chunk_pause_retains_complete_object_without_stream_checkpoint(self):
+        from archivist.progress import Progress
+        from archivist.disk_stream import DiskStream
+        from archivist.util import hash_file
+
+        source = self.base / "single"
+        source.write_bytes(b"s" * 1024**2)
+        work = self.base / "incoming"
+        work.mkdir()
+        marker = {"state": "INCOMPLETE"}
+        target = work / "file"
+        progress = Progress()
+        advance = progress.advance
+
+        def request(amount, path=""):
+            advance(amount, path)
+            progress.paused.set()
+
+        progress.advance = request
+        with mock.patch("archivist.disk_stream.atomic_json") as checkpoint, self.assertRaises(
+            Problem
+        ) as stopped:
+            DiskStream(work).transfer(
+                source,
+                target,
+                {"size": source.stat().st_size, "sha256": hash_file(source)},
+                progress,
+                marker,
+            )
+        self.assertEqual(stopped.exception.code, "PAUSED")
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        checkpoint.assert_not_called()
+        self.assertNotIn("stream", marker)
+
+    def test_claimed_file_hardlink_never_receives_an_append(self):
+        import os
+
+        args, initial, fragment, final = self.stop_stream()
+        other = self.base / "also-visible"
+        try:
+            os.link(fragment, other)
+        except (OSError, NotImplementedError):
+            self.skipTest("Hard links unavailable on this fixture volume")
+        before = other.read_bytes()
+        with self.assertRaises(Problem) as caught:
+            self.app.call("copy", dict(args, approval=initial["approval"]))
+        self.assertEqual(caught.exception.code, "COPY_CONFLICT")
+        self.assertEqual(other.read_bytes(), before)
+        self.assertFalse(final.exists())

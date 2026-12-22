@@ -327,9 +327,9 @@ class RecoveryV2Tests(Fixture):
         original = destinations.copy_file
         changed = False
 
-        def copy_and_change(source, target, expected, progress):
+        def copy_and_change(source, target, expected, progress, **context):
             nonlocal changed
-            original(source, target, expected, progress)
+            original(source, target, expected, progress, **context)
             if not changed:
                 (root / "RESTORE.py").write_text("# changed during payload copying\n")
                 changed = True
