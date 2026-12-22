@@ -139,7 +139,23 @@ reader count in the preflight. Merge inventory positions in ascending order with
 Check every skipped payload and drain all streams before publishing a package.
 Refuse missing coverage, overlapping input positions or unexpected members.
 
-The new catalogue records `converted_from` with the parent plan ID, build ID,
+Repeated inputs bind ordered, distinct roots for accepted builds of a single
+parent plan and fingerprint. All must pass the same namespace and ordinary
+profile checks. Parity must cover the maximum input percentage. Shared package
+IDs must agree on logical identity and member-manifest digest with verified
+receipts. The first such location supplies the payload. Recheck each location
+on execution. A changed or absent contributor must stop the build. No fallback
+to a second location or to originals is implicit.
+
+For multiple locations, catalogue `converted_from` contains the common
+`plan_id` and ordered `sets` of parent evidence. A direct package receipt
+names the supplying parent. For a regrouped output each entry of `inputs`
+also records the supplying `catalogue_sha256`. Only the local build marker
+contains input location paths. Account for the canonical length added by the
+receipt history in addition to the ordinary receipt reserve. Check the final
+serialized receipt against the standalone JSON limit before publication.
+
+For a single location, the new catalogue records `converted_from` with the parent plan ID, build ID,
 catalogue digest and parity percentage. Receipts add parent receipt and payload
 digests. Repartitioned receipts list these in `inputs` with each package ID
 in ascending ID order. A direct encoding change retains the original flat

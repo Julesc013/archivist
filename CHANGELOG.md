@@ -10,7 +10,7 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 - Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.
 - Write and independently restore non-solid 7z Copy and LZMA2 beside TAR and ZIP. Read the tested external 7-Zip directory and encoded-header variants with explicit bounds.
-- Regroup or re-encode ordinary files with `build --from-archive` or the Stage form. Move subtrees, split a package or merge inputs from a verified set using up to four simultaneous readers. Show repeated reads before approval. Record contributing receipt and payload digests and preserve independent recovery.
+- Regroup or re-encode ordinary files with `build --from-archive` or the Stage form. Move subtrees, split a package or combine verified partial sets from the same plan. Reuse readers for sequential merges. Limit concurrent inputs to four and account for the extra receipt bytes. Show repeated reads before approval. Record contributing receipt and payload digests and preserve independent recovery.
 - Estimate recurring data from the same sampled bytes. Compare verified output with the projection before calibration and show signed differences in both clients.
 
 - Forecast each recipe from the recorded file mix, reviewed sample or verified package evidence. Display the full plan projection, the separate budget and the cost of losing estimated savings on unread bytes.

@@ -210,11 +210,25 @@ python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
   --from-archive ./old-set --output ./new-set
 ```
 
-Choose a sealed set accepted in this workspace. An identical replica works.
+For partial sets built from the **same saved input plan**, add a directory with
+**Add input location** for each additional set. Repeat the CLI option in the
+order you want to use the copies.
+
+```sh
+python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
+  --from-archive ./first-part --from-archive ./second-part \
+  --output ./combined --parity-percent 5
+```
+
+Use sealed sets accepted in this workspace. An identical replica works.
+Keep all selected sets connected through readback, including during resume.
+The first matching location supplies each package. Common directory evidence
+is expected. If two copies disagree about the same package's members or hashes,
+review stops. To change input order after starting a build, use a fresh output.
 Use the same observations, source namespaces and directory evidence. A file
 or folder may change packages while retaining its complete original path.
 Both sets must use ordinary files. Supply all contributing packages.
-If the input has PAR2, keep at least its percentage with `--parity-percent`.
+If any inputs have PAR2, keep at least the highest percentage with `--parity-percent`.
 A foreign archive or a new scan cannot replace this input.
 
 Check how many input packages the review expects to open at once. For example,

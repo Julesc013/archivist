@@ -129,8 +129,10 @@ approval or source/destination validation.
 ## Rebuilding from an earlier set
 
 In **Stage**, select **Re-encode from archive (optional)** for a revised
-plan. Review the parent catalogue digest, read budget, repeated passes and
-output location. Splitting an archive can require many reads of that archive.
+plan. Use **Add input location** for partial sets of the same saved plan.
+Check the package count and catalogue digest at each location, the read budget,
+the number of simultaneous readers and the output location. Keep every input
+connected. The first matching location supplies each package. Splitting an archive can require many reads of that archive.
 See [how to regroup without opening original files](quickstart.md#re-encode-a-verified-set-on-dev).
 
 ## Checking ordinary TAR, ZIP and 7z files

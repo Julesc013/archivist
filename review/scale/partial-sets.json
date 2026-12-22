@@ -1,0 +1,46 @@
+{
+  "extracted": "archivist-2.5.0-rc.1.zip",
+  "reads": {
+    "repartitioned": {
+      "P000001": [
+        "P000001"
+      ],
+      "P000003": [
+        "P000001",
+        "P000003"
+      ]
+    },
+    "input_locations": {
+      "P000001": 0,
+      "P000002": 0,
+      "P000003": 1,
+      "P000004": 0
+    },
+    "distinct_input_packages": 4,
+    "maximum_simultaneous_inputs": 1,
+    "receipt_lineage_bytes": {
+      "P000001": 344,
+      "P000002": 363,
+      "P000003": 624,
+      "P000004": 363
+    },
+    "maximum_passes_per_input": 4,
+    "input_payload_bytes_upper": 3027696,
+    "repeated_inputs": {
+      "P000001": 2
+    }
+  },
+  "zip_sha256": "d86293764a332b188e994ba3be8444c5293b458ddaea88a50819eef1722037bc",
+  "plan": "plan-db381d646a4c42fb",
+  "parents": [
+    "7f6d036e2a88f33a8e3a994675b5082ce84e4c1e2e4226d3bd027afd8b17f7ff",
+    "a1af1687f692952f455d3bacfbb1af4c1bc210c16fe59f23864645a771a357f4"
+  ],
+  "browser": "156.0.8078.129",
+  "child": "ac4eac692bebea3a4ca0437af89388b96a9b7cfefcb4df6572cbc30eb4da7cf0",
+  "packages": 4,
+  "parity": 5,
+  "files": 5,
+  "bytes": 4889727,
+  "state": "PASS"
+}

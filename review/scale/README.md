@@ -111,6 +111,18 @@ done
 The sample envelope must be remeasured after changes. Do not infer peak disk, device I/O,
 whole-application memory or qualification from the representation study.
 
+## Combine separate partial sets
+
+Use a trusted, locally built Archivist ZIP and a local Chromium executable.
+This script loads the application from the ZIP, creates two input replicas,
+runs the desktop in Chromium with its sandbox enabled and starts the final
+reader with Python isolation. Use a disposable Linux environment with
+Playwright, zstd and par2. See the [test conditions](../../docs/validation/3.0-beta.1-location-merge.md).
+
+```sh
+python review/scale/partial_sets.py "$portable_zip" "$chromium_executable"
+```
+
 ## Isolate the grouping cost
 
 Run `python review/scale/grouping.py "$scratch/mixed"` with the short, million, dirs or wide

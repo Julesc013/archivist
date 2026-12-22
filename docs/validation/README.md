@@ -7,6 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Combining partial sets](3.0-beta.1-location-merge.md) covers scheduled readers, receipt budgeting and a packaged desktop rehearsal with three replicas.
 - [Regrouping, million-entry ownership and container boundaries](3.0-beta.1-regroup.md) covers independent recovery after membership changes, the cost of splits, ZIP64 and 7z limits.
 
 - [Adaptive membership, forecast checks and offline conversion](3.0-beta.1-conversion.md) records the schema 9 comparison, non-default levels, mixed 7z recovery and limitations of the first conversion workflow.
