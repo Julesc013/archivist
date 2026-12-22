@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 import platform
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,18 +25,47 @@ from scripts.benchmark_v2 import filesystem_facts, rss, workspace_footprint  # n
 from scripts.qualified_operations import approved_call  # noqa: E402
 
 
+@lru_cache(maxsize=32)
+def _membership_bits(plan, owner, first, span, mask):
+    """Independent schema 9 reader for the disposable comparison databases."""
+    if not (
+        2 <= span <= 512 and (first - 1) % 512 + span <= 512 and len(mask) == (span + 7) // 8 + 8
+    ):
+        raise ValueError("unexpected bitmap extent")
+    body, seal = mask[:-8], mask[-8:]
+    key = struct.pack("<QQQH", plan, owner, first, span)
+    bits = int.from_bytes(body, "little")
+    if (
+        not bits & 1
+        or bits.bit_length() != span
+        or hashlib.blake2s(key + body, digest_size=8).digest() != seal
+    ):
+        raise ValueError("invalid fixture ownership mask")
+    return bits
+
+
+def _includes(plan, owner, first, span, mask, node):
+    return (_membership_bits(plan, owner, first, span, mask) >> (node - first)) & 1
+
+
 def physical_owners(db):
     """Decode raw fixture ownership independently of the logical reader."""
-    if db.execute("PRAGMA user_version").fetchone()[0] < 7:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < 7:
         db.execute("CREATE TEMP VIEW owned_members AS SELECT * FROM main.members")
-    elif db.execute("PRAGMA user_version").fetchone()[0] >= 8:
-        db.execute("""
+    elif version >= 8:
+        query = """
             CREATE TEMP VIEW owned_members AS
             SELECT pk.plan_id,n.id AS node_id,k.package_id FROM members m
             JOIN owner_keys k ON k.id=m.package_key AND k.plan_key=m.plan_key
             JOIN plan_keys pk ON pk.id=m.plan_key AND pk.plan_id=k.plan_id
             JOIN nodes n ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
-        """)
+        """
+        if version >= 9:
+            db.create_function("fixture_includes", 6, _includes, deterministic=True)
+            query += """ WHERE m.mask IS NULL OR
+                fixture_includes(m.plan_key,m.package_key,m.node_id,m.span,m.mask,n.id)"""
+        db.execute(query)
     else:
         db.execute("""
             CREATE TEMP VIEW owned_members AS
