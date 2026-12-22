@@ -41,12 +41,25 @@ with tempfile.TemporaryDirectory() as td:
                 executable_path=os.environ["ARCHIVIST_TEST_CHROMIUM"],
                 chromium_sandbox=True,
             )
-            page = browser.new_page(viewport={"width": 1280, "height": 860})
+            context = browser.new_context(viewport={"width": 1280, "height": 860})
+            page = context.new_page()
             page.set_default_timeout(20000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{server.server_port}/", wait_until="networkidle")
             try:
+                status = page.locator("#ram-project")
+                expect(page.locator("#connection-state")).to_have_text("Service running")
+                expect(status).to_be_hidden()
+                page.screenshot(path=work / "home.png")
+                for width in (320, 390, 700, 830, 1024, 1280):
+                    page.set_viewport_size({"width": width, "height": 860})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+                        width
+                    )
+                    expect(page.locator("#connection-state")).to_be_visible()
+                    if width == 390:
+                        page.screenshot(path=work / "home-narrow.png")
                 page.locator("#survey-source").click()
                 page.get_by_label("Folder to survey", exact=True).fill(str(root))
                 page.get_by_label("Count bytes by file family and size", exact=True).uncheck()
@@ -67,6 +80,8 @@ with tempfile.TemporaryDirectory() as td:
                 page.locator("#dialog-close").click()
                 page.locator("#trial-source").click()
                 page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                expect(page.get_by_label("After planning", exact=True)).to_have_value("keep")
+                expect(page.get_by_label("New project file", exact=True)).to_be_hidden()
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("16")
                 page.get_by_label("Target flexibility · %", exact=True).fill("10")
                 page.screenshot(path=work / "ram-controls.png")
@@ -75,6 +90,25 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
                 page.screenshot(path=work / "ram-result.png")
                 print("ram-plan PASS")
+                expect(status).to_have_text("RAM · Unsaved")
+                page.keyboard.press("Escape")
+                page.reload()
+                expect(status).to_have_text("RAM · Unsaved")
+                page.locator("#appearance").click()
+                page.set_viewport_size({"width": 390, "height": 844})
+                expect(status).to_be_visible()
+                page.screenshot(path=work / "ram-narrow.png")
+                page.set_viewport_size({"width": 1280, "height": 860})
+                page.locator("[data-view=plan]").click()
+                expect(page.locator("#plan-open-ram")).to_be_visible()
+                page.locator("#file-menu summary").click()
+                page.locator("[data-file=quit]").click()
+                expect(page.locator("#dialog-title")).to_have_text("RAM project open")
+                assert not server.tasks.closed
+                page.screenshot(path=work / "quit-protected.png")
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
+                page.locator("#appearance").click()
                 root.rename(base / "offline")
                 page.get_by_role("button", name="Adjust grouping…").click()
                 assert page.get_by_label("Target flexibility · %", exact=True).input_value() == "10"
@@ -86,7 +120,7 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-title")).to_have_text("Survey results")
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
                 page.locator("#dialog-close").click()
-                page.locator("#trial-source").click()
+                status.click()
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")
                 page.get_by_role("button", name="Save project…").click()
                 page.get_by_label("New RAM project file", exact=True).fill(str(base / "saved.ap20"))
@@ -102,12 +136,101 @@ with tempfile.TemporaryDirectory() as td:
                     "RAM plan results", timeout=18000
                 )
                 assert (base / "saved.ap20").is_file()
+                expect(status).to_have_text("RAM · Copy saved")
                 page.screenshot(path=work / "ram-saved.png")
+                page.get_by_role("button", name="Import copy…").click()
+                expect(page.get_by_label("Input .ap20 evidence file", exact=True)).to_have_value(
+                    str(base / "saved.ap20")
+                )
+                page.keyboard.press("Escape")
+                # A second tab changes the project. Neither the previous save
+                # nor its discard button can describe this new proposal.
+                status.click()
+                expect(page.locator("#ram-summary")).to_be_visible()
+                other = page.context.new_page()
+                other.goto(page.url)
+                other.locator("#ram-project").click()
+                other.get_by_role("button", name="Adjust grouping…").click()
+                other.locator("#dialog-submit").click()
+                expect(other.locator("#dialog-body")).to_contain_text("3 proposals")
+                expect(status).to_have_text("RAM · Unsaved")
+                expect(page.locator("#ram-changed")).to_be_visible()
+                expect(page.locator("#ram-actions")).to_be_hidden()
+                other.close()
+                status.click()
+                page.get_by_role("button", name="Discard RAM project…").click()
+                expect(page.locator("#dialog-cancel")).to_be_focused()
+                page.keyboard.press("Escape")
+                assert app.call("ram_current")["retained"]
+                status.click()
                 page.get_by_role("button", name="Discard RAM project…").click()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog")).not_to_be_visible()
+                expect(status).to_be_hidden()
                 assert not app.call("ram_current")["retained"]
-                print("offline replan, survey, save and discard PASS")
+                assert (base / "saved.ap20").is_file()
+                print("offline replan, survey, save, stale tab and discard PASS")
+                (base / "offline").rename(root)
+                page.locator("[data-view=sources]").click()
+                for mode in ("preview", "save"):
+                    page.locator("#trial-source").click()
+                    page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                    page.get_by_label("After planning", exact=True).select_option(mode)
+                    if mode == "save":
+                        direct = base / "direct.ap20"
+                        page.locator("#dialog-submit").click()
+                        expect(page.locator("#dialog-error")).to_contain_text("Choose a new file")
+                        page.get_by_label("New project file", exact=True).fill(str(direct))
+                        page.locator("#dialog-submit").click()
+                        expect(page.locator("#dialog-title")).to_have_text(
+                            "Review RAM project save"
+                        )
+                        assert not direct.exists()
+                    page.locator("#dialog-submit").click()
+                    expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
+                    expect(status).to_be_hidden()
+                    assert not app.call("ram_current")["retained"]
+                    if mode == "save":
+                        assert direct.exists()
+                    page.keyboard.press("Escape")
+                page.locator("#trial-source").click()
+                page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                page.locator("#dialog-submit").click()
+                page.get_by_role("button", name="Save project…").click()
+                page.get_by_label("New RAM project file", exact=True).fill(
+                    str(base / "switch.ap20")
+                )
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-title")).to_have_text("Review RAM project save")
+                page.locator("#dialog-submit").click()
+                page.get_by_role("button", name="Import copy…").click()
+                destination = base / "Opened project"
+                page.get_by_label("New workspace directory", exact=True).fill(str(destination))
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-title")).to_have_text("Review workspace import")
+                assert not destination.exists()
+                page.locator("#dialog-submit").click()
+                page.locator("#dialog-body").get_by_role(
+                    "button", name="Review imported workspace"
+                ).click()
+                expect(page.locator("#dialog-submit")).to_have_text("Close project and review")
+                assert app.call("ram_current")["retained"]
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-title")).to_have_text("Review control workspace")
+                assert server.tasks.app.workspace == ctrl
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#workspace-name")).to_have_text(str(destination))
+                expect(status).to_be_hidden()
+                assert len(server.tasks.app.call("plans")) == 1
+                print("saved RAM project import and reviewed switch PASS")
+                page.locator("#file-menu summary").click()
+                page.locator("[data-file=quit]").click()
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#service-title")).to_be_focused()
+                expect(page.locator("#app-shell")).to_be_hidden()
+                page.screenshot(path=work / "stopped.png")
+                assert server.tasks.closed
+                print("preview, immediate save and service shutdown PASS")
                 assert not errors
             except Exception:
                 print(page.locator("body").inner_text()[-1100:])
