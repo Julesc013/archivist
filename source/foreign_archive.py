@@ -149,9 +149,10 @@ def tar_record(info):
 def seven_record(info):
     return dict(
         raw_name=info["name"],
-        kind="file",
+        kind="directory" if info["directory"] else "file",
         bytes=info["size"],
         metadata=dict(
+            **info["metadata"],
             compression_method=info["method"],
             encoded_bytes=info["packed"],
             crc32="%08x" % info["crc"],

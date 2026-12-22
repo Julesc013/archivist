@@ -36,6 +36,28 @@ EMPTY = bytes.fromhex(
 )
 
 
+ENCODED_TREE = bytes.fromhex(
+    "377abcaf271c0004736d32969a0000000000000022000000000000006e5a3a7d0100046b6e6f776e"
+    "0001000662626262626262000000813307ae31a9462bea777a90f8d15aae907375850dc4fa6afe4c"
+    "22ca11830b57e3c8af099b74c718afa1bf32283efc43189925748ad13984ee4ae419ad74a3941151"
+    "4c86d387b182f43a242a05c5305af4a7b4463e34fdb29d7b33e48afbac93ccbe44f1c72cf315786d"
+    "c5082b07b9a13d4bc5c4d6c37ca50bb190c9916090c6f42000001706140109808600070b01000123"
+    "030101055d001000000c80ea0a014be124760000"
+)
+
+
+PLAIN_TREE = bytes.fromhex(
+    "377abcaf271c00047c60e7af1400000000000000ea000000000000004be124760100046b6e6f776e"
+    "000100066262626262626200010406000209090b00070b0200012121010001212101000c05070008"
+    "0a01021ec67a59218009000005050e01e00f0120190b000000000000000000000011650074007200"
+    "65006500000074007200650065002f0065006d00700074007900000074007200650065002f006200"
+    "6c0061006e006b00000074007200650065002f006900740065006d002e0074007800740000007400"
+    "7200650065002f00740077006f000000142a0100c39690f6c891dd0125398ff6c891dd01c39690f6"
+    "c891dd01c39690f6c891dd01c39690f6c891dd01151601001080ed411080ed412080a4812080a481"
+    "2080a4810000"
+)
+
+
 def reframe(packed, header):
     start = struct.pack("<QQI", len(packed), len(header), binascii.crc32(header))
     return COPY[:8] + struct.pack("<I", binascii.crc32(start)) + start + packed + header
@@ -139,6 +161,46 @@ class IndependentReader(Fixture):
 
 
 class OrdinarySeven(Fixture):
+    # 7zz 25.01 a -t7z -m0=lzma2 -ms=off -mmt=1 [ -mhc=off ] archive.7z tree
+    def test_native_7zip_metadata_and_compressed_header_are_ordinary_input_only(self):
+        for i, data in enumerate((PLAIN_TREE, ENCODED_TREE)):
+            path = self.base / f"tree{i}.7z"
+            path.write_bytes(data)
+            args = dict(input=str(path))
+            self.assertEqual(self.app.call("archive_open", args)["total"], 5)
+            self.assertEqual(self.app.call("archive_verify", args)["bytes_hashed"], 12)
+            out = self.base / f"files-{i}"
+            args.update(format="7z", data_only=True, output=str(out))
+            review = self.app.call("preflight_archive_restore", args)
+            self.app.call("archive_restore", dict(args, approval=review["approval"]))
+            self.assertTrue((out / "tree/empty").is_dir())
+            self.assertEqual((out / "tree/blank").read_bytes(), b"")
+            self.assertEqual((out / "tree/item.txt").read_bytes(), b"known")
+            self.assertEqual((out / "tree/two").read_bytes(), b"bbbbbbb")
+            with self.assertRaises(recovery.RecoveryError):
+                recovery.SevenArchive(io.BytesIO(data), len(data), "7z-lzma2")
+
+    def test_encoded_header_limits_and_conflicting_directory_evidence(self):
+        header = ENCODED_TREE[186:]
+        for old, new in (
+            (b"\x5d\0\x10\0\0", b"\x5d\0\0\0\x20"),
+            (b"\x0c\x80\xea", b"\x0c\x80\xe9"),
+            (b"\x06\x14", b"\x06\x13"),
+        ):
+            self.assertIn(old, header)
+            with self.assertRaises(recovery.RecoveryError):
+                read(reframe(ENCODED_TREE[32:186], header.replace(old, new)))
+        with mock.patch.object(recovery, "MAX_SEVEN_HEADER", 200), self.assertRaisesRegex(
+            recovery.RecoveryError, "Oversized"
+        ):
+            read(ENCODED_TREE)
+        with self.assertRaises(recovery.RecoveryError):
+            read(ENCODED_TREE[:55] + b"X" + ENCODED_TREE[56:])
+        for attrs in (b"\x20\x80\xed\x41", b"\x10\x84\xed\x41", b"\x10\x80\xed\xa1"):
+            changed = PLAIN_TREE[52:].replace(b"\x10\x80\xed\x41", attrs, 1)
+            with self.assertRaisesRegex(recovery.RecoveryError, "reparse|object type"):
+                read(reframe(PLAIN_TREE[32:52], changed))
+
     def test_detect_verify_and_extract_one_member_without_decoding_neighbours(self):
         path = self.base / "unnamed"
         path.write_bytes(MULTI)

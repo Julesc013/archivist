@@ -3547,6 +3547,47 @@ class _SevenHeader:
             "7z header checksum mismatch",
         )
         self.pos = 0
+        self.raw = raw
+
+    def unpack_header(self):
+        """One local LZMA1 metadata stream, with declared extent, properties and CRC."""
+        self.expect(b"\x17\x06")
+        offset = self.uint()
+        self.expect(b"\x01\x09")
+        length = self.uint()
+        check(
+            0 < length <= MAX_SEVEN_HEADER and offset + length == self.packed,
+            "Invalid encoded 7z header extent",
+        )
+        self.expect(b"\0\x07\x0b\x01\0\x01\x23\x03\x01\x01\x05\x5d")
+        dictionary = int.from_bytes(self.take(4), "little")
+        check(4096 <= dictionary <= 8 * 1024**2, "Unsupported 7z header dictionary")
+        self.expect(b"\x0c")
+        size = self.uint()
+        check(0 < size <= MAX_SEVEN_HEADER, "Oversized decoded 7z header")
+        self.expect(b"\x0a\x01")
+        crc = int.from_bytes(self.take(4), "little")
+        self.expect(b"\0\0")
+        check(self.pos == len(self.data), "Trailing encoded 7z header fields")
+        self.raw.seek(32 + offset)
+        data = self.raw.read(length)
+        check(len(data) == length, "Short encoded 7z header")
+        module = wrapper_module("xz")
+        try:
+            decoder = module.LZMADecompressor(
+                format=module.FORMAT_RAW,
+                filters=[dict(id=module.FILTER_LZMA1, dict_size=dictionary, lc=3, lp=0, pb=2)],
+            )
+            # 7-Zip can omit the LZMA1 end marker. Decode only the declared
+            # bytes and require the separate folder CRC and full header parse.
+            header = decoder.decompress(data, max_length=size)
+        except module.LZMAError as exc:
+            raise RecoveryError("Invalid encoded 7z header") from exc
+        check(
+            len(header) == size and not decoder.unused_data and binascii.crc32(header) == crc,
+            "Decoded 7z header checksum mismatch",
+        )
+        self.data, self.pos, self.packed = header, 0, offset
 
     def take(self, size):
         first = self.pos
@@ -3610,7 +3651,25 @@ class _SevenHeader:
         check(not data[-1] & ((1 << (-count % 8)) - 1), "Invalid 7z padding bits")
         return [bool(data[i // 8] & (128 >> (i % 8))) for i in range(count)]
 
+    def properties(self, count):
+        fields = {}
+        tag = self.byte()
+        while tag:
+            length = self.uint()
+            if tag == 25:
+                check(length <= 16 and not any(self.take(length)), "Invalid 7z property padding")
+            else:
+                check(tag in (18, 19, 20, 21) and tag not in fields, "Unsupported 7z file property")
+                width = 4 if tag == 21 else 8
+                check(length == 2 + count * width, "Invalid 7z file property length")
+                self.expect(b"\x01\0")
+                fields[tag] = self.take(count * width)
+            tag = self.byte()
+        return fields
+
     def entries(self, codec, limit):
+        if codec is None and self.data[:1] == b"\x17":
+            self.unpack_header()
         self.expect(b"\x01")
         tag = self.byte()
         streams = []
@@ -3622,11 +3681,20 @@ class _SevenHeader:
         check(0 < count <= limit, "Invalid 7z member count")
         tag = self.byte()
         empty = [False] * count
+        directories = [False] * count
         if tag == 14:
             empty = self.bits(count)
-            self.expect(b"\x0f")
-            check(any(empty) and all(self.bits(sum(empty))), "Unsupported 7z directory")
+            check(any(empty), "Invalid 7z empty stream flags")
             tag = self.byte()
+            if tag == 15:
+                files = iter(self.bits(sum(empty)))
+                tag = self.byte()
+                directories = [blank and not next(files) for blank in empty]
+            else:
+                directories = list(empty)
+            check(
+                codec is None or not any(directories), "Unexpected 7z directory in sealed package"
+            )
         check(count - sum(empty) == len(streams), "7z file and stream counts differ")
         if tag == 25:
             padding = self.uint()
@@ -3640,14 +3708,38 @@ class _SevenHeader:
         except UnicodeError as exc:
             raise RecoveryError("Invalid 7z filename encoding") from exc
         check(len(names) == count + 1 and not names[-1], "Invalid 7z name count")
-        self.expect(b"\x00\x00")
+        fields = self.properties(count)
+        check(not fields or codec is None, "Unexpected metadata in sealed 7z package")
+        check(not any(directories) or 21 in fields, "Undeclared 7z directory")
+        self.expect(b"\0")
         check(self.pos == len(self.data), "Trailing 7z header fields")
         records = []
         seen = set()
         offset = 32
         items = iter(streams)
-        for name, blank in zip(names, empty):
+        for index, (name, blank) in enumerate(zip(names, empty)):
             parts(name)
+            folder = directories[index]
+            metadata = {}
+            for tag, label in (
+                (18, "created_filetime"),
+                (19, "accessed_filetime"),
+                (20, "modified_filetime"),
+            ):
+                if tag in fields:
+                    metadata[label] = str(struct.unpack_from("<Q", fields[tag], 8 * index)[0])
+            if 21 in fields:
+                attrs = struct.unpack_from("<I", fields[21], 4 * index)[0]
+                check(
+                    not attrs & 0x400 and bool(attrs & 0x10) == folder,
+                    "Inconsistent or reparse 7z member",
+                )
+                if attrs & 0x8000:
+                    check(
+                        stat.S_IFMT(attrs >> 16) == (stat.S_IFDIR if folder else stat.S_IFREG),
+                        "Unsupported 7z object type",
+                    )
+                metadata["attributes"] = attrs
             check(name not in seen, "Duplicate 7z member")
             seen.add(name)
             packed, size, (method, dictionary), crc = (0, 0, (None, 0), 0) if blank else next(items)
@@ -3655,6 +3747,8 @@ class _SevenHeader:
             records.append(
                 dict(
                     name=name,
+                    directory=folder,
+                    metadata=metadata,
                     offset=offset,
                     packed=packed,
                     size=size,
@@ -3738,6 +3832,7 @@ class SevenArchive(contextlib.AbstractContextManager):
         return self._entries
 
     def open(self, info):
+        check(not info["directory"], "Cannot decode a 7z directory as a file")
         return contextlib.nullcontext(_SevenMember(self.raw, info))
 
 
