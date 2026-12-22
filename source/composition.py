@@ -256,9 +256,37 @@ def selection(store, plan_id, package_id, maximum, progress=None):
     return basis, windows
 
 
+def growth_saving(group, trial, codec):
+    """Test for common startup data across two independently encoded halves."""
+    halves = trial.get("half_payload_bytes")
+    if halves is None:
+        return 0
+    seen, total = trial["input_bytes"], trial["encoded_payload_bytes"]
+    size = group["bytes"]
+    require(
+        codec in ("xz", "zstd", "7z-lzma2")
+        and group["files"] == trial["files"] == 1
+        and 32768 <= seen <= 1048576
+        and seen < size
+        and isinstance(halves, list)
+        and len(halves) == 2
+        and all(type(n) is int and 0 < n <= 2 * seen for n in halves),
+        "MEASUREMENT",
+        "Invalid compression growth evidence",
+    )
+    # If C(n) = fixed + rate*n, the independent halves pay fixed twice.
+    # No adjustment for dissimilar halves or weak/no evidence of a fixed cost.
+    common = sum(halves) - total
+    if 3 * common < total or 4 * min(halves) < 3 * max(halves):
+        return 0
+    growth = max(0, total - common)
+    linear = (size * total + seen - 1) // seen
+    return linear - total - ((size - seen) * growth + seen - 1) // seen
+
+
 def project(basis, codec, dialect, trials=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
-    payload = framing = framed = exposure = 0
+    payload = framing = framed = exposure = startup = 0
     zipped = codec.startswith("zip-")
     seven = codec.startswith("7z-")
     for key, group in basis["groups"].items():
@@ -279,7 +307,9 @@ def project(basis, codec, dialect, trials=None):
             # the review budget it won. Count ZIP headers separately.
             encoded = trial["encoded_payload_bytes"]
             sampled = trial["input_bytes"]
-            payload += (size * encoded + sampled - 1) // sampled
+            saving = growth_saving(group, trial, codec)
+            startup += saving
+            payload += (size * encoded + sampled - 1) // sampled - saving
         else:
             # Explicit cold-start assumptions, not learned coefficients.
             # Do not invent differences between levels in the absence of data.
@@ -311,7 +341,15 @@ def project(basis, codec, dialect, trials=None):
         framing += 96
     return {
         "forecast_encoded_bytes": payload + framing + framed,
-        **({"no_further_savings_bytes": payload + framing + framed + exposure} if trials else {}),
+        **(
+            {
+                "no_further_savings_bytes": payload + framing + framed + startup + exposure,
+                "linear_forecast_bytes": payload + framing + framed + startup,
+                "shared_history_adjustment_bytes": startup,
+            }
+            if trials
+            else {}
+        ),
         "projected_framed_groups_bytes": framed,
         "projected_data_bytes": payload,
         "assumed_framing_bytes": framing,

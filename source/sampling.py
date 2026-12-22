@@ -277,6 +277,27 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
             if not any(node["size"] + header >= 32768 for _, node in band["nodes"]):
                 lengths = None
         part = _measure(block, codec, level, exe, version, progress, lengths)
+        # Compare two independently encoded halves with the combined sample.
+        # Bound diagnostic work to one extra sample MiB per recipe. No rereads
+        # and no inferred history across independent files or distinct bands.
+        group = basis["groups"][name]
+        if (
+            codec in ("xz", "zstd", "7z-lzma2")
+            and group["files"] == 1
+            and 32768 <= len(block) <= 1048576
+            and group["bytes"] > len(block)
+            and part["encoded_payload_bytes"] * 4 < len(block) * 3
+            and not any("half_payload_bytes" in value for value in results.values())
+        ):
+            started = time.perf_counter()
+            half = len(block) // 2
+            sizes = []
+            for segment in (block[:half], block[half:]):
+                progress.check()
+                test = _measure(segment, codec, level, exe, version, progress)
+                sizes.append(test["encoded_payload_bytes"])
+            part["half_payload_bytes"] = sizes
+            part["diagnostic_seconds"] = time.perf_counter() - started
         # _measure has compared every decoded byte with this input.
         verified.update(block)
         part["mean_path_bytes"] = round(band["paths"] / len(band["lengths"]))
@@ -424,7 +445,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "content_signatures": signatures,
         "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
         "results": results,
-        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. Framing is estimated. Unread data may differ. No settings or reservations changed.",
+        "basis": "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A two-half trial may distinguish recurring data from new bytes. Framing is estimated. Unread data may differ. No settings or reservations changed.",
         "memory_peak_measured": False,
     }
     store.db.execute(

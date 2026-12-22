@@ -1084,6 +1084,10 @@ def print_result(value, machine=False):
                 + ("  planned" if row["planned"] else "")
                 + ("  trial" if row["trial"] else "")
             )
+            if row.get("shared_history_adjustment_bytes"):
+                print(
+                    f"  Straight ratio projection {sizes(row['linear_forecast_bytes'])}. Combined and split trials indicate repeated data."
+                )
         print(value["basis"])
         return
     if isinstance(value, dict) and value.get("format") == "ArchivistEstimates/1":
@@ -1092,6 +1096,10 @@ def print_result(value, machine=False):
                 f"{row['package_id']}  {row['codec']}:{row['level']}  {row['basis']:10}  "
                 f"forecast={sizes(row['forecast_encoded_bytes'])}  archive budget={sizes(row['estimated_artifact_bytes'])}  samples={row['sample_count']}"
             )
+            if row.get("shared_history_adjustment_bytes"):
+                print(
+                    f"  Straight ratio projection {sizes(row['linear_forecast_bytes'])}. No further savings {sizes(row['no_further_savings_bytes'])}."
+                )
             if "observed_projection_bytes" in row:
                 low, high = row["observed_projection_bytes"]
                 print(f"  Observed projection: {sizes(low)} to {sizes(high)}")

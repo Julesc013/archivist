@@ -8,6 +8,22 @@ from test_core import Fixture
 
 
 class Distribution(unittest.TestCase):
+    def test_growth_evidence_is_bounded_and_requires_similar_halves(self):
+        from archivist.util import Problem
+
+        group = dict(bytes=655360, files=1)
+        trial = dict(
+            input_bytes=65536, encoded_payload_bytes=9000, files=1, half_payload_bytes=[8000, 8000]
+        )
+        self.assertEqual(composition.growth_saving(group, trial, "xz"), 63000)
+        for halves in ([2000, 8400], [4800, 4800]):
+            self.assertEqual(
+                composition.growth_saving(group, dict(trial, half_payload_bytes=halves), "xz"), 0
+            )
+        for change in ({"files": 2}, {"half_payload_bytes": [1]}, {"half_payload_bytes": [0, 0]}):
+            with self.assertRaises(Problem):
+                composition.growth_saving(group, {**trial, **change}, "xz")
+
     def test_extreme_weights_cover_every_band_and_fill_budget(self):
         weights = {0: 10**15, **{i: 1 for i in range(1, 15)}}
         shares = composition._shares(weights, dict.fromkeys(weights, 48), 48)
@@ -211,6 +227,29 @@ class PlanAdvice(Fixture):
     def estimate(self, plan, **kwargs):
         result = self.app.call("estimates", {"plan_id": plan["id"], **kwargs})
         return next(row for row in result["rows"] if row["package_id"] == "P000001")
+
+    def test_overlap_measures_a_single_sample_while_preserving_the_full_exposure(self):
+        import hashlib
+
+        data = hashlib.shake_256(b"shared input").digest(5971) * 301
+        self.file("labels.bin", data)
+        plan = self.plan(codec="7z-lzma2")
+        args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=98304)
+        review = self.app.call("preflight_sample", args)
+        sample = approved_call(self.app, "sample", args)
+        self.assertEqual(sample["sample_bytes"], review["read_bytes"])
+        planned = next(m for m in sample["results"] if m["planned"])
+        self.assertEqual(len(next(iter(planned["bands"].values()))["half_payload_bytes"]), 2)
+        self.assertGreater(planned["shared_history_adjustment_bytes"], 0)
+        self.assertGreater(planned["no_further_savings_bytes"], len(data) - sample["sample_bytes"])
+        row = self.estimate(plan)
+        self.assertEqual(row["forecast_encoded_bytes"], planned["forecast_encoded_bytes"])
+        self.assertGreater(row["linear_forecast_bytes"], row["forecast_encoded_bytes"])
+        self.build(plan)
+        actual = self.estimate(plan)["forecast_encoded_bytes"]
+        self.assertLess(
+            abs(actual - row["forecast_encoded_bytes"]), abs(actual - row["linear_forecast_bytes"])
+        )
 
     def test_offline_recipe_reuse_requires_unchanged_population_and_same_recipe(self):
         self.file("first.csv", b"line,1\n" * 10000)
