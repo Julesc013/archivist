@@ -31,12 +31,17 @@ def trial(root, listing, count, groups, adaptive):
         return app.call(action, dict(args, approval=review["approval"]))
 
     scan = run("import_efu", input=str(listing), root="D:\\", label="generated")
+    # Budget for a complete generated directory, including 512-byte rounding,
+    # headers and package overhead. Larger trials must not split an owner
+    # just because the fixture used a fixed 1.5 GB planning threshold.
+    per_group = (count + groups - 1) // groups
+    target = max(1_000_000_000, (per_group + 4) * 4096)
     start = time.perf_counter()
     with nullcontext() if adaptive else patch.object(membership, "compact_draft"):
         plan = run(
             "plan",
             snapshots=[scan["snapshot_id"]],
-            policy=dict(minimum=0, target=1000000000, maximum=1500000000, codec="none"),
+            policy=dict(minimum=0, target=target, maximum=target * 3 // 2, codec="none"),
         )["id"]
     plan_seconds = time.perf_counter() - start
     with Store(root) as store:
@@ -79,20 +84,26 @@ def trial(root, listing, count, groups, adaptive):
                         raise RuntimeError("Different page")
             pages.append(round(1000 * (time.perf_counter() - start), 3))
         owners = {p["anchor"]: p["id"] for p in records}
-        actual = {
-            r[0]: r[1]
-            for r in store.db.execute(
-                """SELECT n.name,m.package_id FROM plan_members m
-                       JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'""",
-                (plan,),
-            )
-        }
-        if len(actual) != count or any(
-            actual[f"file-{i:07d}.dat"] != owners[f"d{i % groups:03d}"] for i in range(count)
+        # One byte per generated row. A dictionary by filename both hid
+        # duplicate observations and dominated peak RAM at a million entries.
+        seen = bytearray(count)
+        for name, pid in store.db.execute(
+            """SELECT n.name,m.package_id FROM plan_members m
+               JOIN nodes n ON n.id=m.node_id WHERE m.plan_id=? AND n.kind='file'""",
+            (plan,),
         ):
-            raise RuntimeError("Incorrect reverse ownership")
+            index = int(name[5:-4])
+            if not 0 <= index < count or name != f"file-{index:07d}.dat" or seen[index]:
+                raise RuntimeError(f"Unexpected or duplicate reverse entry {name!r}")
+            if pid != owners[f"d{index % groups:03d}"]:
+                raise RuntimeError(f"Incorrect reverse owner for {name!r}")
+            seen[index] = 1
+        if not all(seen):
+            raise RuntimeError("Missing reverse ownership")
         return dict(
             **dict(physical),
+            target_bytes=target,
+            maximum_bytes=target * 3 // 2,
             tree_bytes=allocated,
             plan_seconds=round(plan_seconds, 4),
             full_walk_seconds=median(walks),
