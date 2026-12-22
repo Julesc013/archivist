@@ -3858,6 +3858,16 @@ def _reader_scope(reader):
         reader.close()
 
 
+@contextlib.contextmanager
+def decoded_members(artifact, manifest, receipt, progress):
+    """Yield checked headers and bounded member readers. Caller checks content hashes."""
+    profile = receipt.get("preservation", BASE_PROFILE)
+    with _reader_scope(manifest_rows(manifest)) as expected, _reader_scope(
+        _payload_rows(artifact, receipt, expected, profile, progress)
+    ) as payload:
+        yield payload
+
+
 def verify_package(
     root,
     reference,
@@ -3896,10 +3906,8 @@ def verify_package(
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
         _metadata_application = MetadataApplication(permissions)
-    with _reader_scope(manifest_rows(manifest)) as expected, _reader_scope(
-        NativeStreamReader(root, r, progress)
-    ) as native_reader, _reader_scope(
-        _payload_rows(artifact, r, expected, profile, progress)
+    with _reader_scope(NativeStreamReader(root, r, progress)) as native_reader, decoded_members(
+        artifact, manifest, r, progress
     ) as payload:
         for row, source in payload:
             name = row["name"]

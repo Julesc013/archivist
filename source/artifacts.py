@@ -22,6 +22,7 @@ from . import (
     __version__,
     build_history,
     capacity,
+    conversion,
     kit_publication,
     parity,
     storage_capabilities,
@@ -303,6 +304,7 @@ def preflight_build(
     *,
     preservation=preservation_profiles.BASE,
     parity_percent=0,
+    from_archive=None,
 ):
     preservation_profiles.known_profile(preservation)
     parity.check_options(parity_percent)
@@ -386,7 +388,21 @@ def preflight_build(
             output=str(output),
         )
     sources = [source for source in sources if source["snapshot_id"] in owners]
-    for src in sources:
+    origin = (
+        conversion.review(
+            store,
+            from_archive,
+            output,
+            selected,
+            sources,
+            preservation,
+            parity_percent,
+            recovery_progress(progress),
+        )
+        if from_archive is not None
+        else None
+    )
+    for src in () if origin else sources:
         root = no_links(Path(src["root"]))
         require(
             root.is_dir(), "SOURCE_OFFLINE", "Source directory is unavailable", root=src["root"]
@@ -429,6 +445,11 @@ def preflight_build(
         build_rebind.require_idle(store, state.get("id"))
         staging_rebind_id = state.get("staging_rebind_id")
         require(
+            state.get("conversion") == origin,
+            "CONVERSION_RESUME",
+            "Resume with the same approved archive input or choose a new output",
+        )
+        require(
             state.get("plan_fingerprint") == plan["fingerprint"],
             "OUTPUT_PLAN",
             "Output belongs to another plan",
@@ -466,7 +487,7 @@ def preflight_build(
         "STAGING_LTFS",
         "Build on a staging disk, then use the mounted-LTFS copy protocol",
     )
-    consistency = source_consistency(store, sources, progress)
+    consistency = source_consistency(store, sources, progress, validate=origin is None)
     parent = output
     while not parent.exists():
         parent = parent.parent
@@ -478,6 +499,7 @@ def preflight_build(
         require(
             old["build_id"] == state["id"]
             and old["plan_id"] == plan_id
+            and old.get("converted_from") == conversion.lineage(origin)
             and old["plan_fingerprint"] == plan["fingerprint"],
             "BUILD_IDENTITY",
             "Sealed catalogue does not match the owned build marker and plan",
@@ -556,6 +578,7 @@ def preflight_build(
         )
     summary = {
         "operation": "build",
+        **({"conversion": origin} if origin else {}),
         "plan_id": plan_id,
         "plan_fingerprint": plan["fingerprint"],
         "output": str(output),
@@ -678,6 +701,8 @@ def build_package(
     output_guard=None,
     maximum_file=None,
     tar_format="pax",
+    origin=None,
+    parent_ref=None,
 ):
     require(
         tar_format == "pax"
@@ -728,6 +753,13 @@ def build_package(
             rows = stack.enter_context(
                 gzip.GzipFile(filename="", fileobj=raw_manifest, mode="wb", mtime=0)
             )
+            parent_rows = (
+                stack.enter_context(
+                    conversion.members(origin, parent_ref, recovery_progress(progress))
+                )
+                if origin
+                else None
+            )
             with _payload_writer(artifact, package, progress, tar_format) as (archive, encoded):
                 with membership.ordered(store, plan_id, package["id"]) as member_rows:
                     for row in member_rows:
@@ -741,7 +773,11 @@ def build_package(
                             else (0o755 if node["kind"] == "directory" else 0o644)
                         )
                         mtime = node["mtime_ns"]
-                        if node["kind"] == "directory":
+                        if parent_rows is not None:
+                            prior, payload = conversion.take(parent_rows)
+                            if mtime is None and node["kind"] == "directory":
+                                mtime = prior["mtime_ns"]
+                        elif node["kind"] == "directory":
                             source = root.joinpath(*relative.split("/")) if relative else root
                             observed = directory_stat(source)
                             require(
@@ -770,6 +806,14 @@ def build_package(
                             else "inventory",
                             "source_relative_path": relative,
                         }
+                        if parent_rows is not None:
+                            require(
+                                all(prior.get(k) == value for k, value in record.items())
+                                and (payload is None) == (node["kind"] == "directory"),
+                                "CONVERSION_MEMBER",
+                                "Input manifest differs from the saved inventory",
+                                path=relative,
+                            )
                         if node["kind"] == "directory":
                             t.type = tarfile.DIRTYPE
                             t.size = 0
@@ -814,8 +858,14 @@ def build_package(
                                 )
                             t.type = tarfile.REGTYPE
                             t.size = node["size"]
-                            with regular_source(root, relative) as (stream, opened):
-                                source_check(opened, node, rebound)
+                            incoming = (
+                                contextlib.nullcontext((payload, None))
+                                if parent_rows is not None
+                                else regular_source(root, relative)
+                            )
+                            with incoming as (stream, opened):
+                                if opened is not None:
+                                    source_check(opened, node, rebound)
                                 if preservation == preservation_profiles.XATTRS:
                                     captured = preservation_profiles.capture(
                                         stream.fileno(), t, record
@@ -844,26 +894,35 @@ def build_package(
                                         progress,
                                         maximum_file=maximum_file,
                                     )
-                                after = os.fstat(stream.fileno())
-                                require(
-                                    (
-                                        opened.st_dev,
-                                        opened.st_ino,
-                                        opened.st_size,
-                                        opened.st_mtime_ns,
-                                        opened.st_ctime_ns,
+                                if parent_rows is not None:
+                                    require(
+                                        not stream.read(1)
+                                        and reader.hash.hexdigest() == prior.get("sha256"),
+                                        "CONVERSION_CONTENT",
+                                        "Decoded content differs from the input manifest",
+                                        path=relative,
                                     )
-                                    == (
-                                        after.st_dev,
-                                        after.st_ino,
-                                        after.st_size,
-                                        after.st_mtime_ns,
-                                        after.st_ctime_ns,
-                                    ),
-                                    "SOURCE_CHANGED",
-                                    "Source changed during packaging",
-                                    path=relative,
-                                )
+                                else:
+                                    after = os.fstat(stream.fileno())
+                                    require(
+                                        (
+                                            opened.st_dev,
+                                            opened.st_ino,
+                                            opened.st_size,
+                                            opened.st_mtime_ns,
+                                            opened.st_ctime_ns,
+                                        )
+                                        == (
+                                            after.st_dev,
+                                            after.st_ino,
+                                            after.st_size,
+                                            after.st_mtime_ns,
+                                            after.st_ctime_ns,
+                                        ),
+                                        "SOURCE_CHANGED",
+                                        "Source changed during packaging",
+                                        path=relative,
+                                    )
                                 sha = reader.hash.hexdigest()
                                 require(
                                     reader.done == node["size"],
@@ -954,6 +1013,8 @@ def build_package(
         "created": now(),
         "verification": "DECODE_PENDING",
     }
+    if origin:
+        receipt["converted_from"] = conversion.lineage(origin, parent_ref)
     if features:
         receipt.update(required_features=features, parity_percent=parity_percent, sidecars=sidecars)
     if native_path is not None:
@@ -1012,6 +1073,7 @@ def build(
     *,
     preservation=preservation_profiles.BASE,
     parity_percent=0,
+    from_archive=None,
 ):
     review = preflight_build(
         store,
@@ -1022,6 +1084,7 @@ def build(
         accept_exclusions,
         preservation=preservation,
         parity_percent=parity_percent,
+        from_archive=from_archive,
     )
     require(
         approval == review["approval"],
@@ -1043,6 +1106,7 @@ def build(
             accept_exclusions,
             preservation=preservation,
             parity_percent=parity_percent,
+            from_archive=from_archive,
         )
         require(
             approval == review["approval"],
@@ -1050,6 +1114,8 @@ def build(
             "Build preflight changed during publication recovery",
             required=review["approval"],
         )
+    origin = review.get("conversion")
+    parent_refs = conversion.reopen(origin, recovery_progress(progress)) if origin else {}
     plan = store.need("plans", plan_id)
     policy = Policy(**json.loads(plan["policy"]))
     check_staging_location(review["staging_location"])
@@ -1067,6 +1133,7 @@ def build(
             current = json_read(no_links(output / "BUILD.json"))
             require(
                 current.get("id") == expected_build_id
+                and current.get("conversion") == origin
                 and current.get("plan_fingerprint") == plan["fingerprint"],
                 "STAGING_CHANGED",
                 "Staging build marker changed; refusing writes to a replacement directory",
@@ -1079,6 +1146,7 @@ def build(
     else:
         state = {
             "format": "AP20Build/1",
+            **({"conversion": origin} if origin else {}),
             "id": uid("build"),
             "plan_id": plan_id,
             "plan_fingerprint": plan["fingerprint"],
@@ -1138,6 +1206,8 @@ def build(
                     require(
                         package is not None
                         and receipt["plan_id"] == plan_id
+                        and receipt.get("converted_from")
+                        == conversion.lineage(origin, parent_refs.get(ref["package_id"]))
                         and receipt["logical_package_id"] == package["logical_id"]
                         and receipt["codec"] == package["codec"]
                         and receipt["level"] == package["level"]
@@ -1159,7 +1229,8 @@ def build(
             progress.set_package(pid, position, len(review["packages"]))
             p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
             src = sources[p["snapshot_id"]]
-            source_consistency(store, [src], progress)
+            if origin is None:
+                source_consistency(store, [src], progress)
             rel = package_path(src["namespace"], p, policy.outer_depth)
             folder = output.joinpath(*rel.split("/"))
             no_links(folder, missing_ok=True)
@@ -1175,6 +1246,7 @@ def build(
                 require(
                     r["plan_id"] == plan_id
                     and r["logical_package_id"] == p["logical_id"]
+                    and r.get("converted_from") == conversion.lineage(origin, parent_refs.get(pid))
                     and r["codec"] == p["codec"]
                     and r["level"] == p["level"]
                     and r.get("tar_format", "pax") == policy.headers(p),
@@ -1213,9 +1285,12 @@ def build(
                     output_guard=check_output,
                     maximum_file=review["effective_max_file_bytes"],
                     tar_format=policy.headers(p),
+                    origin=origin,
+                    parent_ref=parent_refs.get(pid),
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
-            source_consistency(store, [src], progress)
+            if origin is None:
+                source_consistency(store, [src], progress)
             check_output()
             publish_bundle(
                 output,
@@ -1227,6 +1302,7 @@ def build(
                 progress=progress,
                 preservation=preservation,
                 parity_percent=parity_percent,
+                converted_from=conversion.lineage(origin),
             )
             build_history.record(
                 store,
@@ -1312,6 +1388,7 @@ def publish_bundle(
     *,
     preservation=preservation_profiles.BASE,
     parity_percent=0,
+    converted_from=None,
 ):
     # Reverification preserves an already sealed generation across application
     # upgrades and source remounts. New packages use normal strict extensions.
@@ -1319,6 +1396,7 @@ def publish_bundle(
         existing = recovery.validate_kit(output, progress=recovery_progress(progress))["index"]
         if (
             existing["build_id"] == build_id
+            and existing.get("converted_from") == converted_from
             and existing["plan_id"] == plan["id"]
             and existing["plan_fingerprint"] == plan["fingerprint"]
             and existing["packages"] == sorted(refs, key=lambda r: r["package_id"])
@@ -1349,6 +1427,7 @@ def publish_bundle(
     if legacy:
         features.append(recovery.TAR_HEADER_FEATURE)
     index = {
+        **({"converted_from": converted_from} if converted_from else {}),
         **({"tar_format": policy.tar_format} if legacy else {}),
         **({"tar_filters": filters} if filters else {}),
         **({"zip_payloads": True} if zipped else {}),
