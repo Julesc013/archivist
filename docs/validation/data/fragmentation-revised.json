@@ -1,0 +1,85 @@
+{
+  "python": "3.12.16",
+  "platform": "linux",
+  "sqlite": "3.55.0",
+  "files": 100000,
+  "positions_per_bitmap": 512,
+  "cases": [
+    {
+      "packages": 1,
+      "ranges": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 0.9574,
+        "full_walk_seconds": 0.2513,
+        "three_pages_per_group_ms": 7.934
+      },
+      "adaptive": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 1.0015,
+        "full_walk_seconds": 0.319,
+        "three_pages_per_group_ms": 2.032
+      }
+    },
+    {
+      "packages": 2,
+      "ranges": {
+        "rows": 100002,
+        "bitmaps": 0,
+        "tree_bytes": 2514944,
+        "plan_seconds": 1.4526,
+        "full_walk_seconds": 0.3414,
+        "three_pages_per_group_ms": 42.15
+      },
+      "adaptive": {
+        "rows": 394,
+        "bitmaps": 392,
+        "tree_bytes": 57344,
+        "plan_seconds": 1.7244,
+        "full_walk_seconds": 0.3337,
+        "three_pages_per_group_ms": 4.645
+      }
+    },
+    {
+      "packages": 8,
+      "ranges": {
+        "rows": 100008,
+        "bitmaps": 0,
+        "tree_bytes": 2596864,
+        "plan_seconds": 1.4871,
+        "full_walk_seconds": 0.3328,
+        "three_pages_per_group_ms": 46.221
+      },
+      "adaptive": {
+        "rows": 1569,
+        "bitmaps": 1569,
+        "tree_bytes": 217088,
+        "plan_seconds": 1.9923,
+        "full_walk_seconds": 0.6175,
+        "three_pages_per_group_ms": 10.857
+      }
+    },
+    {
+      "packages": 257,
+      "ranges": {
+        "rows": 100257,
+        "bitmaps": 0,
+        "tree_bytes": 2732032,
+        "plan_seconds": 1.8786,
+        "full_walk_seconds": 0.382,
+        "three_pages_per_group_ms": 405.616
+      },
+      "adaptive": {
+        "rows": 100002,
+        "bitmaps": 1,
+        "tree_bytes": 2727936,
+        "plan_seconds": 1.6096,
+        "full_walk_seconds": 0.3564,
+        "three_pages_per_group_ms": 432.408
+      }
+    }
+  ]
+}

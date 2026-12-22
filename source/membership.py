@@ -346,16 +346,11 @@ def transfer(store, plan_id, source, target):
 
 # Keep ranges on the outside of the rowid walk. Expanding plan_members
 # and joining observations again can scan an entire snapshot per fragment.
-def _join(first="m.node_id"):
-    return f""" FROM plan_ranges m CROSS JOIN observed_nodes n
-        ON n.id BETWEEN {first} AND m.node_id+(m.span-1)
+_JOIN = """ FROM plan_ranges m CROSS JOIN observed_nodes n
+        ON n.id BETWEEN m.node_id AND m.node_id+(m.span-1)
         AND (m.mask IS NULL OR owner_has(m.mask,n.id-m.node_id)) """
-
-
-_JOIN = _join()
 _SCOPE = "WHERE m.plan_id=? AND m.package_id=? "
 _PACKAGE = _JOIN + _SCOPE
-_PAGE = _join("max(m.node_id,?)") + _SCOPE + "AND m.node_id>=? "
 _ORDER = "ORDER BY m.node_id,n.id"
 
 
@@ -399,39 +394,53 @@ def page(store, plan_id, package_id, limit, offset, *, total=None):
     total = count(store, plan_id, package_id) if total is None else total
     if offset >= total or not limit:
         return []
-    start = 0
-    if offset:
-        reverse = total - offset - 1 < offset
-        left = total - offset - 1 if reverse else offset
-        order = "DESC" if reverse else "ASC"
-        with _stream(
-            store,
-            "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id "
-            + order,
-            (plan_id, package_id),
-        ) as spans:
-            for first, span, mask in spans:
-                if mask is not None:
-                    positions = list(_bits(int.from_bytes(mask[:-8], "little")))
-                    n = len(positions)
-                else:
-                    n = span
-                if left < n:
-                    start = first
-                    offset = n - left - 1 if reverse else left
-                    if mask is not None:
-                        offset = positions[offset]
-                    break
-                left -= n
+    wanted = min(limit, total - offset)
+    reverse = total - offset - wanted < offset
+    left = total - offset - wanted if reverse else offset
+    order = "DESC" if reverse else "ASC"
+    ids = []
+    with _stream(
+        store,
+        "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id "
+        + order,
+        (plan_id, package_id),
+    ) as spans:
+        for first, span, mask in spans:
+            if mask is not None:
+                bits = int.from_bytes(mask[:-8], "little")
+                n = bin(bits).count("1")
             else:
-                require(False, "MEMBERSHIP", "Ownership is shorter than the recorded package")
-    return store.rows(
-        "SELECT n.id,n.parent,n.name,n.kind,n.size,n.total_files,n.total_bytes,n.mtime_ns,n.mode,n.class,n.extension,n.sha256"
-        + _PAGE
-        + _ORDER
-        + " LIMIT ?",
-        (start + offset, plan_id, package_id, start, limit),
-    )
+                n = span
+            if left >= n:
+                left -= n
+                continue
+            # Enumerate positions only inside pages that intersect the request.
+            positions = list(_bits(bits)) if mask is not None else range(span)
+            if reverse:
+                positions = positions[::-1]
+            ids.extend(first + i for i in positions[left : left + wanted - len(ids)])
+            left = 0
+            if len(ids) == wanted:
+                break
+    require(len(ids) == wanted, "MEMBERSHIP", "Ownership is shorter than the recorded package")
+    if reverse:
+        ids.reverse()
+    # Fetch only the requested records. Avoid a rowid walk through the other
+    # owners' files between bits and respect SQLite's legacy variable limit.
+    result = []
+    for i in range(0, len(ids), 512):
+        batch = ids[i : i + 512]
+        markers = ",".join("?" for _ in batch)
+        rows = store.rows(
+            "SELECT id,parent,name,kind,size,total_files,total_bytes,mtime_ns,mode,class,extension,sha256 "
+            + f"FROM observed_nodes WHERE id IN ({markers}) ORDER BY id",
+            batch,
+        )
+        require(
+            [r["id"] for r in rows] == batch, "MEMBERSHIP", "Missing or duplicate member in page"
+        )
+        result.extend(rows)
+    return result
 
 
 def count(store, plan_id, package_id):

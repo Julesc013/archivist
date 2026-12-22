@@ -162,6 +162,11 @@ class FragmentedPlans(Fixture):
                     wanted = sorted(n for n, v in truth.items() if v == group)
                     with membership.identities(store, key, group) as stream:
                         self.assertEqual([r[0] for r in stream], wanted)
+                    for offset, limit in [(0, 512), (1, 513), (19, 516), (31, 1000), (0, 0)]:
+                        self.assertEqual(
+                            [r["id"] for r in membership.page(store, key, group, limit, offset)],
+                            wanted[offset : offset + limit],
+                        )
                     for offset in (
                         0,
                         1,
