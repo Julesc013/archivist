@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 from .compat import runtime_capabilities
+from . import compression
 from .recovery import publish_new, sha_text, RecoveryError
 from .util import (
     Problem,
@@ -329,6 +330,14 @@ def manage(kit, root, action):
             prefix=str(root),
             runtime=runtime,
             tools={name: shutil.which(name) for name in ("zstd", "par2")},
+            python_modules=compression.optional_modules(),
+            default_compression=compression.DEFAULT,
+            provider_requirements={
+                "zstd": "zstd on PATH for the default TAR recipe",
+                "bz2": "Python bz2 for bzip2",
+                "lzma": "Python lzma for XZ, 7z LZMA2 and compressed 7z headers",
+                "par2": "par2 on PATH to create recovery volumes",
+            },
             installed=root.exists(),
         )
         if root.exists():

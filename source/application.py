@@ -288,11 +288,8 @@ def decoded_record(row, keys):
 def diagnose_runtime(workspace=None):
     """Read-only environment diagnostics, usable before creating a workspace."""
     runtime = runtime_capabilities()
-    try:
-        recovery.wrapper_module("xz")
-        lzma_available = True
-    except recovery.RecoveryError:
-        lzma_available = False
+    modules = compression.optional_modules()
+    lzma_available = modules["lzma"]
     version = None
     exe = shutil.which("zstd")
     if exe:
@@ -440,11 +437,15 @@ def diagnose_runtime(workspace=None):
                 "copy": True,
                 "lzma2": lzma_available,
                 "solid": False,
-                "encoded_headers": False,
+                "encoded_headers": lzma_available,
+                "encoded_header_scope": "Ordinary input only, one local LZMA1 stream",
+                "writes_encoded_headers": False,
                 "max_header_bytes": recovery.MAX_SEVEN_HEADER,
                 "max_files": recovery.payload_member_limit("7z-copy"),
             },
             "gzip": True,
+            "xz": lzma_available,
+            "bzip2": modules["bz2"],
             "zstd": bool(version),
             "disk": True,
             "ltfs_linux": "experimental, mounted only",

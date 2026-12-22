@@ -33,6 +33,18 @@ class Installation(unittest.TestCase):
     def manage(self, action):
         return setup.manage(self.kit, self.prefix, action)
 
+    def test_doctor_distinguishes_missing_optional_modules_before_install(self):
+        from archivist import recovery
+
+        with mock.patch.object(
+            recovery, "wrapper_module", side_effect=recovery.RecoveryError("unavailable")
+        ), mock.patch.object(shutil, "which", return_value=None):
+            report = self.manage("doctor")
+        self.assertEqual(report["python_modules"], {"lzma": False, "bz2": False})
+        self.assertIn("7z LZMA2", report["provider_requirements"]["lzma"])
+        self.assertIsNone(report["tools"][report["default_compression"]])
+        self.assertFalse(self.prefix.exists())
+
     def test_cli_isolated_launch_upgrade_rollback_repair_and_uninstall(self):
         self.assertFalse(self.manage("doctor")["installed"])
         self.assertFalse(self.prefix.exists())

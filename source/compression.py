@@ -81,3 +81,18 @@ def replacement(row, setting):
     if keep and PROFILES[row["codec"]]["maximum"] and PROFILES[codec]["maximum"]:
         level = row["level"]
     return recipe(codec, level)
+
+
+def optional_modules():
+    """Probe the same Python providers as the writer and sealed reader without touching media."""
+    from . import recovery
+
+    found = {}
+    for codec, name in (("xz", "lzma"), ("bzip2", "bz2")):
+        try:
+            recovery.wrapper_module(codec)
+        except recovery.RecoveryError:
+            found[name] = False
+        else:
+            found[name] = True
+    return found
