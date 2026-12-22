@@ -173,10 +173,29 @@ def compact_draft(store, plan_id, progress):
         after = rows[-1][0]
 
 
-def validate_draft(store, plan_id, progress=None):
+def validate_draft(store, plan_id, progress=None, *, inherited=False):
     row = store.db.execute("SELECT id FROM plan_keys WHERE plan_id=?", (plan_id,)).fetchone()
     if row:
         check_spans(store.db, row[0], progress=progress)
+    if inherited:
+        # A recipe-only revision has no runs of its own. Check the exact
+        # referenced owners, including checksum-only damage which leaves the
+        # decoded membership fingerprint unchanged. Keep edits copy-on-write.
+        with _stream(
+            store,
+            """
+            SELECT m.plan_key,m.package_key,m.node_id,m.span,m.mask
+            FROM shared_packages r
+            CROSS JOIN owner_keys k ON k.plan_id=r.owner_id AND k.package_id=r.package_id
+            CROSS JOIN members m INDEXED BY package_members
+                ON m.plan_key=k.plan_key AND m.package_key=k.id
+            WHERE r.plan_id=? AND m.mask IS NOT NULL""",
+            (plan_id,),
+        ) as masks:
+            for page in masks:
+                if progress is not None:
+                    progress.check()
+                unpack(*page)
 
 
 def _bits(bits):

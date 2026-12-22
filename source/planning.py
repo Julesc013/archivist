@@ -666,7 +666,7 @@ def finalize(
         excluded += counts.get("excluded", 0)
         h.update(canonical([source["snapshot_id"], source["fingerprint"], source["namespace"]]))
     progress.phase("Check coverage", expected_files + expected_dirs, "members")
-    membership.validate_draft(store, plan_id, progress)
+    membership.validate_draft(store, plan_id, progress, inherited=not persist)
     if persist:
         membership.compact_draft(store, plan_id, progress)
     checked_members = 0

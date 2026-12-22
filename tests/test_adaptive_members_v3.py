@@ -151,6 +151,21 @@ class FragmentedPlans(Fixture):
             self.assertEqual(
                 store.rows("SELECT * FROM owned_ranges WHERE plan_id=?", (revision["id"],)), []
             )
+            damaged = store.one(
+                "SELECT plan_key,node_id,mask FROM members WHERE mask IS NOT NULL LIMIT 1"
+            )
+            mask = damaged["mask"]
+            store.db.execute("SAVEPOINT tamper")
+            store.db.execute(
+                "UPDATE members SET mask=? WHERE plan_key=? AND node_id=?",
+                (mask[:-1] + bytes([mask[-1] ^ 1]), damaged["plan_key"], damaged["node_id"]),
+            )
+            from archivist import artifacts
+
+            with self.assertRaisesRegex(Problem, "bitmap"):
+                artifacts.validate_plan(store, revision["id"], progress)
+            store.db.execute("ROLLBACK TO tamper")
+            store.db.execute("RELEASE tamper")
             truth = {node: b if i % 2 == 0 else a for i, node in enumerate(ids)}
             truth[seed] = b
             for plan in [child, revision]:
