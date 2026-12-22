@@ -15,6 +15,36 @@ from archivist.util import Problem, hash_file
 
 
 class ExecutionBoundaryTests(Fixture):
+    def test_encoder_output_limit_is_visible_at_finish_and_while_feeding(self):
+        for broken_pipe in (False, True):
+            child = mock.Mock()
+            child.wait.return_value = -25
+            if broken_pipe:
+                child.stdin.write.side_effect = BrokenPipeError()
+            with self.subTest(broken_pipe=broken_pipe), mock.patch.object(
+                artifacts.signal, "SIGXFSZ", 25, create=True
+            ), mock.patch.object(
+                artifacts.shutil, "which", return_value="fixture-encoder"
+            ), mock.patch.object(
+                artifacts.execution_evidence, "start", return_value=child
+            ), recovery.scratch_scope(self.workspace), self.assertRaisesRegex(
+                Problem, "output file size limit"
+            ) as error:
+                with artifacts.encoded_writer(
+                    self.base / f"out-{broken_pipe}.zst", "zstd", 3
+                ) as writer:
+                    if broken_pipe:
+                        writer.write(b"payload")
+            self.assertEqual(error.exception.code, "ENCODER_FAILED")
+            self.assertEqual(error.exception.detail, {"returncode": -25, "stderr": ""})
+
+    def test_encoder_retains_other_exit_evidence_and_bounds_stderr(self):
+        import io
+
+        with self.assertRaisesRegex(Problem, "^Zstandard encoder failed$") as error:
+            artifacts._check_zstd_exit(25, io.BytesIO(b"x" * 5000))
+        self.assertEqual(error.exception.detail, {"returncode": 25, "stderr": "x" * 4096})
+
     def test_gui_cancellation_unblocks_stalled_encoder_and_reaps_child(self):
         original = subprocess.Popen
         children, errors = [], []

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tarfile
@@ -94,6 +95,21 @@ class CountWriter:
         return written
 
 
+def _check_zstd_exit(code, errors):
+    if code == 0:
+        return
+    message = "Zstandard encoder failed"
+    if code < 0 and -code == getattr(signal, "SIGXFSZ", None):
+        message = "Zstandard hit the output file size limit. Check the process limit or plan smaller archives."
+    errors.seek(0)
+    raise Problem(
+        "ENCODER_FAILED",
+        message,
+        returncode=code,
+        stderr=errors.read(4096).decode(errors="replace"),
+    )
+
+
 @contextlib.contextmanager
 def encoded_writer(path, codec, level, progress=None):
     require(
@@ -161,19 +177,21 @@ def encoded_writer(path, codec, level, progress=None):
             if stream is not raw:
                 stream.close()
             if proc:
-                code = proc.wait(timeout=120)
-                errors.seek(0)
-                require(
-                    code == 0,
-                    "ENCODER_FAILED",
-                    "Zstandard encoder failed",
-                    stderr=errors.read(4096).decode(errors="replace"),
-                )
+                _check_zstd_exit(proc.wait(timeout=120), errors)
             raw.flush()
             os.fsync(raw.fileno())
-        except BaseException:
+        except BaseException as exc:
             if progress is not None:
                 progress.check()
+            # A child can reach its output limit while we are still feeding it.
+            # Only replace a broken pipe if we can observe a failed encoder.
+            if isinstance(exc, BrokenPipeError) and proc is not None:
+                try:
+                    code = proc.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                else:
+                    _check_zstd_exit(code, errors)
             raise
         finally:
             stop_monitor.set()
