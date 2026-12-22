@@ -105,6 +105,20 @@ Review **File-type totals and scan issues** on demand. Very diverse suffixes can
 
 Continue with [the first archive](quickstart.md). Stage directly from the selected source to the retained staging area. Review copy to the separate destination and its readback. Keep those checks even without a scan-time hash. Use additional verification when required and rehearse recovery on a clean host with the source, project and staging disk unavailable. An estimated duration or a successful copy alone does not prove recoverability.
 
+## Save a project or a report
+
+**File → Export workspace…** saves a compressed project with observations,
+plans and history. **Import workspace…** expands a copy into a new local
+workspace. Rebind sources and check targets before use. A workspace export
+contains private paths. Keep your original or staged data and recovery kit
+separately. Exporting leaves the active working copy on disk.
+
+**Export selected scan…** produces a compressed report. Use the workspace
+export to resume editing or [export a complete portable plan](portable-handoff.md)
+for handoff. The [working data design](../plans/3.0/WorkingData.md) describes
+proposed depth controls and temporary sessions. Today's scan does not drop
+entries when you change a grouping preference.
+
 ## Group an existing inventory
 
 In **Plan**, open **Advanced grouping and compression**. Leave **Prefer

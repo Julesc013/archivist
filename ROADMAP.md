@@ -28,6 +28,11 @@ Hardware breadth is a matrix of named combinations. Catalogue entries and simula
 
 ## Scale work across the campaign
 
+Development builds identify as [3.0.0 alpha with a Git revision](docs/guides/installation.md#identify-a-development-build).
+Use the [working data review](docs/plans/3.0/WorkingData.md) to compare
+temporary planning, compressed saves and forecast accuracy. Keep the
+existing exact workspace as the control throughout these experiments.
+
 Use the [scale qualification programme](docs/plans/3.0/ScaleQualification.md) alongside the gates above. Beta 1 covers checked counters and browser transport, bounded comparisons, per-pool admission and recoverable exhaustion, equivalent compact-catalogue trials, deep acquisition through recovery and a software reproduction attempt for the terabyte failure. Keep actual measured and extended stress workloads separate.
 
 Beta 2 adds optional local aggregate profiling from existing observations, comparison and explicitly reviewed export without names or contents by default. Retain only measured capabilities, distributions and uncertainties. Keep drive age, data age and timestamps distinct. Advance revision sharing and multi-volume catalogue recovery with migration. Beta 3 exercises change continuity, external indexes and device-aware scheduling against fresh truth, plus repeatable 100-million-entry and billion-row generated trials. Keep 100-million physical tests distinct from simulations. Use native accelerators only after profiling. Preserve long-lived reader fixtures and evaluate format migration before stable.

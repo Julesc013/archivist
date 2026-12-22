@@ -4,6 +4,10 @@
 
 [Field order and all eight costs](../../validation/3.0-beta.1-index-bytes.md) · [Candidate field widths and grouping rules](DirectoryPlans.md) · [Node experiments](../../validation/3.0-beta.1-node-prices.md) · [Source-read repeat](../../validation/3.0-beta.1-source-repeat.md) · [Gates](Delivery.md)
 
+[Current working data review](WorkingData.md) supersedes historical sample counts
+and design assumptions below. The live sampler covers up to 48 nonempty files.
+Schema 9 adds adaptive ownership to the earlier range representation.
+
 ## Implementation checkpoint
 
 [Schema 7 results](../../validation/3.0-beta.1-compact-runtime.md) cover integrated steps 1–4, the preferred grouping boundary and layout preview from step 6, and a first recalibration. Keep `membership.ordered` and the set-based projections as the control. [Schema 8 results](../../validation/3.0-beta.1-range-workflow.md) add bounded ownership ranges over existing observation IDs, shared revisions and durable original comparison. Stable traversal ordinals, adaptive fragmented pages, compressed blocks and full execution and media qualification remain open. The sequence below records the original plan.

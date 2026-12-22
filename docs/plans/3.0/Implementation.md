@@ -15,6 +15,15 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 - **Portable first.** Extract once, open the platform GUI launcher, land on Sources. No terminal input, shell, project wizard or default workspace confirmation. Existing work is reachable from the project control and Jobs. Recover and external inspection are always reachable. A CLI user can run an individual command, a shell or the optional `ui` alias. Each client enters the same application independently. Preserve the existing portable runtime checks and actionable dependency errors. An installer, self-contained runtime and machine-wide configuration are separate decisions.
 - **Compatibility begins at 3.0 stable.** Break pre-3.0 interfaces where it simplifies the product. Preserve published artifacts and old readers separately. The 3.x series must honour every published stable 3.x contract.
 
+## Working data review
+
+[Inventory and forecasting decisions](WorkingData.md) separate current exact
+observations from proposed summary exports and temporary sessions. Start with
+a depth-limited report over an exact project. Retain the existing scanner and
+conservative allocation. The measured file-count experiment is confined to
+the lab. Keep the [alpha identity](../../guides/installation.md#identify-a-development-build)
+until preparing a numbered candidate.
+
 ## Current engineering priorities
 
 The [compression and scaling results](../../validation/3.0-beta.1-projections.md) supersede the earlier largest-file trial and conservative-only display. Preserve file mix summaries, the sensitivity scenario, measured ZIP sizes and checked capacity as separate evidence. Include the [private installer](../../guides/installation.md) in cross-platform delivery exercises. Later beta work can ship early. Revisit storage layout and failure recovery as capabilities are added, through the RC 1 contract freeze.

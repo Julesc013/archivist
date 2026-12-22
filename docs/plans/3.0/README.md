@@ -6,6 +6,7 @@ Resume from [the current integration decisions](ScaleQualification.md) and the [
 
 | Question | Authoritative document |
 | --- | --- |
+| How much detail should a project retain and how reliable is a tape estimate? | [Inventory, RAM, save and import, compression and filesystems](WorkingData.md) |
 | Which catalogue and verification changes come next? | [Implementation order, source reads and calculator](IndexExecution.md) |
 | How should scans, revisions and large archives scale? | [Catalogue design, algorithm choices and limits](ScaleArchitecture.md) |
 | What did the scale trials change? | [Scale-first review and proposed development builds](ScaleReview.md) |
