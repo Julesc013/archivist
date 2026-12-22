@@ -34,4 +34,9 @@ class SourceDistribution(sdist):
             stamp(Path(base_dir) / "source" / "_version.py")
 
 
-setup(cmdclass={"build_py": BuildPy, "sdist": SourceDistribution})
+# A reused PEP 517 process can cache the package imported by a dynamic
+# attribute lookup. Use this invocation's identity for metadata and stamping.
+setup(
+    version=identity["__package_version__"],
+    cmdclass={"build_py": BuildPy, "sdist": SourceDistribution},
+)

@@ -6,6 +6,7 @@ import re
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -49,6 +50,58 @@ class BuildIdentity(unittest.TestCase):
             self.assertEqual(build.product_version("3.0.0-alpha", "unknown"), "3.0.0-alpha.unknown")
             with self.assertRaises(ValueError):
                 build.freeze(b"", "bad revision")
+
+    def test_reused_build_backend_does_not_cache_a_previous_revision(self):
+        from importlib import metadata
+
+        try:
+            major = int(metadata.version("setuptools").split(".")[0])
+            metadata.version("wheel")
+        except metadata.PackageNotFoundError:
+            self.skipTest("Optional Python build dependencies unavailable")
+        if major < 61 or major >= 85:
+            self.skipTest("Requires the supported setuptools build range")
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            for name in ("setup.py", "pyproject.toml", "README.md", "LICENSE"):
+                shutil.copyfile(root / name, project / name)
+            source = project / "source"
+            source.mkdir()
+            for name in ("__init__.py", "_version.py"):
+                shutil.copyfile(root / "source" / name, source / name)
+            # One backend process, same build directory, different stamped inputs.
+            script = r"""
+from pathlib import Path
+import re, tarfile, zipfile
+from setuptools.build_meta import build_sdist, build_wheel
+source = Path("source/_version.py")
+out = Path("out").resolve()
+out.mkdir()
+for digit in ("a", "b"):
+    text = re.sub(r'^STAMP = .*$', 'STAMP = "' + digit * 40 + '"', source.read_text(), flags=re.M)
+    text = re.sub(r'^BASE_VERSION = .*$', 'BASE_VERSION = "3.0.0-alpha"', text, flags=re.M)
+    source.write_text(text)
+    expected = "3.0.0a0+g" + digit * 12
+    wheel, sdist = build_wheel(str(out)), build_sdist(str(out))
+    assert expected in wheel and expected in sdist, (expected, wheel, sdist)
+    with zipfile.ZipFile(out/wheel) as archive:
+        version = archive.read("archivist/_version.py")
+        metadata = archive.read(next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA")))
+        assert ("Version: " + expected).encode() in metadata.splitlines()
+    with tarfile.open(out/sdist) as archive:
+        member = next(m for m in archive if m.name.endswith("/source/_version.py"))
+        assert archive.extractfile(member).read() == version
+    assert (digit * 40).encode() in version and source.read_text() == text
+"""
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", script],
+                cwd=project,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=90,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout[-1600:].decode(errors="replace"))
 
     @unittest.skipUnless(shutil.which("git"), "Git checkout fixture requires Git")
     def test_real_checkout_changes_dirty_flag_and_freezes_without_git(self):

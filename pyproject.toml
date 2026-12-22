@@ -19,9 +19,6 @@ include-package-data = false
 packages = ["archivist"]
 package-dir = {"archivist" = "source"}
 
-[tool.setuptools.dynamic]
-version = {attr = "archivist.__package_version__"}
-
 [tool.setuptools.package-data]
 archivist = ["static/*"]
 
