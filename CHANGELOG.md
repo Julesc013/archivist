@@ -10,6 +10,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Save a RAM project through approved scratch when the initial image allocation fails. Keep strict memory-only saves in RAM and let the operator retry a retained project after a refusal.
 - Accept the actual depth, memory and checkbox values during desktop review of compressed summaries and RAM project saves. Keep retained-session actions in the current process when showing command details.
 
 - Continue filling compatible small groups across nested folders when target flexibility is explicit. Keep a viable final group when another join would strand it.

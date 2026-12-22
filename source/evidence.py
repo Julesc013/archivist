@@ -145,6 +145,20 @@ def check_database(db):
         )
 
 
+def _try_image(db):
+    """Return None if the private main database cannot fit in a contiguous image."""
+    try:
+        return memoryview(db.serialize())
+    except (MemoryError, OverflowError):
+        return None
+    except sqlite3.OperationalError as error:
+        # CPython can fail inside SQLite before allocating the Python bytes.
+        # Do not retry cancellations, locking errors or other database failures.
+        if error.args != ("unable to serialize 'main'",):
+            raise
+        return None
+
+
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
@@ -155,22 +169,22 @@ def _export_image(store, progress, memory_only=False):
         )
         if memory_only or length <= AUTO_RAM_IMAGE_BYTES:
             progress.check()
-            try:
-                image = memoryview(store.db.serialize())
-            except (MemoryError, OverflowError):
-                require(
-                    False,
-                    "RAM_IMAGE",
-                    "Cannot allocate a RAM image. Try a smaller project or allow approved scratch.",
+            image = _try_image(store.db)
+            if image is not None:
+                require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
+                yield (
+                    length,
+                    hashlib.sha256(image).hexdigest(),
+                    (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
+                    "memory",
                 )
-            require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
-            yield (
-                length,
-                hashlib.sha256(image).hexdigest(),
-                (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
-                "memory",
+                return
+            progress.check()
+            require(
+                not memory_only,
+                "RAM_IMAGE",
+                "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
             )
-            return
     require(
         not memory_only,
         "RAM_IMAGE",

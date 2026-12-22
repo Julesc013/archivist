@@ -99,7 +99,9 @@ can describe the current RAM project. A command copied to another process
 cannot access it. Use the desktop or shell where you started that project. Saving may temporarily
 need another image up to 64 MiB in RAM on supported runtimes. Larger databases
 and runtimes without SQLite serialization need approved disk scratch for a
-full uncompressed snapshot. A failed save can leave a partial output.
+full uncompressed snapshot. In automatic mode, if that initial memory
+allocation fails, Archivist can use the same approved scratch space for a
+smaller project too. It never retries a failed write or readback this way. A failed save can leave a partial output.
 The compressed image is decoded and checked before publication.
 
 To prevent an uncompressed scratch database when saving a RAM project, tick
@@ -108,7 +110,11 @@ To prevent an uncompressed scratch database when saving a RAM project, tick
 process memory for copies of the full database. The database page limit
 does not include those copies. If this mode is unavailable the save fails
 without silently switching to disk scratch. The checked compressed output
-and control history still use disk. The OS may page memory to disk.
+and control history still use disk. The OS may page memory to disk. For a
+retained project, keep the service open after a save refusal. Free memory
+or uncheck **Use extra RAM**, then review the save again. You can return
+to the current project from **Source → Plan in RAM** in the same service.
+Closing the service discards unsaved work.
 
 ## Exact scan options
 

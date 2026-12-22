@@ -261,6 +261,35 @@ class RamPlanTests(Fixture):
             cli.execute(["ram-plan", args["root"], "--retain", "--quiet"])
         self.assertEqual(error.exception.code, "RAM_SESSION")
 
+    def test_image_allocation_failure_respects_scratch_choice(self):
+        with Store.in_memory(8 * 1024**2) as real:
+            db = mock.Mock(wraps=real.db)
+            store = mock.Mock(root=None, db=db)
+            for error in (
+                sqlite3.OperationalError("unable to serialize 'main'"),
+                MemoryError(),
+                OverflowError(),
+            ):
+                db.serialize = mock.Mock(side_effect=error)
+                with self.subTest(error=error):
+                    with mock.patch.object(
+                        evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError
+                    ), self.assertRaises(Problem) as refused:
+                        with evidence._export_image(store, Progress(), memory_only=True):
+                            self.fail("Strict save proceeded without an image")
+                    self.assertEqual(refused.exception.code, "RAM_IMAGE")
+                    with recovery.scratch_scope(self.base), evidence._export_image(
+                        store, Progress()
+                    ) as (length, _, chunks, kind):
+                        self.assertEqual(kind, "scratch")
+                        self.assertEqual(sum(map(len, chunks)), length)
+                    self.assertEqual(db.serialize.call_count, 2)
+
+            db.serialize = mock.Mock(side_effect=sqlite3.OperationalError("interrupted"))
+            with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
+                with evidence._export_image(store, Progress()):
+                    self.fail("Unexpectedly retried an unrelated failure")
+
     def test_snapshot_storage_is_explicit_and_no_scratch_never_falls_back(self):
         args = self.request()
         project = self.app.call("ram_plan", dict(args, retain=True))["project"]

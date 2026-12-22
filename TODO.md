@@ -6,6 +6,7 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Memory pressure and file access](docs/validation/3.0-alpha-working-data.md#saving-under-memory-pressure) cover the two failed allocations and separate listing from opening original data. Automatic saves can use approved scratch. Strict saves stay in memory.
 - [Grouping and compression controls](docs/validation/3.0-alpha-fit.md) measure merge thresholds over sparse trees from 0.5 to 10 TB and a table of extension, codec and level across changing content. Desktop reviews now accept depth, RAM and scratch choices. Keep session operations local.
 
 - [Nested residuals and interrupted project saves](docs/validation/3.0-alpha-working-data.md#sparse-trees-and-project-interruption) cover the eight-terabyte logical fixture, sizing correction, forced process exits and independent recovery. Continue qualifying checkpoints and real storage limits.
