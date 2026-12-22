@@ -1,6 +1,7 @@
 """Qualification tools keep their helper and acquired footprint independently auditable."""
 
 import json
+import runpy
 import tempfile
 import sys
 import unittest
@@ -36,6 +37,19 @@ class BenchmarkScanTests(unittest.TestCase):
             base = Path(temporary).resolve()
             implementation = base / "implementation"
             digest = benchmark.snapshot_implementation(implementation)
+            with mock.patch.dict("os.environ", {"GITHUB_SHA": "f" * 40}):
+                identity = benchmark.freeze_benchmark_identity(implementation, digest)
+            name = "source/_version.py"
+            checkout = runpy.run_path(str(benchmark.ROOT / name))
+            worker = runpy.run_path(str(implementation / name))
+            self.assertEqual(identity["product_version"], checkout["__version__"])
+            self.assertEqual(identity["source_commit"], checkout["__commit__"])
+            self.assertEqual(worker["REVISION"], checkout["REVISION"])
+            self.assertEqual(identity["checkout_version_sha256"], digest[name])
+            self.assertEqual(
+                identity["tested_source_sha256"][name],
+                benchmark.file_hash(implementation / name),
+            )
             self.assertIn("scripts/qualified_operations.py", digest)
             self.assertIn("source/recovery.py", digest)
             self.assertTrue(all("\\" not in key for key in digest))

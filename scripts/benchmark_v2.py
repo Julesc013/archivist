@@ -9,12 +9,12 @@ explicitly selected warm-fixture samples, not physical hardware throughput guara
 from __future__ import annotations
 
 import argparse
-import ast
 import csv
 import datetime as dt
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import sqlite3
 import statistics
@@ -151,13 +151,27 @@ def snapshot_implementation(directory):
     raise RuntimeError("Implementation changed repeatedly while freezing benchmark inputs")
 
 
-def product_version(implementation):
-    for node in ast.parse((implementation / "source/__init__.py").read_text()).body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets
-        ):
-            return ast.literal_eval(node.value)
-    raise RuntimeError("Product version is absent from frozen implementation")
+def freeze_benchmark_identity(implementation, digests):
+    """Give the workers a stable identity and retain both source checksums."""
+    name = "source/_version.py"
+    path = implementation / name
+    version = runpy.run_path(str(path))
+    revision = version["revision"](ROOT)
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digests[name]:
+        raise RuntimeError("Version source changed before stamping")
+    stamped = version["freeze"](data, revision)
+    if stamped != data:
+        path.write_bytes(stamped)
+    frozen = runpy.run_path(str(path))
+    if frozen["REVISION"] != revision:
+        raise RuntimeError("Benchmark workers have a different revision")
+    return {
+        "product_version": frozen["__version__"],
+        "source_commit": frozen["__commit__"],
+        "checkout_version_sha256": digests[name],
+        "tested_source_sha256": {**digests, name: hashlib.sha256(stamped).hexdigest()},
+    }
 
 
 def fixture(spec, directory):
@@ -728,6 +742,7 @@ def main():
         for repetition in range(args.repetitions)
     ]
     started = time.monotonic()
+    checkout_digests = {}
     report = {
         "recorded_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "scope": "Single samples of synthetic inventory/planning operations in fresh processes. Million mode imports exactly 1,000,000 EFU file entries, not one million physical files. No tape, live Everything, compression, restore throughput, native GUI or cold-cache performance claim.",
@@ -739,7 +754,7 @@ def main():
         "filesystem_million": args.filesystem_million,
         "sparse_sweep": args.sparse_sweep,
         "repetitions": args.repetitions,
-        "source_commit": os.environ.get("GITHUB_SHA"),
+        "source_commit": None,
     }
     if args.filesystem_only:
         report["scope"] = (
@@ -781,8 +796,8 @@ def main():
                             "Million-file fixture requires at least 1,020,000 free inodes"
                         )
             implementation = base / "implementation"
-            report["tested_source_sha256"] = snapshot_implementation(implementation)
-            report["product_version"] = product_version(implementation)
+            checkout_digests = snapshot_implementation(implementation)
+            report.update(freeze_benchmark_identity(implementation, checkout_digests))
             report["implementation_frozen"] = True
             report["environment"] = environment(base)
             for case in cases:
@@ -868,9 +883,9 @@ def main():
                     for key in ("acquisition_seconds", "plan_seconds", "workspace_bytes")
                 },
             }
-    report["working_tree_still_matches_tested_snapshot"] = all(
+    report["working_tree_still_matches_tested_snapshot"] = bool(checkout_digests) and all(
         (ROOT / path).is_file() and file_hash(ROOT / path) == value
-        for path, value in report.get("tested_source_sha256", {}).items()
+        for path, value in checkout_digests.items()
     )
     report["state"] = (
         "PASS"
