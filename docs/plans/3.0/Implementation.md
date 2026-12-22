@@ -17,13 +17,13 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 ## Working data review
 
-[Implement inventory detail and flexible package sizes](RetentionAndFit.md). Keep totals, reversible editing and execution distinct.
-
-[Inventory and forecasting decisions](WorkingData.md) separate current exact
-observations from proposed summary exports and temporary sessions. Start with
-a depth-limited report over an exact project. Retain the existing scanner and
-conservative allocation. The measured file-count experiment is confined to
-the lab. Keep the [alpha identity](../../guides/installation.md#identify-a-development-build)
+[Inventory detail and flexible package sizes](RetentionAndFit.md) now include
+streaming summaries, retained offline RAM planning, late save and checked
+project import. Read the [paired results](../../validation/3.0-alpha-working-data.md)
+before changing the default storage policy. Continue with pressure and
+interruption during save, branch overrides and portable handoffs.
+[Inventory and forecasting decisions](WorkingData.md) describe the design
+and provider options. Keep the [alpha identity](../../guides/installation.md#identify-a-development-build)
 until preparing a numbered candidate.
 
 ## Current engineering priorities

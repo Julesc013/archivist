@@ -6,6 +6,7 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Working mode and forecast measurements](docs/validation/3.0-alpha-working-data.md) cover one million real directory entries, two checked save policies and 66 paired builds. Full samples matched tested outputs. Six partial cases still missed 10%.
 - [Survey and planning controls](docs/guides/scan-options.md) include streaming live and recorded summaries, compressed reports, optional type counts, matching depth preferences, target flexibility and optional forecast caches.
 - [Working data trials](review/scale/retention.md) compare full project saves, in-memory copies and four preview depths. The same six default compression methods on five populations still miss a 10% individual target in some cases even with every byte sampled. Those trials predate the streaming summary. Automatic cleanup remains open.
 - [Adaptive ownership, forecast checks and conversion](docs/validation/3.0-beta.1-conversion.md) covers schema 9, verified TAR, ZIP and non-solid 7z builds, and the first archive-to-archive path. [Combine sealed partial sets](docs/validation/3.0-beta.1-location-merge.md) from multiple locations. [Regroup and re-encode a verified set](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev) while original payloads stay offline. [See the million-entry trials, reader boundaries and conversion checks](docs/validation/3.0-beta.1-regroup.md). [Check actual errors](docs/guides/review-and-calibration.md#reading-the-comparison-after-a-build) before trusting a forecast.
@@ -34,7 +35,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 ## Outstanding operation decisions
 
-[The baseline registry](docs/plans/3.0/operation-surfaces.csv) counts the original 57 write actions. Discarding a retained RAM project also requires the current proposal ID and an explicit desktop decision. It never deletes durable files. For the remaining 16, test the existing authority and actual effects. An operation that stops work or updates a harmless preference need not acquire a new confirmation dialog. Keep stale-target checks and evidence where appropriate.
+[The operation registry](docs/plans/3.0/operation-surfaces.csv) includes RAM operations. Discarding a retained project requires its current proposal ID and an explicit desktop decision. It never deletes durable files. For the 16 earlier actions below, test the existing authority and actual effects. An operation that stops work or updates a harmless preference need not acquire a new confirmation dialog. Keep stale-target checks and evidence where appropriate.
 
 | Work | Operations outside the shared table |
 | --- | --- |

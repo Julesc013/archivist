@@ -16,6 +16,8 @@ exact source list.
 
 ## What exists today
 
+[Measured implementation](../../validation/3.0-alpha-working-data.md) adds live and recorded surveys, optional classification, retained RAM scans, offline replanning and checked exports. The following full inventory fields still apply.
+
 The baseline is [28ad2a0](https://github.com/Julesc013/archivist/tree/28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5).
 The alpha identity change leaves this data path alone. Current full filesystem
 scans already enumerate entries throughout the chosen scope and save one
@@ -38,19 +40,20 @@ the directory frontier before spill. The [path cache](../../../source/path_cache
 defaults to 8,192 entries and 8 MiB of accounted keys and values. The database
 connection requests an 8 MiB page cache and memory for temporary tables.
 These are separate budgets. Sorts, reader metadata, object overhead, concurrent
-jobs, OS caches and the browser can cost more. The current system works from
-disk throughout the session.
+jobs, OS caches and the browser can cost more. The durable workflow works from disk throughout the session. Temporary projects use a private in-memory connection.
 
 ### Existing files and their limits
 
 | Export | What can be done with it |
 | --- | --- |
-| [Workspace .ap20](../../../source/evidence.py) | A consistent SQLite backup plus format record, compressed using ZIP Deflate level 3. Import creates a new expanded workspace. Original roots need binding again. Target authority, active job authority and location eligibility do not travel. The export itself currently needs scratch for the uncompressed backup while the old project and new file coexist. |
+| [Workspace .ap20](../../../source/evidence.py) | A consistent SQLite backup plus format record, compressed using ZIP Deflate level 3. Import creates a new expanded workspace. Original roots need binding again. Target authority, active job authority and location eligibility do not travel. A disk workspace uses approved scratch. A private RAM project can require an in-memory image. |
 | [Selected scan](../../../source/evidence.py) | Gzip JSON Lines with full node records, paths, digests and issues. Useful for inspection and interchange. There is no general command to reopen this report as an editable observation today. An Everything EFU import is a different path. |
 | [Portable plan](../../guides/portable-handoff.md) | A sealed JSON Lines stream with exact selection, membership, recipes and source evidence. The receiver re-establishes and reconciles sources. A paged HTML or JSON plan review is only a report. |
 | [Progress history](../../specs/21-history-maintenance.md) | Explicit export and verification before selected old progress details are compacted. Core job evidence survives. Freed SQLite pages may be reused without shrinking the file. Diagnostics and private logs have different disclosure rules. |
 
-## Proposed controls
+## Controls and proposed extensions
+
+The survey slider controls retained detail. A physical traversal cutoff and per-branch exceptions remain proposals.
 
 Use the existing acquisition service. Keep **how far to look**, **what to keep**,
 **how to group** and **what to export** independent.
@@ -200,8 +203,9 @@ sources or unknown files as workspace cleanup.
    read can use start, middle and end or the two edges and four interior
    windows. Each selected region is read once and reused across settings.
    OS read-ahead and seeks can cost more.
-5. The trial compresses and decodes the selected bytes, checks the result
-   and projects each band's ratio onto its full logical bytes. Cases include
+5. For complete coverage within the replay limits, assemble one TAR stream
+   in build order or reproduce independently coded ZIP and 7z members.
+   For partial coverage project each band's sampled ratio onto its full bytes. Cases include
    file boundaries for ZIP and non-solid 7z, small complete PAX members and
    a limited repeated-data adjustment for Zstandard, XZ and LZMA2. Trial
    settings will not silently change the plan. The suggestion picks the
@@ -264,7 +268,7 @@ compression enabled the drive acts on the **stream actually sent**, possibly
 already compressed. A nominal multiplier applied to the source or stacked
 on top of a software forecast cannot reserve capacity. Retain optional
 per-drive observations separately by model, firmware, medium and workload.
-See [IBM's accounting example](https://www.ibm.com/support/pages/does-auditoccupancy-report-include-tape-drive-compression)
+See [IBM's LTO capacity guidance](https://www.ibm.com/docs/en/7m1sde?topic=hhl6tdf-lto-features), [IBM's accounting example](https://www.ibm.com/support/pages/does-auditoccupancy-report-include-tape-drive-compression)
 and the [media contract](../../specs/15-media-capabilities.md).
 
 Use the conservative native allowance with reserve until placement has
