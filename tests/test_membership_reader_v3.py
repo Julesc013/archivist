@@ -100,10 +100,13 @@ class MembershipReaderTests(Fixture):
                     store.db.set_progress_handler(None, 0)
 
     def test_early_close_preserves_primary_failure(self):
-        store = Mock()
-        cursor = store.db.execute.return_value
-        cursor.close.side_effect = sqlite3.OperationalError("secondary")
-        with self.assertRaisesRegex(RuntimeError, "primary"):
-            with membership.ordered(store, "plan", "group"):
-                raise RuntimeError("primary")
-        cursor.close.assert_called_once_with()
+        for probe in (None, {"span": 8, "mask": bytes([129]) + bytes(8)}):
+            with self.subTest(probe=probe):
+                store = Mock()
+                store.one.return_value = probe
+                cursor = store.db.execute.return_value
+                cursor.close.side_effect = sqlite3.OperationalError("secondary")
+                with self.assertRaisesRegex(RuntimeError, "primary"):
+                    with membership.ordered(store, "plan", "group"):
+                        raise RuntimeError("primary")
+                cursor.close.assert_called_once_with()

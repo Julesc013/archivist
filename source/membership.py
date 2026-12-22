@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
-from itertools import groupby
+from itertools import groupby, islice
 import sqlite3
 
 from .owner_schema import MAX_SPAN, PAGE_SIZE, check_spans, encode, unpack
@@ -390,13 +390,69 @@ def _stream(store, sql, args):
     return _cursor(store.db.execute(sql, args))
 
 
+def _batched_rows(store, spans, fields):
+    """Seek each owned ID once, avoiding one Python predicate per other owner's file."""
+
+    def positions():
+        previous = 0
+        for first, span, mask in spans:
+            require(
+                1 <= span <= MAX_SPAN and first > previous, "MEMBERSHIP", "Invalid ownership order"
+            )
+            offsets = range(span) if mask is None else _bits(int.from_bytes(mask[:-8], "little"))
+            for offset in offsets:
+                previous = first + offset
+                yield previous
+
+    ids = positions()
+    while True:
+        batch = list(islice(ids, PAGE_SIZE))
+        if not batch:
+            return
+        parameters = ",".join("?" for _ in batch)
+        with _stream(
+            store,
+            f"SELECT {fields} FROM observed_nodes n WHERE n.id IN ({parameters}) ORDER BY n.id",
+            batch,
+        ) as rows:
+            for node in batch:
+                row = next(rows, None)
+                require(
+                    row is not None and row["id"] == node,
+                    "MEMBERSHIP",
+                    "Missing or duplicate member",
+                )
+                yield row
+
+
+def _walk(store, plan_id, package_id, fields):
+    args = (plan_id, package_id)
+    # A bounded prefix selects a query strategy only. Both paths can read any
+    # mixture of ranges and pages. Never scan all singleton runs to choose.
+    query = "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id"
+    probe = store.one(
+        "SELECT span,mask FROM (" + query + " LIMIT 16) WHERE mask IS NOT NULL LIMIT 1", args
+    )
+    # Denser pages can profit from the SQLite range walk. Switch to
+    # explicit ID batches when at most one in three positions is assigned.
+    if probe and 3 * bin(int.from_bytes(probe["mask"][:-8], "little")).count("1") <= probe["span"]:
+        return _packed(store, query, args, fields)
+    return _stream(store, "SELECT " + fields + _PACKAGE + _ORDER, args)
+
+
+@contextmanager
+def _packed(store, query, args, fields):
+    with _stream(store, query, args) as spans, _cursor(_batched_rows(store, spans, fields)) as rows:
+        yield rows
+
+
 def ordered(store, plan_id, package_id):
-    """Open one ordered cursor, including directories, without touching source files."""
-    return _stream(store, "SELECT n.*" + _PACKAGE + _ORDER, (plan_id, package_id))
+    """Open one ordered stream, including directories, without touching source files."""
+    return _walk(store, plan_id, package_id, "n.*")
 
 
 def identities(store, plan_id, package_id):
-    return _stream(store, "SELECT n.id,n.kind" + _PACKAGE + _ORDER, (plan_id, package_id))
+    return _walk(store, plan_id, package_id, "n.id,n.kind")
 
 
 def member(store, plan_id, node_id):

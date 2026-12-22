@@ -1,0 +1,165 @@
+{
+  "python": "3.12.16",
+  "platform": "linux",
+  "sqlite": "3.55.0",
+  "files": 100000,
+  "positions_per_bitmap": 512,
+  "cases": [
+    {
+      "packages": 1,
+      "ranges": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 1.0222,
+        "full_walk_seconds": 0.2576,
+        "walks_seconds": [
+          0.2451,
+          0.2576,
+          0.2592
+        ],
+        "three_pages_per_group_ms": 1.414,
+        "pages_ms": [
+          1.606,
+          1.414,
+          1.295
+        ]
+      },
+      "adaptive": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 0.9602,
+        "full_walk_seconds": 0.2374,
+        "walks_seconds": [
+          0.2357,
+          0.2374,
+          0.2458
+        ],
+        "three_pages_per_group_ms": 1.239,
+        "pages_ms": [
+          2.093,
+          1.074,
+          1.239
+        ]
+      }
+    },
+    {
+      "packages": 2,
+      "ranges": {
+        "rows": 100002,
+        "bitmaps": 0,
+        "tree_bytes": 2514944,
+        "plan_seconds": 1.3065,
+        "full_walk_seconds": 0.3069,
+        "walks_seconds": [
+          0.2956,
+          0.3081,
+          0.3069
+        ],
+        "three_pages_per_group_ms": 39.778,
+        "pages_ms": [
+          38.257,
+          48.726,
+          39.778
+        ]
+      },
+      "adaptive": {
+        "rows": 394,
+        "bitmaps": 392,
+        "tree_bytes": 57344,
+        "plan_seconds": 1.574,
+        "full_walk_seconds": 0.368,
+        "walks_seconds": [
+          0.368,
+          0.3445,
+          0.4026
+        ],
+        "three_pages_per_group_ms": 3.028,
+        "pages_ms": [
+          3.522,
+          3.028,
+          2.726
+        ]
+      }
+    },
+    {
+      "packages": 8,
+      "ranges": {
+        "rows": 100008,
+        "bitmaps": 0,
+        "tree_bytes": 2596864,
+        "plan_seconds": 1.5037,
+        "full_walk_seconds": 0.3871,
+        "walks_seconds": [
+          0.3871,
+          0.3826,
+          0.4339
+        ],
+        "three_pages_per_group_ms": 69.673,
+        "pages_ms": [
+          69.673,
+          56.758,
+          78.675
+        ]
+      },
+      "adaptive": {
+        "rows": 1569,
+        "bitmaps": 1569,
+        "tree_bytes": 217088,
+        "plan_seconds": 1.9495,
+        "full_walk_seconds": 0.389,
+        "walks_seconds": [
+          0.3917,
+          0.389,
+          0.3822
+        ],
+        "three_pages_per_group_ms": 15.618,
+        "pages_ms": [
+          22.395,
+          10.853,
+          15.618
+        ]
+      }
+    },
+    {
+      "packages": 257,
+      "ranges": {
+        "rows": 100257,
+        "bitmaps": 0,
+        "tree_bytes": 2732032,
+        "plan_seconds": 1.8039,
+        "full_walk_seconds": 0.3617,
+        "walks_seconds": [
+          0.3617,
+          0.3678,
+          0.3494
+        ],
+        "three_pages_per_group_ms": 405.933,
+        "pages_ms": [
+          437.844,
+          394.708,
+          405.933
+        ]
+      },
+      "adaptive": {
+        "rows": 100002,
+        "bitmaps": 1,
+        "tree_bytes": 2727936,
+        "plan_seconds": 1.7342,
+        "full_walk_seconds": 0.4045,
+        "walks_seconds": [
+          0.3594,
+          0.4483,
+          0.4045
+        ],
+        "three_pages_per_group_ms": 445.888,
+        "pages_ms": [
+          445.888,
+          518.17,
+          423.259
+        ]
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 import platform
 import sqlite3
+from statistics import median
 import sys
 import tempfile
 import time
@@ -48,29 +49,35 @@ def trial(root, listing, count, groups, adaptive):
         )
         allocated = store.one("""SELECT sum(pgsize) AS n FROM dbstat
                             WHERE name IN ('members','package_members')""")["n"]
-        start = time.perf_counter()
-        for package in records:
-            key = int(package["anchor"][1:])
-            wanted = range(key, count, groups)
-            with membership.ordered(store, plan, package["id"]) as stream:
-                for i in wanted:
-                    row = next(stream, None)
-                    if row is None or row["name"] != f"file-{i:07d}.dat" or row["size"] != i % 1000:
-                        raise RuntimeError(f"Different member at {i}")
-                if next(stream, None) is not None:
-                    raise RuntimeError("Unexpected extra member")
-        elapsed = time.perf_counter() - start
-        start = time.perf_counter()
-        for package in records:
-            key = int(package["anchor"][1:])
-            wanted = range(key, count, groups)
-            for offset in [0, len(wanted) // 2, max(0, len(wanted) - 100)]:
-                page = membership.page(store, plan, package["id"], 100, offset)
-                if [r["name"] for r in page] != [
-                    f"file-{i:07d}.dat" for i in wanted[offset : offset + 100]
-                ]:
-                    raise RuntimeError("Different page")
-        pages = time.perf_counter() - start
+        walks, pages = [], []
+        for _ in range(3):
+            start = time.perf_counter()
+            for package in records:
+                key = int(package["anchor"][1:])
+                wanted = range(key, count, groups)
+                with membership.ordered(store, plan, package["id"]) as stream:
+                    for i in wanted:
+                        row = next(stream, None)
+                        if (
+                            row is None
+                            or row["name"] != f"file-{i:07d}.dat"
+                            or row["size"] != i % 1000
+                        ):
+                            raise RuntimeError(f"Different member at {i}")
+                    if next(stream, None) is not None:
+                        raise RuntimeError("Unexpected extra member")
+            walks.append(round(time.perf_counter() - start, 4))
+            start = time.perf_counter()
+            for package in records:
+                key = int(package["anchor"][1:])
+                wanted = range(key, count, groups)
+                for offset in [0, len(wanted) // 2, max(0, len(wanted) - 100)]:
+                    page = membership.page(store, plan, package["id"], 100, offset)
+                    if [r["name"] for r in page] != [
+                        f"file-{i:07d}.dat" for i in wanted[offset : offset + 100]
+                    ]:
+                        raise RuntimeError("Different page")
+            pages.append(round(1000 * (time.perf_counter() - start), 3))
         owners = {p["anchor"]: p["id"] for p in records}
         actual = {
             r[0]: r[1]
@@ -88,8 +95,10 @@ def trial(root, listing, count, groups, adaptive):
             **dict(physical),
             tree_bytes=allocated,
             plan_seconds=round(plan_seconds, 4),
-            full_walk_seconds=round(elapsed, 4),
-            three_pages_per_group_ms=round(pages * 1000, 3),
+            full_walk_seconds=median(walks),
+            walks_seconds=walks,
+            three_pages_per_group_ms=median(pages),
+            pages_ms=pages,
         )
 
 
