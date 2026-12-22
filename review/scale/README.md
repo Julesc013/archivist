@@ -1,10 +1,12 @@
 # Catalogue and plan experiments
 
+See the [binary and hybrid measurements, deep paths and planner limits](observations.md).
+
 These scripts are development measurements. Keep them outside the runtime and recovery kit.
 Use a private disposable scratch directory on Linux with Git, Python 3.12 and SQLite with
 `dbstat`. Only use the controls made here. They contain local scratch paths and lack reader
-validation for arbitrary input. The only optional dependency is `backports.zstd` for the
-Zstandard comparison. The measured environment used 1.9.0. Do not install it for a restore.
+validation for arbitrary input. The Zstandard comparisons use `compression.zstd` where available or
+`backports.zstd` (tested with 1.9.0). These lab dependencies are separate from the restore kit.
 
 For the [directory and ownership comparison](../../docs/validation/3.0-beta.1-owner-pages.md), run the commands below from the checkout root with a writable system temporary directory and space beside the checkout. Both scripts create and remove their own generated inputs. The second builds a 100,000-file fixture and verifies all assignments after reopening each candidate database. It uses an in-memory test oracle. Do not use its dense ID or one-byte owner assumptions in the runtime.
 
@@ -48,7 +50,7 @@ For the full layout runs use the following fixture arguments. Each output direct
 
 ```bash
 python "$lab/fixture.py" "$scratch/mixed" --count 100000 --fanout 1000 --shape mixed > "$scratch/mixed.jsonl"
-for mode in sql zlib zstd
+for mode in sql zlib zstd binary hybrid
 do
   python "$lab/layout.py" "$scratch/mixed" "$mode"
 done
@@ -75,10 +77,11 @@ done
   The source stores for comparison are the nodes and members B-trees and their indexes,
   plus the issue trees for sparse. A measurement excludes package metadata, all other
   control tables, active workspace peaks, and the cost of offline conversion. The row
-  alternative indexes the names. The block alternative indexes parent and first ID only.
-  It stores consecutive same-parent rows, column-wise JSON, one SHA-256 per uncompressed
-  block and level-1 compression. Digests here test round trips, they do not authenticate
-  records or bind parent and ordinal. The timing for name by known ID includes 250 warm
+  alternative indexes the names. The block alternatives index the parent and first ID.
+  They group consecutive same-parent rows with level-1 compression. The JSON controls
+  checksum the decoded data. The `binary` and `hybrid` modes also cover the header
+  including parent, ordinal, length and count. These checks detect corruption and
+  provide no authentication. Hybrid retains indexed rows for singletons. The timing for name by known ID includes 250 warm
   random probes, with no decoded page cache. Sweep mixed and wide only. A directory with
   fewer rows than the page limit cuts the page short.
 - `edits.py` uses independent copies of a fixture with at least two equal data groups of
