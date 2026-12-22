@@ -1122,7 +1122,12 @@ def main():
                     page.evaluate("() => { prefs(); }")
                     assert app.preferences_started.wait(10), "Retry preferences write did not start"
                     job_card.get_by_role("button", name="Review recovery…", exact=True).click()
-                    expect(page.locator("#dialog-body")).to_contain_text("frozen arguments")
+                    expect(page.locator("#dialog-title")).to_have_text("Review job recovery")
+                    expect(page.locator("#dialog-body")).to_contain_text(paused["id"])
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Retry uses the original settings"
+                    )
+                    expect(page.locator("#dialog .task-context-label")).to_be_hidden()
                     page.get_by_role("button", name="Retry this job", exact=True).click()
                     page.wait_for_timeout(100)
                     assert submitted_controls.count("resume") == 0, (

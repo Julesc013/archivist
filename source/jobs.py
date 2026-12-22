@@ -1084,9 +1084,14 @@ class Journal:
             "payload_verified": False,
             "may_retry": row["state"] != "COMPLETE",
             "automatic_replay": False,
-            "guidance": "Retry starts a new attempt. Completed packages must pass verification. "
-            "Unfinished compression starts over.",
+            "guidance": "Retry starts a new attempt. The previous attempt stays in Jobs.",
         }
+        if row["action"] == "scan":
+            report["guidance"] = "The scan will start again. The previous attempt stays in Jobs."
+        elif row["action"] == "build":
+            report["guidance"] = (
+                "Completed packages must pass verification. Unfinished compression starts over."
+            )
         if not row["local_authority"]:
             report["may_retry"] = False
             report["guidance"] = (
