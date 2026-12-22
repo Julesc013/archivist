@@ -9,9 +9,7 @@
 
 The [operator guide](../../guides/scan-options.md) covers the live and offline
 summary, disk project, disposable exact trial and optional checked full save.
-The exact trial runs one scan and plan. It closes on completion. Interactive
-replanning of a retained private project, later save without a rerun, optional
-crash checkpoints and safe retirement of old durable projects remain open.
+The single-command trial closes on completion. The desktop and interactive shell can also retain one private project, replan offline and export later. Optional crash checkpoints and safe retirement of old durable projects remain open.
 The driver [working_modes.py](../../../review/scale/working_modes.py) compares
 five runs in fresh processes. Use a clean checkout and a disposable local parent.
 

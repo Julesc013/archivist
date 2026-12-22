@@ -10,6 +10,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Keep an optional RAM project open in the desktop or shell. Replan offline, save all proposals or a compressed depth summary later and discard with a current proposal ID.
 - Plan once in private SQLite memory with bounded database pages and an optional compressed project save. Check decoded workspace exports before publication and require source rebinding after import.
 - Survey live folders without a workspace or reduce a saved scan offline. Choose totals, a listing depth or all names, optionally skip file mix counters and export checked gzip summaries.
 - Allow grouping at a preferred depth with an optional target tolerance. Keep hard maxima in force, display oversize advice and make stored mix totals optional.

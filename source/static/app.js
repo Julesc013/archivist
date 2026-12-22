@@ -536,7 +536,7 @@ function hideSurface() {
     $('dialog-backdrop').hidden = true; $('app-shell').removeAttribute('aria-hidden'); $('workspace-onboarding').removeAttribute('aria-hidden');
     document.body.classList.remove('modal-open'); document.body.classList.remove('task-open');
     clearTaskInspector();
-    node.classList.remove('task-page'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-modal', 'true');
+    node.classList.remove('report-page'); node.classList.remove('task-page'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-modal', 'true');
 }
 function presentSurface(kind) {
     const node = $('dialog'), real = typeof window !== 'undefined' && typeof document.createElement === 'function';
@@ -609,6 +609,7 @@ function renderSuspendedDrafts() {
 }
 function suspendTask() {
     if (!dialogOpen() || surfaceKind !== 'task') return;
+    if ($('dialog').classList.contains('report-page')) { closeDialog(); return; }
     // A split inspector is transient; retain the original draft, not its
     // explanation or any nested file-export review.
     if (inspectionReturn) inspectionReturn(false);
@@ -2036,7 +2037,12 @@ function issueList(errors, issues) {
 }
 $('new-scan').onclick = safe(() => newScan());
 $('survey-source').onclick = safe(() => newSurvey());
-$('trial-source').onclick = safe(() => newPlan(null, true));
+$('trial-source').onclick = safe(async () => {
+    const workspace = workspaceVersion, current = await read('ram_current');
+    if (workspace !== workspaceVersion) return;
+    if (current.retained) showTrial(current);
+    else newPlan(null, true);
+});
 $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
     newScan(null, Object.assign({}, S.scanRecord));
@@ -2209,7 +2215,7 @@ function depthSlider(control, title, zero, changed) {
     return box;
 }
 
-function newPlan(suggestion = null, temporary = false) {
+function newPlan(suggestion = null, temporary = false, held = null) {
     const workspace = workspaceVersion, eligible = temporary ? [] : eligibleScans();
     if (!temporary && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
@@ -2219,10 +2225,11 @@ function newPlan(suggestion = null, temporary = false) {
     }
     const policyDefaults = {};
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
-    const label = field('Plan name', 'Archive plan');
+    if (held) Object.assign(policyDefaults, {group_depth: 0}, held.plan.policy);
+    const label = field('Plan name', held ? held.plan.label : 'Archive plan');
     const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
     const encoding = encodingControls(policyDefaults.codec, policyDefaults.level, 'plan');
-    const headers = select('TAR file headers', [['pax', 'PAX · full timestamps'], ['ustar', 'USTAR · strict names and sizes'], ['gnu', 'GNU TAR · long names']], 'pax');
+    const headers = select('TAR file headers', [['pax', 'PAX · full timestamps'], ['ustar', 'USTAR · strict names and sizes'], ['gnu', 'GNU TAR · long names']], held && held.plan.policy.tar_format || 'pax');
     const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP and 7z use their own headers. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
     const suggested = Number.isInteger(suggestion) && suggestion > 0;
     const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
@@ -2230,7 +2237,7 @@ function newPlan(suggestion = null, temporary = false) {
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
-    const slack = field('Target flexibility · %', '', 'number');
+    const slack = field('Target flexibility · %', held && held.plan.policy.target_slack !== undefined ? held.plan.policy.target_slack : '', 'number');
     slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Auto';
     const mix = checkbox('Cache the file mix for repeat forecasts', true);
     const match = checkbox('Match outer folders to grouping depth (up to 32)', suggested);
@@ -2262,8 +2269,8 @@ function newPlan(suggestion = null, temporary = false) {
         return value;
     }
     const selection = el('details');
-    const trial = temporary ? trialControls() : null;
-    if (trial) mix.input.checked = false;
+    const trial = temporary ? trialControls(held) : null;
+    if (trial) mix.input.checked = held ? held.plan.policy.cache_mix !== false : false;
     else {
         selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
         selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
@@ -2275,7 +2282,10 @@ function newPlan(suggestion = null, temporary = false) {
             extra.target_slack = Number(slack.input.value);
             if (!Number.isInteger(extra.target_slack) || extra.target_slack < 0 || extra.target_slack > 100) throw new Error('Target flexibility must be a whole percentage from 0 to 100.');
         }
-        if (!mix.input.checked) extra.cache_mix = false;
+        if (held) {
+            extra.cache_mix = mix.input.checked;
+            if (!String(slack.input.value).trim()) extra.target_slack = null;
+        } else if (!mix.input.checked) extra.cache_mix = false;
         return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));

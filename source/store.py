@@ -110,7 +110,7 @@ class Store:
     memory_limit = None
 
     @classmethod
-    def in_memory(cls, limit):
+    def in_memory(cls, limit, *, serialised=False):
         """Private project for one exact planning run. Never acquire a disk role."""
         require_runtime()
         require(
@@ -121,7 +121,7 @@ class Store:
         store = cls.__new__(cls)
         store.root = None
         store.memory_limit = limit
-        store.db = sqlite3.connect(":memory:")
+        store.db = sqlite3.connect(":memory:", check_same_thread=not serialised)
         store._configure(True, False, 0)
         return store
 

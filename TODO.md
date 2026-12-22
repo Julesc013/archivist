@@ -22,7 +22,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). Extend the one-run RAM planner to interactive replanning and later save. Measure process limits and interruption during temporary backup. Define recoverable checkpoints and safe local reclamation. Preserve scope, arbitrary edits and exact execution evidence. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning and later export. Measure process limits and interruption during temporary backup. Define recoverable checkpoints and safe local reclamation. Preserve scope, arbitrary edits and exact execution evidence. |
 | Inventory and resources | Extend the generated million-entry trials and real directory controls to larger mixed populations with repeatable timings. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend checked long opens to complete enumeration and restoration. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
 | Planner and layout | Complete locks, inheritance and exceptions, split, merge, whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Measure tail errors separately for small and repetitive files. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
@@ -34,7 +34,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 ## Outstanding operation decisions
 
-[The registry](docs/plans/3.0/operation-surfaces.csv) has 41 of 57 write actions in the shared approval table. For the remaining 16, test the existing authority and actual effects. An operation that stops work or updates a harmless preference need not acquire a new confirmation dialog. Keep stale-target checks and evidence where appropriate.
+[The baseline registry](docs/plans/3.0/operation-surfaces.csv) counts the original 57 write actions. Discarding a retained RAM project also requires the current proposal ID and an explicit desktop decision. It never deletes durable files. For the remaining 16, test the existing authority and actual effects. An operation that stops work or updates a harmless preference need not acquire a new confirmation dialog. Keep stale-target checks and evidence where appropriate.
 
 | Work | Operations outside the shared table |
 | --- | --- |

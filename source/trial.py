@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from pathlib import Path
+import threading
 import sqlite3
 
-from . import evidence, inventory, planning
+from . import evidence, inventory, planning, survey
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity
 
 DEFAULT_LIMIT = 256 * 1024**2
+
+
+def _label(args):
+    label = args.get("label", "Archive plan")
+    require(
+        isinstance(label, str) and 0 < len(label) <= 4096 and "\0" not in label,
+        "PLAN_LABEL",
+        "Enter a plan name",
+    )
+    return label
 
 
 def options(control, args):
@@ -24,12 +37,7 @@ def options(control, args):
         "RAM_OPTIONS",
         "Choose one mounted folder and valid planning options",
     )
-    label = args.get("label", "Archive plan")
-    require(
-        isinstance(label, str) and 0 < len(label) <= 4096 and "\0" not in label,
-        "PLAN_LABEL",
-        "Enter a plan name",
-    )
+    _label(args)
     limit = args.get("ram_budget", DEFAULT_LIMIT)
     queue = args.get("queue_bytes", DEFAULT_QUEUE)
     require(
@@ -77,7 +85,49 @@ def preview(store, plan, policy):
     }
 
 
-def run(control, args, progress, *, output=None, checked_source=None):
+def _plan(store, args, scan, queue, policy, progress):
+    plan = planning.create_plan(
+        store,
+        [scan["snapshot_id"]],
+        progress,
+        label=_label(args),
+        policy=policy.record(),
+    )
+    result = {
+        "format": "ArchivistTrial/1",
+        "scope": "One exact in-memory scan and plan. Only a saved project can be reopened.",
+        "scan": scan,
+        "plan": plan,
+        "state": plan["state"],
+        "saved": False,
+        "database_bytes": store.db.execute("PRAGMA page_size").fetchone()[0]
+        * store.db.execute("PRAGMA page_count").fetchone()[0],
+        "limit_per_database": store.memory_limit,
+        "queue_bytes": queue,
+        "payload_bytes_read": 0,
+        **preview(store, plan, policy),
+    }
+    return result
+
+
+@contextmanager
+def _capacity(limit):
+    try:
+        yield
+    except sqlite3.OperationalError as exc:
+        if (
+            getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
+            or "database or disk is full" in str(exc).lower()
+        ):
+            raise Problem(
+                "RAM_LIMIT",
+                "SQLite capacity reached. Increase the RAM allowance or use a disk workspace.",
+                limit_per_database=limit,
+            ) from exc
+        raise
+
+
+def run(control, args, progress, *, output=None, checked_source=None, retain=None):
     root, limit, queue, policy = options(control, args)
     identity = root_identity(root)
     if output is not None:
@@ -86,9 +136,10 @@ def run(control, args, progress, *, output=None, checked_source=None):
             "SOURCE_CHANGED",
             "Source changed after save approval",
         )
-    try:
+    with _capacity(limit), ExitStack() as lifetime:
         progress.check()
-        with Store.in_memory(limit) as store, progress.sqlite(store.db):
+        store = lifetime.enter_context(Store.in_memory(limit, serialised=retain is not None))
+        with progress.sqlite(store.db):
             scan = inventory.scan_filesystem(
                 store,
                 root,
@@ -102,27 +153,7 @@ def run(control, args, progress, *, output=None, checked_source=None):
                 "SOURCE_CHANGED",
                 "Source changed during the scan",
             )
-            plan = planning.create_plan(
-                store,
-                [scan["snapshot_id"]],
-                progress,
-                label=args.get("label", "Archive plan"),
-                policy=policy.record(),
-            )
-            result = {
-                "format": "ArchivistTrial/1",
-                "scope": "One exact in-memory scan and plan. Only a saved project can be reopened.",
-                "scan": scan,
-                "plan": plan,
-                "state": plan["state"],
-                "saved": False,
-                "database_bytes": store.db.execute("PRAGMA page_size").fetchone()[0]
-                * store.db.execute("PRAGMA page_count").fetchone()[0],
-                "limit_per_database": limit,
-                "queue_bytes": queue,
-                "payload_bytes_read": 0,
-                **preview(store, plan, policy),
-            }
+            result = _plan(store, args, scan, queue, policy, progress)
             progress.check()
             if output is not None:
                 require(
@@ -134,15 +165,131 @@ def run(control, args, progress, *, output=None, checked_source=None):
                     store, output, progress, control_root=control.root
                 )
                 result["saved"] = True
-            return result
-    except sqlite3.OperationalError as exc:
-        if (
-            getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
-            or "database or disk is full" in str(exc).lower()
-        ):
-            raise Problem(
-                "RAM_LIMIT",
-                "SQLite capacity reached. Increase the RAM allowance or use a disk workspace.",
-                limit_per_database=limit,
-            ) from exc
-        raise
+        if retain is not None:
+            result = retain.install(store, result)
+            lifetime.pop_all()
+        return result
+
+
+class Session:
+    """One process-local project. Serialize all SQLite users, including desktop workers."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.store = self.latest = None
+
+    @contextmanager
+    def _locked(self):
+        require(
+            self.lock.acquire(False), "RAM_BUSY", "Wait for the current RAM operation to finish"
+        )
+        try:
+            yield
+        finally:
+            self.lock.release()
+
+    def _check(self, project):
+        require(
+            self.latest is not None and self.latest["project"] == project,
+            "RAM_STALE",
+            "Reopen the current RAM project. This proposal is stale or the session ended.",
+        )
+
+    def install(self, store, result):
+        value = dict(
+            result,
+            project=result["plan"]["id"],
+            retained=True,
+            scope="Retained in this process. Save before closing. Replanning keeps previous proposals.",
+            proposals=store.one("SELECT COUNT(*) n FROM plans")["n"],
+        )
+        self.latest = deepcopy(value)
+        self.store = store
+        return value
+
+    def current(self):
+        with self._locked():
+            return deepcopy(self.latest) if self.latest is not None else {"retained": False}
+
+    def plan(self, control, args, p):
+        if "project" not in args and "retain" not in args:
+            return run(control, args, p)
+        with self._locked():
+            if "project" in args:
+                self._check(args["project"])
+                require(
+                    set(args) <= {"project", "policy", "label"}
+                    and isinstance(args.get("policy"), dict),
+                    "RAM_OPTIONS",
+                    "Replan using only a policy and optional plan name",
+                )
+                prior = self.latest["plan"]["policy"]
+                values = {**prior, **args["policy"]}
+                if "codec" in args["policy"] and "level" not in args["policy"]:
+                    values.pop("level", None)
+                policy = planning.resolve_policy(values)
+                with _capacity(self.store.memory_limit), p.sqlite(self.store.db):
+                    p.check()
+                    result = _plan(
+                        self.store, args, self.latest["scan"], self.latest["queue_bytes"], policy, p
+                    )
+                    return self.install(self.store, result)
+            require(args["retain"] is True, "RAM_OPTIONS", "Request retention explicitly")
+            require(
+                self.store is None, "RAM_ACTIVE", "Save or discard the current RAM project first"
+            )
+            return run(control, {k: v for k, v in args.items() if k != "retain"}, p, retain=self)
+
+    def binding(self, project):
+        with self._locked():
+            self._check(project)
+            info = self.latest
+            return dict(
+                project=project,
+                root=self.store.need("sources", info["scan"]["source_id"])["root"],
+                scan=info["scan"]["snapshot_id"],
+                fingerprint=info["plan"]["fingerprint"],
+                proposals=info["proposals"],
+                database_bytes=info["database_bytes"],
+            )
+
+    def save(self, control, args, p):
+        with self._locked():
+            self._check(args["project"])
+            with p.sqlite(self.store.db):
+                result = evidence.export_workspace(
+                    self.store, args["output"], p, control_root=control.root
+                )
+            self.latest.update(saved=True, export=result)
+            return {**result, "project": args["project"], "proposals": self.latest["proposals"]}
+
+    def summary(self, args, p):
+        with self._locked():
+            self._check(args["project"])
+            require(
+                "snapshot_id" not in args and "root" not in args,
+                "SUMMARY_OPTIONS",
+                "Choose only one inventory",
+            )
+            inputs = {k: v for k, v in args.items() if k not in ("project", "output")}
+            inputs["snapshot_id"] = self.latest["scan"]["snapshot_id"]
+            with p.sqlite(self.store.db):
+                if "output" in args:
+                    return survey.export(self.store, inputs, args["output"], p)
+                return survey.run(self.store, inputs, p)
+
+    def discard(self, args):
+        with self._locked():
+            require(
+                set(args) == {"project"}, "RAM_OPTIONS", "Identify the exact project to discard"
+            )
+            self._check(args["project"])
+            self.store.close()
+            self.store = self.latest = None
+            return dict(discarded=True, project=args["project"])
+
+    def close(self):
+        with self.lock:
+            if self.store is not None:
+                self.store.close()
+                self.store = self.latest = None

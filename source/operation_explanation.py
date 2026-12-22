@@ -34,9 +34,9 @@ MAX_ROLES = 256
 GROUPS = {
     "catalogue": "status forecast sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
-    "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
+    "control": "ram_discard bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
     "acquire": "scan import_efu handoff_bind".split(),
-    "summary": ["survey", "ram_plan"],
+    "summary": ["survey", "ram_plan", "ram_current"],
     "build": ["build", "staging_build"],
     "copy": ["copy", "batch_copy"],
     "readback": "verify compare_source replica_verify calibrate register_artifacts catalogue_adopt".split(),
@@ -218,8 +218,12 @@ _arguments(
     "bundles output session packages permissions discard_xattrs native_metadata",
     "bundles",
 )
-_arguments("export", "output root ram_budget policy label cross_mounts queue_bytes", "output")
-_arguments("ram_plan", "root ram_budget policy label cross_mounts queue_bytes", "root")
+_arguments(
+    "export", "output root ram_budget policy label cross_mounts queue_bytes project", "output"
+)
+_arguments("ram_plan", "root ram_budget policy label cross_mounts queue_bytes retain project")
+_arguments("ram_current", "")
+_arguments("ram_discard", "project", "project")
 _arguments("export_intent", "output intent", "output intent")
 _arguments(
     "handoff_export",
@@ -249,9 +253,11 @@ _arguments(
     accept_metadata_differences=False,
     accept_unhashed=False,
 )
-_arguments("survey", "root snapshot_id depth mix queue_bytes cross_mounts")
+_arguments("survey", "root snapshot_id depth mix queue_bytes cross_mounts project")
 _arguments(
-    "export_inventory", "snapshot_id output root depth mix queue_bytes cross_mounts", "output"
+    "export_inventory",
+    "snapshot_id output root depth mix queue_bytes cross_mounts project",
+    "output",
 )
 _arguments(
     "export_review",
@@ -1182,6 +1188,10 @@ def _effects(action, arguments):
             result.discard("owned_cleanup")
     if base == "compare_source":
         result -= {"owned_cleanup", "scratch_write"}
+    if base == "ram_current" or (base in ("survey", "ram_plan") and "project" in arguments):
+        result -= {"metadata_read", "host_read_effects"}
+    if base == "export" and "project" in arguments:
+        result.add("scratch_write")
     if base == "survey" and "snapshot_id" in arguments:
         result -= {"metadata_read", "host_read_effects"}
     if base == "export" and "root" in arguments:

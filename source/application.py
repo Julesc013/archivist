@@ -102,6 +102,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "scans",
         "survey",
         "ram_plan",
+        "ram_current",
         "scan_diff",
         "browse",
         "types",
@@ -192,6 +193,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
 )
 WRITE_ACTIONS = jobs.CONTROL_ACTIONS | frozenset(
     (
+        "ram_discard",
         "scan",
         "import_efu",
         "plan",
@@ -484,6 +486,7 @@ class Application:
     ):
         require_runtime()
         sys.dont_write_bytecode = True
+        self.trials = trial.Session()
         self.workspace = no_links(Path(workspace or default_workspace()), missing_ok=True)
         storage_capabilities.require_role(self.workspace, "workspace")
         workspace_access.approve(
@@ -751,8 +754,14 @@ class Application:
 
     def _read(self, s, action, a, p):
         if action == "ram_plan":
-            return trial.run(s, a, p)
+            return self.trials.plan(s, a, p)
+        if action == "ram_current":
+            require(not a, "RAM_OPTIONS", "No arguments are needed")
+            return self.trials.current()
         if action == "survey":
+            require("output" not in a, "SUMMARY_OPTIONS", "Use a reviewed export for file output")
+            if "project" in a:
+                return self.trials.summary(a, p)
             return survey.run(s, a, p)
         if action == "archive_open":
             return self.archive_open(a, p)
@@ -790,6 +799,10 @@ class Application:
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
+            if action in ("preflight_export", "preflight_export_inventory") and "project" in a:
+                return write_policy.output_review(
+                    s, action[10:], a, p, retained=self.trials.binding(a["project"])
+                )
             return write_policy.output_review(s, action[10:], a, p)
         if action == "operations":
             return operations.describe(
@@ -1319,6 +1332,8 @@ class Application:
         }
 
     def _write(self, s, action, a, p):
+        if action == "ram_discard":
+            return self.trials.discard(a)
         if action == "source_media_update":
             return source_media.update(
                 self.workspace, a.get("roots"), a.get("expected_revision"), a.get("approval")
@@ -1625,6 +1640,8 @@ class Application:
             self.restore_boundaries(s, Path(review["session"]))
             return collection_restore.restore(progress=p, **a)
         if action == "export":
+            if "project" in a:
+                return self.trials.save(s, a, p)
             if "root" in a:
                 return trial.run(
                     s,
@@ -1648,6 +1665,8 @@ class Application:
                 a.get("trial"),
             )
         if action == "export_inventory":
+            if "project" in a:
+                return self.trials.summary(a, p)
             if "depth" in a:
                 return survey.export(
                     s,

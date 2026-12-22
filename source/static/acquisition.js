@@ -267,10 +267,10 @@ function newScan(snapshot = null, source = null) {
     setDialogOperation('scan', scanArguments);
 }
 
-function newSurvey() {
+function newSurvey(held = null) {
     const workspace = workspaceVersion;
-    const sources = [['live', 'Live folder · read metadata only']].concat(eligibleScans().map(s => [s.id, s.label + ' · ' + s.id]));
-    const choice = select('Survey input', sources, 'live');
+    const sources = held ? [['ram', 'Current RAM scan · offline']] : [['live', 'Live folder · read metadata only']].concat(eligibleScans().map(s => [s.id, s.label + ' · ' + s.id]));
+    const choice = select('Survey input', sources, held ? 'ram' : 'live');
     const root = directoryField('Folder to survey', '', 'text', 'Use a mounted folder outside this workspace.');
     const depth = field('Keep listings through depth', 1, 'number');
     depth.input.min = '0'; depth.input.max = '524288'; depth.input.step = '1';
@@ -281,7 +281,7 @@ function newSurvey() {
     const output = field('New summary file (optional)', '', 'text', 'Enter a new .jsonl.gz path for a checked compressed report. Leave blank for a preview.');
     const note = el('p', undefined, 'muted');
     function argumentsForSurvey() {
-        const args = choice.input.value === 'live' ? {root: root.input.value.trim(), cross_mounts: mounts.input.checked} : {snapshot_id: choice.input.value};
+        const args = held ? {project: held.project} : choice.input.value === 'live' ? {root: root.input.value.trim(), cross_mounts: mounts.input.checked} : {snapshot_id: choice.input.value};
         args.depth = all.input.checked ? 'all' : Number(depth.input.value);
         if (args.depth !== 'all' && (!depth.input.value || !Number.isInteger(args.depth) || args.depth < 0 || args.depth > 524288)) throw new Error('Enter a whole depth from 0 to 524288 or keep every listing.');
         args.mix = mix.input.checked;
@@ -305,10 +305,13 @@ function newSurvey() {
         if (result.preview && result.preview.length) nodes.push(reportTable(['Path', 'Record', 'Files', 'Logical size'], result.preview.map(r => [
             r.path, r.record, r.files, r.record === 'directory' ? null : byteLabel(r.record === 'file' ? r.size : r.logical_bytes)])));
         if (result.truncated) nodes.push(el('p', 'Preview limited. Choose an output file for every record.'));
+        if (held && Number.isInteger(args.depth) && args.depth > 0)
+            nodes.push(button('Replan from RAM at this depth…', () => newPlan(args.depth, true, held)));
         if (args.snapshot_id && args.snapshot_id === S.scan && Number.isInteger(args.depth) && args.depth > 0)
             nodes.push(button('Plan from the exact scan at this depth…', () => newPlan(args.depth)));
         nodes.push(exactRecord(result, 'Inspect totals and file mix'));
-        taskPage('Survey results', nodes, 'Close', closeDialog);
+        taskPage('Survey results', nodes);
+        $('dialog').classList.add('report-page');
     }
     taskPage('Survey a source', [choice.label, root.label, note, all.label, box, mix.label, mounts.label, output.label], 'Continue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Reopen the survey in the current workspace.');
@@ -322,41 +325,71 @@ function newSurvey() {
     refresh();
 }
 
-function trialControls() {
+function trialControls(held) {
     const panel = el('section');
     const root = directoryField('Folder to plan', '', 'text', 'A live mounted folder outside this project. Reads metadata only.');
     const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
     const output = field('Save RAM project (optional)', '', 'text', 'Enter a new .ap20 file before starting. Leave blank to discard the scan and plan after preview.');
     const mounts = checkbox('Include nested mounts');
     allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
-    panel.append(root.label, output.label, allowance.label, mounts.label,
-        el('p', 'One private scan and plan. The desktop saves job history in this project. A save may use temporary disk space. Import a saved project to edit or build it.', 'muted'));
+    const retain = checkbox('Keep in RAM to replan or save later', true);
+    if (held) panel.append(el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' recorded files offline. This adds a proposal to the same RAM project.', 'muted'));
+    else panel.append(root.label, retain.label, output.label, allowance.label, mounts.label,
+        el('p', 'The desktop saves job history. Return through Plan in RAM. Save before closing the service. A full save may use temporary disk space. Import the saved project to build it.', 'muted'));
     function args(label, policy) {
+        if (held) return {project: held.project, label, policy};
         const n = Number(allowance.input.value);
         if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
         const value = { root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked, label, policy };
         if (!value.root) throw new Error('Choose a folder to plan.');
-        if (output.input.value.trim()) value.output = output.input.value.trim();
+        if (retain.input.checked) value.retain = true;
+        else if (output.input.value.trim()) value.output = output.input.value.trim();
         return value;
     }
     function inspect(get) {
-        function update() { setDialogOperation(output.input.value.trim() ? 'export' : 'ram_plan', () => args(...get())); }
-        output.input.addEventListener('input', update); update();
-    }
-    function show(result) {
-        const counts = result.plan.counts;
-        const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
-            el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
-            el('p', result.saved ? 'Checked ' + result.export.path + ' · ' + byteLabel(result.export.bytes) + '. Import into a new workspace and reconnect the source before building.' : 'The RAM project has been discarded. Run again with a save path to keep a project.'),
-            reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
-                r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
-        if (result.truncated) nodes.push(el('p', 'Only the largest groups that fit in the preview are shown.'));
-        nodes.push(exactRecord(result, 'Inspect plan, settings and coverage'));
-        taskPage('RAM plan results', nodes, 'Close', closeDialog);
+        function update() {
+            output.label.hidden = output.input.disabled = retain.input.checked;
+            setDialogOperation(!held && !retain.input.checked && output.input.value.trim() ? 'export' : 'ram_plan', () => args(...get()));
+        }
+        output.input.addEventListener('input', update); retain.input.addEventListener('change', update); update();
     }
     function start(label, policy) {
         const input = args(label, policy);
-        return input.output ? reviewAndRun('export', input, show) : work('ram_plan', input, show);
+        return input.output ? reviewAndRun('export', input, showTrial) : work('ram_plan', input, showTrial);
     }
     return {panel, inspect, start};
+}
+
+function showTrial(result) {
+    const counts = result.plan.counts;
+    const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
+        el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
+        el('p', result.saved ? 'Checked ' + result.export.path + ' · ' + byteLabel(result.export.bytes) + '. Import into a new workspace and reconnect the source before building.' : result.retained ? 'Held in RAM · ' + result.proposals + (result.proposals === 1 ? ' proposal' : ' proposals') + '. Save before closing the service.' : 'The RAM project has been discarded.'),
+        reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
+            r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
+    if (result.retained) {
+        const actions = el('div', undefined, 'row');
+        actions.append(button('Adjust grouping…', () => newPlan(null, true, result)), button('Survey RAM scan…', () => newSurvey(result)),
+            button('Save project…', () => saveTrial(result), 'primary'), button('Discard RAM project…', () => discardTrial(result)));
+        nodes.splice(3, 0, actions);
+    }
+    if (result.truncated) nodes.push(el('p', 'Only the largest groups that fit in the preview are shown.'));
+    nodes.push(exactRecord(result, 'Inspect plan, settings and coverage'));
+    taskPage('RAM plan results', nodes);
+    $('dialog').classList.add('report-page');
+}
+
+function saveTrial(result) {
+    const output = field('New RAM project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
+    const args = () => ({project: result.project, output: output.input.value.trim()});
+    taskPage('Save RAM project', [output.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. An uncompressed temporary database may be required.')], 'Review save', () =>
+        reviewAndRun('export', args(), receipt => showTrial(Object.assign({}, result, {saved: true, export: receipt}))));
+    setDialogOperation('export', args);
+}
+
+function discardTrial(result) {
+    const args = {project: result.project};
+    taskPage('Discard RAM project?', [el('p', 'Close the private scan and all ' + result.proposals + ' proposal(s). Unsaved changes will be lost. Saved files and job records remain.')], 'Discard project', () =>
+        work('ram_discard', args, () => { closeDialog(); notice('RAM project discarded.'); }));
+    setDialogOperation('ram_discard', args);
 }

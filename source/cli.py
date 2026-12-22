@@ -305,6 +305,12 @@ def parser():
     scope = s.add_mutually_exclusive_group(required=True)
     scope.add_argument("root", nargs="?", default=argparse.SUPPRESS)
     scope.add_argument("--snapshot", dest="snapshot_id", default=argparse.SUPPRESS)
+    scope.add_argument(
+        "--ram-project",
+        dest="project",
+        default=argparse.SUPPRESS,
+        help="Summarise a retained plan in this shell",
+    )
     s.add_argument(
         "--depth",
         type=detail_depth,
@@ -452,7 +458,25 @@ def parser():
         help="Save this scan and plan to a new .ap20 file via a reviewed control workspace",
     )
     plan_options(s)
+    s.add_argument(
+        "--retain",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Keep the project in the current interactive shell",
+    )
     s.set_defaults(cache_mix=False)
+    s = sub.add_parser("ram-current", help="Show this shell's retained proposal and ID")
+    s = sub.add_parser(
+        "ram-replan",
+        help="Replan from the RAM scan with no source reads. Omitted settings carry forward.",
+    )
+    s.add_argument("project")
+    s.add_argument("--label", default="Archive plan")
+    plan_options(s)
+    s = sub.add_parser(
+        "ram-discard", help="Discard the named RAM project including unsaved proposals"
+    )
+    s.add_argument("project")
     s = sub.add_parser("packages")
     s.add_argument("plan_id")
     s.add_argument("--limit", type=int, default=100)
@@ -816,6 +840,12 @@ def parser():
     s.add_argument("snapshot_id")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export", help="Export a checked workspace; no source/archive payloads")
+    s.add_argument(
+        "--ram-project",
+        dest="project",
+        default=argparse.SUPPRESS,
+        help="Save all proposals in this retained RAM project instead",
+    )
     s.add_argument("output")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export-inventory", help="Generate an optional full gzip JSONL listing")
@@ -1045,6 +1075,14 @@ def print_result(value, machine=False):
             "· blocked packages",
             counts["blocked_packages"],
         )
+        if value.get("retained"):
+            print(
+                "In RAM · current proposal",
+                value["project"],
+                "·",
+                value["proposals"],
+                "proposals · save before closing",
+            )
         if value["saved"]:
             print(
                 "Checked",
@@ -1054,7 +1092,7 @@ def print_result(value, machine=False):
                 "bytes · SHA-256",
                 value["export"]["sha256"],
             )
-        else:
+        elif not value.get("retained"):
             print("Preview only. This RAM project has been discarded.")
         for row in value["packages"]:
             print(
@@ -1685,7 +1723,22 @@ def execute(argv, *, session_app=None):
         result = forecast.evaluate(None, args)
         print_result(result, global_args.json)
         return result
-    if command in ("plan", "ram-plan"):
+    if (
+        command in ("ram-current", "ram-replan", "ram-discard")
+        or "project" in args
+        or args.get("retain")
+    ):
+        require(
+            session_app is not None,
+            "RAM_SESSION",
+            "Use these RAM project options inside the interactive shell",
+        )
+        require(
+            not (args.get("retain") and "output" in args),
+            "RAM_OPTIONS",
+            "Choose --retain to save later, or --output to save now",
+        )
+    if command in ("plan", "ram-plan", "ram-replan"):
         names = (
             "minimum",
             "target",
@@ -2067,6 +2120,9 @@ def execute(argv, *, session_app=None):
         "import-efu": "import_efu",
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",
+        "ram-current": "ram_current",
+        "ram-replan": "ram_plan",
+        "ram-discard": "ram_discard",
         "sealed-copy-manifest": "sealed_copy_manifest",
         "diff": "plan_diff",
         "scan-diff": "scan_diff",

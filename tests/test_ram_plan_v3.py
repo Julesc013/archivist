@@ -172,3 +172,91 @@ class RamPlanTests(Fixture):
         with mock.patch.object(evidence.zipfile.ZipFile, "read", return_value=b"corrupt"):
             self.assert_approved_problem("EXPORT_READBACK", "export", args)
         self.assertFalse(output.exists())
+
+    def test_retained_replan_and_both_exports_work_offline_and_discard_stales_approvals(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import gzip
+
+        args = self.request()
+        first = self.app.call("ram_plan", dict(args, retain=True))
+        self.assertEqual(first["proposals"], 1)
+        self.assert_problem("RAM_ACTIVE", "ram_plan", dict(args, retain=True))
+        export = dict(output=str(self.base / "saved.ap20"), project=first["project"])
+        self.assert_problem(
+            "WRITE_TARGET_OVERLAP",
+            "preflight_export",
+            dict(export, output=str(self.source / "bad")),
+        )
+        old = approved_arguments(self.app, "export", export)
+        self.source.rename(self.base / "offline")
+        with mock.patch.object(
+            inventory, "scan_filesystem", side_effect=AssertionError
+        ), ThreadPoolExecutor(max_workers=2) as pool:
+            self.assert_problem(
+                "POLICY_RANGE",
+                "ram_plan",
+                dict(project=first["project"], policy=dict(group_depth=-1)),
+            )
+            self.assertEqual(self.app.call("ram_current")["project"], first["project"])
+            second = pool.submit(
+                self.app.call,
+                "ram_plan",
+                dict(project=first["project"], policy=dict(group_depth=19, codec="gzip")),
+            ).result()
+            self.assertEqual(second["plan"]["policy"]["group_depth"], 19)
+            self.assertEqual(second["plan"]["policy"]["target_slack"], 10)
+            self.assertEqual(second["plan"]["policy"]["level"], 6)
+            self.assertEqual(second["scan"]["fingerprint"], first["scan"]["fingerprint"])
+            self.assertEqual(second["proposals"], 2)
+            self.assert_problem("RAM_STALE", "export", old)
+            self.assert_problem("RAM_STALE", "ram_discard", dict(project=first["project"]))
+            project = second["project"]
+            summary = dict(project=project, depth=1, mix=False)
+            self.assert_problem(
+                "SUMMARY_OPTIONS", "survey", dict(summary, output=str(self.base / "bypass"))
+            )
+            preview = self.app.call("survey", summary)
+            self.assertEqual(preview["totals"]["files"], 4)
+            dest = self.base / "tree.gz"
+            approved_call(self.app, "export_inventory", dict(summary, output=str(dest)))
+            with gzip.open(dest, "rt") as stream:
+                self.assertEqual(json.loads(stream.readlines()[-1])["totals"], preview["totals"])
+            saved = approved_call(self.app, "export", dict(export, project=project))
+            self.assertEqual(saved["proposals"], 2)
+            self.assertTrue(self.app.call("ram_current")["saved"])
+            with self.app.trials.lock:
+                self.assert_problem("RAM_BUSY", "ram_discard", dict(project=project))
+            self.app.call("ram_discard", dict(project=project))
+            self.assertFalse(self.app.call("ram_current")["retained"])
+            self.assert_problem("RAM_STALE", "survey", summary)
+        target = self.base / "imported"
+        approved_call(self.app, "import", dict(input=export["output"], output=str(target)))
+        other = reviewed_app(target)
+        self.assertEqual({p["id"] for p in other.call("plans")}, {first["project"], project})
+        self.assertEqual(len(other.call("scans")), 1)
+
+    def test_shell_retains_replans_and_saves_only_with_explicit_target(self):
+        args = self.request()
+
+        def invoke(*params):
+            with redirect_stdout(io.StringIO()):
+                return cli.execute(
+                    ["--workspace", str(self.workspace), "--json", "--quiet", *params],
+                    session_app=self.app,
+                )
+
+        held = invoke("ram-plan", args["root"], "--retain", "--codec", "none")
+        current = invoke("ram-current")
+        self.assertEqual(current["project"], held["project"])
+        second = invoke("ram-replan", held["project"], "--target-slack", "15")
+        self.assertEqual(second["plan"]["policy"]["target_slack"], 15)
+        report = invoke("survey", "--ram-project", second["project"], "--depth", "1")
+        self.assertEqual(report["totals"]["files"], 4)
+        dest = self.base / "shell.ap20"
+        invoke("export", str(dest), "--ram-project", second["project"], "--yes")
+        self.assertTrue(dest.is_file())
+        invoke("ram-discard", second["project"])
+        self.assertFalse(invoke("ram-current")["retained"])
+        with self.assertRaises(Problem) as error:
+            cli.execute(["ram-plan", args["root"], "--retain", "--quiet"])
+        self.assertEqual(error.exception.code, "RAM_SESSION")

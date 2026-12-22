@@ -115,6 +115,9 @@ preflight_tape_capture,read,tape,,Recover / Restore,Current review for tape_capt
 preflight_tape_write,read,tape,,Copy / Sequential transport,Current review for tape_write
 preflight_transport_read,read,transport,,Recover / Restore,Current review for transport_read
 preflight_transport_write,read,transport,,Copy / Sequential transport,Current review for transport_write
+ram_current,read,summary,,Source / Plan in RAM,Inspect the current proposal
+ram_discard,write,control,,Source / Plan in RAM,Confirm loss of unsaved proposals by current ID
+ram_plan,read,summary,,Source / Plan in RAM,Create temporary catalogue or replan offline
 rebase_rebind,write,rebind,preflight_rebase_rebind,Stage / Build,Explicit contextual action
 rebind_build,write,rebind,preflight_rebind_build,Stage / Build,Explicit contextual action
 recovery_find,read,lookup,,Recover / Restore,Contextual inspection
@@ -159,6 +162,7 @@ standalone_restore,lifecycle,,,Recover / Restore,Lifecycle description and indep
 standalone_transport,lifecycle,,,Recover / Restore,Lifecycle description and independent instructions
 status,read,catalogue,,Workspace / Setup,Context or supporting service
 storage_inspect,read,lookup,,Tools / Devices,Contextual inspection
+survey,read,summary,,Source / Inventory,Choose coverage and optional checked summary export
 tape_capture,write,tape,preflight_tape_capture,Recover / Restore,Explicit contextual action
 tape_inspect,read,tape,,Copy / Sequential transport,Contextual inspection
 tape_write,write,tape,preflight_tape_write,Copy / Sequential transport,Explicit contextual action

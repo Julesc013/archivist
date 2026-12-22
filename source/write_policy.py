@@ -31,6 +31,8 @@ NEW_APPROVALS = frozenset(
 
 def protected_paths(store, action, arguments, raw=None):
     roots = {str(row["root"]) for row in store.rows("SELECT root FROM sources")}
+    if raw and raw.get("memory_project"):
+        roots.add(raw["memory_project"]["root"])
     if (
         action == "snapshot_remove"
         and raw
@@ -78,7 +80,7 @@ def protected_paths(store, action, arguments, raw=None):
     return sorted(roots)
 
 
-def output_review(store, action, arguments, progress):
+def output_review(store, action, arguments, progress, *, retained=None):
     require(
         action in NEW_APPROVALS - {*SOURCE_WRITES, *SETTINGS_WRITES, "destination", *PLAN_CHANGES},
         "ACTION",
@@ -104,6 +106,8 @@ def output_review(store, action, arguments, progress):
         "Output must be separate from the control workspace",
     )
     protected = protected_paths(store, action, arguments)
+    if retained is not None:
+        protected.append(retained["root"])
     for table, column in (("builds", "path"), ("replicas", "path"), ("destinations", "path")):
         protected.extend(row[column] for row in store.rows("SELECT " + column + " FROM " + table))
     for value in protected:
@@ -122,6 +126,41 @@ def output_review(store, action, arguments, progress):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    if retained is not None:
+        require(
+            arguments.get("project") == retained["project"],
+            "RAM_STALE",
+            "Review the current proposal",
+        )
+        value["memory_project"] = retained
+        if action == "export":
+            require(
+                set(arguments) == {"project", "output"},
+                "RAM_OPTIONS",
+                "Select only a RAM proposal and output",
+            )
+            value["effect"] = (
+                "Save this in-memory scan and all its proposals. No source content is read. Approved scratch may hold a temporary database."
+            )
+        else:
+            from . import survey
+
+            require(
+                set(arguments) <= {"project", "output", "depth", "mix", "queue_bytes"}
+                and "depth" in arguments,
+                "SUMMARY_OPTIONS",
+                "Choose the RAM project and a summary depth",
+            )
+            survey.options(
+                dict(
+                    {k: v for k, v in arguments.items() if k not in ("project", "output")},
+                    snapshot_id=retained["scan"],
+                )
+            )
+            value["effect"] = (
+                "Export a compressed non-executable summary from the RAM scan without reading the original files."
+            )
+        return {**value, "approval": digest(value)}
     if action == "export" and "root" in arguments:
         from . import trial
         from .util import root_identity

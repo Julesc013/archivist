@@ -1643,6 +1643,13 @@ class Coordinator:
     def switch_app(self, app, before_publish=None):
         """Caller holds lock and has completed all fallible UI preparation."""
         require(not self.busy(), "BUSY", "Finish or cancel work before changing workspace")
+        trials = getattr(self.app, "trials", None)
+        if trials is not None:
+            require(
+                not trials.current().get("retained"),
+                "RAM_ACTIVE",
+                "Save or discard the RAM project before switching workspaces",
+            )
         if app.workspace == self.app.workspace:
             if before_publish:
                 before_publish()
@@ -1701,6 +1708,9 @@ class Coordinator:
             self._wake.set()
             self._monitor.join()
             self.executor.shutdown(wait=True)
+            trials = getattr(self.app, "trials", None)
+            if trials is not None:
+                trials.close()
             try:
                 journal.publish_observation(self.owner, [], closed=True)
             except Exception as exc:

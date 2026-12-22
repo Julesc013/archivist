@@ -43,10 +43,18 @@ executable membership. To edit a plan later, retain an exact scan.
 
 Choose **Source → Plan in RAM** to assemble one exact observation and one
 automatic or custom plan. This uses the same directory planner and checks
-as a disk project. It never reads file contents. Choose the save path before
-starting. Without one, the preview survives but the private catalogue closes
-on completion, cancellation or failure. A crash loses unsaved work. Use the
-usual disk scan if you want to keep editing without rescanning.
+as a disk project. It never reads file contents. The desktop starts with
+**Keep in RAM to replan or save later** selected. Reopen **Plan in RAM**
+to see your current result. **Adjust grouping** adds another proposal without
+rescanning. **Survey RAM scan** reports to any detail depth. **Save project**
+keeps the scan and every proposal in a checked compressed file. The save does
+not close the RAM project. Discard it explicitly before switching projects.
+
+There is one retained project per local service or interactive shell. An
+unsaved project is lost if the service stops or crashes. The desktop keeps
+job history, including inputs and result previews. For a fully disposable run
+use the standalone CLI command without a workspace. For automatic persistence
+use a disk project. Import an exported project for manual edits or building.
 
 ```sh
 python archivist.py ram-plan /mnt/source --group-depth auto --codec none --no-cache-mix
@@ -59,6 +67,28 @@ project containing only this scan and plan. It leaves the control project and
 its operation history intact. The third imports into a new directory. Bind
 the recorded source to its current location before building. Keep the original
 files. The project contains metadata and plans only.
+
+### Keep a project open in the CLI
+
+Open `python archivist.py --workspace /control shell`. Use the latest proposal
+ID printed by `ram-current` in place of `ID`. Each replan creates a fresh ID
+and invalidates stale approvals. The commands below are for that same shell.
+
+```text
+ram-plan /mnt/source --retain --codec none --group-depth auto
+ram-current
+ram-replan ID --group-depth 4 --target-slack 10
+ram-current
+survey --ram-project ID --depth 16 --output /exports/tree.jsonl.gz
+export /exports/review.ap20 --ram-project ID
+ram-discard ID
+```
+
+Replanning, summarising and saving a retained project work offline. Options
+omitted from a replan keep the previous values. Changing codec without a level
+uses that codec's default level. Replanning stores an additional proposal, so
+it can eventually reach the configured limit. A rejected replan leaves the
+prior proposal available. All saved proposals use the same original observation.
 
 The default 256 MiB allowance applies to the main SQLite database and separately
 to each temporary index. The directory queue allows 16 MiB by default.
