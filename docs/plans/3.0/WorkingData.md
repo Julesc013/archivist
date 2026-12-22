@@ -12,6 +12,8 @@ exact source list.
 [Forecast evidence](../../guides/review-and-calibration.md) ·
 [Remaining work](../../../TODO.md)
 
+[Decisions for optional collection, memory and size flexibility](RetentionAndFit.md)
+
 ## What exists today
 
 The baseline is [28ad2a0](https://github.com/Julesc013/archivist/tree/28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5).

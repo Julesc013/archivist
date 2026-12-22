@@ -17,6 +17,8 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 
 ## Working data review
 
+[Implement inventory detail and flexible package sizes](RetentionAndFit.md). Keep totals, reversible editing and execution distinct.
+
 [Inventory and forecasting decisions](WorkingData.md) separate current exact
 observations from proposed summary exports and temporary sessions. Start with
 a depth-limited report over an exact project. Retain the existing scanner and
