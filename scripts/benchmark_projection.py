@@ -56,7 +56,7 @@ def reviewed(app, action, **args):
     return app.call(action, dict(args, approval=review["approval"]))
 
 
-def measure(root, workload, files, codec):
+def measure(root, workload, files, codec, level=None):
     src = root / "source"
     src.mkdir()
     for name, data in files.items():
@@ -72,7 +72,13 @@ def measure(root, workload, files, codec):
         app,
         "plan",
         snapshots=[snapshot["snapshot_id"]],
-        policy=dict(codec=codec, minimum=0, target=8000000, maximum=10000000),
+        policy=dict(
+            codec=codec,
+            minimum=0,
+            target=8000000,
+            maximum=10000000,
+            **({"level": level} if level is not None else {}),
+        ),
     )
     args = {"plan_id": plan["id"]}
     packages = app.call("packages", dict(args, kind="data"))["packages"]
@@ -211,18 +217,40 @@ def skew():
             yield band + ("-opaque" if opaque else "-blank"), files
 
 
+def growth():
+    """Separate holdout at non-default levels with independent and shared histories."""
+    body = hashlib.shake_256(b"Archivist growth controls 2026.12").digest(2400000)
+    tile = body[15000:29331]
+    yield "recurring-template", {"catalogue.dat": tile * 139}
+    yield (
+        "variable-record",
+        {"journal.bin": b"".join(tile + body[i * 1283 : (i + 1) * 1283] for i in range(132))},
+    )
+    yield "new-content", {"telemetry.csv": body[:2024387]}
+    yield "changing-regions", {"disk.img": bytes(420000) + body[:1474129] + bytes(270100)}
+    yield "midstream-switch", {"store.bin": tile * 56 + body[:720093] + tile * 33}
+    yield (
+        "separate-members",
+        {f"block-{i:03}.bin": tile + body[i * 1601 : (i + 1) * 1601] for i in range(90)},
+    )
+    yield "blank", {"scratch.raw": bytes(1755939)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     series = parser.add_mutually_exclusive_group()
     series.add_argument("--holdout", action="store_true")
     series.add_argument("--validation", action="store_true")
     series.add_argument("--skew", action="store_true")
+    series.add_argument("--growth", action="store_true")
     options = parser.parse_args()
     if not shutil.which("zstd"):
         raise SystemExit("Install zstd to measure all recipes")
     rows = []
     fixtures = (
-        skew
+        growth
+        if options.growth
+        else skew
         if options.skew
         else validation
         if options.validation
@@ -235,7 +263,19 @@ def main():
             if codec == "auto":
                 continue
             with tempfile.TemporaryDirectory(prefix="archivist-projection-") as folder:
-                row = measure(Path(folder).resolve(), workload, files, codec)
+                level = (
+                    {
+                        "gzip": 2,
+                        "zstd": 5,
+                        "xz": 4,
+                        "bzip2": 5,
+                        "7z-lzma2": 4,
+                        "zip-deflate": 3,
+                    }.get(codec)
+                    if options.growth
+                    else None
+                )
+                row = measure(Path(folder).resolve(), workload, files, codec, level)
                 print(workload, codec, row["sampled"], row["actual"], file=sys.stderr, flush=True)
                 rows.append(row)
     print(
