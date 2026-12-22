@@ -1,17 +1,19 @@
 # 13 — Workspace evolution and durable local evidence
 
-The development workspace is at schema eight. Published workspace formats
+The development workspace is at schema nine. Published workspace formats
 and archive payload identifiers retain their distinct version contracts.
 
-## Schema 8 on dev
+## Schema 9 on dev
 
-The 3.0 development workspace uses `user_version=8` and exports
-`AP20Workspace/8`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
-See [the separate ZIP contract](03-bundle-format.md) for new builds. An explicitly approved upgrade
+The 3.0 development workspace uses `user_version=9` and exports
+`AP20Workspace/9`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
+See [the separate archive contracts](03-bundle-format.md) for new builds. An explicitly approved upgrade
 retains a verified backup of the prior schema under `migrations/`. Versions
 1–5 convert both the inventory and ownership. Version 6 already has the
 new inventory and converts ownership only. Version 7 retains its integer keys
-and upgrades each member as a singleton while rebuilding the reverse index. A conversion needs room for
+and upgrades each member as a singleton while rebuilding the reverse index.
+Version 8 adds a nullable mask in the migration transaction. Existing ranges
+retain their ownership and get a null mask. A conversion needs room for
 the old database, backup, replacement trees and transaction journal. Free
 pages in a migrated database may be reused later. The measured sizes of
 fresh workspaces do not predict immediate shrinkage after an upgrade.
@@ -29,8 +31,22 @@ is written back to a historical scan.
 `plan_keys` and `owner_keys` bind public plan and package identifiers to
 workspace-local integers. Each `members` row binds a starting node ID and
 a length from 1 through 8,192 to one owner. A unique (plan key, package key,
-starting ID) index streams each package in order. Ranges cannot overlap or
-cross absent IDs. The inclusive end uses checked signed arithmetic. Composite
+starting ID) index streams each package in order. A null mask covers every
+ID in its range. A non-null mask selects positions inside one aligned page
+of 512 IDs, counted from node 1. Bit zero of the first byte selects the
+starting ID. The low and high endpoints must both be selected. Append an
+eight-byte BLAKE2s checksum of the little-endian plan key, owner key, starting
+ID (each unsigned 64 bits), span (unsigned 16 bits) and mask body. This
+detects damage to physical ownership. Logical fingerprints still cover the
+decoded membership.
+
+Enclosing intervals may overlap when their selected positions are disjoint.
+No selected ID may be missing or assigned twice. The inclusive end uses
+checked signed arithmetic. Only open drafts can be packed. The writer
+considers at least eight short runs per owner and rejects sparse or
+unprofitable masks. Consecutive ranges remain compact without bitmaps.
+Retrieval can seek in either direction, count set bits to skip pages and
+read selected IDs in batches of at most 512. Composite
 foreign keys prevent a package key from another plan entering a group.
 `owned_members` decodes physical keys. The ordered cursor in `membership.py`
 streams logical membership in node-ID order for plan checks, staging and

@@ -75,7 +75,7 @@ that download. Launch the GUI directly or use the following terminal shortcut.
 python3 archivist.py --workspace ./demo/control gui
 ```
 
-Use a fresh control directory for this walkthrough. Check the [schema 8
+Use a fresh control directory for this walkthrough. Check the [schema 9
 upgrade notice](migration.md#trying-30-development-builds) before using an
 older workspace. On supported Linux and macOS configurations a validated
 private default can open directly. Windows still requires workspace review.
@@ -186,6 +186,44 @@ ZIP calibration retains the measured artifact length for that observation and se
 [Compare current originals with the staged files](scan-options.md#compare-current-originals-on-dev)
 only if another read of the original is needed.
 
+### Mix non-solid 7z into a plan on dev
+
+Choose **7z LZMA2** for separately compressed files or **7z Copy** to store
+uncompressed bytes. The equivalent CLI setting is `--codec 7z-lzma2 --level 6`
+or `--codec 7z-copy`. Use the same package selection and slider as for ZIP.
+A 7z package supports up to 65,536 ordinary files and an 8 MiB header.
+The planner can refuse a large group sooner to leave room for encoded names.
+Keep each file's complete namespaced path. Directory records stay in PAX.
+Use the supplied reader for timestamps and permissions. See the [format
+limits](../specs/03-bundle-format.md#non-solid-7z-on-dev) before importing
+external files.
+
+### Re-encode a verified set on dev
+
+With access to the original workspace, revise the compression settings on a
+saved plan. In **Stage → Build saved plan**, choose a new output directory
+and set **Re-encode from archive (optional)** to the earlier set directory.
+Leave this field empty for live originals. A CLI example is
+
+```sh
+python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
+  --from-archive ./old-set --output ./new-set
+```
+
+Use an accepted, sealed generation and unchanged assignments for every selected
+group, including its directory package. Both sets must use ordinary files.
+If the parent has PAR2, pass at least the same percentage with `--parity-percent`.
+The input can be a replica with the same accepted catalogue. A standalone
+foreign file, moved member or different scan cannot substitute for this input.
+
+Review the parent catalogue digest, selected packages and output allowance.
+Each new payload requires a checksum pass over the input archive and a decode
+pass. The writer checks the metadata and file hashes and independently verifies
+the output. It creates no extracted copy. Original payload reads are zero.
+Keep the parent available until completion. Continue a partial build with the
+same parent and options. The new sealed set can then be restored independently.
+Keep other verified copies until your recovery policy is satisfied.
+
 ### Control space during scans and initial plans on dev
 
 Choose **Settings → Resources → Free space to keep for other work** in bytes,
@@ -210,7 +248,7 @@ interrupted scan. Earlier complete observations and revisions remain available.
 
 ## Inspect an ordinary archive on dev
 
-In the Archive library choose **Open TAR or ZIP…**. Pick a local file or
+In the Archive library choose **Open TAR, ZIP or 7z…**. Pick a local file or
 paste its path, then choose **List entries**. Inspect a member for its
 recorded name and format-specific metadata. **Next entries** rereads and
 checks the listing. Changing the path or format clears the old results.
@@ -222,8 +260,8 @@ python3 archivist.py --json archive open ./samples/records.tar --format tar --li
 ```
 
 This read does not create a workspace or extract data. Automatic detection
-checks the opened file. Choose `--format tar` or `--format zip` for an ambiguous
-signature. ZIP Store/Deflate and ordinary TAR are enabled. TAR can be plain or
+checks the opened file. Choose `--format tar`, `--format zip` or `--format 7z` for an ambiguous
+signature. Ordinary input supports [non-solid 7z](../specs/03-bundle-format.md#non-solid-7z-on-dev), ZIP Store/Deflate and TAR. TAR can be plain or
 wrapped in gzip, Zstandard, bzip2 or XZ. Zstandard requires the `zstd` command.
 Each page of a compressed TAR decodes the entire stream. Checking selected files
 hashes them in that same pass. Restore review takes one pass. Execution validates
@@ -321,11 +359,11 @@ is for ordinary input only.
 
 ### Change compression without rescanning
 
-A new workspace uses Zstandard at level 3. Gzip, ZIP Deflate and XZ start at 6.
+A new workspace uses Zstandard at level 3. Gzip, ZIP Deflate, XZ and 7z LZMA2 start at 6.
 The bzip2 default is 9.
 Zstandard accepts levels 1–22. Levels 20–22 trade additional time and memory
-for a possible reduction in size. Gzip, ZIP Deflate, XZ and bzip2 accept 1–9. XZ and bzip2 need the Python `lzma` and `bz2` modules respectively on both hosts. High XZ levels can require substantial memory. Level zero
-selects plain TAR or ZIP Store in the same container. Automatic is an optional
+for a possible reduction in size. Gzip, ZIP Deflate, 7z LZMA2, XZ and bzip2 accept 1–9. XZ and bzip2 need the Python `lzma` and `bz2` modules respectively on both hosts. High XZ levels can require substantial memory. Level zero
+selects plain TAR, ZIP Store or 7z Copy in the same container. Automatic is an optional
 planning rule based on recorded file classes. A missing encoder stops the
 build. Replan or revise before proceeding. Keep the decoder available on the
 recovery host.
@@ -343,7 +381,7 @@ Use `edit PLAN_ID --changes recipes.json` with one of these objects.
 | All data packages, including every page | `{"compression":{"packages":"all","codec":"zstd","level":3}}` |
 | Change method and retain each compatible level | `{"compression":{"packages":["P000001","P000003"],"codec":"gzip","keep_level":true}}` |
 | Level only, retaining mixed methods | `{"compression":{"packages":"all","level":5}}` |
-| Turn off compression across TAR and ZIP | `{"compression":{"packages":"all","level":0}}` |
+| Turn off compression across all three containers | `{"compression":{"packages":"all","level":0}}` |
 | All gzip with one exception | `{"compression":{"packages":"all","codec":"gzip"},"codec_changes":{"P000003":{"codec":"zip-store"}}}` |
 
 A method alone uses its own default. Keeping levels when a previously uncompressed

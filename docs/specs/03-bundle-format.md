@@ -9,7 +9,7 @@ remain recognizable. The internal journal identifier
 evidence-transfer suffix, not an archive
 payload format. SQLite retains application ID `0x41503230`. The published
 2.5 candidate uses `user_version=4`. Development workspaces use
-`user_version=7` and `AP20Workspace/7`. See [spec 13](13-workspace-evolution.md)
+`user_version=9` and `AP20Workspace/9`. See [spec 13](13-workspace-evolution.md)
 for verified migration, package ownership and import.
 Software versions, archive format identifiers and workspace schemas are distinct.
 Compatibility means accepting valid supported data, not continuing to accept
@@ -89,6 +89,49 @@ independent reader limits each metadata read to 8 MiB and aggregate central
 directory parsing reads to 8 MiB plus 128 KiB. The Python library retains
 the central directory in memory. This contract covers generated packages.
 It does not qualify every interpretation of foreign ZIP metadata.
+
+### Non-solid 7z on dev
+
+A plan containing a 7z package declares `AP20Archive/2`, `seven_payloads: true`
+and `7z-nonsolid-v1`, including on partial sets. Each 7z payload has an
+`AP20Package/2` receipt, requires the same feature and omits `tar_bytes`.
+The sealed reader must declare support. Absence of a needed decoder stops
+verification. The baseline profile is `logical-files-v1`.
+
+Use the [7-Zip format description](https://github.com/ip7z/7zip/blob/main/DOC/7zFormat.txt).
+The writer emits a version 0.4 signature, plain local header, UTF-16LE names
+and independent file streams. Nonempty members use one Copy or LZMA2 coder
+with an unpacked CRC each. Empty files use explicit flags. A payload has
+1–65,536 files, at most 8 MiB of header and at most a 64 MiB LZMA2 dictionary.
+The writer selects a smaller dictionary for short streams. The manifest binds
+file order, sizes, names, SHA-256, mode and nanosecond timestamps. Directory
+records stay in the separate PAX package. A generic extractor lacks the sealed
+manifest's metadata and verification procedure.
+
+Ordinary **data-only** input additionally accepts the tested local LZMA1
+header envelope with its own CRC, 8 MiB encoded and decoded limits and an
+8 MiB maximum dictionary. Complete inline timestamps and attributes are
+reported. Directory flags must agree with attributes. Reject external
+tables, coder chains, solid folders, encrypted data, ambiguous directory
+records, reparse points and nonregular objects. Other valid 7z variants
+may be unsupported. These import options do not expand the sealed profile.
+
+### Conversion lineage on dev
+
+`build --from-archive` binds a parent accepted by the current project to the
+build review and local marker. It checks the latest catalogue, original
+observation IDs, namespaces, logical IDs, member counts, byte totals and
+verified receipt state. Every selected package must exist on that parent,
+including dependencies. Changed membership and extended metadata require
+a different workflow. New parity protection must meet or exceed the parent
+percentage.
+
+The new catalogue records `converted_from` with the parent plan ID, build ID,
+catalogue digest and parity percentage. Receipts add parent receipt and payload
+digests. This history creates no external dependency during recovery. Resume
+checks the parent identity and lineage before reusing any verified package.
+The original archive remains unchanged. Each output package still passes
+the normal stored-length limit, independent decode and publication checks.
 
 **FMT-05.** Decoded TAR has one supported interpretation: manifest and TAR member
 order, names, types, lengths, ordinary modes and timestamps MUST agree. After

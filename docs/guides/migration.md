@@ -3,7 +3,7 @@
 ## Trying 3.0 development builds
 
 Use fresh control storage for testing. The development workspace is at
-**schema 8**. Published older versions cannot open it. If a recognised
+**schema 9**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve
 the original. Automatic desktop startup never upgrades it. An explicitly
 approved upgrade retains a checked database backup under `migrations/`.
@@ -11,7 +11,9 @@ Do not share one control directory between development and published builds.
 Keep an independent copy of the original before trying the upgrade.
 Allow for both the backup and the replacement tables. Conversion checks
 older SHA-256 encodings and ownership keys where applicable. Schema 7
-assignments become one-entry ranges, preserving each existing plan. A new
+assignments become one-entry ranges, preserving each existing plan.
+Schema 8 ranges remain unchanged under schema 9. New drafts may use
+checksummed bitmaps when many small runs share a page. A new
 plan can coalesce consecutive assignments without rescanning the original.
 An upgrade alone will not deliver the measured savings for existing plans.
 The writer verifies references before commit. Keep the backup on an interrupted attempt. A small new project can

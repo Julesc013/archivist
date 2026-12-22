@@ -128,8 +128,9 @@ approval or source/destination validation.
 
 ## Checking ordinary TAR and ZIP files
 
-In **Archive Library → Open TAR or ZIP…**, choose the file and select
-**List entries**. No files are extracted. Select individual file rows or
+In **Archive Library → Open TAR, ZIP or 7z…**, choose the file and select
+**List entries**. No files are extracted. For 7z, use independent Copy or LZMA2
+file streams. A solid or encrypted archive is outside the [supported profile](../specs/03-bundle-format.md#non-solid-7z-on-dev). Select individual file rows or
 leave the selection empty for the full archive. Selections follow **Next
 entries**. Returning to the first page, reading again or changing the input
 clears them. Inspect the scope above **Check contents** before proceeding.

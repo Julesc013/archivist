@@ -14,7 +14,12 @@ cannot establish who produced the list. Keep your kit outside the installation.
 
 Run these commands from the extracted folder. On Windows substitute `py -3`
 for `python3`. The first command checks Python and SQLite and locates `zstd` and
-`par2`. It can run before you create a workspace.
+`par2`. It also checks whether Python can load `bz2` and `lzma`. It can run
+before you create a workspace. New projects default to Zstandard 3. Install
+`zstd` on both hosts or explicitly choose a different recipe. XZ and 7z
+LZMA2 need `lzma`. Some external 7z headers also need it, even with Copy
+payloads. Check the actual recovery host before relying on any decoder.
+Finding a command on PATH only establishes its location.
 
 ```sh
 python3 -I install.py doctor
