@@ -57,7 +57,7 @@ using the writer's path calculation. The namespace and package ID always
 remain. Neither setting truncates the observation or restored path.
 A displayed path does not imply that the target accepts it.
 
-**PACK-02a · 3.0 development.** New automatic plans start with plain PAX TAR unless a workspace setting or the request selects another encoding. Use the explicit positive pooling threshold or the minimum. Zero for both disables automatic pooling. Pool compatible small root and sibling units from one observation and encoding, including level. Continue filling combined local groups towards the target, preserving intact projects. A remaining undersized pool can join a fitting established group even above target. If necessary reconsider its original parts separately. Recompute the TAR budget with one group allowance, then recheck complete logical membership. Keep directory records out of data groups. Changing defaults does not revise an existing plan. See [examples](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-packing.md).
+**PACK-02a · 3.0 development.** New automatic plans start with Zstandard level 3 over PAX TAR unless a workspace setting or the request selects another encoding. Use the explicit positive pooling threshold or the minimum. Zero for both disables automatic pooling. Pool compatible small root and sibling units from one observation and encoding, including level. Continue filling combined local groups towards the target, preserving intact projects. A remaining undersized pool can join a fitting established group even above target. If necessary reconsider its original parts separately. Recompute the TAR budget with one group allowance, then recheck complete logical membership. Keep directory records out of data groups. Changing defaults does not revise an existing plan. See [examples](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-packing.md).
 
 **PACK-03.** Logical membership is exact once. Allocation places complete
 payload groups: each payload plus every directory-metadata package for its
@@ -156,3 +156,11 @@ An omitted value preserves prior grouping and plan identity. Automatic depth
 accepts `--group-depth auto` as well as zero. The optional `--no-cache-mix`
 suppresses new reusable mix records. Existing evidence remains available.
 Neither setting changes a frozen observation.
+
+When a percentage is explicit, keep filling compatible combined residuals
+from different parents through the preferred allowance. Leave intact groups
+separate at this step. Reserve a unit for the remaining same-recipe tail
+when the whole tail including that unit can meet the minimum and fit both
+byte and reader ceilings but would overflow the current combined group.
+This is a local packing heuristic. Existing revisions and the automatic
+policy with no explicit percentage retain their prior behaviour.

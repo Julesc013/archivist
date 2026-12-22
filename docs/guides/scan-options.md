@@ -262,7 +262,12 @@ python archivist.py plan SCAN_ID --group-depth 4 --outer-depth 4 --target 100GB 
 ```
 
 An empty flexibility field favours intact groups up to the maximum. Zero
-aims for target. A lower keep-whole threshold can request earlier descent.
+aims for target. Entering a percentage also lets compatible small groups
+from different parents keep filling after they reach the minimum. With
+a 10 GB minimum, a 100 GB goal and 10% flexibility, two 8 GB groups can
+accept more small groups until the next one would exceed 110 GB. The
+planner also checks whether it can keep enough for a final group.
+A lower keep-whole threshold can request earlier descent.
 Counts and header costs matter. An oversized single file stays visible.
 Raising a hard limit requires a new plan and independent capacity review.
 Turn off file mix caching to avoid new reusable composition rows. Forecasts

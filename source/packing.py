@@ -69,7 +69,7 @@ def _absorb(db, host, item, threshold, *, ready="host"):
     )
 
 
-def _group(db, threshold, target, limit, progress):
+def _group(db, threshold, target, limit, progress, *, fill=False):
     # A stable input order independent of filesystem enumeration. Pool whole
     # siblings and root files before considering established projects.
     for unit in db.execute("SELECT * FROM units ORDER BY parent,cost DESC,anchor,id"):
@@ -82,7 +82,9 @@ def _group(db, threshold, target, limit, progress):
         # siblings. Keep filling it up to the target. Intact projects are
         # never candidates here, even if they have exactly the same size.
         if kind == "pool" and not partner:
-            partner = _candidate(db, unit, "filling", target, target, siblings=True)
+            partner = _candidate(
+                db, unit, "filling", target, limit if fill else target, siblings=True
+            )
         if partner:
             _absorb(db, partner, unit, threshold, ready="filling")
             owner = partner["id"]
@@ -92,7 +94,7 @@ def _group(db, threshold, target, limit, progress):
         db.execute("INSERT INTO assignments VALUES (?,?)", (unit["id"], owner))
 
     db.execute("UPDATE bins SET kind='host' WHERE kind='filling'")
-    _combine_pools(db, threshold, target, limit, progress)
+    _combine_pools(db, threshold, target, limit, progress, fill)
     # Freeze the list before changing bins. A combined pool may fit nowhere
     # even though its original components can each fit a different host.
     db.execute(
@@ -139,21 +141,46 @@ def _group(db, threshold, target, limit, progress):
             db.execute("UPDATE assignments SET owner=? WHERE id=?", (owner, unit["id"]))
 
     # A partial absorption can open space for another small group.
-    _combine_pools(db, threshold, target, limit, progress)
+    _combine_pools(db, threshold, target, limit, progress, fill)
 
 
-def _combine_pools(db, threshold, target, limit, progress):
+def _combine_pools(db, threshold, target, limit, progress, fill):
     db.execute("UPDATE bins SET kind='pending' WHERE kind='pool'")
+    # Only one running total per encoding, independent of the directory count.
+    remaining = {}
+    if fill:
+        for codec, level, size, cost, members in db.execute(
+            "SELECT codec,level,SUM(size),SUM(cost),SUM(members) FROM bins "
+            "WHERE kind='pending' GROUP BY codec,level"
+        ):
+            remaining[codec, level] = size, cost, members
     while True:
         progress.check()
         item = db.execute(
             "SELECT * FROM bins WHERE kind='pending' ORDER BY cost DESC,anchor,id LIMIT 1"
         ).fetchone()
         if not item:
+            if fill:
+                db.execute("UPDATE bins SET kind='host' WHERE kind='filling'")
             return
         partner = _candidate(db, item, "pool", target, limit)
+        if fill:
+            key = item["codec"], item["level"]
+            size, cost, members = remaining[key]
+            left = size - item["size"]
+            remaining[key] = left, cost - item["cost"], members - item["members"]
+            # Fill only combined residuals. Reserve this unit when adding
+            # it would strand a tail that could form a legal group with it.
+            if not partner:
+                partner = _candidate(db, item, "filling", target, limit)
+                if partner and left < threshold <= size and cost <= limit:
+                    cap = recovery.payload_member_limit(item["codec"])
+                    if members <= cap and (
+                        cost + partner["cost"] > limit or members + partner["members"] > cap
+                    ):
+                        partner = None
         if partner:
-            _absorb(db, partner, item, threshold)
+            _absorb(db, partner, item, threshold, ready="filling" if fill else "host")
             db.execute("UPDATE assignments SET owner=? WHERE owner=?", (partner["id"], item["id"]))
             db.execute("DELETE FROM bins WHERE id=?", (item["id"],))
         else:
@@ -202,7 +229,12 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
                 ),
             )
         _group(
-            db, threshold, policy.target - overhead, policy.preferred_limit() - overhead, progress
+            db,
+            threshold,
+            policy.target - overhead,
+            policy.preferred_limit() - overhead,
+            progress,
+            fill=policy.target_slack is not None,
         )
         # Each owner keeps its own id, so moving a unit never moves an earlier
         # assignment a second time. Metadata and saved revisions never participate.

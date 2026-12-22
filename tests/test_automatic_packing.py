@@ -69,6 +69,86 @@ class AutomaticPacking(Fixture):
         groups = self.layout(sizes, maximum=300000000)
         self.assertEqual(sorted(len(g) for g in groups), [19, 19])
 
+    def test_explicit_target_keeps_filling_small_groups_across_nested_parents(self):
+        sizes = {"tree/part-%02d/leaf/x" % i: 8000000 for i in range(26)}
+        sizes["separate/intact"] = 104000000
+        policy = dict(minimum=10000000, target=100000000, maximum=125000000, group_depth=3)
+        # Without an explicit preference the original pairings stay reproducible.
+        previous = self.layout(sizes, **policy)
+        self.assertEqual(sorted(len(g) for g in previous), [1] + [2] * 13)
+        planned = self.layout(sizes, target_slack=10, **policy)
+        self.assertIn(frozenset(["separate/intact"]), planned)
+        self.assertEqual(sorted(len(g) for g in planned), [1, 13, 13])
+        self.assertTrue(all(p["estimated_bytes"] <= 110000000 for p in planned.values()))
+
+    def test_filling_reserves_a_viable_tail_for_nested_groups(self):
+        sizes = {"a/%02d/leaf/x" % i: 8000000 for i in range(27)}
+        groups = self.layout(
+            sizes,
+            minimum=10000000,
+            target=100000000,
+            maximum=125000000,
+            group_depth=3,
+            target_slack=10,
+        )
+        self.assertEqual(sorted(len(g) for g in groups), [2, 12, 13])
+
+    def test_residual_filling_checks_framing_and_reader_limits(self):
+        from unittest.mock import patch
+        from archivist import recovery
+
+        sizes = {"a/%02d/leaf/x" % i: 8000000 for i in range(12)}
+        policy = dict(
+            minimum=10000000, target=48000000, maximum=48000000, group_depth=3, target_slack=20
+        )
+        groups = self.layout(sizes, **policy)
+        self.assertEqual(sorted(len(g) for g in groups), [2, 5, 5])
+        with patch.object(recovery, "payload_member_limit", return_value=3):
+            limited = self.layout(sizes, **policy)
+        self.assertEqual(sorted(len(g) for g in limited), [3, 3, 3, 3])
+
+    def test_filled_plan_restores_from_a_frozen_offline_scan(self):
+        from pathlib import Path
+        from approval_helpers import reviewed_restore
+
+        files = {"a/%02d/leaf/log" % i: bytes([i]) * 8000 for i in range(27)}
+        for name, content in files.items():
+            self.file(name, content)
+        sid = self.scan()["snapshot_id"]
+        detached = self.source.rename(self.base / "offline")
+        plan = self.plan(
+            sid,
+            minimum=10000,
+            target=130000,
+            maximum=160000,
+            group_depth=3,
+            target_slack=10,
+            codec="gzip",
+        )
+        page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+        self.assertTrue(plan["counts"]["exact_once"])
+        self.assertLessEqual(page["total"], 3)
+        self.assertTrue(
+            all(
+                10000 <= row["logical_bytes"] and row["estimated_bytes"] <= 143000
+                for row in page["packages"]
+            )
+        )
+        detached.rename(self.source)
+        stage = Path(self.build(plan)["path"])
+        self.source.rename(detached)
+        dest = self.base / "restore"
+        self.assertEqual(reviewed_restore(stage, dest)["state"], "RESTORED_VERIFIED")
+        restored = dest / page["sources"][0]["namespace"]
+        self.assertEqual(
+            {
+                p.relative_to(restored).as_posix(): p.read_bytes()
+                for p in restored.rglob("*")
+                if p.is_file()
+            },
+            files,
+        )
+
     def test_root_and_88_bytes_join_nearest_under_target(self):
         groups = self.layout(
             {"root": 1420000, "misc/a": 342700000, "system/b": 88, "test/c": 135200000}
