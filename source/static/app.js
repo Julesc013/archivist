@@ -1861,6 +1861,11 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
     const target = writeTargetsReview(r);
+    if (action === 'build' && args.from_archive) {
+        const input = r.conversion;
+        if (!input || !input.path || !input.parent || !input.parent.catalogue_sha256 || input.original_payload_passes !== 0) throw new Error('Missing archive input evidence. Reopen the build and review again.');
+        target.append(el('h3', 'Re-encode from a sealed archive'), el('p', operationVisible(input.path), 'path'), el('p', 'Read each required input payload once for its checksum and once to decode. No original file contents are read. Keep the input attached until the new set is verified.', 'review-note'), el('p', 'Input catalogue SHA-256 · ' + input.parent.catalogue_sha256, 'path'));
+    }
     if (action === 'compare_source') {
         if (r.format !== 'ArchivistSourceComparison/1' || r.write_targets.length || !Array.isArray(r.sources) || !r.sources.length || !r.catalogue_sha256) throw new Error('The comparison review is incomplete. No original files were read.');
         clear(target).append(el('h3', r.files + ' current files · up to ' + byteLabel(r.estimated_source_bytes)),
@@ -2734,6 +2739,7 @@ function buildDialog(options = {}) {
     if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
     const workspace = workspaceVersion, output = directoryField('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.', 'Archivist-Stage'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
+        archiveInput = directoryField('Re-encode from archive (optional)', options.from_archive || '', 'text', 'Leave blank to read original files. For a compression change, choose a verified set with unchanged membership. Use a separate output and retain its PAR2 percentage. Ordinary files only.'),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
         scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
@@ -2753,7 +2759,7 @@ function buildDialog(options = {}) {
                 choice.input.setAttribute('aria-label', 'Build source ' + source.snapshot_id);
                 sourceChecks.push([source.snapshot_id, choice]); chosen.append(choice.label);
             }
-            chosen.append(el('p', 'These are recorded locations, not an availability test. Select only the observations you intend to build now; preflight checks their current identity and contents.', 'muted'));
+            chosen.append(el('p', 'These are recorded locations, not an availability test. Select only the observations you intend to build now; preflight checks the selected originals or the specified input archive.', 'muted'));
         }).then(() => { sourceLoad = null; }, error => { sourceLoad = null; if (current()) clear(chosen).append(el('p', error.message, 'error')); throw error; });
         return sourceLoad;
     }
@@ -2763,14 +2769,19 @@ function buildDialog(options = {}) {
         return Promise.resolve();
     }
     scope.input.addEventListener('change', safe(showScope));
+    function buildArguments(percent) {
+        const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: percent };
+        if (archiveInput.input.value.trim()) args.from_archive = archiveInput.input.value;
+        return args;
+    }
     const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
     const estimate = resourcePanel('Estimate for the full plan', () => ({ plan_id: planId }));
-    taskPage('Build archive set', [resumeNote, output.label, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
         if (!output.input.value.trim()) throw new Error('Enter the staging output directory.');
-        const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: percent };
+        const args = buildArguments(percent);
         if (scope.input.value === 'packages') {
             args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
             if (!args.packages.length) throw new Error('Enter at least one package ID, or explicitly choose all sources.');
@@ -2779,19 +2790,19 @@ function buildDialog(options = {}) {
             if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
             const snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]);
             if (!snapshots.length) throw new Error('Select at least one source observation, or explicitly choose all sources.');
-            const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
+            const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
             const chosenKey = choiceKey();
             args.selection = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
         } else if (scope.input.value === 'all') {
-            const key = JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]);
-            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === JSON.stringify([scope.input.value, output.input.value, preservation.input.value, parity.input.value, accept.input.checked]));
+            const key = JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked]);
+            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked]));
         } else throw new Error('Choose a supported build scope.');
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
     });
     opened = activeFormContext; showScope();
     setDialogOperation('build', () => {
-        const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: Number(parity.input.value) };
+        const args = buildArguments(Number(parity.input.value));
         if (scope.input.value === 'packages') args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
         return args;
     }, { current, draft: () => scope.input.value === 'sources' ? { selection_scope: 'sources', source_snapshot_ids: (sourceChecks || []).filter(item => item[1].input.checked).map(item => item[0]) } : scope.input.value === 'packages' && !ids.input.value.trim() ? { selection_scope: 'unresolved_packages' } : {} });

@@ -1079,6 +1079,25 @@ async function check(name, fn) {
         await submit(h); const args = posted(h, 'build')[0].args;
         assert.equal(args.approval, 'build-review'); assert.equal(args.parity_percent, 5); assert.equal(args.preservation, 'posix-user-xattrs-v1');
     });
+    await check('Continue conversion binds the archive input and discloses its read cost before approval', async () => {
+        const h = harness(); h.api.S.plan = plan.id;
+        h.respond(url => readAction(url) === 'build_resume' ? { build_id: 'repack', plan_id: plan.id, path: '/new', from_archive: '/old', preservation: 'logical-files-v1', parity_percent: 0 } : baseRead(url));
+        h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'converted', output: args.output, conversion: { path: '/old', parent: { catalogue_sha256: 'b'.repeat(64) }, original_payload_passes: 0 } } : { state: 'COMPLETE' });
+        await h.api.resumeBuild({ id: 'repack', plan_id: plan.id, path: '/new' });
+        assert.equal(input(h, 'Re-encode from archive (optional)').value, '/old');
+        await submit(h); assert.equal(posted(h, 'preflight_build')[0].args.from_archive, '/old');
+        assert(h.node('dialog-body').textContent.includes('No original file contents'));
+        assert.equal(posted(h, 'build').length, 0); await submit(h);
+        assert.equal(posted(h, 'build')[0].args.from_archive, '/old');
+    });
+    await check('Re-encoding refuses an incomplete conversion review', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork(() => ({ approval: 'missing-parent' }));
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/next';
+        input(h, 'Re-encode from archive (optional)').value = '/verified';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('Missing archive input'));
+        assert.equal(posted(h, 'build').length, 0);
+    });
     await check('A refused stale build approval retains input, identifies changed components and never replays work', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
         let reviews = 0, builds = 0;

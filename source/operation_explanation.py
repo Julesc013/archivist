@@ -190,7 +190,7 @@ _arguments(
 )
 _arguments(
     "build",
-    "plan_id output packages accept_exclusions preservation parity_percent selection",
+    "plan_id output packages accept_exclusions preservation parity_percent selection from_archive",
     "plan_id output",
     accept_exclusions=False,
 )
@@ -601,11 +601,11 @@ PROCEDURES = {
     "build": [
         (
             "Review selected scope and staging",
-            "Revalidate the immutable plan, all selected packages, source identities, preservation recipe and current staging authority/capacity.",
+            "Revalidate the immutable plan, all selected packages, original or accepted archive identity, preservation recipe and current staging authority/capacity.",
         ),
         (
             "Build owned output",
-            "After approval exercise owned output primitives, stream source bytes to owned package partials, and check source changes while encoding.",
+            "After approval exercise owned output primitives, stream original files or decoded archive members to owned package partials and check each input while encoding.",
         ),
         (
             "Verify and publish",
@@ -1307,7 +1307,7 @@ def _roles(action, arguments, workspace):
         add("workspace", workspace, access="control")
     if any(effect["code"] == "scratch_write" for effect in _effects(action, arguments)):
         add("scratch", workspace, access="temporary-write-after-workspace-approval")
-    for field in ("root", "source", "input", "bundle", "image"):
+    for field in ("root", "source", "input", "bundle", "image", "from_archive"):
         if arguments.get(field):
             add(
                 "source" if field in ("root", "source", "input") else "archive_source",

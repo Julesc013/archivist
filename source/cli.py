@@ -530,6 +530,12 @@ def parser():
     )
     s.add_argument("plan_id")
     s.add_argument("--output", required=True)
+    s.add_argument(
+        "--from-archive",
+        default=argparse.SUPPRESS,
+        metavar="DIRECTORY",
+        help="Re-encode unchanged packages from an accepted archive without reading original file contents",
+    )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--accept-exclusions", action="store_true")

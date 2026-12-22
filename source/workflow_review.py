@@ -29,6 +29,18 @@ def build_resume(store, build_id, progress):
         "BUILD_IDENTITY",
         "The build marker does not match this workspace's recorded build and plan",
     )
+    origin = marker.get("conversion")
+    require(
+        origin is None
+        or (
+            isinstance(origin, dict)
+            and isinstance(origin.get("path"), str)
+            and origin["path"]
+            and isinstance(origin.get("parent"), dict)
+        ),
+        "BUILD_IDENTITY",
+        "Invalid conversion marker",
+    )
     profile = marker.get("preservation", preservation.BASE)
     parity = marker.get("parity_percent", 0)
     require(profile in preservation.PROFILES, "PRESERVATION", "Unknown build preservation profile")
@@ -43,6 +55,7 @@ def build_resume(store, build_id, progress):
         require(
             index.get("build_id") == build_id
             and index.get("plan_id") == row["plan_id"]
+            and index.get("converted_from") == (origin["parent"] if origin else None)
             and index.get("preservation", preservation.BASE) == profile
             and index.get("parity_percent", 0) == parity,
             "BUILD_IDENTITY",
@@ -50,6 +63,7 @@ def build_resume(store, build_id, progress):
         )
     return {
         "build_id": build_id,
+        **({"from_archive": origin["path"]} if origin else {}),
         "plan_id": row["plan_id"],
         "path": str(root),
         "preservation": profile,

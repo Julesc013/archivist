@@ -152,6 +152,8 @@ class Conversion(Fixture):
         result = approved_call(self.app, "build", args)
         self.assertEqual(result["state"], "PARTIAL_PLAN")
         earlier = recovery.validate_kit(self.output)["index"]["packages"]
+        resume = self.app.call("build_resume", {"build_id": result["build_id"]})
+        self.assertEqual(resume["from_archive"], str(self.parent))
         self.assert_problem(
             "CONVERSION_RESUME",
             "preflight_build",
@@ -168,3 +170,38 @@ class Conversion(Fixture):
         refs = recovery.validate_kit(self.output)["index"]["packages"]
         for item in earlier:
             self.assertIn(item, refs)
+
+    def test_cli_and_replay_preserve_input_when_originals_are_offline(self):
+        from archivist import jobs
+
+        self.seed()
+        self.source.rename(self.base / "offline")
+        operation = self.app.describe_operation("build", self.args)
+        self.assertTrue(operation["command"]["copyable"], operation["blockers"])
+        self.assertEqual(operation["arguments"]["from_archive"], str(self.parent))
+        self.assertIn(str(self.parent), operation["command"]["alternatives"]["posix"]["argv"][-1])
+        queued = dict(self.args, from_archive="relative-input")
+        jobs._freeze_paths("build", queued)
+        self.assertEqual(queued["from_archive"], str(Path.cwd() / "relative-input"))
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--json",
+                "build",
+                self.child["id"],
+                "--output",
+                str(self.output),
+                "--from-archive",
+                str(self.parent),
+                "--yes",
+            ],
+            cwd=self.base,
+            timeout=60,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1400:] + proc.stdout[-500:])
+        self.assertEqual(recovery.validate_kit(self.output)["index"]["scope"], "COMPLETE_PLAN")
