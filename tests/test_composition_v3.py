@@ -251,6 +251,43 @@ class PlanAdvice(Fixture):
             abs(actual - row["forecast_encoded_bytes"]), abs(actual - row["linear_forecast_bytes"])
         )
 
+    def test_first_build_records_projection_before_learning_and_reverification_never_rescores(self):
+        from archivist import analytics
+        from archivist.store import Store
+        from archivist.util import Problem
+
+        self.file("input.csv", b"first,second,third\n" * 3500)
+        sid = self.scan()["snapshot_id"]
+        for codec in ("zip-deflate", "7z-lzma2", "gzip"):
+            with self.subTest(codec=codec):
+                plan = self.plan(sid, codec=codec)
+                if codec != "zip-deflate":
+                    approved_call(
+                        self.app,
+                        "sample",
+                        dict(plan_id=plan["id"], package_id="P000001", max_bytes=8192),
+                    )
+                projected = self.estimate(plan)
+                self.assertNotIn("forecast_check", projected)
+                build = self.build(plan, output=str(self.base / codec))
+                measured = self.estimate(plan)
+                check = measured["forecast_check"]
+                self.assertEqual(check["basis"], projected["basis"])
+                self.assertEqual(check["projected_bytes"], projected["forecast_encoded_bytes"])
+                self.assertEqual(check["actual_bytes"], measured["forecast_encoded_bytes"])
+                self.assertEqual(
+                    check["actual_minus_projected_bytes"],
+                    check["actual_bytes"] - check["projected_bytes"],
+                )
+                with Store(self.workspace) as store:
+                    result = analytics.record_build_measurements(store, build["path"])
+                    self.assertEqual(result["recorded"], 0)
+                self.assertEqual(self.estimate(plan)["forecast_check"], check)
+                with self.assertRaises(Problem):
+                    analytics._validated_check(
+                        {"forecast_check": dict(check, actual_bytes=-1)}, check["actual_bytes"]
+                    )
+
     def test_offline_recipe_reuse_requires_unchanged_population_and_same_recipe(self):
         self.file("first.csv", b"line,1\n" * 10000)
         self.file("second.csv", b"line,2\n" * 10000)

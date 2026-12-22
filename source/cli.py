@@ -1100,6 +1100,12 @@ def print_result(value, machine=False):
                 print(
                     f"  Straight ratio projection {sizes(row['linear_forecast_bytes'])}. No further savings {sizes(row['no_further_savings_bytes'])}."
                 )
+            if "forecast_check" in row:
+                check = row["forecast_check"]
+                delta = check["actual_minus_projected_bytes"]
+                print(
+                    f"  Prior {check['basis']} projection {sizes(check['projected_bytes'])}  verified {sizes(check['actual_bytes'])}  difference {delta:+,} B"
+                )
             if "observed_projection_bytes" in row:
                 low, high = row["observed_projection_bytes"]
                 print(f"  Observed projection: {sizes(low)} to {sizes(high)}")

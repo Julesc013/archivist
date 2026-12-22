@@ -1174,6 +1174,15 @@ async function check(name, fn) {
         await h.api.planReport('estimates'); const text = h.node('plan-report').textContent;
         assert(text.includes('Forecast from measured history')); assert(text.includes('history window truncated')); assert(text.includes('Never allocate')); assert(text.includes('not confidence intervals')); assert(text.includes('Extra PAX allowance')); assert(text.includes('Fixed profile bound; no source reads'));
     });
+    await check('Verified results retain both error directions and the original evidence basis', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork(() => ({ history_samples: 1, rows: [123, -234].map((difference, i) => ({
+            package_id: 'P' + i, basis: 'CALIBRATED', exact_observation: true, forecast_encoded_bytes: 500, estimated_artifact_bytes: 1000, sample_count: 1,
+            forecast_check: { basis: 'SAMPLED', projected_bytes: 500 - difference, actual_bytes: 500, actual_minus_projected_bytes: difference }
+        })), total: 2 }));
+        await h.api.planReport('estimates'); const text = h.node('plan-report').textContent;
+        assert(text.includes('Forecast accuracy')); assert(text.includes('SAMPLED')); assert(text.includes('+123')); assert(text.includes('−234'));
+    });
     await check('A late report cannot overwrite a new plan selection', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead); let release;
         h.respondWork(() => new Promise(resolve => { release = resolve; })); const pending = h.api.planReport('estimates');

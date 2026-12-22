@@ -157,6 +157,50 @@ def _checked_build(store: Store, bundle: str, progress: Progress):
     return root, index, refs
 
 
+def _comparison(projection, actual):
+    """Score only a new prediction. An exact observation is already measured."""
+    if projection.get("exact_observation"):
+        return {}
+    predicted = projection["forecast_encoded_bytes"]
+    return {
+        "forecast_check": {
+            "basis": projection["basis"],
+            "projected_bytes": predicted,
+            "actual_bytes": actual,
+            "actual_minus_projected_bytes": actual - predicted,
+            "sample_bytes": projection.get("sample_logical_bytes", 0)
+            if projection["basis"] == "SAMPLED"
+            else 0,
+        }
+    }
+
+
+def _validated_check(report, actual):
+    check = report.get("forecast_check")
+    if check is None:
+        return {}
+    require(
+        isinstance(check, dict)
+        and check.get("basis") in ("HEURISTIC", "SAMPLED", "CALIBRATED")
+        and all(
+            type(check.get(k)) is int
+            for k in (
+                "projected_bytes",
+                "actual_bytes",
+                "actual_minus_projected_bytes",
+                "sample_bytes",
+            )
+        )
+        and check["projected_bytes"] >= 0
+        and check["sample_bytes"] >= 0
+        and check["actual_bytes"] == actual
+        and check["actual_minus_projected_bytes"] == actual - check["projected_bytes"],
+        "MEASUREMENT",
+        "Inconsistent recorded forecast comparison",
+    )
+    return {"forecast_check": check}
+
+
 def _record(
     store: Store, root, index: dict, refs: list, progress: Progress, *, verify: bool
 ) -> dict[str, Any]:
@@ -171,6 +215,10 @@ def _record(
         # transaction cannot upgrade after that connection commits. This empty
         # update changes no rows and retains the existing savepoint semantics.
         store.db.execute("UPDATE measurements SET id=id WHERE 0")
+        # Freeze previous history before learning *any* member of this build.
+        # Reconstruct the forecast with the same offline code used for review.
+        # Later manual calibration cannot recover a historical prediction.
+        history = {} if verify else _history(store, progress)[0]
         for ref in refs:
             progress.check()
             receipt, _, _ = recovery.validate_receipt(
@@ -199,11 +247,24 @@ def _record(
                     "MEASUREMENT_BUILD",
                     "Fresh build receipt is not decode verified",
                 )
+            comparison = {}
+            basis = None
+            if (
+                not verify
+                and package["kind"] == "data"
+                and receipt.get("preservation", recovery.BASE_PROFILE) == recovery.BASE_PROFILE
+            ):
+                forecast = _estimate(
+                    store, package, recovery.BASE_PROFILE, policy, history, progress
+                )
+                basis = forecast["data_basis"]
+                comparison = _comparison(forecast, receipt["artifact_bytes"])
             if receipt["codec"] in recovery.CONTAINER_METHODS:
                 # These containers have no decoded TAR length. Keep a separate exact-match
                 # observation instead of inventing a TAR ratio for it.
                 key = _container_key(store, package)
                 observation = {
+                    **comparison,
                     "format": _measurement_format(package),
                     "logical_id": package["logical_id"],
                     "artifact_bytes": receipt["artifact_bytes"],
@@ -224,7 +285,7 @@ def _record(
             if package["kind"] != "data" or not receipt["logical_bytes"]:
                 ignored += 1
                 continue
-            basis = composition.lookup(store, package, progress)
+            basis = basis or composition.lookup(store, package, progress)
             measured = CompressionMeasurement(
                 receipt["artifact_sha256"],
                 receipt["codec"],
@@ -239,6 +300,7 @@ def _record(
             # not give one sample artificial statistical weight.
             identity = "compression-" + digest(asdict(measured))
             report = {
+                **comparison,
                 "format": MEASUREMENT_FORMAT,
                 "measurement": asdict(measured),
                 "logical_id": package["logical_id"],
@@ -459,7 +521,7 @@ def _observed_container(store, package):
             "MEASUREMENT",
             "Invalid container measurement",
         )
-        return report["artifact_bytes"]
+        return report
     return None
 
 
@@ -470,6 +532,7 @@ def _estimate(store, package, profile, policy, history, p):
     candidates = history.get(key, []) if package["kind"] == "data" else []
     measured = []
     exact = None
+    comparison = {}
     for item, report in candidates:
         if not (
             item.logical_bytes <= package["logical_bytes"] * 16
@@ -480,6 +543,7 @@ def _estimate(store, package, profile, policy, history, p):
             "namespace"
         ) == _namespace(store, package):
             exact = item.encoded_bytes
+            comparison = _validated_check(report, exact)
             measured = [item]
             break
         if composition.similar(basis, report.get("data_basis", {})):
@@ -501,7 +565,10 @@ def _estimate(store, package, profile, policy, history, p):
     }
     baseline = package["kind"] == "data" and profile == recovery.BASE_PROFILE
     if baseline and package["codec"] in recovery.CONTAINER_METHODS:
-        exact = _observed_container(store, package)
+        observed = _observed_container(store, package)
+        if observed:
+            exact = observed["artifact_bytes"]
+            comparison = _validated_check(observed, exact)
     trial = (
         _sample(store, package, basis, policy.tar_format) if baseline and exact is None else None
     )
@@ -511,6 +578,7 @@ def _estimate(store, package, profile, policy, history, p):
             forecast_encoded_bytes=exact,
             sample_count=1,
             exact_observation=True,
+            **comparison,
             reason="Verified build of the same observation, paths and setting. A new build can differ.",
         )
     elif trial:

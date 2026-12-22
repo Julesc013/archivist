@@ -2583,6 +2583,14 @@ async function planReport(action, offset = 0) {
             row.basis === 'CALIBRATED' ? 'Forecast from measured history' :
             row.basis === 'SAMPLED' ? 'Sample · ' + byteLabel(row.sample_logical_bytes) + ' read' : 'Assumptions only';
         out.append(reportTable(['Package', 'Evidence basis', 'Projected archive', 'Archive budget', 'Extra PAX allowance', 'Matching samples'], result.rows.map(row => [row.package_id, evidence(row), size(row.forecast_encoded_bytes), size(row.estimated_artifact_bytes), size(row.extended_metadata_allowance_bytes), row.sample_count])));
+        const compared = result.rows.filter(row => row.forecast_check);
+        if (compared.length) {
+            out.append(el('h3', 'Forecast accuracy'), el('p', 'Verified archive sizes compared with projections using the evidence available before calibration. A positive difference means more space was needed.', 'muted'),
+                reportTable(['Package', 'Evidence', 'Projection', 'Verified size', 'Difference'], compared.map(row => {
+                    const check = row.forecast_check, difference = check.actual_minus_projected_bytes;
+                    return [row.package_id, check.basis, byteLabel(check.projected_bytes), byteLabel(check.actual_bytes), (difference > 0 ? '+' : difference < 0 ? '−' : '') + byteLabel(Math.abs(difference))];
+                })));
+        }
         out.append(el('p', 'Assumptions use extension families and size bands. Select an archive and sample it to compare levels. The archive budget excludes other set files and reserves.', 'muted'));
         for (const basis of new Set(result.rows.filter(row => row.extended_metadata_allowance_bytes).map(row => row.extended_metadata_allowance_basis))) if (basis) out.append(el('p', basis, 'muted'));
         out.append(el('p', result.uncertainty, 'muted'), el('p', result.allocation_policy, 'muted'));
