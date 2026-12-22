@@ -243,6 +243,49 @@ class HttpTests(Fixture):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(raw)["workspace"], str(self.app.workspace))
 
+    def test_desktop_status_and_quit_follow_the_current_ram_proposal(self):
+        def status():
+            code, raw, _ = self.request("/api/tasks", headers={"X-AP20-Desktop": "1"})
+            self.assertEqual(code, 200, raw)
+            return json.loads(raw)
+
+        def cannot_stop():
+            code, raw, _ = self.request("/api/stop", {})
+            self.assertEqual(code, 400)
+            self.assertEqual(json.loads(raw)["error"]["code"], "RAM_ACTIVE")
+            self.assertFalse(self.server.tasks.closed)
+
+        self.assertEqual(status(), {"tasks": [], "ram": {"state": "empty"}})
+        self.file("season/episode.txt", b"review")
+        args = dict(root=str(self.source), retain=True, policy=dict(codec="none"))
+        raw = urllib.parse.quote(json.dumps(args))
+        code, error, _ = self.request("/api/read?action=ram_plan&args=" + raw)
+        self.assertEqual(code, 400)
+        self.assertEqual(json.loads(error)["error"]["code"], "RAM_OPTIONS")
+        project = self.app.call("ram_plan", args)["project"]
+        with mock.patch.object(self.app.trials, "current", side_effect=AssertionError):
+            self.assertEqual(
+                status()["ram"], {"state": "unsaved", "project": project, "proposals": 1}
+            )
+        self.assertEqual(json.loads(self.request("/api/tasks")[1]), [])
+        cannot_stop()
+        with self.app.trials.lock:
+            self.assertEqual(status()["ram"], {"state": "busy"})
+            cannot_stop()
+        output = self.base / "checked.ap20"
+        approved_call(self.app, "export", dict(output=str(output), project=project))
+        self.assertEqual(status()["ram"], {"state": "saved", "project": project, "proposals": 1})
+        # A second tab replans while the first still shows the previous save.
+        current = self.app.call("ram_plan", dict(project=project, policy={"group_depth": 3}))
+        self.assertEqual(
+            status()["ram"],
+            {"state": "unsaved", "project": current["project"], "proposals": 2},
+        )
+        cannot_stop()
+        self.app.call("ram_discard", dict(project=current["project"]))
+        self.assertEqual(status()["ram"], {"state": "empty"})
+        self.assertTrue(output.exists())
+
     def test_disconnected_stop_response_still_shuts_down_service(self):
         handler = self.server.RequestHandlerClass
         original = handler.reply

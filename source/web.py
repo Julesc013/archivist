@@ -322,7 +322,13 @@ def make_server(
                             )
                         return self.reply(Application.review_workspace(candidate, **protection))
                 if path == "/api/tasks":
-                    return self.reply(tasks.list(workspace_generation=generation))
+                    rows = tasks.list(workspace_generation=generation)
+                    if self.headers.get("X-AP20-Desktop") == "1":
+                        # Keep ordinary job-list clients unchanged. Check the binding
+                        # again after the journal read, which can outlive a switch.
+                        project = tasks.bound_app(generation).trials.status()
+                        return self.reply({"tasks": rows, "ram": project})
+                    return self.reply(rows)
                 if path.startswith("/api/task/"):
                     value = tasks.list(path.rsplit("/", 1)[-1], workspace_generation=generation)
                     require(value, "TASK", "Task not found")
@@ -333,11 +339,16 @@ def make_server(
                     require(action in READ_ACTIONS, "ACTION", "Unsupported read action")
                     raw = q.get("args", ["{}"])[0]
                     require(len(raw) <= 65536, "REQUEST_SIZE", "Read query is too large")
-                    return self.reply(
-                        tasks.bound_app(generation).call(
-                            action, desktop_arguments(action, json.loads(raw))
+                    args = desktop_arguments(action, json.loads(raw))
+                    # A retained proposal changes the service lifetime. Only
+                    # the job coordinator can serialize it with switch and quit.
+                    if action == "ram_plan" and isinstance(args, dict):
+                        require(
+                            "retain" not in args and "project" not in args,
+                            "RAM_OPTIONS",
+                            "Submit retained RAM work as a job",
                         )
-                    )
+                    return self.reply(tasks.bound_app(generation).call(action, args))
                 return self.reply(
                     {"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404
                 )
@@ -485,6 +496,12 @@ def make_server(
                             "BUSY",
                             "Finish or cancel active work before stopping the service",
                         )
+                        if tasks.app is not None:
+                            require(
+                                tasks.app.trials.status()["state"] in ("empty", "saved"),
+                                "RAM_ACTIVE",
+                                "Open the RAM project and save or discard unsaved work before quitting",
+                            )
                         tasks.closed = True
                     try:
                         self.reply({"stopping": True})

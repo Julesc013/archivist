@@ -216,6 +216,21 @@ class Session:
         self.store = store
         return value
 
+    def status(self):
+        """Report the current proposal without waiting for SQLite or copying its preview."""
+        if not self.lock.acquire(False):
+            return {"state": "busy"}
+        try:
+            if self.latest is None:
+                return {"state": "empty"}
+            return {
+                "state": "saved" if self.latest["saved"] else "unsaved",
+                "project": self.latest["project"],
+                "proposals": self.latest["proposals"],
+            }
+        finally:
+            self.lock.release()
+
     def current(self):
         with self._locked():
             return deepcopy(self.latest) if self.latest is not None else {"retained": False}
@@ -257,7 +272,9 @@ class Session:
                     return response
             require(args["retain"] is True, "RAM_OPTIONS", "Request retention explicitly")
             require(
-                self.store is None, "RAM_ACTIVE", "Save or discard the current RAM project first"
+                self.store is None,
+                "RAM_ACTIVE",
+                "Close the current RAM project before starting another one",
             )
             return run(control, {k: v for k, v in args.items() if k != "retain"}, p, retain=self)
 

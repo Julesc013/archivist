@@ -1646,9 +1646,9 @@ class Coordinator:
         trials = getattr(self.app, "trials", None)
         if trials is not None:
             require(
-                not trials.current().get("retained"),
+                trials.status()["state"] == "empty",
                 "RAM_ACTIVE",
-                "Save or discard the RAM project before switching workspaces",
+                "Open the RAM project, save any changes and close it before switching workspaces",
             )
         if app.workspace == self.app.workspace:
             if before_publish:
