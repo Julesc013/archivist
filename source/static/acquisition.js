@@ -34,9 +34,15 @@ function resourceSummary(report) {
                 el('p', 'Includes the file records, folders and one plan. Working allowance adds temporary headroom.', 'field-help'));
             if (report.membership_scenarios) {
                 detail.append(el('h4', 'How grouping changes the estimate'),
-                    el('p', 'Only consecutive file IDs assigned together can share a row. Space checks allow one row per file. These scenarios keep every other cost fixed.', 'field-help'),
+                    el('p', 'Consecutive assignments share ranges. Interleaved assignments can share bitmaps. Space checks allow one row per file. These scenarios keep every other cost fixed.', 'field-help'),
                     reportTable(['Files per row', 'File rows', 'After planning', 'Working space'], report.membership_scenarios.map(r => [
                         r.assumed_files_per_row.toLocaleString(), r.ownership_rows.toLocaleString(), byteLabel(r.settled_control_bytes), byteLabel(r.working_allowance_bytes)
+                    ])));
+            }
+            if (report.alternating_scenarios) {
+                detail.append(el('p', 'Alternating assignments assume 70% occupancy for full 512-position pages. Leftover files are costed individually.', 'field-help'),
+                    reportTable(['Alternating owners', 'Bitmap rows', 'After planning', 'Working space'], report.alternating_scenarios.map(r => [
+                        r.alternating_owners.toLocaleString(), r.bitmap_rows.toLocaleString(), byteLabel(r.settled_control_bytes), byteLabel(r.working_allowance_bytes)
                     ])));
             }
             panel.append(detail);

@@ -1026,6 +1026,13 @@ def print_result(value, machine=False):
                     f"{sizes(scenario['settled_control_bytes'])} settled · "
                     f"{sizes(scenario['working_allowance_bytes'])} working"
                 )
+            for scenario in value.get("alternating_scenarios", ()):
+                print(
+                    f"  {scenario['alternating_owners']} alternating owners · "
+                    f"{scenario['bitmap_rows']:,} bitmap rows + {scenario['tail_rows']:,} tail rows · "
+                    f"{sizes(scenario['settled_control_bytes'])} settled · "
+                    f"{sizes(scenario['working_allowance_bytes'])} working"
+                )
             reads = value["source_reads"]
             amount = reads["bytes_through_build"]
             print(

@@ -217,6 +217,31 @@ def _membership_scenarios(files, closed):
     return result
 
 
+def _alternating_scenarios(files, closed):
+    """Aligned circular assignment, full pages only, sparse tail charged as rows."""
+    pages, tail = divmod(files, owner_schema.PAGE_SIZE)
+    result = []
+    for owners in (2, 8):
+        masks = pages * owners
+        # 28 B per indexed owner row plus a full mask and its checksum.
+        # Apply an explicit occupancy assumption to the page component only.
+        raw = masks * (OWNERSHIP_ROW_ALLOWANCE + owner_schema.PAGE_SIZE // 8 + 8)
+        variable = (100 * raw + 69) // 70 + tail * OWNERSHIP_ROW_ALLOWANCE
+        settled = closed - files * OWNERSHIP_ROW_ALLOWANCE + variable
+        result.append(
+            dict(
+                alternating_owners=owners,
+                bitmap_rows=masks,
+                tail_rows=tail,
+                assumed_occupancy_percent=70,
+                variable_membership_bytes=variable,
+                settled_control_bytes=settled,
+                working_allowance_bytes=5 * MEGABYTE + 2 * settled,
+            )
+        )
+    return result
+
+
 def _scenario(values, scope, totals):
     n, d = values["files"], values["directories"]
     size = values.get("logical_bytes")
@@ -408,7 +433,7 @@ def evaluate(store, arguments, progress=None):
                 "Using recorded name and suffix totals where available. Means are rounded up for display."
             )
         notes.append(
-            "Fresh schema 8 workspace and one plan. The space check assumes one ownership row per file. Grouping scenarios change only that assumption. Fixed pages, folder and package costs stay in the baseline. Extra revisions, backups and unusually many packages can need more space."
+            "Fresh schema 9 workspace and one plan. The space check assumes one ownership row per file. Grouping scenarios vary only the file membership. Alternating assignments assume complete aligned 512-ID pages at 70% occupancy and a sparse tail. Fixed pages, folder and package costs stay in the baseline. Extra revisions, backups and unusually many packages can need more space."
         )
         if values["files"] > 100000 or values["directories"] > 10001:
             notes.append(
@@ -480,6 +505,7 @@ def evaluate(store, arguments, progress=None):
             source_reads=reads,
             index_breakdown=parts,
             membership_scenarios=_membership_scenarios(values["files"], closed),
+            alternating_scenarios=_alternating_scenarios(values["files"], closed),
             file_row_budget_bytes=unit,
             settled_control_bytes=closed,
             working_allowance_bytes=peak,

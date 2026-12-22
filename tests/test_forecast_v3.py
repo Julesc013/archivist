@@ -91,6 +91,25 @@ class ForecastTests(Fixture):
             "membership_scenarios", forecast.evaluate(None, {"ordinary": True, "files": 10})
         )
 
+    def test_alternating_owner_models_never_reduce_the_admission_estimate(self):
+        for count in (0, 1, 511, 512, 513, 100000, 2**53 + 11):
+            data = forecast.evaluate(None, {"files": count})
+            whole, tail = divmod(count, 512)
+            self.assertEqual(
+                data["working_allowance_bytes"],
+                data["membership_scenarios"][-1]["working_allowance_bytes"],
+            )
+            for case in data["alternating_scenarios"]:
+                expected_masks = case["alternating_owners"] * whole
+                self.assertEqual(case["bitmap_rows"], expected_masks)
+                self.assertEqual(case["tail_rows"], tail)
+                cost = (10000 * expected_masks + 69) // 70 + 28 * tail
+                self.assertEqual(case["variable_membership_bytes"], cost)
+                self.assertEqual(
+                    case["working_allowance_bytes"],
+                    data["working_allowance_bytes"] - 2 * (28 * count - cost),
+                )
+
     def test_unknown_size_and_zero_are_distinct_and_only_hash_reads_contents(self):
         direct = forecast.evaluate(None, {"files": 10000})
         hashed = forecast.evaluate(None, {"files": 10000, "hash_files": True})
