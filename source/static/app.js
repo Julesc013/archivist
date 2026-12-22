@@ -2504,6 +2504,11 @@ $('sample-codec').onclick = safe(() => {
         const pick = r.recommendation;
         out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
         if (pick) out.append(el('p', 'Suggested setting · ' + encodingLabel(pick.codec, pick.level) + ' · ' + byteLabel(pick.forecast_encoded_bytes) + ' projected', 'review-note'), el('p', pick.criterion, 'muted'));
+        if (pick && pick.within_two_percent && pick.within_two_percent.length > 1) {
+            const choices = pick.within_two_percent.map(v => encodingLabel(v.codec, v.level) +
+                (v.forecast_encoded_bytes === pick.minimum_forecast_bytes ? ' (smallest projection)' : ''));
+            out.append(el('p', 'Within 2% of the smallest projection · ' + choices.join(', '), 'review-note'));
+        }
         out.append(el('p', 'Smallest projected archive first. Review a setting before saving a new revision. Capacity checks keep the full budget.'),
             reportTable(['Method', 'Projected archive', 'If unread bytes do not compress', 'Sample output', 'Sample ratio', 'Encode', 'Decode', 'Revision'], ranked.map(v => [
                 encodingLabel(v.codec, v.level) + (v.planned ? ' · planned' : '') + (v.trial ? ' · trial' : ''), byteLabel(v.forecast_encoded_bytes), byteLabel(v.no_further_savings_bytes), byteLabel(v.output_bytes), (100 * v.encoded_input_ratio).toFixed(1) + '%',

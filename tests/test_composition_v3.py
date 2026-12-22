@@ -8,6 +8,35 @@ from test_core import Fixture
 
 
 class Distribution(unittest.TestCase):
+    def test_sample_lists_exact_ties_and_includes_only_the_two_percent_window(self):
+        from archivist.sampling import _recommend
+
+        def result(level, size, seconds):
+            return dict(
+                codec="bzip2",
+                level=level,
+                forecast_encoded_bytes=size,
+                encode_seconds=seconds,
+                decode_seconds=0.001,
+            )
+
+        trials = [
+            result(3, 10201, 0.01),
+            result(7, 10200, 0.02),
+            result(1, 10000, 0.10),
+            result(9, 10000, 0.05),
+        ]
+        for rows in (trials, trials[::-1]):
+            pick = _recommend(rows)
+            self.assertEqual(pick["level"], 7)
+            self.assertEqual(pick["minimum_ties"], 2)
+            self.assertIn("2 settings tie", pick["criterion"])
+            self.assertCountEqual([r["level"] for r in pick["within_two_percent"]], [7, 1, 9])
+            self.assertEqual(pick["within_two_percent"][-1]["forecast_encoded_bytes"], 10200)
+        only = _recommend([trials[-1]])
+        self.assertEqual(only["minimum_ties"], 1)
+        self.assertNotIn("settings tie", only["criterion"])
+
     def test_growth_evidence_is_bounded_and_requires_similar_halves(self):
         from archivist.util import Problem
 

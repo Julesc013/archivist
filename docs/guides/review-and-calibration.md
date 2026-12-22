@@ -91,7 +91,13 @@ Historical ranges describe past builds. They are not prediction intervals.
    cannot prove original contents at scan time. A trial is reusable after a
    level-only edit when that level was tested. Membership edits invalidate it.
 5. Confirm a revision separately. The size suggestion is restricted to the
-   methods tried and timing includes codec startup. Use the reviewed build
+   methods tried and timing includes codec startup. The desktop lists all
+   settings within 2% of the lowest projection. The CLI returns them in
+   `recommendation.within_two_percent`. A tie means the sample gave the
+   same projected size. For example, two bzip2 levels may produce identical
+   sample lengths and very different archives. The suggestion uses the
+   fastest combined encode and decode time among these contenders. The 2%
+   window is a selection rule, never an error bound. Use the reviewed build
    and its measured, verified artifacts for close fits. Temporary space,
    manifests, receipts, recovery kit, parity, other writers and reserves
    remain separate. Allocation never spends speculative compression savings.

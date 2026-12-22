@@ -442,7 +442,10 @@ async function check(name, fn) {
             assert.deepEqual(args.trial, {codec: 'gzip', level: 4});
             return { operation: 'sample', arguments: args, selection_sha256: 'a'.repeat(64), write_targets: [], approval: 'reviewed', files: 1, read_bytes: 2048, source: '/projects', experiments: [args.trial] };
         });
-        h.respondWork(() => ({ sample_bytes: 2048, logical_bytes: 4096, basis: 'Measured', recommendation: { codec: 'gzip', level: 4, forecast_encoded_bytes: 910, criterion: 'Measured trial' }, results: [
+        h.respondWork(() => ({ sample_bytes: 2048, logical_bytes: 4096, basis: 'Measured', recommendation: { codec: 'gzip', level: 4, forecast_encoded_bytes: 910, criterion: '2 settings tie for the smallest projection.', minimum_forecast_bytes: 910, within_two_percent: [
+            {codec: 'gzip',level: 4,forecast_encoded_bytes: 910}, {codec: 'gzip',level: 6,forecast_encoded_bytes: 910},
+            {codec: 'gzip',level: 3,forecast_encoded_bytes: 921}
+        ] }, results: [
             {codec: 'gzip',level: 4,forecast_encoded_bytes: 910,output_bytes: 400,encoded_input_ratio: 0.195,encode_seconds: 0.002,decode_seconds: 0.001,trial: true}
         ] }));
         await h.node('sample-codec').onclick();
@@ -450,7 +453,13 @@ async function check(name, fn) {
         compare.checked = true; compare.onchange();
         input(h, 'Compression level', 'sample-panel').value = '4';
         await clickIn(h, 'sample-panel', 'Review sample'); await submit(h);
-        assert(h.node('sample-results').textContent.includes('Suggested setting'));
+        const comparison = h.node('sample-results').textContent;
+        assert(comparison.includes('Suggested setting'));
+        assert(comparison.includes('2 settings tie'));
+        assert(comparison.includes('Within 2%'));
+        assert(comparison.includes('gzip · 4 (smallest projection)'));
+        assert(comparison.includes('gzip · 6 (smallest projection)'));
+        assert(!comparison.includes('gzip · 3 (smallest projection)'));
         await clickIn(h, 'sample-results', 'Review TAR + gzip · 4');
         assert(h.node('encoding-editor').textContent.includes('910 B'));
         assert.equal(input(h, 'Encoding', 'encoding-editor').value, 'gzip');

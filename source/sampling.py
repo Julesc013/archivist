@@ -336,12 +336,28 @@ def _recommend(results):
     smallest = min(r["forecast_encoded_bytes"] for r in results)
     close = [r for r in results if r["forecast_encoded_bytes"] * 100 <= smallest * 102]
     choice = min(close, key=lambda r: r["encode_seconds"] + r["decode_seconds"])
+    contenders = [
+        {k: r[k] for k in ("codec", "level", "forecast_encoded_bytes")}
+        for r in sorted(close, key=lambda item: item["forecast_encoded_bytes"])
+    ]
+    tied = sum(r["forecast_encoded_bytes"] == smallest for r in close)
+    criterion = (
+        "Fastest measured encode plus decode within 2% of the smallest projected archive "
+        "among tested settings. Timings include startup and vary between runs."
+    )
+    if tied > 1:
+        criterion = (
+            f"{tied} settings tie for the smallest projection. "
+            "Their full archive sizes may differ. " + criterion
+        )
     return {
         "codec": choice["codec"],
         "level": choice["level"],
         "forecast_encoded_bytes": choice["forecast_encoded_bytes"],
         "minimum_forecast_bytes": smallest,
-        "criterion": "Fastest measured encode plus decode within 2% of the smallest projected archive among tested settings. Timings include startup and vary between runs.",
+        "within_two_percent": contenders,
+        "minimum_ties": tied,
+        "criterion": criterion,
     }
 
 
