@@ -1864,7 +1864,13 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (action === 'build' && args.from_archive) {
         const input = r.conversion;
         if (!input || !input.path || !input.parent || !input.parent.catalogue_sha256 || input.original_payload_passes !== 0) throw new Error('Missing archive input evidence. Reopen the build and review again.');
-        target.append(el('h3', 'Re-encode from a sealed archive'), el('p', operationVisible(input.path), 'path'), el('p', 'Read each required input payload once for its checksum and once to decode. No original file contents are read. Keep the input attached until the new set is verified.', 'review-note'), el('p', 'Input catalogue SHA-256 · ' + input.parent.catalogue_sha256, 'path'));
+        const reads = r.conversion_reads;
+        if (!reads || !Number.isSafeInteger(reads.maximum_passes_per_input) || reads.maximum_passes_per_input < 2 || !reads.distinct_input_packages || !/^[0-9]+$/.test(String(reads.input_payload_bytes_upper))) throw new Error('Missing archive read budget. Reopen the build and review again.');
+        target.append(el('h3', 'Re-encode from a sealed archive'), el('p', operationVisible(input.path), 'path'),
+            el('p', reads.distinct_input_packages + ' input packages · up to ' + byteLabel(reads.input_payload_bytes_upper) + ' of payload reads · up to ' + reads.maximum_passes_per_input + ' passes per input'),
+            el('p', 'Each output checks and decodes its inputs. No original file contents are read. Keep the input attached until the new set is verified.', 'review-note'));
+        if (reads.maximum_passes_per_input > 2) target.append(el('p', 'Splitting a package repeats both passes for each output that uses it, including files left out of that output.', 'review-note'));
+        target.append(el('p', 'Input catalogue SHA-256 · ' + input.parent.catalogue_sha256, 'path'));
     }
     if (action === 'compare_source') {
         if (r.format !== 'ArchivistSourceComparison/1' || r.write_targets.length || !Array.isArray(r.sources) || !r.sources.length || !r.catalogue_sha256) throw new Error('The comparison review is incomplete. No original files were read.');
@@ -2751,7 +2757,7 @@ function buildDialog(options = {}) {
     if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
     const workspace = workspaceVersion, output = directoryField('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.', 'Archivist-Stage'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
-        archiveInput = directoryField('Re-encode from archive (optional)', options.from_archive || '', 'text', 'Leave blank to read original files. For a compression change, choose a verified set with unchanged membership. Use a separate output and retain its PAR2 percentage. Ordinary files only.'),
+        archiveInput = directoryField('Re-encode from archive (optional)', options.from_archive || '', 'text', 'Leave blank to read original files. Choose a verified set from the same scan to change compression or regroup files. Each output can use up to four input packages. Use a separate output and retain its PAR2 percentage. Ordinary files only.'),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
         scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
