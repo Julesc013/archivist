@@ -89,6 +89,17 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
                 page.screenshot(path=work / "ram-result.png")
+                page.context.set_offline(True)
+                expect(page.locator("#connection-state")).to_have_text(
+                    "Disconnected · reconnecting"
+                )
+                expect(status).to_be_disabled()
+                expect(page.locator("#ram-actions")).to_be_hidden()
+                expect(page.locator("#ram-changed")).to_contain_text("Reconnect")
+                expect(page.locator("#trial-source")).to_be_disabled()
+                page.context.set_offline(False)
+                expect(page.locator("#ram-actions")).to_be_visible()
+                expect(status).to_be_enabled()
                 print("ram-plan PASS")
                 expect(status).to_have_text("RAM · Unsaved")
                 page.keyboard.press("Escape")

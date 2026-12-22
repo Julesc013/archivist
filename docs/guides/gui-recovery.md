@@ -4,7 +4,7 @@
 
 - **Service running** means the current local service has answered. **Records stale** means some durable records could not be refreshed.
 - **Activity** opens Jobs. During a copy, the step bar follows the current object. A separate count tracks completed packages where available. Neither a full step bar nor a successful write establishes readback. Check the recorded outcome.
-- **Activity unknown** means the page cannot confirm what is running. Wait for reconnection. Check the job ID and its state before doing anything that could repeat work.
+- **Activity unknown** means the page cannot confirm what is running. RAM shortcuts are unavailable until the service answers. Wait for reconnection. Check the job ID and its state before doing anything that could repeat work.
 - **Refresh evidence** reads an updated set of attempts and events. The detail heading follows live changes while the previous evidence stays in place for reading.
 - **Service stopped** appears after this tab receives confirmation of a requested shutdown. A different tab may only know that contact was lost. Closing a tab leaves the local service running.
 

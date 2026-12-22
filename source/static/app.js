@@ -2080,7 +2080,9 @@ let ramStatus = {state: 'empty'};
 function ramPlanGuidance() {
     const available = !!ramStatus.project && !S.plan;
     $('plan-open-ram').hidden = !available;
+    $('plan-open-ram').disabled = ramStatus.state === 'unavailable';
     $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
+        : available && ramStatus.state === 'unavailable' ? 'Reconnect to check the RAM project. Unsaved changes may be unavailable.'
         : available ? 'Open your RAM plan to adjust grouping. To stage it, save a copy and import it into a new workspace.'
         : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
 }
@@ -2088,14 +2090,26 @@ function renderRam(status) {
     const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;
     ramStatus = status;
     if (changed) ramPlanGuidance();
+    const disconnected = status.state === 'unavailable';
     const preview = $('ram-changed');
     if (preview && preview.dataset.project && status.state !== 'busy') {
         const stale = preview.dataset.project !== status.project || preview.dataset.state !== status.state;
         preview.hidden = !stale;
         $('ram-summary').hidden = $('ram-actions').hidden = stale;
-        if (stale) setText(preview, status.state === 'empty' ? 'The RAM project was closed. This is an earlier preview.' : 'The RAM project changed. Open it again from the top bar to see the current version.');
+        if (stale) setText(preview, disconnected ? 'Earlier preview · Reconnect to check whether the project is still in RAM.' :
+            status.state === 'empty' ? 'The RAM project was closed. This is an earlier preview.' : 'The RAM project changed. Open it again from the top bar to see the current version.');
     }
     const project = $('ram-project'), busy = status.state === 'busy', saved = status.state === 'saved';
+    if (disconnected) {
+        project.disabled = $('trial-source').disabled = true;
+        setText(project, 'RAM · Unknown');
+        project.setAttribute('aria-label', 'RAM project status unavailable');
+        project.title = 'Connection lost. Changes since the last save may be at risk.';
+        setText($('trial-source'), 'RAM unavailable');
+        setText($('ram-heading'), 'RAM status unknown');
+        setText($('ram-hint'), 'Reconnect to check the project. Restarting the service loses unsaved changes.');
+        return;
+    }
     const present = saved || status.state === 'unsaved';
     const kind = busy ? 'Busy' : saved ? 'Copy saved' : 'Unsaved';
     project.hidden = !present && !busy;
@@ -4494,11 +4508,13 @@ function setService(state, label, detail = '') {
             setText($('job-live'), 'Current activity unavailable. Last recorded details below.');
             setText($('job-title'), 'Job status unknown');
         }
-        if (!$('ram-project').hidden) {
-            $('ram-project').disabled = true;
-            setText($('ram-project'), 'RAM · Last known');
-            $('ram-project').setAttribute('aria-label', 'RAM project status unavailable');
-            $('ram-project').title = 'Connection lost. Changes since the last save may be at risk.';
+        renderRam(Object.assign({}, ramStatus, {state: 'unavailable'}));
+        if (S.view === 'jobs') {
+            setText($('jobs-summary'), 'Last known records · Reconnect to check current job states.');
+            for (const nodes of jobCards.values()) {
+                nodes.bar.hidden = true;
+                for (const control of nodes.controls.values()) control.disabled = true;
+            }
         }
     }
 }
@@ -4609,6 +4625,7 @@ async function polling() {
         const rows = Array.isArray(status) ? status : status.tasks;
         if (!Array.isArray(rows)) throw new Error('No job status received.');
         if (status.ram) renderRam(status.ram);
+        else if (ramStatus.state === 'unavailable') renderRam({state: 'empty'});
         const details = new Map(), tracked = new Set(waitingTasks.keys());
         if (S.active) tracked.add(S.active);
         // An active row on an older history page may stop and disappear from

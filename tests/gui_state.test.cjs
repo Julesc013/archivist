@@ -660,6 +660,22 @@ async function check(name, fn) {
         assert.equal(h.requests.length, 4);
         assert(h.requests.every(r => !r.options.method));
     });
+    await check('Connection loss suspends all RAM shortcuts until the service confirms the live proposal', async () => {
+        const h = harness();
+        let connected = true;
+        h.respond(() => {
+            if (!connected) throw new Error('No connection');
+            return { tasks: [], ram: { state: 'unsaved', project: 'p', proposals: 2 } };
+        });
+        await h.api.polling();
+        connected = false; await h.api.polling();
+        for (const key of ['ram-project', 'trial-source', 'plan-open-ram']) assert(h.node(key).disabled);
+        assert(h.node('ram-hint').textContent.includes('Reconnect'));
+        connected = true; await h.api.polling();
+        for (const key of ['ram-project', 'trial-source', 'plan-open-ram']) assert(!h.node(key).disabled);
+        assert.equal(h.node('ram-project').textContent, 'RAM · Unsaved');
+        assert.equal(h.requests.length, 3);
+    });
     await check('A disconnected copy keeps its durable ID while live progress and stop controls become unavailable', async () => {
         const h = harness(), job = { id: 'existing', action: 'copy', state: 'RUNNING', progress: { phase: 'Copy archive object', done: 16, total: 32, unit: 'bytes', elapsed_seconds: 2, idle_seconds: 0 } };
         let online = true;
