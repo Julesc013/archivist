@@ -25,9 +25,9 @@ def _request(args, *, writing=False):
     )
     container = args.get("format", "auto")
     require(
-        container in ("tar", "zip") or (not writing and container == "auto"),
+        container in ("tar", "zip", "7z") or (not writing and container == "auto"),
         "ARCHIVE_FORMAT",
-        "Choose TAR or ZIP",
+        "Choose TAR, ZIP or non-solid 7z",
     )
     members = args.get("members", [])
     require(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ordinary TAR/ZIP inspection and explicitly approved data-only recovery.
+"""Ordinary TAR/ZIP/7z inspection and explicitly approved data-only recovery.
 
 This experimental reader uses the standard library and the adjacent independent
 recovery module. Zstandard needs zstd. No application workspace is needed.
@@ -144,6 +144,20 @@ def tar_record(info):
             "pax_keys": sorted(info.pax_headers),
         },
     }
+
+
+def seven_record(info):
+    return dict(
+        raw_name=info["name"],
+        kind="file",
+        bytes=info["size"],
+        metadata=dict(
+            compression_method=info["method"],
+            encoded_bytes=info["packed"],
+            crc32="%08x" % info["crc"],
+            dictionary_bytes=info["dictionary"],
+        ),
+    )
 
 
 def zip_record(info):
@@ -318,7 +332,10 @@ def _detect(stream):
     zipped = zipfile.is_zipfile(stream)
     stream.seek(0)
     check(not (zipped and tar), "Ambiguous TAR and ZIP signatures. Choose the format explicitly")
-    check(tar or zipped, "Unrecognized archive. Choose a supported TAR or ZIP")
+    if header.startswith(recovery.SEVEN_SIGNATURE[:6]):
+        check(not (tar or zipped), "Ambiguous 7z signature. Choose the format explicitly")
+        return "7z"
+    check(tar or zipped, "Unrecognized archive. Choose a supported TAR, ZIP or 7z")
     return "tar" if tar else "zip"
 
 
@@ -382,7 +399,7 @@ def open_page(path, *, container="auto", cursor=None, limit=100, progress=None):
         "next_cursor": page_token(end) if end < len(records) else None,
         "dialect": "TAR family, exact dialect undetermined"
         if report["container"] == "tar"
-        else "ZIP family",
+        else ("ZIP family" if report["container"] == "zip" else "7z · non-solid"),
         "integrity": "Listing only. File contents have not been verified.",
     }
 
@@ -415,8 +432,8 @@ def _inspect(
     allow_auto=False,
 ):
     check(
-        container in ("tar", "zip") or allow_auto and container == "auto",
-        "Choose tar or zip explicitly",
+        container in ("tar", "zip", "7z") or allow_auto and container == "auto",
+        "Choose tar, zip or 7z explicitly",
     )
     requested = set(members)
     check(not requested or verify, "Member selection requires content verification")
@@ -466,6 +483,9 @@ def _inspect(
                     errors="strict",
                 )
                 describe = tar_record
+            elif container == "7z":
+                archive = recovery.SevenArchive(stream, opened.st_size, limit=MAX_ENTRIES)
+                describe = seven_record
             else:
                 archive = zipfile.ZipFile(stream, mode="r")
                 describe = zip_record
@@ -562,9 +582,9 @@ def _inspect(
                         sink = (
                             transaction.member(record) if transaction else contextlib.nullcontext()
                         )
-                        with source, sink as destination:
+                        with source as member, sink as destination:
                             record["observed_sha256"] = _read_content(
-                                source, record, progress, destination
+                                member, record, progress, destination
                             )
                     verified_bytes += record["bytes"]
                 if replay:
@@ -893,7 +913,7 @@ def restore(path, container, output, *, members=(), approval=None, progress=None
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--format", required=True, choices=("tar", "zip"))
+    parser.add_argument("--format", required=True, choices=("tar", "zip", "7z"))
     parser.add_argument(
         "--verify", action="store_true", help="Read regular files and report hashes"
     )

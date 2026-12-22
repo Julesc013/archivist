@@ -125,20 +125,23 @@ def parser():
     )
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
-    archive = sub.add_parser("archive", help="List, check or restore ordinary TAR and ZIP files")
+    archive = sub.add_parser(
+        "archive", help="List, check or restore ordinary TAR, ZIP and non-solid 7z files"
+    )
     commands = archive.add_subparsers(dest="archive_command", required=True)
     s = commands.add_parser(
-        "open", help="List an ordinary plain or compressed TAR or ZIP without extracting"
+        "open",
+        help="List an ordinary plain or compressed TAR, ZIP or non-solid 7z without extracting",
     )
     s.add_argument("input", metavar="FILE")
-    s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
+    s.add_argument("--format", choices=("auto", "tar", "zip", "7z"), default="auto")
     s.add_argument("--limit", type=int, default=100, help="Up to 100 entries per page")
     s.add_argument("--cursor", help="Continue the same listing using its next_cursor")
     s = commands.add_parser(
         "verify", help="Read ordinary members and report observed SHA-256 hashes"
     )
     s.add_argument("input", metavar="FILE")
-    s.add_argument("--format", choices=("auto", "tar", "zip"), default="auto")
+    s.add_argument("--format", choices=("auto", "tar", "zip", "7z"), default="auto")
     s.add_argument(
         "--member",
         dest="members",
@@ -151,7 +154,7 @@ def parser():
     )
     s = commands.add_parser("restore", help="Restore data only to a new folder after readback")
     s.add_argument("input", metavar="FILE")
-    s.add_argument("--format", choices=("tar", "zip"), required=True)
+    s.add_argument("--format", choices=("tar", "zip", "7z"), required=True)
     s.add_argument(
         "--member",
         dest="members",
@@ -304,7 +307,9 @@ def parser():
     )
     s.add_argument("--rate", type=bytes_value, help="Effective bytes per second, e.g. 120MB")
     s.add_argument(
-        "--ordinary", action="store_true", help="Check and restore an ordinary TAR/ZIP population"
+        "--ordinary",
+        action="store_true",
+        help="Check and restore an ordinary TAR/ZIP/7z population",
     )
     index_options(s)
     s = sub.add_parser("import-efu", help="Import a frozen Everything EFU/CSV export")

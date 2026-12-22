@@ -499,7 +499,7 @@ function folderButton(input, child = '', archive = false) {
             }
         } finally { choose.disabled = false; choose.textContent = label; }
     }, 'choose-folder');
-    choose.title = archive ? 'Choose a TAR or ZIP file on this computer.' : child ? 'Choose the parent folder. Edit the proposed new folder name before reviewing.' : 'Open the folder chooser on the computer running Archivist.';
+    choose.title = archive ? 'Choose a TAR, ZIP or non-solid 7z file on this computer.' : child ? 'Choose the parent folder. Edit the proposed new folder name before reviewing.' : 'Open the folder chooser on the computer running Archivist.';
     choose.setAttribute('aria-label', label + ' ' + input.getAttribute('aria-label'));
     return choose;
 }
@@ -3988,7 +3988,7 @@ function ordinaryActions(panel, request, container, selected) {
 function openOrdinaryArchive() {
     const path = field('Archive file'), location = el('div', undefined, 'directory-field');
     location.append(path.label, folderButton(path.input, '', true));
-    const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · plain or compressed'], ['zip', 'ZIP · Store or Deflate']], 'auto');
+    const format = select('Archive format', [['auto', 'Detect automatically'], ['tar', 'TAR · plain or compressed'], ['zip', 'ZIP · Store or Deflate'], ['7z', '7z · non-solid Copy or LZMA2, plain headers']], 'auto');
     const status = el('p', '', 'muted'), list = el('div'), navigation = el('div', undefined, 'pager');
     status.setAttribute('role', 'status');
     const actions = el('section'), selected = new Set();

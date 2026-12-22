@@ -136,3 +136,25 @@ class IndependentReader(Fixture):
                 header = header.replace(b"\x11\x29", b"\x11\x2b")
             with self.assertRaises(recovery.RecoveryError):
                 read(reframe(MULTI[32:47], header))
+
+
+class OrdinarySeven(Fixture):
+    def test_detect_verify_and_extract_one_member_without_decoding_neighbours(self):
+        path = self.base / "unnamed"
+        path.write_bytes(MULTI)
+        args = dict(input=str(path))
+        listing = self.app.call("archive_open", args)
+        self.assertEqual(listing["container"], "7z")
+        self.assertEqual(listing["total"], 3)
+        self.assertEqual(self.app.call("archive_verify", args)["bytes_hashed"], 7)
+        # Corrupt a different independently packed member. The full verification
+        # must fail. The selected file still has unambiguous bounds and CRC.
+        path.write_bytes(MULTI[:35] + b"X" + MULTI[36:])
+        self.assert_problem("ARCHIVE_READ", "archive_verify", args)
+        out = self.base / "selected"
+        args.update(format="7z", data_only=True, members=["safe.txt"], output=str(out))
+        review = self.app.call("preflight_archive_restore", args)
+        self.assertFalse(out.exists())
+        self.app.call("archive_restore", dict(args, approval=review["approval"]))
+        self.assertEqual([p.name for p in out.iterdir()], ["safe.txt"])
+        self.assertEqual((out / "safe.txt").read_bytes(), b"x")
