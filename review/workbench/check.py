@@ -209,7 +209,15 @@ def inspect(browser, output):
     print("First use, single-source scan, appearance, notes and navigation passed.")
 
     open_doc("CLI")
-    assert ev("leaves.length===110 && suggestions.length===116")
+    root = Path(__file__).resolve().parents[2]
+    plan = root / "docs/plans/3.0"
+    # build.validate checks every baseline path against the live parser.
+    # Compare names too so a duplicate cannot stand in for an omitted verb.
+    with (plan / "commands.psv").open(encoding="utf-8", newline="") as stream:
+        commands = list(csv.DictReader(stream, delimiter="|"))
+    baseline = sorted(path for row in commands for path in row["baseline"].split(";") if path)
+    assert sorted(ev("leaves.map(x=>x.path)")) == baseline
+    assert sorted(ev("suggestions.map(x=>x.command)")) == sorted(row["command"] for row in commands)
     for older in (False, True):
         ev("v=>go('',v)", older)
         assert ev("""listings().every(x=>{
@@ -223,8 +231,6 @@ def inspect(browser, output):
     page.fill("#path", "D:\\John's files")
     assert "John''s" in loc("#built").text_content()
     open_doc("Architecture")
-    root = Path(__file__).resolve().parents[2]
-    plan = root / "docs/plans/3.0"
     with (plan / "operation-surfaces.csv").open(encoding="utf-8", newline="") as stream:
         operations = sorted(row["operation"] for row in csv.DictReader(stream))
     paths = sorted(
