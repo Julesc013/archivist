@@ -17,6 +17,7 @@ import tempfile
 import time
 import zlib
 
+from columns import Binary
 from fixture import physical_owners, emit, rss
 from archivist.inventory import classify, node_digest, tar_cost
 from archivist.util import canonical
@@ -62,16 +63,20 @@ def check(condition, message):
 
 
 def codec(name):
-    if name == "zstd":
-        from backports import zstd
-
-        return zstd, zstd.zstd_version
+    if name in ("zstd", "binary"):
+        try:
+            from compression import zstd
+        except ImportError:
+            from backports import zstd
+        return (Binary(zstd) if name == "binary" else zstd), zstd.zstd_version
     return zlib, zlib.ZLIB_RUNTIME_VERSION
 
 
 def ranges(source):
     start = last = owner = None
-    for node, group in source.execute("SELECT node_id,package_id FROM owned_members ORDER BY node_id"):
+    for node, group in source.execute(
+        "SELECT node_id,package_id FROM owned_members ORDER BY node_id"
+    ):
         if start is not None and (node != last + 1 or owner != group):
             yield start, last, int(owner[1:])
             start = None
@@ -85,6 +90,8 @@ def ranges(source):
 def encode(group, library):
     # Group consecutive files from one directory. Names, times, size and IDs are lossless.
     batch = list(group)
+    if isinstance(library, Binary):
+        return library.encode(batch)
     first, parent = batch[0][:2]
     check(all(v[:2] == (first + i, parent) for i, v in enumerate(batch)), "unexpected IDs")
     columns = list(zip(*(v[2:] for v in batch)))
@@ -102,6 +109,9 @@ def pages(source, library, limit):
 
 
 def decode(block, library):
+    if isinstance(library, Binary):
+        yield from library.decode(block)
+        return
     first, parent, count, payload, seal = block
     raw = library.decompress(payload)
     check(hashlib.sha256(raw).digest() == seal, "damaged page")
@@ -277,7 +287,7 @@ def verify(db, source, mode, library):
     return count
 
 
-def probes(db, source, mode, library):
+def probes(db, source, mode, library, *, name_only=False):
     lo, hi = source.execute("SELECT min(id),max(id) FROM nodes WHERE kind='file'").fetchone()
     rng = random.Random(367)
     samples = []
@@ -290,7 +300,11 @@ def probes(db, source, mode, library):
             page = db.execute(
                 "SELECT * FROM blocks WHERE first<=? ORDER BY first DESC LIMIT 1", (i,)
             ).fetchone()
-            name = next(v[2] for v in decode(page, library) if v[0] == i)
+            name = (
+                library.name(page, i)
+                if name_only
+                else next(v[2] for v in decode(page, library) if v[0] == i)
+            )
         samples.append(time.perf_counter_ns() - start)
         check(
             name == source.execute("SELECT name FROM nodes WHERE id=?", (i,)).fetchone()[0],
@@ -324,6 +338,11 @@ def trial(base, mode, limit):
                 entries=n,
                 db_bytes=path.stat().st_size,
                 node_lookup=probes(db, source, mode, library),
+                **(
+                    {"name_only_lookup": probes(db, source, mode, library, name_only=True)}
+                    if isinstance(library, Binary)
+                    else {}
+                ),
                 span_count=db.execute("SELECT COUNT(*) FROM spans").fetchone()[0],
                 verified_all_rows=True,
                 convert_s=wall,
@@ -340,7 +359,7 @@ def trial(base, mode, limit):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path)
-    parser.add_argument("mode", choices=("sql", "zlib", "zstd"))
+    parser.add_argument("mode", choices=("sql", "zlib", "zstd", "binary"))
     parser.add_argument("--page-rows", type=int, default=512)
     args = parser.parse_args()
     if not 1 <= args.page_rows <= 4096:

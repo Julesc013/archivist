@@ -14,6 +14,12 @@ import fixture
 import layout
 
 
+try:
+    binary, _ = layout.codec("binary")
+except ImportError:
+    binary = None
+
+
 class LayoutTests(unittest.TestCase):
     def test_all_options_replay_after_reopen_and_match_real_edits(self):
         for hashes, fingerprints, extensions in product((False, True), repeat=3):
@@ -31,7 +37,8 @@ class LayoutTests(unittest.TestCase):
                         fingerprints=fingerprints,
                         extensions=extensions,
                     )
-                    for mode in ("sql", "zlib"):
+                    modes = ("sql", "zlib") + (("zstd", "binary") if binary else ())
+                    for mode in modes:
                         layout.trial(base, mode, 4)
                     for kind in ("move", "codec"):
                         with redirect_stdout(io.StringIO()) as report:
@@ -44,6 +51,60 @@ class LayoutTests(unittest.TestCase):
                             self.assertEqual(result["new_logical_members"], 16)
                             self.assertGreater(result["new_physical_members"], 0)
                             self.assertLess(result["new_physical_members"], 16)
+
+    @unittest.skipUnless(binary, "Optional Zstandard module is unavailable")
+    def test_binary_round_trip_extremes_and_direct_name_lookup(self):
+        # Exercise both 64-bit time deltas, full unsigned identities, text
+        # identities, leading zeroes, mixed nulls and long UTF-8 components.
+        low, high = -(1 << 63), (1 << 63) - 1
+        for wide in (False, True):
+            rows = []
+            for i in range(4096):
+                name = "頁" * (100 if wide and i == 0 else 3) + str(i)
+                stamp = low if i % 2 else high
+                rows.append(
+                    (
+                        i + 17,
+                        4,
+                        name,
+                        i,
+                        stamp,
+                        None if i % 3 else stamp,
+                        0o640,
+                        ("0001", "dev", None)[i % 3],
+                        str((1 << 64) - 1 if i % 2 else 0),
+                        0,
+                        1,
+                        0,
+                        None if i % 2 else "ab" * 32,
+                    )
+                )
+            for n in (1, 3, 128, 4096):
+                block = binary.encode(rows[:n])
+                self.assertEqual(list(binary.decode(block)), rows[:n])
+                for idx in (0, n // 2, n - 1):
+                    self.assertEqual(binary.name(block, 17 + idx), rows[idx][2])
+                with self.assertRaises(ValueError):
+                    binary.name(block, 17 + n)
+
+    @unittest.skipUnless(binary, "Optional Zstandard module is unavailable")
+    def test_binary_block_refuses_changed_identity_length_trailer_and_checksum(self):
+        row = (7, 2, "f", 42, -1, None, None, None, None, 0, 1, 0, None)
+        first, parent, count, payload, seal = binary.encode([row])
+        for changed in [
+            (8, parent, count, payload, seal),
+            (first, 3, count, payload, seal),
+            (first, parent, 2, payload, seal),
+            (first, parent, count, payload + b"x", seal),
+            (first, parent, count, payload, bytes(32)),
+            (first, parent, count, payload[:-1], seal),
+        ]:
+            with self.assertRaises(ValueError):
+                list(binary.decode(changed))
+            with self.assertRaises(ValueError):
+                binary.name(changed, first)
+        with self.assertRaises(ValueError):
+            binary.encode([row, row])
 
     def test_independent_lookup_handles_overlapping_extents_and_detects_damage(self):
         from archivist.owner_schema import encode
