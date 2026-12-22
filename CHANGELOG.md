@@ -10,6 +10,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Resume a checked ordinary disk copy after a pause, cancellation or service loss. Show the job, destination and reusable byte count in the recovery dialog. Keep abandoned writes outside the final replica and count only verified bytes towards fit.
+
 - Show the disk workspace, RAM save state and service connection across desktop views. Choose between a durable scan, in-memory planning and a folder survey. Open a saved copy through a reviewed import.
 - Protect unsaved RAM projects from normal desktop shutdown, including requests from another tab. Flag superseded previews and preserve newer drafts when earlier plans finish.
 - Follow copy progress and live job state without replacing the evidence being read. Keep pause and cancellation within reach in narrow windows. Label lost contact separately from confirmed shutdown and suspend stale RAM actions until reconnection.

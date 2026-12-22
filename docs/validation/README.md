@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Interrupted disk copies](3.0-alpha-copy-recovery.md) covers both stop controls, forced service exit, exact capacity, catalogue repair and isolated restore.
+
 - [Desktop continuity and real copy progress](3.0-alpha-desktop.md) records the RAM, service and job transitions checked with Chromium.
 
 - [Group sizes and extension-based forecasts](3.0-alpha-fit.md) compares 50 offline plans and a three-axis table with sampled and verified archive lengths.

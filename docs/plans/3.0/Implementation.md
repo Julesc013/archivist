@@ -23,8 +23,12 @@ workspace on disk by default, retain the last in-memory proposal until the
 user closes it, and treat saved copies as explicit exports. Keep controls
 reachable during long operations. A connection failure cannot establish a
 terminal job state. Keep the evidence snapshot stable during live updates.
-Next exercise delayed acknowledgements across multiple windows, disk exhaustion
-during export, native accessibility and abrupt service loss.
+[Disk retry checks](../../validation/3.0-alpha-copy-recovery.md) cover a
+forced service stop during a copy and on both sides of publication. Keep
+recovery as a decision dialog with job identity, destination, matched bytes
+and details on demand. Next exercise delayed acknowledgements across multiple
+windows, disk exhaustion during export, native accessibility and interrupted
+staging.
 
 ## Working data review
 

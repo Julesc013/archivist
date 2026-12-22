@@ -68,9 +68,10 @@ A queued control prevents claim. A running control is cooperative:
 the job remains `RUNNING` until its worker actually returns. Cancellation takes
 precedence over a later pause request. Existing committed packages and owned
 partials are retained. Pausing does not promise continuation at an arbitrary
-offset inside a compressed stream. Resume checks reusable completed packages and
-restarts partial streams under the ordinary archive protocol. Neither control
-deletes source files or permits overwrite of a foreign destination.
+offset inside a compressed stream. Resume checks reusable completed packages.
+An interrupted encoder starts over. Copying an already encoded object on disk
+can continue from an owned, verified prefix under [CAP-03](05-capacity-and-planning.md).
+Neither control deletes source files or permits overwrite of a foreign destination.
 
 **JOB-06.** Reconcile observes current preflight evidence and records a report;
 it does not infer content validity from a database flag, filename or remembered

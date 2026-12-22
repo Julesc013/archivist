@@ -13,6 +13,22 @@ same local service. Save it before quitting. The control directory and the
 RAM project have independent lifetimes. Reopening a tab can recover a live
 project, but restarting the service requires a saved copy.
 
+## Retry a disk copy
+
+1. Open **Jobs** and select **Review recovery…** on the stopped copy.
+2. Check the job ID and destination. A matched byte count shows how much of
+   the interrupted file is reusable. The comparison reads staging and the
+   copy. A long comparison can take time.
+3. Select **Retry this job** to start a second attempt. Archivist checks the
+   bytes again, continues the copy and reads back the whole replica.
+4. Open **Details and events** and check both attempts. A copy already
+   published when the service stopped can be checked and recorded without
+   writing it again.
+
+If an earlier temporary file cannot be identified, preserve it for inspection.
+Choose a new reviewed destination. Do not rename the fragment into the archive.
+See [how disk retries account for space](durable-jobs.md#disk-copy-checkpoints).
+
 ## How recovery works
 
 The Jobs page follows durable job IDs independently of its bounded history page.

@@ -175,3 +175,31 @@ from redacted support diagnostics and needs its own storage/sharing care.
 For per-target replication recovery, use the [archive-fleet workflow](archive-fleet.md).
 A batch's partial or waiting result retains completed copies, and continuing it
 always obtains a new source/target review.
+
+## Disk copy checkpoints
+
+For ordinary disk copies, leave the staging set and interrupted destination
+attached. Use [Review recovery](gui-recovery.md#retry-a-disk-copy) or the
+reconcile command above before choosing to retry. No automatic retry occurs.
+
+The application records one current multi-chunk object in the incoming
+replica's `COPY.json`. Its temporary bytes live beside that directory.
+On retry the copy must still own an ordinary single-link file with matching
+identity. The service compares the entire prefix with the same staged
+object. For example, a checked 6 MiB in a 16 MiB object leaves 10 MiB to
+write for that object. Other packages, recovery metadata and reserve still
+count. The full object must match its receipt and the replica must pass
+readback. Repeated review reads the prefix again.
+
+An object of at most 1 MiB is one unit inside the unpublished directory.
+The worker can finish that unit before stopping. A forced exit during this
+short write or before recording ownership can leave an unclaimed file
+beside the incoming directory. It still consumes capacity. Archivist will
+neither append to that file nor automatically delete it. Older unfinished
+copies can contain temporary files inside the tree. If review reports that
+conflict, preserve the evidence and choose a separate reviewed destination.
+
+The [measured cases](../validation/3.0-alpha-copy-recovery.md) use an
+ordinary disk directory. Mounted LTFS and native tape have separate
+publication and recovery rules. No checkpoint here restores an unsaved
+RAM project or resumes a compression engine halfway through its stream.

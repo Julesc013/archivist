@@ -15,9 +15,14 @@ used destination. This is conservative for subset replicas. Copy preflight uses
 the same bound, and generated metadata MUST fit before publication. Every stored
 object, including sidecars, is subject to max_file.
 
-On an interrupted-copy retry, credit only completed owned objects whose bytes
-and identity have been checked. Do not credit unrelated or orphaned temporary
-files. Reusing existing bytes does not skip final replica verification.
+Credit completed owned objects only after checking their bytes and identity.
+On ordinary disk, an interrupted object can receive a separate credit for
+the exact prefix checked against staging under the current copy approval.
+Charge the prefix once as occupied space and remove it once from the bytes
+still required. It counts towards either the package or the recovery helper,
+never both. Unclaimed files remain charged. Full replica readback is mandatory.
+The [interruption tests](../validation/3.0-alpha-copy-recovery.md) define the
+checked cases and remaining limits.
 
 **CAP-04.** Reconcile observed free space, configured capacity/occupancy and
 reserve. Do not subtract formatting overhead twice from mounted free space.
