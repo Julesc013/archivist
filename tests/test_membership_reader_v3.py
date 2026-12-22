@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from archivist import membership, planning, recovery
 from archivist.progress import Progress
@@ -72,24 +72,32 @@ class MembershipReaderTests(Fixture):
                 for i in range(count)
             ]
         )
-        plan = self.plan(observation["snapshot_id"])
+        with patch.object(membership, "compact_draft"):
+            control = self.plan(observation["snapshot_id"])
+        compact = self.plan(observation["snapshot_id"])
         with Store(self.workspace) as store:
-            physical = store.one("SELECT COUNT(*) AS n FROM members")["n"]
-            self.assertGreaterEqual(physical, count)
-            calls = 0
+            for plan in (control, compact):
+                physical = store.one(
+                    "SELECT count(*) n FROM owned_ranges WHERE plan_id=?", (plan["id"],)
+                )["n"]
+                if plan is control:
+                    self.assertGreaterEqual(physical, count)
+                else:
+                    self.assertLess(physical, count // 10)
+                calls = 0
 
-            def limit_vm_steps():
-                nonlocal calls
-                calls += 1
-                return int(calls > 1000)
+                def limit_vm_steps():
+                    nonlocal calls
+                    calls += 1
+                    return int(calls > 1000)
 
-            store.db.set_progress_handler(limit_vm_steps, 1000)
-            try:
-                self.assertEqual(membership.file_count(store, plan["id"]), count)
-                with membership.recorded_hashes(store, plan["id"]) as hashes:
-                    self.assertEqual(list(hashes), [])
-            finally:
-                store.db.set_progress_handler(None, 0)
+                store.db.set_progress_handler(limit_vm_steps, 1000)
+                try:
+                    self.assertEqual(membership.file_count(store, plan["id"]), count)
+                    with membership.recorded_hashes(store, plan["id"]) as hashes:
+                        self.assertEqual(list(hashes), [])
+                finally:
+                    store.db.set_progress_handler(None, 0)
 
     def test_early_close_preserves_primary_failure(self):
         store = Mock()

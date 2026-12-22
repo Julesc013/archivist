@@ -667,6 +667,8 @@ def finalize(
         h.update(canonical([source["snapshot_id"], source["fingerprint"], source["namespace"]]))
     progress.phase("Check coverage", expected_files + expected_dirs, "members")
     membership.validate_draft(store, plan_id, progress)
+    if persist:
+        membership.compact_draft(store, plan_id, progress)
     checked_members = 0
     count = logical = assigned_files = assigned_dirs = blocked = small = 0
     for package in _package_pages(store, plan_id):

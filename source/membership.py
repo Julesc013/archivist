@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
+from itertools import groupby
 import sqlite3
 
-from .owner_schema import MAX_SPAN, check_spans, unpack
+from .owner_schema import MAX_SPAN, PAGE_SIZE, check_spans, encode, unpack
 from .util import require
 
 
@@ -101,6 +102,75 @@ def _runs(ids):
             first = node
         last = node
     yield first, last
+
+
+def _pack_page(db, plan, rows):
+    """Replace interleaved runs only when a bitmap beats their indexed row cost."""
+    by_owner = {}
+    for first, owner, span in rows:
+        if (first - 1) // PAGE_SIZE == (first + span - 2) // PAGE_SIZE:
+            by_owner.setdefault(owner, []).append((first, span))
+    for owner, runs in by_owner.items():
+        if len(runs) < 8:
+            continue
+        first = runs[0][0]
+        span = sum(runs[-1]) - first
+        count = sum(length for _, length in runs)
+        # Bound the cost of reading one package. Sparse pages with many
+        # different owners would repeatedly scan unrelated observations.
+        if count * 8 < span or (len(runs) - 1) * 12 <= (span + 7) // 8 + 8:
+            continue
+        bits = 0
+        for start, length in runs:
+            bits |= ((1 << length) - 1) << (start - first)
+        require(bin(bits).count("1") == count, "MEMBERSHIP", "Overlapping draft ownership")
+        mask = encode(plan, owner, first, span, bits)
+        removed = db.execute(
+            """DELETE FROM members WHERE plan_key=? AND package_key=?
+                    AND node_id>? AND node_id<=? AND mask IS NULL""",
+            (plan, owner, first, first + span - 1),
+        )
+        require(removed.rowcount == len(runs) - 1, "MEMBERSHIP", "Draft assignments changed")
+        changed = db.execute(
+            """UPDATE members SET mask=?,span=? WHERE plan_key=?
+                    AND node_id=? AND package_key=? AND mask IS NULL""",
+            (mask, span, plan, first, owner),
+        )
+        require(changed.rowcount == 1, "MEMBERSHIP", "Draft owner disappeared")
+
+
+def compact_draft(store, plan_id, progress):
+    """Only rewrite ranges owned by the open draft. Never traverse inherited packages."""
+    db = store.db
+    row = db.execute(
+        """SELECT k.id,p.state FROM plan_keys k JOIN plans p ON p.id=k.plan_id
+                      WHERE k.plan_id=?""",
+        (plan_id,),
+    ).fetchone()
+    if not row:
+        return
+    plan, state = row
+    require(state == "DRAFT" and db.in_transaction, "MEMBERSHIP", "Only a draft can be packed")
+    after = 0
+    while True:
+        progress.check()
+        # Bounded keyset reads close before the first write. If the batch
+        # ends mid-page, leave that entire page for the following query.
+        rows = db.execute(
+            """SELECT node_id,package_key,span FROM members
+                    WHERE plan_key=? AND node_id>? AND span<=? AND mask IS NULL
+                    ORDER BY node_id LIMIT ?""",
+            (plan, after, PAGE_SIZE, PAGE_SIZE),
+        ).fetchall()
+        if len(rows) < 8:
+            return
+        if len(rows) == PAGE_SIZE:
+            boundary = (rows[-1][0] - 1) // PAGE_SIZE * PAGE_SIZE
+            if rows[0][0] <= boundary:
+                rows = [row for row in rows if row[0] <= boundary]
+        for _, page in groupby(rows, lambda r: (r[0] - 1) // PAGE_SIZE):
+            _pack_page(db, plan, page)
+        after = rows[-1][0]
 
 
 def validate_draft(store, plan_id, progress=None):

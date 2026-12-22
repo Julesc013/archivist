@@ -96,3 +96,111 @@ class OwnershipUpgrade(Fixture):
             with self.assertRaisesRegex(Problem, "Overlapping"):
                 membership.validate_draft(store, plan)
             db.rollback()
+
+
+class FragmentedPlans(Fixture):
+    def test_alternating_assignments_reopen_inherit_edit_export_and_build(self):
+        from archivist import catalogue, planning
+        from archivist.progress import Progress
+
+        for i in range(1087):
+            self.file(f"data/{i:06}.txt", bytes([i % 256]))
+        self.file("other/seed", b"seed")
+        parent = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        progress = Progress()
+        with Store(self.workspace) as store:
+            rows = store.db.execute("SELECT id,anchor FROM packages WHERE kind='data'").fetchall()
+            groups = {anchor: pid for pid, anchor in rows}
+            a, b = groups["data"], groups["other"]
+            ids = [
+                r[0]
+                for r in store.db.execute(
+                    "SELECT id FROM nodes WHERE kind='file' AND name<>'seed' ORDER BY id"
+                )
+            ]
+            seed = store.one("SELECT id FROM nodes WHERE name='seed'")["id"]
+            self.assertEqual(len(ids), 1087)
+            before = store.one("SELECT count(*) AS c FROM plans")["c"]
+            actual_pack = membership._pack_page
+            aborted = Progress()
+
+            def stop(*args):
+                actual_pack(*args)
+                aborted.cancelled.set()
+                aborted.check()
+
+            move = dict(node_ids=ids[::2], target=b)
+            with patch.object(membership, "_pack_page", side_effect=stop), self.assertRaisesRegex(
+                Problem, "cancelled"
+            ):
+                planning.revise_plan(store, parent["id"], aborted, move=move)
+            self.assertEqual(store.one("SELECT count(*) AS c FROM plans")["c"], before)
+            child = planning.revise_plan(store, parent["id"], progress, move=move)
+            packed = store.rows("SELECT * FROM owned_ranges WHERE plan_id=?", (child["id"],))
+            self.assertLessEqual(len(packed), 9)
+            self.assertGreaterEqual(sum(row["mask"] is not None for row in packed), 4)
+            self.assertEqual(
+                store.one("SELECT count(*) AS n FROM members WHERE mask IS NOT NULL")["n"],
+                sum(row["mask"] is not None for row in packed),
+            )
+        with Store(self.workspace) as store:
+            evidence.check_database(store.db)
+            revision = planning.revise_plan(
+                store, child["id"], progress, codec_changes={a: {"codec": "7z-lzma2"}}
+            )
+            self.assertEqual(
+                store.rows("SELECT * FROM owned_ranges WHERE plan_id=?", (revision["id"],)), []
+            )
+            truth = {node: b if i % 2 == 0 else a for i, node in enumerate(ids)}
+            truth[seed] = b
+            for plan in [child, revision]:
+                key = plan["id"]
+                self.assertEqual(membership.file_count(store, key), len(truth))
+                with membership.recorded_hashes(store, key) as hashes:
+                    self.assertEqual({r[0]: r[3] for r in hashes}, truth)
+                for group in [a, b]:
+                    wanted = sorted(n for n, v in truth.items() if v == group)
+                    with membership.identities(store, key, group) as stream:
+                        self.assertEqual([r[0] for r in stream], wanted)
+                    for offset in (
+                        0,
+                        1,
+                        192,
+                        248,
+                        254,
+                        255,
+                        256,
+                        333,
+                        510,
+                        len(wanted) - 3,
+                        len(wanted),
+                    ):
+                        self.assertEqual(
+                            [r["id"] for r in membership.page(store, key, group, 15, offset)],
+                            wanted[offset : offset + 15],
+                        )
+                for node in ids[::17]:
+                    self.assertEqual(membership.member(store, key, node)["package_id"], truth[node])
+                    self.assertEqual(membership.intersecting(store, key, [node]), [truth[node]])
+            delta = catalogue.diff_plans(
+                store, parent["id"], child["id"], limit=1000, exact_total=True
+            )
+            self.assertEqual([r["id"] for r in delta["rows"]], ids[::2])
+            restored = planning.revise_plan(
+                store, revision["id"], progress, move=dict(node_ids=ids[::2], target=a)
+            )
+            with membership.identities(store, restored["id"], a) as stream:
+                self.assertEqual([r[0] for r in stream], ids)
+            self.assertEqual(
+                packed, store.rows("SELECT * FROM owned_ranges WHERE plan_id=?", (child["id"],))
+            )
+            export = self.base / "packed.ap20"
+            evidence.export_workspace(store, export, progress)
+        restored_ws = self.base / "reopened"
+        evidence.import_workspace(export, restored_ws, progress)
+        reviewed_app(restored_ws)
+        with Store(restored_ws, create=False) as other:
+            evidence.check_database(other.db)
+            with membership.identities(other, revision["id"], a) as stream:
+                self.assertEqual([r[0] for r in stream], ids[1::2])
+        self.assertEqual(self.build(revision)["state"], "COMPLETE")
