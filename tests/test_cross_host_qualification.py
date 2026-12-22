@@ -228,6 +228,26 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         with mock.patch.object(cross, "MAX_MIXED_BYTES", 2999), self.assertRaises(Problem):
             cross._mixed_zip_bytes(path, receipt)
 
+    def test_mixed_seven_limits_stream_size_method_and_crc_before_restore(self):
+        import io
+        from archivist import seven
+
+        path = self.root / "payload.7z"
+        with path.open("w+b") as raw:
+            writer = seven.Writer(raw, "7z-copy", 0)
+            writer.add("fixture/file", 3000, io.BytesIO(b"A" * 3000))
+            writer.finish()
+        receipt = dict(codec="7z-copy", member_count=1, logical_bytes=3000)
+        self.assertEqual(cross._mixed_seven_bytes(path, receipt), 3000)
+        for change in (dict(codec="7z-lzma2"), dict(member_count=2), dict(logical_bytes=2999)):
+            with self.subTest(change=change), self.assertRaises(Problem):
+                cross._mixed_seven_bytes(path, {**receipt, **change})
+        with path.open("r+b") as raw:
+            raw.seek(32)
+            raw.write(b"B")
+        with self.assertRaisesRegex(Problem, "Invalid nested"):
+            cross._mixed_seven_bytes(path, receipt)
+
     def test_helper_mismatch_refuses_before_any_child_process(self):
         bundle = self.root / "bundle"
         bundle.mkdir()
@@ -394,13 +414,18 @@ class CrossHostActualLinuxTests(unittest.TestCase):
             )
             self.assertEqual(len(report["cells"]), 3)
             mixed = next(row for row in report["cells"] if row["scenario"] == "mixed")
-            self.assertEqual(mixed["data_codecs"], ["none", "zip-deflate", "zip-store"])
-            self.assertEqual(mixed["oracle"]["directories"], 4)
-            self.assertEqual(mixed["oracle"]["ordinary_files"], 5)
+            self.assertEqual(
+                mixed["data_codecs"], ["7z-copy", "7z-lzma2", "none", "zip-deflate", "zip-store"]
+            )
+            self.assertEqual(mixed["oracle"]["directories"], 6)
+            self.assertEqual(mixed["oracle"]["ordinary_files"], 7)
             for row in report["cells"]:
                 self.assertEqual(row["outcome"], "RESTORED_VERIFIED")
                 self.assertEqual(row["ordinary_metadata"]["state"], "VERIFIED")
-                self.assertEqual(row["ordinary_metadata"]["fields_checked"], 10)
+                self.assertEqual(
+                    row["ordinary_metadata"]["fields_checked"],
+                    14 if row["scenario"] == "mixed" else 10,
+                )
             self.assertEqual(
                 report["corpora"][0]["source_refusals"][0]["reason_code"], "PORTABLE_COLLISION"
             )

@@ -39,7 +39,7 @@ MAX_CORPUS_BYTES = 256 * 1024 * 1024
 MAX_MEMBERS = 4096
 MAX_MIXED_BYTES = 256 * 1024
 MIXED_METHODS = {"zip-deflate": zipfile.ZIP_DEFLATED, "zip-store": zipfile.ZIP_STORED}
-MIXED_CODECS = ("none", *MIXED_METHODS)
+MIXED_CODECS = tuple(sorted(("none", *MIXED_METHODS, *recovery.SEVEN_METHODS)))
 MAX_MANIFEST_BYTES = 1024 * 1024
 HOSTS = ("linux", "win32", "darwin")
 
@@ -432,8 +432,11 @@ def _ordinary(root, *, collision=False, mixed=False):
     }
     directories = ["", "empty-directory", "nested"]
     if mixed:
-        (root / "stored").mkdir()
-        directories.append("stored")
+        for group in ("stored", "copy", "lzma"):
+            (root / group).mkdir()
+            directories.append(group)
+        bodies["copy/chunk.bin"] = bytes(range(256)) * 100
+        bodies["lzma/tables-λ.txt"] = b"column,value,unit\n" * 4096
         bodies["stored/boundary.bin"] = bodies.pop("boundary.bin")
         bodies["nested/Café-日本語.txt"] *= 1000
     if collision:
@@ -462,7 +465,11 @@ def _ordinary(root, *, collision=False, mixed=False):
 def _mixed_plan(app, plan):
     groups = app.call("packages", {"plan_id": plan["id"]})["packages"]
     data = {p["anchor"]: p["id"] for p in groups if p["kind"] == "data"}
-    require("stored" in data and "nested" in data, "CROSS_PLAN", "Missing mixed data groups")
+    require(
+        {"stored", "nested", "copy", "lzma"} <= data.keys(),
+        "CROSS_PLAN",
+        "Missing mixed data groups",
+    )
     return approved_call(
         app,
         "revise",
@@ -470,6 +477,8 @@ def _mixed_plan(app, plan):
             "plan_id": plan["id"],
             "codec_changes": {
                 data["stored"]: {"codec": "zip-store"},
+                data["copy"]: {"codec": "7z-copy"},
+                data["lzma"]: {"codec": "7z-lzma2", "level": 3},
                 data["nested"]: {"codec": "zip-deflate", "level": 6},
             },
         },
@@ -801,8 +810,36 @@ def _mixed_zip_bytes(path, receipt):
         raise Problem("CROSS_ZIP", "Invalid nested mixed ZIP") from exc
 
 
+def _mixed_seven_bytes(path, receipt):
+    """Read a single bounded 7z stream to EOF before admitting the host fixture."""
+    length = path.stat().st_size
+    require(
+        length <= MAX_MIXED_BYTES
+        and receipt["member_count"] == 1
+        and receipt["codec"] in recovery.SEVEN_METHODS
+        and 0 < receipt["logical_bytes"] <= MAX_MIXED_BYTES,
+        "CROSS_LIMIT",
+        "Unexpected mixed 7z size or member count",
+    )
+    try:
+        with path.open("rb") as raw:
+            archive = recovery.SevenArchive(raw, length, receipt["codec"], limit=1)
+            entries = archive.infolist()
+            require(
+                len(entries) == 1 and entries[0]["size"] == receipt["logical_bytes"],
+                "CROSS_LIMIT",
+                "Unexpected mixed 7z expansion",
+            )
+            with archive.open(entries[0]) as stream:
+                size = len(stream.read(receipt["logical_bytes"] + 1))
+            require(size == receipt["logical_bytes"], "CROSS_LENGTH", "Mixed 7z length differs")
+            return size
+    except (OSError, EOFError, recovery.RecoveryError) as exc:
+        raise Problem("CROSS_SEVEN", "Invalid nested mixed 7z") from exc
+
+
 def _bounded_bundle(bundle, *, mixed=False):
-    """ZIP is restricted to the mixed replica. Check all nested budgets before restoration."""
+    """ZIP and 7z are restricted to the mixed replica. Check all nested budgets before restoration."""
 
     def document(path):
         require(
@@ -841,7 +878,13 @@ def _bounded_bundle(bundle, *, mixed=False):
         codec = receipt["codec"]
         if receipt["logical_bytes"]:
             data_codecs.append(codec)
-        suffix = "/payload.tar" if codec == "none" else "/payload.zip"
+        suffix = (
+            "/payload.tar"
+            if codec == "none"
+            else "/payload.7z"
+            if codec in recovery.SEVEN_METHODS
+            else "/payload.zip"
+        )
         artifact, manifest = _path(receipt.get("artifact")), _path(receipt.get("manifest"))
         require(
             artifact.endswith(suffix) and manifest.endswith("/members.jsonl.gz"),
@@ -851,7 +894,9 @@ def _bounded_bundle(bundle, *, mixed=False):
         artifact_path, manifest_path = no_links(bundle / artifact), no_links(bundle / manifest)
         size = artifact_path.stat().st_size
         require(size == receipt["artifact_bytes"], "CROSS_LENGTH", "Corpus payload size differs")
-        if codec != "none":
+        if codec in recovery.SEVEN_METHODS:
+            size = max(size, _mixed_seven_bytes(artifact_path, receipt))
+        elif codec != "none":
             size = max(size, _mixed_zip_bytes(artifact_path, receipt))
         expanded += size
         members += receipt["member_count"]
@@ -878,7 +923,7 @@ def _bounded_bundle(bundle, *, mixed=False):
         require(
             sorted(set(data_codecs)) == list(MIXED_CODECS),
             "CROSS_MIXED",
-            "Missing PAX or ZIP file payload",
+            "Missing PAX, ZIP or 7z file payload",
         )
     return sorted(set(data_codecs))
 
