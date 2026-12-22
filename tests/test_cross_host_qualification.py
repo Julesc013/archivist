@@ -17,6 +17,7 @@ import zipfile
 
 from archivist import __version__, recovery
 from archivist.util import Problem, canonical
+from scripts import patch_release_support as gate
 from scripts import qualify_cross_host as cross
 from test_core import Fixture
 import test_native_metadata
@@ -420,6 +421,8 @@ class CrossHostActualLinuxTests(unittest.TestCase):
             self.assertEqual(mixed["oracle"]["directories"], 6)
             self.assertEqual(mixed["oracle"]["ordinary_files"], 7)
             for row in report["cells"]:
+                # Exercise the independent release validator against real reader output.
+                self.assertEqual(gate._cross_cell(row, sys.platform), row["ordinary_metadata"])
                 self.assertEqual(row["outcome"], "RESTORED_VERIFIED")
                 self.assertEqual(row["ordinary_metadata"]["state"], "VERIFIED")
                 self.assertEqual(

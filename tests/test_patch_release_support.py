@@ -116,7 +116,7 @@ def write_cross_host_evidence(inputs, commit, version):
                         "source_host": source,
                         "target_host": target,
                         "scenario": scenario,
-                        "data_codecs": ["none", "zip-deflate", "zip-store"]
+                        "data_codecs": ["7z-copy", "7z-lzma2", "none", "zip-deflate", "zip-store"]
                         if scenario == "mixed"
                         else ["none"],
                         "profile": profile,
@@ -148,8 +148,10 @@ def write_cross_host_evidence(inputs, commit, version):
                             if native
                             else "NOT_REQUESTED",
                             oracle={
-                                "ordinary_files": 3 if native else 5,
-                                "directories": 2 if native else (4 if scenario == "mixed" else 3),
+                                "ordinary_files": 3
+                                if native
+                                else (7 if scenario == "mixed" else 5),
+                                "directories": 2 if native else (6 if scenario == "mixed" else 3),
                                 "native_streams": (1 if source == "darwin" else 6)
                                 if native and policy != "discard"
                                 else 0,
@@ -162,7 +164,9 @@ def write_cross_host_evidence(inputs, commit, version):
                             },
                             ordinary_metadata={
                                 "state": "VERIFIED",
-                                "fields_checked": 6 if native else 10,
+                                "fields_checked": 6
+                                if native
+                                else (14 if scenario == "mixed" else 10),
                                 "mismatches": [],
                                 "boundary": "Ordinary times and mode bits only; directory times, ACLs and ownership are not qualified.",
                             },
@@ -375,6 +379,24 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             _write(path, bad)
             with self.subTest(field=field), self.assertRaises(ValueError):
                 gate.cross_host_evidence(self.root, self.commit, self.version)
+
+    def test_mixed_report_requires_both_seven_methods_and_all_real_fixture_counts(self):
+        rows = write_cross_host_evidence(self.root, self.commit, self.version)
+        report = rows["reports"]["linux"]
+        mixed = next(cell for cell in report["cells"] if cell["scenario"] == "mixed")
+        old = ["none", "zip-deflate", "zip-store"]
+        for methods in (old, ["7z-copy", *old], ["7z-lzma2", *old]):
+            with self.subTest(methods=methods), self.assertRaises(ValueError):
+                gate._cross_cell({**mixed, "data_codecs": methods}, "linux")
+        for section, field, old_count in (
+            ("oracle", "ordinary_files", 5),
+            ("oracle", "directories", 4),
+            ("ordinary_metadata", "fields_checked", 10),
+        ):
+            stale = copy.deepcopy(mixed)
+            stale[section][field] = old_count
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                gate._cross_cell(stale, "linux")
 
     def test_missing_duplicate_wrong_commit_dirty_or_partial_cross_host_reports_refuse(self):
         rows = write_cross_host_evidence(self.root, self.commit, self.version)

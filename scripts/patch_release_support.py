@@ -264,9 +264,11 @@ def _cross_cell(row, target):
         source in HOSTS and row.get("target_host") == target and row.get("state") == "PASS",
         "Cross-host cell source/target/status mismatch",
     )
+    # Keep release expectations independent from the producer and its report.
+    mixed = scenario == "mixed"
+    methods = ["7z-copy", "7z-lzma2", "none", "zip-deflate", "zip-store"] if mixed else ["none"]
     require(
-        row.get("data_codecs")
-        == (["none", "zip-deflate", "zip-store"] if scenario == "mixed" else ["none"]),
+        row.get("data_codecs") == methods,
         "Cross-host data package methods do not cover the required scenario",
     )
     native = scenario == "native"
@@ -308,8 +310,8 @@ def _cross_cell(row, target):
     )
     oracle = _dict(row.get("oracle"), "Independent restore oracle")
     expected = {
-        "ordinary_files": 3 if native else 5,
-        "directories": 2 if native else (4 if scenario == "mixed" else 3),
+        "ordinary_files": 3 if native else (7 if mixed else 5),
+        "directories": 2 if native else (6 if mixed else 3),
         "native_streams": (1 if source == "darwin" else 6) if native and policy != "discard" else 0,
         "selected_attributes": 3 if native and policy != "discard" and source == "darwin" else 0,
     }
@@ -320,7 +322,7 @@ def _cross_cell(row, target):
         and oracle.get("policy") == ("portable" if native and policy == "portable" else "native"),
         "Independent cross-host file/directory/native-stream coverage is incomplete",
     )
-    return _metadata(row, 6 if native else 10)
+    return _metadata(row, 2 * expected["ordinary_files"])
 
 
 def cross_host_evidence(inputs, commit, version):
