@@ -272,6 +272,12 @@ class HttpTests(Fixture):
         with self.app.trials.lock:
             self.assertEqual(status()["ram"], {"state": "busy"})
             cannot_stop()
+        target = self.other_workspace()
+        with mock.patch("archivist.web.Application", side_effect=AssertionError):
+            code, raw, _ = self.switch_workspace(target)
+            self.assertEqual(code, 400)
+            self.assertEqual(json.loads(raw)["error"]["code"], "RAM_ACTIVE")
+        self.assertIs(self.server.tasks.app, self.app)
         output = self.base / "checked.ap20"
         approved_call(self.app, "export", dict(output=str(output), project=project))
         self.assertEqual(status()["ram"], {"state": "saved", "project": project, "proposals": 1})

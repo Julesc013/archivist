@@ -457,6 +457,11 @@ def make_server(
                         pending = tasks.app is None
                         if not pending:
                             require(
+                                tasks.app.trials.status()["state"] == "empty",
+                                "RAM_ACTIVE",
+                                "Close the RAM project before opening another workspace",
+                            )
+                            require(
                                 (candidate / "workspace.sqlite").is_file(),
                                 "WORKSPACE",
                                 "Choose an existing supported workspace",
