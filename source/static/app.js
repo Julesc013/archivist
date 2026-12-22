@@ -1863,14 +1863,31 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const target = writeTargetsReview(r);
     if (action === 'build' && args.from_archive) {
         const input = r.conversion;
-        if (!input || !input.path || !input.parent || !input.parent.catalogue_sha256 || input.original_payload_passes !== 0) throw new Error('Missing archive input evidence. Reopen the build and review again.');
+        const expected = Array.isArray(args.from_archive) ? args.from_archive.length : 1;
+        const locations = expected > 1 ? input && input.locations : [input];
+        if (!input || input.original_payload_passes !== 0 || !Array.isArray(locations) || locations.length !== expected ||
+            locations.some(item => !item || !item.path || !item.parent || !item.parent.catalogue_sha256)) throw new Error('Missing archive input evidence. Reopen the build and review again.');
         const reads = r.conversion_reads;
         if (!reads || !Number.isSafeInteger(reads.maximum_simultaneous_inputs) || reads.maximum_simultaneous_inputs < 1 || !Number.isSafeInteger(reads.maximum_passes_per_input) || reads.maximum_passes_per_input < 2 || !reads.distinct_input_packages || !/^[0-9]+$/.test(String(reads.input_payload_bytes_upper))) throw new Error('Missing archive read budget. Reopen the build and review again.');
-        target.append(el('h3', 'Re-encode from a sealed archive'), el('p', operationVisible(input.path), 'path'),
-            el('p', reads.distinct_input_packages + ' input packages · up to ' + reads.maximum_simultaneous_inputs + ' open at once · up to ' + byteLabel(reads.input_payload_bytes_upper) + ' of payload reads · up to ' + reads.maximum_passes_per_input + ' passes per input'),
-            el('p', 'Each output checks and decodes its inputs. No original file contents are read. Keep the input attached until the new set is verified.', 'review-note'));
+        const counts = locations.map(() => 0);
+        if (expected > 1) {
+            const routes = Object.keys(reads.input_locations || {});
+            if (routes.length !== reads.distinct_input_packages) throw new Error('Missing input package locations. Review the build again.');
+            for (const key of routes) {
+                const index = reads.input_locations[key];
+                if (!Number.isInteger(index) || index < 0 || index >= counts.length) throw new Error('Invalid input package location.');
+                counts[index]++;
+            }
+        }
+        target.append(el('h3', expected > 1 ? 'Re-encode from ' + expected + ' sealed sets' : 'Re-encode from a sealed archive'));
+        locations.forEach((location, index) => {
+            if (expected > 1) target.append(el('h4', 'Input ' + (index + 1) + ' · ' + counts[index] + (counts[index] === 1 ? ' selected package' : ' selected packages')));
+            target.append(el('p', operationVisible(location.path), 'path'), el('p', 'Input catalogue SHA-256 · ' + location.parent.catalogue_sha256, 'path'));
+        });
+        if (expected > 1) target.append(el('p', 'The first location with matching evidence supplies each package. Keep all listed locations attached. A missing or conflicting input stops the build.', 'review-note'));
+        target.append(el('p', reads.distinct_input_packages + (reads.distinct_input_packages === 1 ? ' input package' : ' input packages') + ' · up to ' + reads.maximum_simultaneous_inputs + ' open at once · up to ' + byteLabel(reads.input_payload_bytes_upper) + ' of payload reads · up to ' + reads.maximum_passes_per_input + ' passes per input'),
+            el('p', 'Each output checks and decodes its inputs. No original file contents are read. Keep the inputs attached until the new set is verified.', 'review-note'));
         if (reads.maximum_passes_per_input > 2) target.append(el('p', 'Splitting a package repeats both passes for each output that uses it, including files left out of that output.', 'review-note'));
-        target.append(el('p', 'Input catalogue SHA-256 · ' + input.parent.catalogue_sha256, 'path'));
     }
     if (action === 'compare_source') {
         if (r.format !== 'ArchivistSourceComparison/1' || r.write_targets.length || !Array.isArray(r.sources) || !r.sources.length || !r.catalogue_sha256) throw new Error('The comparison review is incomplete. No original files were read.');
@@ -2757,7 +2774,9 @@ function buildDialog(options = {}) {
     if (!planId) { notice('Choose or create a saved plan first.', true); view('plan'); return; }
     const workspace = workspaceVersion, output = directoryField('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.', 'Archivist-Stage'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
-        archiveInput = directoryField('Re-encode from archive (optional)', options.from_archive || '', 'text', 'Leave blank to read original files. Choose a verified set from the same scan to change compression or regroup files. Sequential packages share a reader. Up to four can overlap in file order. Use a separate output and retain its PAR2 percentage. Ordinary files only.'),
+        inputPaths = Array.isArray(options.from_archive) ? options.from_archive : [options.from_archive || ''],
+        archiveInput = directoryField('Re-encode from archive (optional)', inputPaths[0], 'text', 'Leave blank to read original files. To combine partial sets, choose verified directories built from the same saved plan, in preferred order. Use a separate output and retain the highest PAR2 percentage. Ordinary files only.'),
+        moreInputs = el('div'), additional = [], addInput = button('Add input location', () => { taskInputsChanged(); addArchive('').input.focus(); }),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
         scopeNote = el('p', 'For disks connected one at a time, choose source observations. Every chosen source is checked; nothing is silently skipped. Reuse this staging directory and these preservation/parity settings for later disks.', 'muted');
@@ -2787,14 +2806,31 @@ function buildDialog(options = {}) {
         return Promise.resolve();
     }
     scope.input.addEventListener('change', safe(showScope));
+    let nextLocation = 2;
+    function addArchive(value) {
+        const number = nextLocation++, field = directoryField('Input archive ' + number, value);
+        const row = el('div');
+        row.append(field.label, button('Remove input ' + number, () => {
+            taskInputsChanged(); additional.splice(additional.indexOf(field), 1);
+            moreInputs.removeChild(row); addInput.focus();
+        }));
+        additional.push(field); moreInputs.append(row);
+        return field;
+    }
+    inputPaths.slice(1).forEach(addArchive);
     function buildArguments(percent) {
         const args = { plan_id: planId, output: output.input.value, accept_exclusions: accept.input.checked, preservation: preservation.input.value, parity_percent: percent };
-        if (archiveInput.input.value.trim()) args.from_archive = archiveInput.input.value;
+        const paths = [archiveInput].concat(additional).map(field => field.input.value);
+        if (paths.length > 1) {
+            if (paths.some(path => !path.trim())) throw new Error('Choose every input archive directory or remove the unused location.');
+            if (new Set(paths).size !== paths.length) throw new Error('Choose separate input locations.');
+            args.from_archive = paths;
+        } else if (paths[0].trim()) args.from_archive = paths[0];
         return args;
     }
     const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
     const estimate = resourcePanel('Estimate for the full plan', () => ({ plan_id: planId }));
-    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, moreInputs, addInput, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');

@@ -1094,6 +1094,37 @@ async function check(name, fn) {
         assert.equal(posted(h, 'build').length, 0); await submit(h);
         assert.equal(posted(h, 'build')[0].args.from_archive, '/old');
     });
+    await check('Build combines two selected input locations and reviews the assigned readers in order', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'multi', output: args.output,
+            conversion_reads: { maximum_simultaneous_inputs: 1, maximum_passes_per_input: 2, distinct_input_packages: 3, input_payload_bytes_upper: 19200, input_locations: { dir: 0, media: 0, notes: 1 } },
+            conversion: { original_payload_passes: 0, locations: args.from_archive.map((path, i) => ({ path, parent: { catalogue_sha256: String(i).repeat(64) } })) }
+        } : { state: 'COMPLETE' });
+        h.api.buildDialog(); input(h, 'Staging output directory').value = '/new';
+        await clickIn(h, 'dialog-body', 'Add input location');
+        input(h, 'Input archive 2').value = '/south';
+        await submit(h); assert(h.node('dialog-error').textContent.includes('Choose every input'));
+        assert.equal(posted(h, 'preflight_build').length, 0);
+        input(h, 'Re-encode from archive (optional)').value = '/north';
+        await clickIn(h, 'dialog-body', 'Add input location');
+        await clickIn(h, 'dialog-body', 'Remove input 3');
+        await submit(h);
+        const text = h.node('dialog-body').textContent;
+        assert(text.includes('Input 1 · 2 selected packages')); assert(text.includes('Input 2 · 1 selected package'));
+        assert(text.includes('/south')); assert(text.includes('1'.repeat(64)));
+        assert.equal(posted(h, 'build').length, 0); await submit(h);
+        assert.deepEqual(Array.from(posted(h, 'build')[0].args.from_archive), ['/north', '/south']);
+    });
+    await check('Continue conversion restores each path and refuses omitted location evidence', async () => {
+        const h = harness(); h.api.S.plan = plan.id;
+        h.respond(url => readAction(url) === 'build_resume' ? { build_id: 'repack', plan_id: plan.id, path: '/new', from_archive: ['/north', '/south'], preservation: 'logical-files-v1', parity_percent: 0 } : baseRead(url));
+        h.respondWork(() => ({ approval: 'broken', conversion: { original_payload_passes: 0, locations: [{path: '/north', parent: { catalogue_sha256: 'a'.repeat(64) }}] } }));
+        await h.api.resumeBuild({ id: 'repack', plan_id: plan.id, path: '/new' });
+        assert.equal(input(h, 'Re-encode from archive (optional)').value, '/north');
+        assert.equal(input(h, 'Input archive 2').value, '/south');
+        await submit(h); assert(h.node('dialog-error').textContent.includes('Missing archive input'));
+        assert.equal(posted(h, 'build').length, 0);
+    });
     await check('Missing read budget blocks archive conversion before approval', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
         h.respondWork(() => ({ approval: 'no-cost', conversion: { path: '/old', parent: { catalogue_sha256: 'b'.repeat(64) }, original_payload_passes: 0 } }));
