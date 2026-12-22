@@ -17,6 +17,8 @@ sys.dont_write_bytecode = True
 
 import argparse
 import base64
+import binascii
+import struct
 import contextlib
 import contextvars
 import gzip
@@ -43,6 +45,12 @@ MAX_JSON = 16 * 1024 * 1024
 MAX_LINE = 128 * 1024
 MAX_MEMBERS = 20_000_000
 ZIP_METHODS = {"zip-store": zipfile.ZIP_STORED, "zip-deflate": zipfile.ZIP_DEFLATED}
+SEVEN_SIGNATURE = b"7z\xbc\xaf\x27\x1c\x00\x04"
+SEVEN_METHODS = ("7z-copy", "7z-lzma2")
+SEVEN_FEATURE = "7z-nonsolid-v1"
+MAX_SEVEN_MEMBERS = 65536
+MAX_SEVEN_HEADER = 8 * 1024**2
+CONTAINER_METHODS = tuple(ZIP_METHODS) + SEVEN_METHODS
 ZIP_FEATURE = "zip-payload-v1"
 TAR_HEADER_FEATURE = "ordinary-tar-headers-v1"
 TAR_HEADERS = ("ustar", "gnu")
@@ -65,6 +73,7 @@ HELPER_CAPABILITIES = (
     "exclusive-copy-v1",
     NATIVE_FEATURE,
     ZIP_FEATURE,
+    SEVEN_FEATURE,
     TAR_FILTER_FEATURE,
     TAR_HEADER_FEATURE,
     WRITE_APPROVAL_CAPABILITY,
@@ -283,13 +292,20 @@ def format_features(document, kind):
     expected = set()
     if kind == "Package" and document.get("codec") in tuple(ZIP_METHODS):
         expected.add(ZIP_FEATURE)
+    if kind == "Package" and document.get("codec") in SEVEN_METHODS:
+        expected.add(SEVEN_FEATURE)
+    if "seven_payloads" in document:
+        check(kind == "Archive" and document["seven_payloads"] is True, "Invalid 7z declaration")
+        expected.add(SEVEN_FEATURE)
+    if SEVEN_FEATURE in expected:
+        check(profile == BASE_PROFILE, "7z requires the logical-files profile")
     if kind == "Package" and document.get("codec") in TAR_FILTERS:
         expected.add(TAR_FILTER_FEATURE)
     if "tar_format" in document:
         check(
             document["tar_format"] in TAR_HEADERS
             and profile == BASE_PROFILE
-            and (kind == "Archive" or document.get("codec") not in tuple(ZIP_METHODS)),
+            and (kind == "Archive" or document.get("codec") not in CONTAINER_METHODS),
             "Unsupported TAR header profile",
         )
         expected.add(TAR_HEADER_FEATURE)
@@ -349,6 +365,8 @@ def format_features(document, kind):
         check(
             TAR_FILTER_FEATURE in capabilities, "Sealed helper does not support these TAR wrappers"
         )
+    if kind == "Archive" and SEVEN_FEATURE in expected:
+        check(SEVEN_FEATURE in capabilities, "Sealed helper does not declare 7z support")
     if kind == "Archive" and ZIP_FEATURE in expected:
         check(ZIP_FEATURE in capabilities, "Sealed helper does not declare ZIP support")
     if kind == "Archive" and profile in NATIVE_PROFILES:
@@ -2722,6 +2740,8 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
                 receipt["codec"] in index.get("tar_filters", []),
                 "Catalogue does not declare this TAR wrapper",
             )
+        if receipt.get("codec") in SEVEN_METHODS:
+            check(index.get("seven_payloads") is True, "Catalogue does not declare 7z payloads")
         if receipt.get("codec") in tuple(ZIP_METHODS):
             check(index.get("zip_payloads") is True, "Catalogue does not declare ZIP payloads")
         check(
@@ -2855,7 +2875,7 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
     )
     check(r["package_id"] == reference["package_id"], "Receipt and catalogue package IDs differ")
     check(
-        r.get("codec") in ("none", "gzip", "zstd") + TAR_FILTERS + tuple(ZIP_METHODS),
+        r.get("codec") in ("none", "gzip", "zstd") + TAR_FILTERS + CONTAINER_METHODS,
         "Unsupported codec",
     )
     check(
@@ -2865,7 +2885,15 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
     for k in ("artifact_bytes", "manifest_bytes", "logical_bytes", "member_count"):
         number(r.get(k), k)
     check(r["member_count"] <= MAX_MEMBERS, "Too many members")
-    if r["codec"] in ZIP_METHODS:
+    if r["codec"] in SEVEN_METHODS:
+        check("tar_bytes" not in r, "Unexpected TAR length for 7z")
+        check(0 < r["member_count"] <= MAX_SEVEN_MEMBERS, "Invalid 7z member count")
+        check(
+            type(r.get("level")) is int
+            and (r["level"] == 0 if r["codec"] == "7z-copy" else 1 <= r["level"] <= 9),
+            "Invalid 7z level",
+        )
+    elif r["codec"] in ZIP_METHODS:
         check("tar_bytes" not in r, "Unexpected TAR length for ZIP")
         check(0 < r["member_count"] <= MAX_ZIP_MEMBERS, "Invalid ZIP member count")
     else:
@@ -3484,6 +3512,8 @@ class MetadataBudget:
 
 
 def payload_member_limit(codec):
+    if codec in SEVEN_METHODS:
+        return min(MAX_MEMBERS, MAX_SEVEN_MEMBERS)
     return min(MAX_MEMBERS, MAX_ZIP_MEMBERS) if codec in ZIP_METHODS else MAX_MEMBERS
 
 
@@ -3492,6 +3522,248 @@ def zip_time(ns):
     stamp = datetime(1970, 1, 1) + timedelta(seconds=ns // 1_000_000_000)
     stamp = max(datetime(1980, 1, 1), min(datetime(2107, 12, 31, 23, 59, 58), stamp))
     return stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second & ~1
+
+
+class _SevenHeader:
+    """Read only the non-solid, one-coder profile of the 7-Zip 7zFormat specification."""
+
+    def __init__(self, raw, length):
+        raw.seek(0)
+        start = raw.read(32)
+        check(
+            len(start) == 32 and start[:8] == SEVEN_SIGNATURE, "Unsupported 7z signature or version"
+        )
+        crc, offset, size, expected = struct.unpack_from("<IQQI", start, 8)
+        check(binascii.crc32(start[12:]) == crc, "7z start header checksum mismatch")
+        check(
+            0 < size <= MAX_SEVEN_HEADER and 32 + offset + size == length,
+            "Invalid 7z header extent or trailing data",
+        )
+        self.packed = offset
+        raw.seek(32 + offset)
+        self.data = raw.read(size)
+        check(
+            len(self.data) == size and binascii.crc32(self.data) == expected,
+            "7z header checksum mismatch",
+        )
+        self.pos = 0
+
+    def take(self, size):
+        first = self.pos
+        self.pos += size
+        check(self.pos <= len(self.data), "Truncated 7z header")
+        return self.data[first : self.pos]
+
+    def expect(self, tag):
+        check(self.take(len(tag)) == tag, "Unsupported 7z layout or property")
+
+    def byte(self):
+        return self.take(1)[0]
+
+    def uint(self):
+        first = self.byte()
+        value = 0
+        for i in range(8):
+            bit = 128 >> i
+            if not first & bit:
+                return value | ((first & (bit - 1)) << (8 * i))
+            value |= self.byte() << (8 * i)
+        return value
+
+    def streams(self, codec, limit):
+        self.expect(b"\x06")
+        check(self.uint() == 0, "Unexpected 7z pack offset")
+        count = self.uint()
+        check(0 < count <= limit, "Invalid 7z stream count")
+        self.expect(b"\x09")
+        packed = [self.uint() for _ in range(count)]
+        check(all(packed) and sum(packed) == self.packed, "Invalid 7z packed lengths")
+        self.expect(b"\x00\x07\x0b")
+        check(self.uint() == count and self.byte() == 0, "Invalid 7z folder table")
+        methods = []
+        for _ in range(count):
+            check(self.uint() == 1, "Unsupported 7z coder chain")
+            coder = self.take(2)
+            if coder == b"\x01\x00":
+                method, dictionary = "7z-copy", 0
+            else:
+                check(coder == b"\x21\x21" and self.uint() == 1, "Unsupported 7z coder")
+                prop = self.byte()
+                check(prop <= 28, "7z dictionary exceeds 64 MiB")
+                method = "7z-lzma2"
+                dictionary = (2 | (prop & 1)) << (11 + (prop >> 1))
+            check(codec is None or codec == method, "7z method differs from receipt")
+            methods.append((method, dictionary))
+        self.expect(b"\x0c")
+        sizes = [self.uint() for _ in range(count)]
+        check(all(sizes) and sum(sizes) <= MAX_BYTES, "Invalid 7z expanded lengths")
+        # One independent stream and one CRC per file. Reject solid streams,
+        # external tables, additional filters and undeclared compressed headers.
+        self.expect(b"\x00\x08\x0a\x01")
+        checksums = struct.unpack("<%dI" % count, self.take(4 * count))
+        self.expect(b"\x00\x00")
+        return list(zip(packed, sizes, methods, checksums))
+
+    def bits(self, count):
+        check(self.uint() == (count + 7) // 8, "Invalid 7z bit vector length")
+        data = self.take((count + 7) // 8)
+        check(not data[-1] & ((1 << (-count % 8)) - 1), "Invalid 7z padding bits")
+        return [bool(data[i // 8] & (128 >> (i % 8))) for i in range(count)]
+
+    def entries(self, codec, limit):
+        self.expect(b"\x01")
+        tag = self.byte()
+        streams = []
+        if tag == 4:
+            streams = self.streams(codec, limit)
+            tag = self.byte()
+        check(tag == 5 and (streams or not self.packed), "Missing 7z files table")
+        count = self.uint()
+        check(0 < count <= limit, "Invalid 7z member count")
+        tag = self.byte()
+        empty = [False] * count
+        if tag == 14:
+            empty = self.bits(count)
+            self.expect(b"\x0f")
+            check(any(empty) and all(self.bits(sum(empty))), "Unsupported 7z directory")
+            tag = self.byte()
+        check(count - sum(empty) == len(streams), "7z file and stream counts differ")
+        if tag == 25:
+            padding = self.uint()
+            check(padding <= 16 and not any(self.take(padding)), "Invalid 7z header padding")
+            tag = self.byte()
+        check(tag == 17, "Missing inline 7z names")
+        length = self.uint()
+        check(length >= 3 and length % 2 and self.byte() == 0, "Invalid 7z name property")
+        try:
+            names = self.take(length - 1).decode("utf-16-le").split("\0", count)
+        except UnicodeError as exc:
+            raise RecoveryError("Invalid 7z filename encoding") from exc
+        check(len(names) == count + 1 and not names[-1], "Invalid 7z name count")
+        self.expect(b"\x00\x00")
+        check(self.pos == len(self.data), "Trailing 7z header fields")
+        records = []
+        seen = set()
+        offset = 32
+        items = iter(streams)
+        for name, blank in zip(names, empty):
+            parts(name)
+            check(name not in seen, "Duplicate 7z member")
+            seen.add(name)
+            packed, size, (method, dictionary), crc = (0, 0, (None, 0), 0) if blank else next(items)
+            check(method != "7z-copy" or packed == size, "Invalid 7z Copy length")
+            records.append(
+                dict(
+                    name=name,
+                    offset=offset,
+                    packed=packed,
+                    size=size,
+                    method=method,
+                    dictionary=dictionary,
+                    crc=crc,
+                )
+            )
+            offset += packed
+        return records
+
+
+class _SevenMember:
+    """A bounded reader. Never return more than the declared logical length."""
+
+    def __init__(self, raw, info):
+        self.raw = raw
+        raw.seek(info["offset"])
+        self.packed = info["packed"]
+        self.remaining = info["size"]
+        self.crc = 0
+        self.expected = info["crc"]
+        self.decoder = None
+        if info["method"] == "7z-lzma2":
+            self.module = wrapper_module("xz")
+            self.decoder = self.module.LZMADecompressor(
+                format=self.module.FORMAT_RAW,
+                filters=[dict(id=self.module.FILTER_LZMA2, dict_size=info["dictionary"])],
+            )
+
+    def read(self, size):
+        check(0 < size <= CHUNK + 1, "Invalid 7z read size")
+        out = bytearray()
+        while len(out) < size:
+            if self.decoder is None:
+                if not self.packed:
+                    break
+                piece = self.raw.read(min(size - len(out), self.packed))
+                check(piece, "Truncated 7z Copy member")
+                self.packed -= len(piece)
+            else:
+                if self.decoder.eof:
+                    check(
+                        not self.packed and not self.decoder.unused_data,
+                        "Unexpected data after 7z LZMA2 member",
+                    )
+                    break
+                chunk = b""
+                if self.decoder.needs_input:
+                    chunk = self.raw.read(min(65536, self.packed))
+                    check(chunk, "Truncated 7z LZMA2 member")
+                    self.packed -= len(chunk)
+                try:
+                    piece = self.decoder.decompress(
+                        chunk, max_length=min(size - len(out), self.remaining + 1)
+                    )
+                except self.module.LZMAError as exc:
+                    raise RecoveryError("Invalid 7z LZMA2 data") from exc
+            self.remaining -= len(piece)
+            check(self.remaining >= 0, "7z member exceeds declared size")
+            self.crc = binascii.crc32(piece, self.crc)
+            out.extend(piece)
+        if len(out) < size:
+            check(
+                not self.remaining and self.crc == self.expected, "7z member size or CRC mismatch"
+            )
+        return bytes(out)
+
+
+class SevenArchive(contextlib.AbstractContextManager):
+    """Caller owns the seekable source. Each open selects a single independent stream."""
+
+    def __init__(self, raw, length, codec=None, limit=MAX_SEVEN_MEMBERS):
+        self.raw = raw
+        self._entries = _SevenHeader(raw, length).entries(codec, min(limit, MAX_SEVEN_MEMBERS))
+
+    def __exit__(self, *args):
+        pass
+
+    def infolist(self):
+        return self._entries
+
+    def open(self, info):
+        return contextlib.nullcontext(_SevenMember(self.raw, info))
+
+
+def _seven_rows(artifact, receipt, expected):
+    with artifact.open("rb") as raw:
+        archive = SevenArchive(
+            raw, receipt["artifact_bytes"], receipt["codec"], receipt["member_count"]
+        )
+        entries = archive.infolist()
+        check(
+            len(entries) == receipt["member_count"]
+            and sum(e["size"] for e in entries) == receipt["logical_bytes"],
+            "7z receipt totals differ",
+        )
+        for entry in entries:
+            row = next(expected, None)
+            check(
+                row
+                and row["kind"] == "file"
+                and row["name"] == entry["name"]
+                and row["size"] == entry["size"],
+                "7z manifest sequence or size differs",
+            )
+            with archive.open(entry) as stream:
+                yield row, stream
+        check(next(expected, None) is None, "Missing 7z manifest members")
 
 
 def _zip_rows(artifact, receipt, expected):
@@ -3533,6 +3805,9 @@ def _zip_rows(artifact, receipt, expected):
 
 
 def _payload_rows(artifact, r, expected, profile, progress):
+    if r["codec"] in SEVEN_METHODS:
+        yield from _seven_rows(artifact, r, expected)
+        return
     if r["codec"] in ZIP_METHODS:
         yield from _zip_rows(artifact, r, expected)
         return
