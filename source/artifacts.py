@@ -30,7 +30,7 @@ from . import (
 )
 from . import preservation as preservation_profiles
 from . import recovery, recovery_commands, native_command_recipes
-from .planning import Policy, finalize, package_path
+from .planning import Policy, package_path, validate_plan
 from .traversal import directory_stat
 from .util import (
     Problem,
@@ -240,18 +240,6 @@ def source_check(st, node, rebound=False):
     )
 
 
-def validate_plan(store, plan_id, progress):
-    plan = store.need("plans", plan_id)
-    policy = Policy(**json.loads(plan["policy"])).validate()
-    result = finalize(store, plan_id, policy, progress, persist=False)
-    require(
-        result["fingerprint"] == plan["fingerprint"],
-        "PLAN_CHANGED",
-        "Saved plan decisions or membership do not match their fingerprint",
-    )
-    return plan, policy, result["counts"]
-
-
 def source_consistency(store, sources, progress, *, validate=True):
     """Bind snapshot claims to current owned, read-only snapshot evidence."""
     fields = (
@@ -388,7 +376,7 @@ def preflight_build(
             output=str(output),
         )
     sources = [source for source in sources if source["snapshot_id"] in owners]
-    origin = (
+    origin, reads = (
         conversion.review(
             store,
             from_archive,
@@ -397,10 +385,10 @@ def preflight_build(
             sources,
             preservation,
             parity_percent,
-            recovery_progress(progress),
+            progress,
         )
         if from_archive is not None
-        else None
+        else (None, None)
     )
     for src in () if origin else sources:
         root = no_links(Path(src["root"]))
@@ -445,7 +433,7 @@ def preflight_build(
         build_rebind.require_idle(store, state.get("id"))
         staging_rebind_id = state.get("staging_rebind_id")
         require(
-            state.get("conversion") == origin,
+            conversion.same_input(state.get("conversion"), origin),
             "CONVERSION_RESUME",
             "Resume with the same approved archive input or choose a new output",
         )
@@ -578,7 +566,7 @@ def preflight_build(
         )
     summary = {
         "operation": "build",
-        **({"conversion": origin} if origin else {}),
+        **({"conversion": origin, "conversion_reads": reads} if origin else {}),
         "plan_id": plan_id,
         "plan_fingerprint": plan["fingerprint"],
         "output": str(output),
@@ -755,7 +743,9 @@ def build_package(
             )
             parent_rows = (
                 stack.enter_context(
-                    conversion.members(origin, parent_ref, recovery_progress(progress))
+                    conversion.ordered_input(
+                        store, plan_id, package["id"], origin, parent_ref, progress
+                    )
                 )
                 if origin
                 else None
@@ -1133,7 +1123,7 @@ def build(
             current = json_read(no_links(output / "BUILD.json"))
             require(
                 current.get("id") == expected_build_id
-                and current.get("conversion") == origin
+                and conversion.same_input(current.get("conversion"), origin)
                 and current.get("plan_fingerprint") == plan["fingerprint"],
                 "STAGING_CHANGED",
                 "Staging build marker changed; refusing writes to a replacement directory",
@@ -1207,7 +1197,10 @@ def build(
                         package is not None
                         and receipt["plan_id"] == plan_id
                         and receipt.get("converted_from")
-                        == conversion.lineage(origin, parent_refs.get(ref["package_id"]))
+                        == conversion.lineage(
+                            origin,
+                            conversion.inputs_for(store, origin, parent_refs, package, progress),
+                        )
                         and receipt["logical_package_id"] == package["logical_id"]
                         and receipt["codec"] == package["codec"]
                         and receipt["level"] == package["level"]
@@ -1229,6 +1222,7 @@ def build(
             progress.set_package(pid, position, len(review["packages"]))
             p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
             src = sources[p["snapshot_id"]]
+            inputs = conversion.reviewed_inputs(parent_refs, review.get("conversion_reads"), pid)
             if origin is None:
                 source_consistency(store, [src], progress)
             rel = package_path(src["namespace"], p, policy.outer_depth)
@@ -1246,7 +1240,7 @@ def build(
                 require(
                     r["plan_id"] == plan_id
                     and r["logical_package_id"] == p["logical_id"]
-                    and r.get("converted_from") == conversion.lineage(origin, parent_refs.get(pid))
+                    and r.get("converted_from") == conversion.lineage(origin, inputs)
                     and r["codec"] == p["codec"]
                     and r["level"] == p["level"]
                     and r.get("tar_format", "pax") == policy.headers(p),
@@ -1286,7 +1280,7 @@ def build(
                     maximum_file=review["effective_max_file_bytes"],
                     tar_format=policy.headers(p),
                     origin=origin,
-                    parent_ref=parent_refs.get(pid),
+                    parent_ref=inputs,
                 )
             # Each committed package is catalogued. A partial plan is clearly labelled.
             if origin is None:

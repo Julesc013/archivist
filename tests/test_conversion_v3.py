@@ -1,6 +1,7 @@
 """Archive-to-archive conversion uses accepted evidence and the ordinary writer."""
 
 import hashlib
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -8,7 +9,8 @@ from unittest.mock import patch
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import artifacts, recovery
+from archivist import artifacts, conversion, recovery
+from archivist.store import Store
 from archivist.util import hash_file, Problem
 
 
@@ -68,6 +70,9 @@ class Conversion(Fixture):
             for k in ("artifact_sha256", "receipt_sha256"):
                 self.assertEqual(receipt["converted_from"][k], prior[k])
             self.assertNotIn("path", receipt["converted_from"])
+        self.restore_without_parent(index)
+
+    def restore_without_parent(self, index):
         self.parent.rename(self.base / "detached")
         self.workspace.rename(self.base / "gone")
         saved = self.base / "restored"
@@ -100,8 +105,7 @@ class Conversion(Fixture):
             self.files,
         )
 
-    def test_wrong_snapshot_different_membership_unknown_set_and_overlapping_outputs(self):
-        from archivist.store import Store
+    def test_wrong_snapshot_unknown_set_and_overlapping_outputs(self):
 
         self.seed()
         for output in (self.parent, self.parent / "new"):
@@ -111,16 +115,6 @@ class Conversion(Fixture):
         self.assert_problem(
             "OUTPUT_OVERLAP", "preflight_build", dict(self.args, output=str(self.base))
         )
-        with Store(self.workspace) as store:
-            node = store.one("SELECT id FROM nodes WHERE name='empty'")["id"]
-        moved = approved_call(
-            self.app,
-            "revise",
-            dict(plan_id=self.child["id"], move={"node_ids": [node], "target": self.ids["Copy"]}),
-        )
-        self.assert_problem(
-            "CONVERSION_MEMBERSHIP", "preflight_build", dict(self.args, plan_id=moved["id"])
-        )
         new = self.plan()
         self.assert_problem(
             "CONVERSION_SOURCE", "preflight_build", dict(self.args, plan_id=new["id"])
@@ -128,6 +122,159 @@ class Conversion(Fixture):
         with patch("archivist.build_history.latest", return_value=None):
             self.assert_problem("CONVERSION_HISTORY", "preflight_build", self.args)
         self.assertFalse(self.output.exists())
+
+    def moved(self, target, name="日本語.txt"):
+        with Store(self.workspace) as store:
+            node = store.one("SELECT id FROM nodes WHERE name=?", (name,))["id"]
+        moved = approved_call(
+            self.app,
+            "revise",
+            dict(plan_id=self.child["id"], move={"node_ids": [node], "target": target}),
+        )
+        return dict(self.args, plan_id=moved["id"])
+
+    def test_move_between_two_formats_counts_repeated_reads_and_survives_resume(self):
+        self.seed()
+        docs, other = self.ids["Docs"], self.ids["Copy"]
+        args = self.moved(other)
+        self.source.rename(self.base / "offline")
+        reads = self.app.call("preflight_build", args)["conversion_reads"]
+        self.assertEqual(reads["repartitioned"], {docs: [docs], other: sorted([docs, other])})
+        self.assertEqual(reads["repeated_inputs"], {docs: 2})
+        self.assertEqual(reads["maximum_passes_per_input"], 4)
+        inputs = {
+            r["package_id"]: r for r in recovery.validate_kit(self.parent)["index"]["packages"]
+        }
+        self.assertEqual(
+            reads["input_payload_bytes_upper"],
+            2 * (sum(i["actual_bytes"] for i in inputs.values()) + inputs[docs]["actual_bytes"]),
+        )
+        partial = approved_call(self.app, "build", dict(args, packages=[docs]))
+        self.assertEqual(partial["state"], "PARTIAL_PLAN")
+        before = recovery.validate_kit(self.output)["index"]["packages"]
+        with patch.object(artifacts, "regular_source", side_effect=AssertionError), patch.object(
+            artifacts, "directory_stat", side_effect=AssertionError
+        ):
+            complete = approved_call(self.app, "build", args)
+        self.assertEqual(complete["state"], "COMPLETE")
+        index = recovery.validate_kit(self.output)["index"]
+        self.assertTrue(all(r in index["packages"] for r in before))
+        receipt, _, _ = recovery.validate_receipt(
+            self.output, next(r for r in index["packages"] if r["package_id"] == other)
+        )
+        self.assertEqual(
+            receipt["converted_from"]["inputs"],
+            [
+                {k: inputs[p][k] for k in ("package_id", "receipt_sha256", "artifact_sha256")}
+                for p in sorted((docs, other))
+            ],
+        )
+        self.restore_without_parent(index)
+
+    def test_split_to_new_package_and_verify_remainder_even_after_last_selected_member(self):
+        self.seed(hashed=True)
+        args = self.moved(None, "empty")
+        self.source.rename(self.base / "offline")
+        routes = self.app.call("preflight_build", args)["conversion_reads"]["repartitioned"]
+        (target,) = set(routes) - {self.ids["Docs"]}
+        args["packages"] = [target]
+        with patch.object(
+            conversion, "_verify_unused", side_effect=Problem("INVALID", "input mismatch")
+        ):
+            self.assert_approved_problem("INVALID", "build", args)
+        self.assertFalse((self.output / "ARCHIVE.json").exists())
+        self.assertFalse(list(self.output.rglob("receipt.json")))
+        args.pop("packages")
+        self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_merge_four_distinct_mixed_inputs_and_refuse_excess_decoders(self):
+        self.seed()
+        ids = list(self.ids.values())
+        merged = approved_call(
+            self.app,
+            "revise",
+            dict(
+                plan_id=self.child["id"],
+                compression={"packages": "all", "codec": "gzip"},
+                merge=ids,
+            ),
+        )
+        args = dict(self.args, plan_id=merged["id"])
+        self.source.rename(self.base / "offline")
+        with patch.object(conversion, "MAX_INPUTS", 3):
+            self.assert_problem("CONVERSION_FAN_IN", "preflight_build", args)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_changed_membership_requires_all_contributing_input_receipts(self):
+        self.seed()
+        partial = self.base / "incomplete"
+        self.build(self.mixed, output=str(partial), packages=[self.ids["Copy"]])
+        args = self.moved(self.ids["Copy"])
+        args.update(from_archive=str(partial), packages=[self.ids["Copy"]])
+        self.assert_problem("CONVERSION_MISSING", "preflight_build", args)
+        self.assertFalse(self.output.exists())
+
+    def test_validate_skipped_payload_and_trailing_members_before_finishing_a_split(self):
+        from archivist.progress import Progress
+
+        # Deliver only the centre item. A bad final input must prevent
+        # publication even after the writer has consumed all selected bytes.
+        progress = Progress()
+        for damaged in (1, 3):
+            rows = iter(
+                (
+                    {"size": 1, "sha256": hashlib.sha256(b"x").hexdigest()},
+                    io.BytesIO(b"y" if i == damaged else b"x"),
+                )
+                for i in (1, 2, 3)
+            )
+            selected = conversion._merge(
+                ((i, "A") for i in (1, 2, 3)), iter([{"id": 2}]), {"A": rows}, progress
+            )
+            with self.assertRaisesRegex(Problem, "Unselected input"):
+                if damaged == 3:
+                    self.assertEqual(next(selected)[1].read(), b"x")
+                next(selected)
+
+    def test_many_interleaved_members_and_a_whole_subtree_keep_their_recorded_names(self):
+        self.files = {"root/subtree/file-%03d" % i: str(i).encode() for i in range(127)}
+        self.files.update({"root/left": b"left", "other/right": b"right"})
+        for name, data in self.files.items():
+            self.file(name, data)
+        (self.source / "Empty").mkdir()
+        parent = self.plan()
+        ids = {
+            p["anchor"]: p["id"]
+            for p in self.app.call("packages", {"plan_id": parent["id"]})["packages"]
+            if p["kind"] == "data"
+        }
+        with Store(self.workspace) as store:
+            files = [
+                r[0]
+                for r in store.db.execute(
+                    "SELECT id FROM nodes WHERE name LIKE 'file-%' ORDER BY id"
+                )
+            ]
+            folder = store.one("SELECT id FROM nodes WHERE name='subtree'")["id"]
+        fragmented = approved_call(
+            self.app,
+            "revise",
+            dict(plan_id=parent["id"], move={"node_ids": files[::2], "target": ids["other"]}),
+        )
+        self.parent = Path(self.build(fragmented)["path"])
+        self.source.rename(self.base / "unplugged")
+        subtree = approved_call(
+            self.app,
+            "revise",
+            dict(plan_id=fragmented["id"], move={"node_ids": [folder], "target": None}),
+        )
+        self.output = self.base / "new"
+        out = self.build(subtree, from_archive=str(self.parent), output=str(self.output))
+        self.assertEqual(out["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
     def test_input_bytes_must_still_match_at_execution(self):
         self.seed()

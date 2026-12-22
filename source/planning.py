@@ -633,6 +633,18 @@ def _measure_group(
     return lid, size, budget, files, dirs
 
 
+def validate_plan(store, plan_id, progress):
+    plan = store.need("plans", plan_id)
+    policy = Policy(**json.loads(plan["policy"])).validate()
+    result = finalize(store, plan_id, policy, progress, persist=False)
+    require(
+        result["fingerprint"] == plan["fingerprint"],
+        "PLAN_CHANGED",
+        "Saved plan decisions or membership do not match their fingerprint",
+    )
+    return plan, policy, result["counts"]
+
+
 def finalize(
     store,
     plan_id,
