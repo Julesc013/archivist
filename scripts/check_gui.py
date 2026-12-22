@@ -185,7 +185,15 @@ def main():
         action="store_true",
         help="Use ZIP Store and ZIP Deflate alongside PAX directory metadata",
     )
+    p.add_argument(
+        "--mixed-seven",
+        action="store_true",
+        help="Use ZIP Store, 7z LZMA2 and PAX directory metadata",
+    )
     a = p.parse_args()
+    if a.mixed_seven and (a.mixed_zip or a.user_xattrs):
+        p.error("--mixed-seven requires ordinary files and is separate from --mixed-zip")
+    mixed = a.mixed_seven or a.mixed_zip
     if a.mixed_zip and a.user_xattrs:
         p.error("--mixed-zip requires ordinary logical files")
     from playwright.sync_api import expect, sync_playwright
@@ -1323,7 +1331,7 @@ def main():
                     slider.press("Home")
                     expect(slider).to_have_value("0")
                     page.get_by_label("Encoding", exact=True).select_option(
-                        "zip-store" if a.mixed_zip else "none"
+                        "zip-store" if mixed else "none"
                     )
                     page.get_by_text("Advanced grouping and compression", exact=True).click()
                     expect(page.get_by_label("TAR file headers", exact=True)).to_have_value("pax")
@@ -1430,7 +1438,7 @@ def main():
                     page.wait_for_timeout(500)
                     page.screenshot(path=str(out / "plan-dark.png"), full_page=True)
                     passed("One dark/light appearance setting; no theme framework")
-                    if a.mixed_zip:
+                    if mixed:
                         original_id = page.locator("#plan-select").input_value()
                         page.locator("#sample-codec").click()
                         page.get_by_label("Maximum original read", exact=True).select_option("1")
@@ -1470,7 +1478,9 @@ def main():
                     expect(page.locator("#encoding-editor")).to_be_visible()
                     expect(page.locator("#dialog")).not_to_be_visible()
                     expect(page.locator("#member-rows")).to_be_visible()
-                    edited_codec = "zip-deflate" if a.mixed_zip else "gzip"
+                    edited_codec = (
+                        "7z-lzma2" if a.mixed_seven else "zip-deflate" if mixed else "gzip"
+                    )
                     page.locator("#encoding-editor select").select_option(edited_codec)
                     slider = page.locator("#encoding-editor input[type=range]")
                     expect(slider).to_have_value("6")
@@ -1785,14 +1795,14 @@ def main():
                         == ("posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1")
                         for receipt in built_receipts
                     )
-                    if a.mixed_zip:
+                    if mixed:
                         assert {receipt["codec"] for receipt in built_receipts} == {
                             "none",
                             "zip-store",
-                            "zip-deflate",
+                            edited_codec,
                         }
                         passed(
-                            "Desktop saved and verified PAX metadata, ZIP Store and ZIP Deflate in one generation"
+                            f"Desktop saved and verified PAX metadata, ZIP Store and {edited_codec} in one generation"
                         )
                     else:
                         passed(
@@ -3616,6 +3626,7 @@ def main():
                         "parity_percent": a.parity_percent,
                         "user_xattrs_requested": a.user_xattrs,
                         "mixed_zip_requested": a.mixed_zip,
+                        "mixed_seven_requested": a.mixed_seven,
                         "preference_ordering": preference_ordering,
                         "workspace_binding": workspace_binding,
                         "workspace_permission_workflow": workspace_permission_workflow,
